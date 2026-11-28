@@ -80,6 +80,8 @@ struct Stored {
     rows: Vec<Row>,
     #[serde(default)]
     cursors: Vec<Cursor>,
+    #[serde(default)]
+    limits: BTreeMap<String, Vec<Limit>>,
 }
 
 /// What a provider said a session has used in total, as of now.
@@ -99,6 +101,8 @@ pub(super) struct UsageStore {
     pub boot: u64,
     rows: BTreeMap<(String, String), Row>,
     cursors: HashMap<String, Cursor>,
+    /// Plan limits by agent, as last reported: kept so they show again after a restart.
+    pub limits: BTreeMap<String, Vec<Limit>>,
     dirty: bool,
     last_save: Instant,
     writing: Arc<AtomicBool>,
@@ -113,6 +117,7 @@ impl UsageStore {
             boot: term::unix_now(),
             rows: BTreeMap::new(),
             cursors: HashMap::new(),
+            limits: BTreeMap::new(),
             dirty: false,
             last_save: Instant::now(),
             writing: Arc::default(),
@@ -161,6 +166,7 @@ impl UsageStore {
         }
         store.path = Some(path);
         store.prune(now);
+        store.drop_ended_limits(now);
         store
     }
 
@@ -169,9 +175,42 @@ impl UsageStore {
             self.rows
                 .insert((row.day.clone(), row.session.clone()), row);
         }
+        self.limits = stored.limits;
         for cursor in stored.cursors {
             self.cursors.insert(cursor.session.clone(), cursor);
         }
+    }
+
+    /// An agent said how much of its plan limits is used. A window it did not name keeps its last
+    /// figure. One that already started over is left out: Claude's status line repeats the last
+    /// figure it heard for as long as its session sits idle. Whether anything changed.
+    pub fn note_limits(&mut self, now: u64, agent: &str, limits: Vec<Limit>) -> bool {
+        let mut changed = false;
+        for limit in limits.into_iter().filter(|limit| limit.resets_at > now) {
+            let held = self.limits.entry(agent.to_owned()).or_default();
+            match held.iter_mut().find(|one| one.name == limit.name) {
+                Some(one) if *one == limit => continue,
+                Some(one) => *one = limit,
+                None => held.push(limit),
+            }
+            changed = true;
+        }
+        self.dirty |= changed;
+        changed
+    }
+
+    /// Forget the limits that have started over: their figure is for a window that is gone, and
+    /// what the new one has used is not known until an agent says. Whether any was forgotten.
+    pub fn drop_ended_limits(&mut self, now: u64) -> bool {
+        let mut changed = false;
+        for held in self.limits.values_mut() {
+            let before = held.len();
+            held.retain(|limit| limit.resets_at > now);
+            changed |= held.len() != before;
+        }
+        self.limits.retain(|_, held| !held.is_empty());
+        self.dirty |= changed;
+        changed
     }
 
     /// A chat said how much of its context is filled. The window and what fills it are told apart,
@@ -364,6 +403,7 @@ impl UsageStore {
                 cursors.sort_by(|a, b| a.session.cmp(&b.session));
                 cursors
             },
+            limits: self.limits.clone(),
         };
         Ok(serde_json::to_vec(&stored)?)
     }

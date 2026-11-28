@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatRow } from '../chatRows'
 import { KnownRowsContext } from '../knownRows'
+import { TypingRows, TypingRowsContext } from '../typingRows'
 import { ChatItem } from './ChatItems'
 
 const context = { agent: 'claude' as const, workingSince: null, root: null, openDiff: null, goToStep: null, waitingStep: null }
@@ -37,6 +38,21 @@ describe('a reply from the agent', () => {
 
       const known = render(<KnownRowsContext.Provider value={new Set(['m1'])}>{reply('completed', text)}</KnownRowsContext.Provider>)
       expect(noSpace(known.container.textContent)).toBe(noSpace(text))
+    })
+
+    it('shows the turn as done only once its reply is all there', () => {
+      const footer: ChatRow = { kind: 'divider', key: 'd1', event: { kind: 'turn', id: 'd1', turnId: 't1', outcome: 'completed', startedAtMs: 1_000, endedAtMs: 8_000, timed: true }, steps: 0, reply: '', prompt: null }
+      render(
+        <KnownRowsContext.Provider value={new Set()}>
+          <TypingRowsContext.Provider value={new TypingRows()}>
+            {reply('completed', 'The endpoint is in and it has tests. '.repeat(6))}
+            <ChatItem row={footer} {...context} />
+          </TypingRowsContext.Provider>
+        </KnownRowsContext.Provider>,
+      )
+      expect(screen.getByRole('separator')).toHaveClass('is-early')
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(screen.getByRole('separator')).not.toHaveClass('is-early')
     })
   })
 })

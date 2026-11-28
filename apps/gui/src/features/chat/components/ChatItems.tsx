@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { Quote as QuoteIcon } from 'lucide-react'
 import { Icon } from '@/features/workspace/components/glyphs'
 import type { ChatAgent } from '@/features/workspace/model/chatView'
@@ -8,6 +8,7 @@ import { describeWork } from '../workPhase'
 import type { ItemStatus } from '../chatEvents'
 import { KnownRowsContext } from '../knownRows'
 import { isWaitingStep } from '../stepInfo'
+import { TypingRowsContext } from '../typingRows'
 import { useTypedText } from '../useTypedText'
 import { LiveBox } from './LiveBox'
 import { ReducedMotionContext } from '@/features/workspace/components/motion'
@@ -121,6 +122,9 @@ function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; p
   const finished = running ? streamingParagraphs(paragraphs) : paragraphs
   const target = finished.join('\n\n')
   const typed = useTypedText(target, !reduced, known !== null && !known.has(rowKey))
+  const typingRows = useContext(TypingRowsContext)
+  const typing = typed !== target
+  useLayoutEffect(() => (typing ? typingRows.begin(rowKey) : undefined), [typing, typingRows, rowKey])
   // Typed once: drawn again, this row shows whole.
   useEffect(() => { known?.add(rowKey) }, [known, rowKey])
   const shown = typed === target ? finished : streamingParagraphs(paragraphsOf(typed))

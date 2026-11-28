@@ -614,8 +614,6 @@ struct Daemon {
     saves_in_flight: u32,
     conversation_runtimes: conversation::Registry,
     conversation_history: conversation::history::Attachments,
-    /// Plan limits by agent, as last reported.
-    limits: BTreeMap<String, Vec<Limit>>,
     /// What sessions cost, as it was reported (when, US dollars), over the last day.
     /// Costs reported over the last day: (when, cost, agent, folder).
     spent: Vec<(u64, f64, String, String)>,
@@ -1548,7 +1546,6 @@ impl Daemon {
             saves_in_flight: 0,
             conversation_runtimes: conversation::Registry::default(),
             conversation_history: conversation::history::Attachments::default(),
-            limits: BTreeMap::new(),
             spent: Vec::new(),
             turns: Vec::new(),
             usage_store: if cfg!(test) {
@@ -4116,6 +4113,7 @@ impl Daemon {
             questions: self.questions.iter().map(|(q, ..)| q.clone()).collect(),
             secret_requests: self.secrets.requests(),
             limits: self
+                .usage_store
                 .limits
                 .iter()
                 .map(|(a, l)| (a.clone(), l.clone()))
