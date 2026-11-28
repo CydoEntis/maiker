@@ -2926,6 +2926,25 @@ fn an_agent_stopped_by_a_limit_is_told_to_continue_when_it_resets() {
 }
 
 #[test]
+fn a_plan_limit_that_started_over_is_no_longer_shown() {
+    let (mut d, _rx) = daemon();
+    let now = term::unix_now();
+    let limit = |name: &str, used: f32, resets_at: u64| Limit { name: name.into(), used, resets_at };
+    d.report_limits("claude", vec![limit("5h", 30.0, now + 100), limit("week", 75.0, now + 100)]);
+    // Its window ends while the daemon runs.
+    d.limits.get_mut("claude").unwrap()[1].resets_at = now;
+    d.dirty = false;
+    d.drop_ended_limits();
+    assert!(d.dirty, "the windows are told");
+    assert_eq!(d.snapshot().limits, vec![("claude".into(), vec![limit("5h", 30.0, now + 100)])]);
+    // An idle status line repeating the old figure does not bring it back; a new report does.
+    d.report_limits("claude", vec![limit("week", 75.0, now)]);
+    assert_eq!(d.limits["claude"].len(), 1);
+    d.report_limits("claude", vec![limit("week", 1.0, now + 900)]);
+    assert_eq!(d.limits["claude"], vec![limit("5h", 30.0, now + 100), limit("week", 1.0, now + 900)]);
+}
+
+#[test]
 fn claude_reports_what_its_session_used() {
     let (mut d, _rx) = daemon();
     let t = pane(&mut d);

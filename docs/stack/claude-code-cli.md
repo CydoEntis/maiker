@@ -73,7 +73,7 @@ through the adapter's own launch arguments and parser and through a nested daemo
 streamed text, a Bash `can_use_tool` request approved once and denied once, an interrupt, `--resume`
 of the exact session (it recalled the first turn) and the result frames with `usage` and
 `modelUsage`. Every frame parsed; the ones the adapter does not use (`system` `hook_started`,
-`hook_response`, `status`, `thinking_tokens`, `rate_limit_event`, thinking and signature deltas)
+`hook_response`, `status`, `thinking_tokens`, thinking and signature deltas)
 are ignored. Two shapes, also seen on 2.1.325: `system`/`init` arrives after the user message,
 not before the initialize answer, so the adapter checks its session during the turn too; and an
 interrupted turn ends with `is_error: true`, `subtype: "error_during_execution"`, which the adapter

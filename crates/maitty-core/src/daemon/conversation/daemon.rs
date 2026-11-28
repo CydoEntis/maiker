@@ -308,6 +308,14 @@ impl Daemon {
                 self.conversation_asked(id, asked)
             }
             Payload::Event(event) => self.conversation_provider_event(id, generation, event),
+            Payload::Limits(limits) => {
+                self.report_limits("claude", limits);
+                Ok(())
+            }
+            Payload::Notification { method, params } if method == maitty_provider_codex::LIMITS_NOTIFICATION => {
+                self.report_limits("codex", maitty_provider_codex::reported_limits(&params));
+                Ok(())
+            }
             Payload::Notification { method, params } => {
                 let thread = self
                     .conversations

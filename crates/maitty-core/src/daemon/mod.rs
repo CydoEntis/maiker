@@ -1647,6 +1647,7 @@ impl Daemon {
                     self.settled_alerts();
                     self.guarded("Phone alerts", Self::phone_alerts);
                     self.guarded("Auto-continue", Self::auto_continue);
+                    self.guarded("Plan limits", Self::drop_ended_limits);
                     self.guarded("Codex session reading", Self::poll_codex);
                     self.guarded("Effort reading", Self::poll_effort);
                     self.guarded("Following terminal agents' chats", Self::follow_tick);

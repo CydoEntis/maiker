@@ -136,6 +136,24 @@ pub fn session_facts(tail: &str) -> (Option<Usage>, Option<Vec<Limit>>) {
     (usage, (!limits.is_empty()).then_some(limits))
 }
 
+/// What Codex's app-server calls its report of the plan limits.
+pub const LIMITS_NOTIFICATION: &str = "account/rateLimits/updated";
+
+/// The plan limits in a `LIMITS_NOTIFICATION`. A window it leaves out is one it did not report on.
+pub fn reported_limits(params: &Value) -> Vec<Limit> {
+    ["primary", "secondary"]
+        .iter()
+        .filter_map(|key| {
+            let window = &params["rateLimits"][key];
+            Some(Limit {
+                name: window_name(window["windowDurationMins"].as_u64()?),
+                used: window["usedPercent"].as_f64()? as f32,
+                resets_at: window["resetsAt"].as_u64()?,
+            })
+        })
+        .collect()
+}
+
 fn window_name(minutes: u64) -> String {
     match minutes {
         300 => "5h".into(),
@@ -149,6 +167,14 @@ fn window_name(minutes: u64) -> String {
 #[cfg(test)]
 mod usage_tests {
     use super::*;
+
+    /// The snapshot is as Codex 0.166.0 sent it on a weekly-only plan.
+    #[test]
+    fn reads_the_limits_the_app_server_reports() {
+        let params = serde_json::json!({"rateLimits": {"limitId": "codex", "primary": {"usedPercent": 7, "windowDurationMins": 10080, "resetsAt": 1796505838}, "secondary": null}});
+        assert_eq!(reported_limits(&params), vec![Limit { name: "week".into(), used: 7.0, resets_at: 1796505838 }]);
+        assert_eq!(reported_limits(&serde_json::json!({})), Vec::new());
+    }
 
     #[test]
     fn parses_codex_session_metadata_without_claiming_nested_identity() {

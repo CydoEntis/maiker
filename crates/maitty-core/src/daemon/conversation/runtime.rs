@@ -153,6 +153,8 @@ pub(in crate::daemon) enum Payload {
     },
     /// What an adapter that speaks the provider contract reported, already read.
     Event(maitty_provider::ProviderEvent),
+    /// How much of each of the account's plan limits is used.
+    Limits(Vec<crate::protocol::Limit>),
     Terminated {
         failure: Option<String>,
         reaped: bool,

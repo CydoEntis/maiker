@@ -290,6 +290,7 @@ impl TurnProjector {
             OutputFrame::Initialized { .. }
             | OutputFrame::ControlResponse { .. }
             | OutputFrame::Other
+            | OutputFrame::Limits(_)
             | OutputFrame::BackgroundTasks(_)
             | OutputFrame::TaskEnded { .. }
             | OutputFrame::Unknown { .. } => {}

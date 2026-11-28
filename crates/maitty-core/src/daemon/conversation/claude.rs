@@ -162,7 +162,7 @@ impl Client {
                         );
                         return Ok(());
                     }
-                    OutputFrame::Other => {}
+                    OutputFrame::Other | OutputFrame::Limits(_) => {}
                     OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
                     _ => {
                         bail!("Claude Code sent an unexpected frame during adapter initialization")
@@ -491,6 +491,12 @@ async fn tend(
         OutputFrame::Unknown { kind } => {
             log_unknown_frame(&kind);
             return Tended::Kept(kept);
+        }
+        OutputFrame::Limits(limits) => {
+            return match super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await {
+                Ok(()) => Tended::Kept(kept),
+                Err(error) => Tended::Failed(error),
+            };
         }
         _ => return Tended::Kept(kept),
     };
@@ -1003,6 +1009,10 @@ async fn drive_turn(
                 }
                 if let OutputFrame::Unknown { kind } = &frame {
                     log_unknown_frame(kind);
+                    continue;
+                }
+                if let OutputFrame::Limits(limits) = frame {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     continue;
                 }
                 if let OutputFrame::BackgroundTasks(listed) = frame {

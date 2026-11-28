@@ -308,6 +308,34 @@ fn envelope_ids_and_shapes_are_strict_without_exposing_payloads() {
     }
 }
 
+/// A chat has no status line: what it hears about the plan limits comes over its own connection.
+#[tokio::test]
+async fn a_chat_reports_its_accounts_plan_limits() {
+    with_fixture(move |session| {
+        Box::pin(async move {
+            let TestSession { fixture: f, daemon: d, events: rx } = session;
+            d.start_conversation(f.launch("normal")).unwrap();
+            let ready = next(rx).await;
+            let owner = ready.owner;
+            d.handle(Ev::Conversation(ready));
+            d.handle(Ev::Conversation(next(rx).await));
+            let resets_at = crate::daemon::term::unix_now() + 900;
+            let week = |used: f32| crate::protocol::Limit { name: "week".into(), used, resets_at };
+            let params = json!({"rateLimits":{"primary":{"usedPercent":7,"windowDurationMins":10080,"resetsAt":resets_at},"secondary":null}});
+            for payload in [
+                Payload::Notification { method: maitty_provider_codex::LIMITS_NOTIFICATION.into(), params },
+                Payload::Limits(vec![week(1.0)]),
+            ] {
+                d.handle(Ev::Conversation(Event { owner, payload }));
+            }
+            assert_eq!(d.snapshot().limits, vec![("claude".into(), vec![week(1.0)]), ("codex".into(), vec![week(7.0)])]);
+            d.dispose_conversation(f.record.id).unwrap();
+            d.handle(Ev::Conversation(next(rx).await));
+            stopped(f.pids().await).await;
+        })
+    }).await;
+}
+
 /// The order Codex 0.166's app-server sent when a turn started one helper (measured live): the
 /// parent's `subAgentActivity` items, then the helper's own turn on its own thread. The helper is
 /// listed and finishes with its answer; its turn never reaches the conversation's history, error or
