@@ -177,7 +177,7 @@ impl Daemon {
         self.dirty = true;
     }
 
-    fn apply_conversation_event(
+    pub(super) fn apply_conversation_event(
         &mut self,
         id: ConversationId,
         generation: u64,
@@ -205,6 +205,9 @@ impl Daemon {
                 }
                 response
             }
+            // A daemon that is ending stops its agents itself. The chat was running, and has to be
+            // saved as running, or the next daemon would never wake it.
+            Payload::Terminated { .. } if self.stopping => Ok(()),
             Payload::Terminated { failure, reaped } => {
                 self.conversation_states
                     .entry(id)
@@ -241,9 +244,7 @@ impl Daemon {
                 }
                 let failed = failure.is_some();
                 let reason = failure.unwrap_or_else(|| "Provider runtime disconnected".into());
-                // A daemon that is ending stops its agents on purpose, and the turn it cuts comes back
-                // as interrupted after the restart: no failure to announce.
-                if failed && !self.stopping {
+                if failed {
                     self.broadcast(
                         |client| client.attach,
                         ServerMsg::Error(format!("{} conversation {}: {reason}", self.conversation_agent(id), id.0)),

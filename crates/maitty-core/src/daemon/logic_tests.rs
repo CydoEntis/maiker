@@ -2078,6 +2078,7 @@ fn a_chats_helper_finds_its_chat_again_after_a_restart_and_one_whose_chat_is_gon
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     assert!(restored, "the saved conversation is valid");
     let [helper, orphan] = [0, 1].map(|i| d.workspaces[i].tabs[0].focus);
@@ -2396,6 +2397,7 @@ fn helpers_and_tabs_come_back_from_a_restart_under_their_session() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let [helper, orphan, starter] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
     assert!(starter != 70, "the starter has this run's id");
@@ -2528,6 +2530,7 @@ fn restore_gives_panes_new_ids_and_keeps_their_layout() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     };
     d.restore(saved);
     assert_eq!(d.workspaces.len(), 1);
@@ -4979,6 +4982,7 @@ fn check_results_survive_a_restart_with_their_output() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let t = d.workspaces[0].tabs[0].focus;
     let restored = &d.terms[&t];
@@ -8478,6 +8482,7 @@ fn restored_claude_pane(d: &mut Daemon) -> TermId {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     d.workspaces[0].tabs[0].focus
 }
@@ -8522,6 +8527,7 @@ fn restore_gives_no_shell_to_a_layout_slot_whose_pane_was_not_saved() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let panes = d.terms.len();
     let leaves = d.workspaces[0].tabs[0].layout.leaves().len();
@@ -8681,6 +8687,32 @@ fn a_restore_notes_only_the_conversations_that_were_running() {
         vec![(ConversationId(1), before + 1), (ConversationId(4), before + 1)],
         "a stopped one, or one already needing recovery, is not resumed by the restart"
     );
+}
+
+#[test]
+fn a_chat_nobody_opens_stays_asleep_through_any_number_of_restarts() {
+    use crate::conversation::{ConversationId, RecoveryState};
+    let record = |id: u64| {
+        let mut record = crate::test_support::conversation();
+        record.id = ConversationId(id);
+        record.state = RecoveryState::Running;
+        record.binding.session_id = format!("thread-{id}");
+        record
+    };
+    let mut saved = persist::Saved {
+        conversations: vec![record(1), record(2)],
+        turns_in_flight: vec![ConversationId(2)],
+        ..Default::default()
+    };
+    let before = crate::test_support::conversation().generation;
+    for restart in 1..=3 {
+        let (mut d, _rx) = daemon();
+        assert!(d.restore(saved));
+        assert!(d.is_asleep(ConversationId(1)), "restart {restart}");
+        assert!(d.waits_after_cut(ConversationId(2)), "restart {restart}: cut, not finished");
+        assert_eq!(d.resumable_conversations[0].1, before + 1, "fenced once: nothing ran since");
+        saved = d.saved();
+    }
 }
 
 #[test]
@@ -9031,6 +9063,7 @@ fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let [interrupted, finished, in_terminal] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
 

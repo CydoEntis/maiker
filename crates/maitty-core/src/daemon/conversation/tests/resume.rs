@@ -247,3 +247,30 @@ async fn a_read_while_a_woken_chat_is_starting_says_loading_and_fails_nothing() 
         std::panic::resume_unwind(panic);
     }
 }
+
+#[tokio::test]
+async fn an_agent_the_ending_daemon_stopped_is_not_saved_as_stopped() {
+    use crate::daemon::conversation::runtime::Payload;
+    let mut s = conversation_fixture("conversation").await;
+    let outcome = AssertUnwindSafe(async {
+        let id = crate::conversation::ConversationId(66);
+        let record = running_record(&s, 66);
+        let generation = record.generation;
+        s.daemon.conversations.push(record);
+        s.daemon.stopping = true;
+        s.daemon
+            .apply_conversation_event(id, generation, Payload::Terminated { failure: None, reaped: true })
+            .unwrap();
+        assert_eq!(
+            s.daemon.saved().conversations[0].state,
+            crate::conversation::RecoveryState::Running,
+            "the next daemon wakes it when it is opened"
+        );
+    })
+    .catch_unwind()
+    .await;
+    s.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}

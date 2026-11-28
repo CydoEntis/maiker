@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { cancelTurn, dequeueMessage, sendQueuedMessageNow, submitMessage } from '@/api/daemon'
+import { cancelTurn, dequeueMessage, resumeChat, sendQueuedMessageNow, submitMessage } from '@/api/daemon'
 import { errorMessage } from '@/lib/error-message'
 import { useLatest } from '@/lib/useLatest'
 import type { ChatAgent, ChatLink } from '@/features/workspace/model/chatView'
@@ -324,7 +324,9 @@ export function useChatComposer({ link, agent, feed, online, refresh, typeInto, 
     const drawn = running ? null : showEcho(text, countUserMessages(selectChatEvents(feed.projection), text), true)
     try {
       const picked = agent === undefined ? null : wireChoice(conversation, agent)
-      const target = { id: String(conversation), generation: link.generation }
+      const held = { id: String(conversation), generation: link.generation }
+      // A stopped chat starts again on its own session first, and answers once its past is read back.
+      const target = link.stopped === true ? { ...held, generation: (await resumeChat(held)).generation } : held
       await (picked === null ? submitMessage(target, operation, text) : submitMessage(target, operation, text, picked))
       retry.current = null
       refresh()
@@ -342,7 +344,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, typeInto, 
     } finally {
       setSending(false)
     }
-  }, [conversation, link.generation, agent, feed, refresh, typeText, running, eventsNow, restingNow, showEcho])
+  }, [conversation, link.generation, link.stopped, agent, feed, refresh, typeText, running, eventsNow, restingNow, showEcho])
 
   /**
    * Sends a finished message by the one path every send takes: queued with the pane's daemon while it is not ready, typed

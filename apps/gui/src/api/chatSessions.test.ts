@@ -114,6 +114,16 @@ describe('chat sessions', () => {
     expect([starting?.chat?.waking, running?.chat?.waking]).toEqual([true, undefined])
   })
 
+  it('says a chat is stopped when nothing will start its agent by itself', () => {
+    const chats = conversationsFromSnapshot(snapshot([
+      summary({ id: 44, state: 'Stopped', status: 'Idle' }),
+      summary({ id: 45, state: 'RecoveryRequired', status: 'Blocked', interrupted: true }),
+      summary({ id: 46, state: 'RecoveryRequired', status: 'Idle' }),
+      summary({ id: 47 }),
+    ]))
+    expect(chats.map((chat) => chat.chat?.stopped)).toEqual([true, true, undefined, undefined])
+  })
+
   it('gives a chat the time its status changed, and none from an older daemon', () => {
     const [chat] = conversationsFromSnapshot(snapshot([summary({ status_since: 1_780_000_000 })]))
     expect(chat?.details?.since).toBe(1_780_000_000)
