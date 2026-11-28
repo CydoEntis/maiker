@@ -276,8 +276,8 @@ implements: the `ProviderDialect` trait, a state machine with no I/O, and the co
 and events it exchanges with the daemon. It also holds what every adapter needs to make
 provider text safe to show: secret masking (`redact.rs`) and tool-input cleaning
 (`tool_input.rs`). `CodexDialect` (`maitty-provider-codex/src/dialect.rs`) implements the
-contract from the open connection on, and `ClaudeDialect` (`maitty-provider-claude/src/dialect.rs`)
-implements it whole. `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
+contract from the open connection on; Claude has no dialect and runs in the daemon's own loop
+(`conversation/claude.rs`). `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
 adapter of its own ([stack/acp.md](stack/acp.md)). Every provider's events reach one place in the daemon
 (`conversation_reported`, `conversation_asked`), so a turn's status and history are decided the
 same way for every provider.
@@ -289,8 +289,8 @@ field and never compares a `Provider`; a new agent is a new entry. The daemon's 
 provider (`runtime::Rpc`) are in no provider's words. `conversation/dialect_runtime.rs` runs any
 `ProviderDialect`: it owns the process and pipes and carries out the dialect's steps. Codex and
 Claude still run in their own loops (`runtime.rs`, `claude.rs`), which hold what the generic
-runner has not learned: Codex's handshake and version checks, and Claude's process started ahead
-of the next message. Agents run over ACP run on the generic runner. The decision is
+runner has not learned: Codex's handshake and version checks, and Claude's one process per chat
+with the turns Claude Code starts by itself. Agents run over ACP run on the generic runner. The decision is
 [ADR 0018](adr/0018-one-provider-contract-with-no-io.md).
 JSONC configuration editing remains in
 the terminal client; live process transports and session ownership are in core.
@@ -490,9 +490,9 @@ current GUI release scope beyond Codex and Claude.
 See [stack/claude-code-cli.md](stack/claude-code-cli.md) for the Claude CLI
 adapter's authentication, lifecycle and platform rules. The Claude adapter
 (`claude.rs`) runs inside the conversation's runtime actor, one `claude` process
-per message; once a turn ends it starts the next message's process ahead and
-hands it the message only if its arguments and the session's transcript are
-unchanged ([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18)).
+per chat: the process that ran a turn takes the next message when its arguments
+and the session's transcript are unchanged, and a new one is started otherwise
+([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)).
 
 The Codex transport foundation lives in
 `crates/maitty-core/src/daemon/conversation/`: `codex.rs` checks

@@ -306,7 +306,7 @@ describe('the New session draft', () => {
     dialog(onStart, { busy: DEV_BUSY })
     await ready()
     expect(await workingIn()).toBe('New worktree')
-    expect(screen.getByText('Fix login is already working on dev here, so this session gets its own worktree. Your checkout stays untouched.')).toBeInTheDocument()
+    expect(screen.getByText('Fix login is already on dev here, so this session gets its own worktree. Your checkout stays untouched.')).toBeInTheDocument()
     await userEvent.type(box(), 'hello')
     await userEvent.click(startButton())
     await waitFor(() => { expect(onStart).toHaveBeenCalled() })

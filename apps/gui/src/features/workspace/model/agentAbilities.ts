@@ -13,18 +13,13 @@ export type SlashCommands = {
   readonly enterAfterPause: boolean
 }
 
-export type PermissionModes = {
-  readonly modes: readonly string[]
-  /** How a running agent's mode is changed from the chat: Shift+Tab until its screen shows it, or its own command. */
-  readonly switchBy: 'shift-tab' | 'command'
-}
-
 /** A letter the sidebar's answer buttons send. */
 export type SidebarAnswer = 'y' | 'a' | 'n'
 
 export type AgentAbilities = {
   readonly slashCommands: SlashCommands | null
-  readonly permissionModes: PermissionModes | null
+  /** The permission modes the agent can be started in; null where it has none. */
+  readonly permissionModes: readonly string[] | null
   /** The daemon can run the agent as a chat with no terminal; otherwise its chat is a terminal session shown as one. */
   readonly structuredChat: boolean
   readonly moveToWorktree: boolean
@@ -85,7 +80,7 @@ const NONE: AgentAbilities = {
 const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
   claude: {
     slashCommands: { list: 'agent', skillsAfterDollar: false, enterAfterPause: true },
-    permissionModes: { modes: PICKABLE_MODES, switchBy: 'shift-tab' },
+    permissionModes: PICKABLE_MODES,
     structuredChat: true,
     moveToWorktree: true,
     answerKeys: ANSWER_KEYS,
@@ -104,7 +99,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
   },
   codex: {
     slashCommands: { list: 'window', skillsAfterDollar: true, enterAfterPause: true },
-    permissionModes: { modes: CODEX_START_MODES, switchBy: 'command' },
+    permissionModes: CODEX_START_MODES,
     structuredChat: true,
     moveToWorktree: true,
     answerKeys: CODEX_ANSWER_KEYS,

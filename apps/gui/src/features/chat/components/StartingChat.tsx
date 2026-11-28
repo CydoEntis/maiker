@@ -169,7 +169,7 @@ export function StartingChat({ agent, sessionId, paneStatus, hooked, hookProblem
           modeKey: started?.mode ?? null,
           model: null,
           // The chips the real chat will have are drawn now, with what was picked, so nothing is added or removed when it takes over.
-          ...(abilities.permissionModes?.switchBy === 'command' && typeInto !== undefined ? { modeLocked: `${AGENT_LABEL[agent]} is starting. Change this once it is ready.` } : {}),
+          ...(agent === 'codex' && typeInto !== undefined ? { modeLocked: `${AGENT_LABEL[agent]} is starting.` } : {}),
           ...(abilities.changeAgent ? { agentChips: { locked: `${AGENT_LABEL[agent]} is starting. Change this once it is ready.`, ...(started === null ? {} : { start: { model: started.model, reasoning: started.reasoning } }) } } : {}),
         }}
       />

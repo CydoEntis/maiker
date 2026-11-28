@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,12 +39,12 @@ const STDERR_CHUNK_BYTES: usize = 8192;
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_REQUEST_ID: &str = "claude-initialize";
-/// How long a process started for the next message waits for it before it is stopped: long
-/// enough to read a reply and write the next message, short enough that idle chats do not each
-/// hold a Claude Code process.
-const WARM_IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
-/// How long a process kept for its background tasks waits for them before it is closed, which
-/// ends them: a task that runs this long is stuck, and the process holds its memory.
+/// How long a chat's process waits for the next message before it is closed: an hour, so a person
+/// who reads a reply and writes back finds it running, and idle chats do not each hold a Claude
+/// Code process for good.
+const IDLE_LIMIT: Duration = Duration::from_secs(60 * 60);
+/// How long a process with background tasks waits for them before it is closed, which ends them:
+/// a task that runs this long is stuck, and the process holds its memory.
 const BACKGROUND_TIME_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 
 struct Client {
@@ -56,6 +56,9 @@ struct Client {
     usage: maitty_provider_claude::UsageReader,
     /// What the latest frame said was used.
     reported: Option<maitty_provider::SessionUsage>,
+    /// Every task this process has listed as running in the background. Claude Code also tells the
+    /// end of a command a turn waited on, and no turn of its own follows that.
+    background: BTreeSet<String>,
 }
 
 impl Client {
@@ -111,6 +114,7 @@ impl Client {
             stderr_task: Some(stderr_task),
             usage: Default::default(),
             reported: None,
+            background: BTreeSet::new(),
         })
     }
 
@@ -132,7 +136,11 @@ impl Client {
             .context("Read Claude Code stream frame")
             .map_err(|_| anyhow::anyhow!("Claude Code stream frame is invalid or too large"))?;
         self.reported = self.usage.read(&line);
-        parse_output_frame(&line)
+        let frame = parse_output_frame(&line)?;
+        if let OutputFrame::BackgroundTasks(listed) = &frame {
+            self.background.extend(listed.iter().map(|task| task.id.clone()));
+        }
+        Ok(frame)
     }
 
     async fn initialize(&mut self, expected_session: &str) -> Result<()> {
@@ -210,24 +218,6 @@ async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<(
     Ok(())
 }
 
-/// A `claude` process started for the conversation's next message once a turn has ended, so the
-/// message does not wait on Claude Code's start-up (node, settings, MCP servers, the transcript).
-/// It has been asked to initialize and sent nothing of the conversation, so stopping it loses
-/// nothing. Its output is read only once a message is handed to it, so until then it cannot
-/// change status.
-struct Warm {
-    client: Client,
-    /// The exact arguments it was started with; a message that needs others gets a new process.
-    arguments: Vec<OsString>,
-    /// Claude Code reads the transcript once, at start-up, and only touches its time while it
-    /// waits. A transcript that has grown since (the session resumed elsewhere) means this
-    /// process would answer without those turns.
-    transcript: PathBuf,
-    transcript_length: u64,
-    /// When it is stopped to free its memory if no message has come.
-    expires: tokio::time::Instant,
-}
-
 /// Where Claude Code keeps this session's transcript. `None` for a session id that is not a plain
 /// file name, so no path outside the folder is ever looked at.
 pub(super) fn transcript_path(config_root: &Path, cwd: &Path, session: &str) -> Option<PathBuf> {
@@ -248,136 +238,89 @@ async fn transcript_length(transcript: &Path) -> std::io::Result<u64> {
         .map_err(std::io::Error::other)?
 }
 
-/// Starts the process for the next message. Without a transcript to check it against, none is
-/// started: the message then starts its own, as before.
-async fn prewarm(
-    launch: &super::transport::Launch,
-    settings: &crate::conversation::LaunchSettings,
-    transcript: Option<&Path>,
-    identity: &crate::protocol::StructuredIdentity,
-    arguments: Vec<OsString>,
-) -> Option<Warm> {
-    let transcript = transcript?.to_path_buf();
-    let transcript_length = match transcript_length(&transcript).await {
-        Ok(length) => length,
-        Err(error) => {
-            tracing::debug!(%error, "Claude transcript cannot be checked; the next message starts its own process");
-            return None;
-        }
-    };
-    let (_, executable, cwd) = launch.paths();
-    let mut client = match Client::spawn(
-        executable,
-        cwd,
-        &settings.config_root,
-        &launch.environment,
-        identity,
-        &arguments,
-    )
-    .await
-    {
-        Ok(client) => client,
-        Err(failure) => {
-            // A process left behind is dropped here, and its guard ends its tree.
-            tracing::warn!(error = %failure.error, "Claude process for the next message failed to start; the message starts its own");
-            return None;
-        }
-    };
-    if let Err(error) = client.request_initialize().await {
-        retire(client, &format!("it refused initialization: {error:#}")).await;
-        return None;
-    }
-    Some(Warm {
-        client,
-        arguments,
-        transcript,
-        transcript_length,
-        expires: tokio::time::Instant::now() + WARM_IDLE_LIMIT,
-    })
-}
-
-/// Hands over the waiting process when it can take this message: started with exactly these
-/// arguments, not idle too long, the transcript unchanged, initialized and still running. Any
-/// other is stopped, and the caller starts a new one.
-async fn take_warm(
-    warm: &mut Option<Warm>,
-    arguments: &[OsString],
-    session: &str,
-) -> Option<Client> {
-    let mut warm = warm.take()?;
-    let unusable = if warm.arguments != arguments {
-        "the message needs other launch arguments".to_owned()
-    } else if tokio::time::Instant::now() >= warm.expires {
-        "it waited too long for a message".to_owned()
-    } else {
-        match transcript_length(&warm.transcript).await {
-            Ok(length) if length != warm.transcript_length => {
-                "the transcript changed since it started".to_owned()
-            }
-            Err(error) => format!("the transcript cannot be checked: {error}"),
-            Ok(_) => match warm.client.initialized(session).await {
-                Err(error) => format!("it did not initialize: {error:#}"),
-                // Its answers can still be buffered after it died; a dead one is never handed on.
-                Ok(()) => match warm.client.process.child.try_wait() {
-                    Ok(None) => return Some(warm.client),
-                    Ok(Some(status)) => format!("it exited ({status})"),
-                    Err(error) => format!("its state cannot be read: {error}"),
-                },
-            },
-        }
-    };
-    retire(warm.client, &unusable).await;
-    None
-}
-
-/// Resolves when the waiting process has to go: its idle time is up, or it exited.
-async fn expired(warm: &mut Option<Warm>) -> String {
-    let Some(warm) = warm else {
-        return std::future::pending().await;
-    };
-    tokio::select! {
-        () = tokio::time::sleep_until(warm.expires) => "it waited too long for a message".to_owned(),
-        status = warm.client.process.child.wait() => match status {
-            Ok(status) => format!("it exited ({status})"),
-            Err(error) => format!("its exit cannot be read: {error}"),
-        },
-    }
-}
-
-/// Stops a waiting process that will not be used.
-async fn retire(mut client: Client, reason: &str) {
-    tracing::debug!(reason, "Stopping the Claude process started for the next message");
-    if let Err(error) = client.stop().await {
-        // The client is dropped next, and its guard ends the process tree.
-        tracing::warn!(error = %format!("{error:#}"), "Claude process started for the next message did not stop cleanly");
-    }
-}
-
-/// A conversation's process kept after its turn because tasks it started still run in the
-/// background (helpers, background commands): closing its input would end them. Claude Code says
-/// when each ends and then starts a turn of its own to read the news; the person's next message
-/// is written to it too when it needs no other launch arguments. It is closed once nothing runs.
-struct Lingering {
+/// A chat's Claude Code process between turns. One process takes every message of a chat, as
+/// Claude Code's stream-json input does, so no message waits on its start-up (node, settings, MCP
+/// servers, the transcript) and what it runs in the background lives across turns. Claude Code
+/// says when a background task ends and then starts a turn of its own to read the news; those
+/// turns are read here too.
+struct Kept {
     client: Client,
-    /// The arguments the next message would start a process with.
+    /// The arguments the next message would start a process with; a message that needs others
+    /// gets a new process.
     arguments: Vec<OsString>,
     tasks: Vec<BackgroundTask>,
+    /// The session's transcript and its length when this process last ended a turn. Claude Code
+    /// reads it only at start-up, so one that has grown since was written by another process (the
+    /// session resumed elsewhere), and this one would answer without those turns. `None` when it
+    /// cannot be read: such a process is kept for its background tasks but takes no message.
+    transcript: Option<(PathBuf, u64)>,
+    /// When it is closed to free its memory.
     expires: tokio::time::Instant,
+}
+
+impl Kept {
+    async fn after_turn(client: Client, arguments: Vec<OsString>, tasks: Vec<BackgroundTask>, transcript: Option<&Path>) -> Self {
+        let mut kept = Self { client, arguments, tasks, transcript: None, expires: tokio::time::Instant::now() };
+        kept.idle(transcript).await;
+        kept
+    }
+
+    /// Marks the end of a turn: the transcript now holds it, and the idle time starts again.
+    async fn idle(&mut self, transcript: Option<&Path>) {
+        self.transcript = match transcript {
+            Some(path) => match transcript_length(path).await {
+                Ok(length) => Some((path.to_path_buf(), length)),
+                Err(error) => {
+                    tracing::debug!(%error, "Claude transcript cannot be checked; the next message starts its own process");
+                    None
+                }
+            },
+            None => None,
+        };
+        self.renew();
+    }
+
+    /// A process that runs background tasks is not idle, but a task that runs past its limit is
+    /// stuck, so it has a longer limit rather than none.
+    fn renew(&mut self) {
+        let limit = if self.tasks.is_empty() { IDLE_LIMIT } else { BACKGROUND_TIME_LIMIT };
+        self.expires = tokio::time::Instant::now() + limit;
+    }
+
+    /// Why this process cannot take a message that needs `arguments`, or `None` when it can.
+    async fn refusal(&mut self, arguments: &[OsString]) -> Option<String> {
+        if self.arguments != arguments {
+            return Some("the message needs other launch arguments".to_owned());
+        }
+        let Some((path, length)) = &self.transcript else {
+            return Some("its transcript cannot be checked".to_owned());
+        };
+        match transcript_length(path).await {
+            Ok(now) if now != *length => return Some("the transcript changed since its last turn".to_owned()),
+            Err(error) => return Some(format!("the transcript cannot be checked: {error}")),
+            Ok(_) => {}
+        }
+        // Its answers can still be buffered after it died; a dead one is never handed a message.
+        match self.client.process.child.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) => Some(format!("it exited ({status})")),
+            Err(error) => Some(format!("its state cannot be read: {error}")),
+        }
+    }
 }
 
 /// What became of the kept process after one of its frames.
 enum Tended {
     // Boxed: the process is far larger than the other outcomes.
-    Kept(Box<Lingering>),
-    /// It was closed. `prewarm` holds the next message's arguments when it closed because its tasks
-    /// were done, so a process can wait for that message as after any turn.
-    Closed { prewarm: Option<Vec<OsString>> },
+    Kept(Box<Kept>),
+    /// It was closed; the next message starts a new one.
+    Closed,
     Failed(anyhow::Error),
 }
 
-/// The next frame of the kept process, or `None` once it waited past the time limit.
-async fn next_lingering(lingering: &mut Option<Lingering>) -> Option<Result<OutputFrame>> {
-    let Some(kept) = lingering else {
+/// The next frame of the kept process, or `None` once it waited past its limit.
+async fn next_kept(kept: &mut Option<Kept>) -> Option<Result<OutputFrame>> {
+    let Some(kept) = kept else {
         return std::future::pending().await;
     };
     tokio::select! {
@@ -418,61 +361,54 @@ async fn report_stopped(
     }
 }
 
-/// Closes the kept process before its tasks are done, which ends them, and says so in the chat.
-async fn close_lingering(
-    kept: Lingering,
+/// Closes the kept process, which ends what it runs in the background, and says so in the chat.
+async fn close_kept(
+    kept: Kept,
     reason: &str,
     session: &str,
     owner: super::runtime::Owner,
     events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
 ) {
-    tracing::info!(reason, tasks = kept.tasks.len(), "Closing the Claude process kept for background tasks");
+    tracing::debug!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
     report_stopped(&kept.tasks, session, owner, events).await;
     let mut client = kept.client;
     if let Err(error) = client.stop().await {
         // The client is dropped next, and its guard ends the process tree.
-        tracing::warn!(error = %format!("{error:#}"), "Claude process kept for background tasks did not stop cleanly");
-    }
-}
-
-/// Closes the kept process once nothing runs in it; until then it is kept.
-async fn settle(kept: Box<Lingering>) -> Tended {
-    if !kept.tasks.is_empty() {
-        return Tended::Kept(kept);
-    }
-    let Lingering { mut client, arguments, .. } = *kept;
-    match client.stop().await {
-        Ok(()) => Tended::Closed { prewarm: Some(arguments) },
-        Err(error) => Tended::Failed(error.context("Claude process cleanup failed")),
+        tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process did not stop cleanly");
     }
 }
 
 /// Handles what the kept process says between the person's messages: its task list, a task's end
 /// (read in a turn Claude starts itself), or a turn it starts for news it already had.
 async fn tend(
-    mut kept: Box<Lingering>,
+    mut kept: Box<Kept>,
     outcome: Option<Result<OutputFrame>>,
+    transcript: Option<&Path>,
     channels: &mut Channels<'_>,
 ) -> Tended {
     let (session, owner, events) = (channels.session, channels.owner, channels.events);
     let frame = match outcome {
         None => {
-            close_lingering(*kept, "its background tasks ran past the time limit", session, owner, events).await;
-            return Tended::Closed { prewarm: None };
+            let reason = if kept.tasks.is_empty() { "it waited too long for a message" } else { "its background tasks ran past the time limit" };
+            close_kept(*kept, reason, session, owner, events).await;
+            return Tended::Closed;
         }
         Some(Err(error)) => {
-            // The next message starts a new process, as after any turn.
-            tracing::warn!(error = %format!("{error:#}"), "Claude process kept for background tasks stopped");
-            report_stopped(&kept.tasks, session, owner, events).await;
-            retire(kept.client, "it stopped while it ran background tasks").await;
-            return Tended::Closed { prewarm: None };
+            // Not the conversation's end: the next message starts a new process.
+            tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process stopped between turns");
+            close_kept(*kept, "it stopped between turns", session, owner, events).await;
+            return Tended::Closed;
         }
         Some(Ok(frame)) => frame,
     };
     let (note, first) = match frame {
         OutputFrame::BackgroundTasks(listed) => {
             kept.tasks = listed;
-            return settle(kept).await;
+            kept.renew();
+            return Tended::Kept(kept);
+        }
+        OutputFrame::TaskEnded { task_id, .. } if !kept.client.background.contains(&task_id) => {
+            return Tended::Kept(kept);
         }
         OutputFrame::TaskEnded { task_id, status, report } => {
             let text = task_notification_text(&task_id, kept.tasks.iter().find(|task| task.id == task_id), &status, report.as_deref());
@@ -530,7 +466,10 @@ async fn tend(
         }
     }
     match drive_turn(channels, &mut kept.client, &mut projector, &turn_id, None, &mut kept.tasks).await {
-        Ok(()) => settle(kept).await,
+        Ok(()) => {
+            kept.idle(transcript).await;
+            Tended::Kept(kept)
+        }
         Err(TurnFailure::Active { error, .. } | TurnFailure::BeforeStart { error, .. }) => Tended::Failed(error),
         Err(TurnFailure::Startup { failure, .. }) => Tended::Failed(failure.error),
     }
@@ -590,19 +529,18 @@ pub(super) async fn run(
     }
 
     let transcript = transcript_path(&settings.config_root, launch.paths().2, &session);
-    let mut warm: Option<Warm> = None;
-    let mut lingering: Option<Lingering> = None;
+    let mut kept: Option<Kept> = None;
     loop {
         tokio::select! {
             biased;
             _ = stop.recv() => {
-                if let Some(kept) = &lingering {
-                    report_stopped(&kept.tasks, &session, owner, &events).await;
-                }
-                // At most one of them holds a process.
-                let cleanup = match (warm.take().map(|warm| warm.client), lingering.take().map(|kept| kept.client)) {
-                    (Some(mut client), _) | (None, Some(mut client)) => client.stop().await,
-                    (None, None) => Ok(()),
+                let cleanup = match kept.take() {
+                    Some(kept) => {
+                        report_stopped(&kept.tasks, &session, owner, &events).await;
+                        let mut client = kept.client;
+                        client.stop().await
+                    }
+                    None => Ok(()),
                 };
                 let (failure, reaped) = match cleanup {
                     Ok(()) => (None, true),
@@ -613,11 +551,8 @@ pub(super) async fn run(
             }
             command = requests.recv() => {
                 let Some(command) = command else {
-                    if let Some(warm) = warm.take() {
-                        retire(warm.client, "the conversation's commands ended").await;
-                    }
-                    if let Some(kept) = lingering.take() {
-                        close_lingering(kept, "the conversation's commands ended", &session, owner, &events).await;
+                    if let Some(kept) = kept.take() {
+                        close_kept(kept, "the conversation's commands ended", &session, owner, &events).await;
                     }
                     let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some("Claude command channel closed".into()), reaped: true }).await;
                     return;
@@ -650,27 +585,16 @@ pub(super) async fn run(
                                 events: &events,
                                 requests: &mut requests,
                                 stop: &mut stop,
-                                warm: &mut warm,
-                                lingering: &mut lingering,
+                                kept: &mut kept,
                             },
                             command.token,
                             Message { session: target, text, choice },
                         ).await {
-                            Ok((mut client, choice, tasks)) => {
+                            Ok((client, choice, tasks)) => {
                                 awaiting_first_message = false;
+                                // It bets the next message keeps this model and effort.
                                 let arguments = command_arguments_for_turn(&session, true, &settings, &choice);
-                                if !tasks.is_empty() {
-                                    // Closing its input now would end what still runs in the background.
-                                    lingering = Some(Lingering { client, arguments, tasks, expires: tokio::time::Instant::now() + BACKGROUND_TIME_LIMIT });
-                                    continue;
-                                }
-                                if let Err(error) = client.stop().await {
-                                    let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("Claude process cleanup failed: {error:#}")), reaped: false }).await;
-                                    return;
-                                }
-                                // Started only after the last process exited, so it loads the
-                                // whole transcript; it bets the next message keeps this model and effort.
-                                warm = prewarm(&launch, &settings, transcript.as_deref(), &identity, arguments).await;
+                                kept = Some(Kept::after_turn(client, arguments, tasks, transcript.as_deref()).await);
                             }
                             Err(TurnFailure::BeforeStart { token, error }) => {
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
@@ -710,25 +634,17 @@ pub(super) async fn run(
                     }
                 }
             }
-            outcome = next_lingering(&mut lingering) => {
-                let Some(kept) = lingering.take().map(Box::new) else { continue };
+            outcome = next_kept(&mut kept) => {
+                let Some(current) = kept.take().map(Box::new) else { continue };
                 let mut channels = Channels { session: &session, owner, events: &events, requests: &mut requests, stop: &mut stop };
-                match tend(kept, outcome, &mut channels).await {
-                    Tended::Kept(kept) => lingering = Some(*kept),
-                    Tended::Closed { prewarm: Some(arguments) } => {
-                        warm = prewarm(&launch, &settings, transcript.as_deref(), &identity, arguments).await;
-                    }
-                    Tended::Closed { prewarm: None } => {}
+                match tend(current, outcome, transcript.as_deref(), &mut channels).await {
+                    Tended::Kept(current) => kept = Some(*current),
+                    Tended::Closed => {}
                     Tended::Failed(error) => {
                         tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude turn ended its process");
                         let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("{error:#}")), reaped: true }).await;
                         return;
                     }
-                }
-            }
-            reason = expired(&mut warm) => {
-                if let Some(warm) = warm.take() {
-                    retire(warm.client, &reason).await;
                 }
             }
         }
@@ -815,10 +731,9 @@ struct TurnContext<'a> {
     events: &'a tokio::sync::mpsc::Sender<crate::daemon::Ev>,
     requests: &'a mut tokio::sync::mpsc::Receiver<super::runtime::Command>,
     stop: &'a mut tokio::sync::mpsc::Receiver<()>,
-    /// Taken only once the message is known to be sendable, so a refused one leaves it waiting.
-    warm: &'a mut Option<Warm>,
-    /// Likewise: the process kept for background tasks, which the message goes to when it can.
-    lingering: &'a mut Option<Lingering>,
+    /// The chat's process from its last turn, which takes the message when it can. Taken only once
+    /// the message is known to be sendable, so a refused one leaves it waiting.
+    kept: &'a mut Option<Kept>,
 }
 
 /// A person's message for a session, with the model and effort picked for it.
@@ -843,8 +758,7 @@ async fn run_turn(
         events,
         requests,
         stop,
-        warm,
-        lingering,
+        kept,
     } = context;
     let Message { session: target, text, choice } = message;
     if target != session {
@@ -865,39 +779,15 @@ async fn run_turn(
         .validate()
         .map_err(|error| TurnFailure::BeforeStart { token, error: anyhow::Error::msg(error) })?;
     let args = command_arguments_for_turn(session, !awaiting_first_message, settings, &choice);
-    // The process kept for background tasks takes the message when it can, so they live on.
-    let (kept_client, mut tasks) = match lingering.take() {
-        Some(kept) if kept.arguments == args => (Some(kept.client), kept.tasks),
-        Some(kept) => {
-            close_lingering(kept, "the message needs other launch arguments", session, owner, events).await;
-            (None, Vec::new())
-        }
-        None => (None, Vec::new()),
-    };
-    let mut client = match kept_client {
-        Some(client) => client,
-        None => match take_warm(warm, &args, session).await {
-            Some(client) => client,
-            None => {
-                let mut client = Client::spawn(
-                    executable,
-                    cwd,
-                    &settings.config_root,
-                    &launch.environment,
-                    identity,
-                    &args,
-                )
-                .await
-                .map_err(|failure| TurnFailure::Startup { token, failure })?;
-                if let Err(error) = client.initialize(session).await {
-                    return Err(TurnFailure::Active {
-                        token: Some(token),
-                        error,
-                    });
-                }
-                client
+    let reused = match kept.take() {
+        Some(mut current) => match current.refusal(&args).await {
+            None => Some((current.client, current.tasks)),
+            Some(reason) => {
+                close_kept(current, &reason, session, owner, events).await;
+                None
             }
         },
+        None => None,
     };
     let turn_id = session_id().map_err(|error| TurnFailure::Active {
         token: Some(token),
@@ -913,18 +803,36 @@ async fn run_turn(
         text.clone(),
         user_item_id,
     );
-    if let Err(error) = client
-        .write(&serde_json::json!({
-            "type":"user",
-            "message":{"role":"user","content":[{"type":"text","text":text}]}
-        }))
-        .await
-    {
-        return Err(TurnFailure::Active {
-            token: Some(token),
-            error,
-        });
-    }
+    let input = serde_json::json!({
+        "type":"user",
+        "message":{"role":"user","content":[{"type":"text","text":text}]}
+    });
+    // A new process for the message: started, initialized and handed it.
+    let start = || async {
+        let mut client = Client::spawn(executable, cwd, &settings.config_root, &launch.environment, identity, &args)
+            .await
+            .map_err(|failure| TurnFailure::Startup { token, failure })?;
+        let sent = match client.initialize(session).await {
+            Ok(()) => client.write(&input).await,
+            Err(error) => Err(error),
+        };
+        sent.map_err(|error| TurnFailure::Active { token: Some(token), error })?;
+        Ok::<_, TurnFailure>(client)
+    };
+    let (mut client, mut tasks) = match reused {
+        Some((mut client, tasks)) => match client.write(&input).await {
+            Ok(()) => (client, tasks),
+            Err(error) => {
+                // It went away while it waited, before the message reached it: nothing was sent,
+                // so the message goes to a new process instead of failing.
+                tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process could not take the message; starting a new one");
+                report_stopped(&tasks, session, owner, events).await;
+                drop(client);
+                (start().await?, Vec::new())
+            }
+        },
+        None => (start().await?, Vec::new()),
+    };
     let mut channels = Channels { session, owner, events, requests, stop };
     drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await?;
     Ok((client, choice, tasks))
@@ -1033,7 +941,7 @@ async fn drive_turn(
                 if let OutputFrame::TaskEnded { task_id, status, report } = &frame {
                     let task = tasks.iter().find(|task| &task.id == task_id);
                     // Stopping a turn ends the command it was waiting on, which was never in the background.
-                    if stopping && task.is_none() {
+                    if stopping && !client.background.contains(task_id) {
                         continue;
                     }
                     let text = task_notification_text(task_id, task, status, report.as_deref());

@@ -90,7 +90,7 @@ impl Daemon {
             return;
         }
         // An agent that reports plan limits runs on a plan, whose cost is not money the user pays.
-        let subscription = self.limits.contains_key(&agent);
+        let subscription = self.usage_store.limits.contains_key(&agent);
         let now = term::unix_now();
         self.usage_store.note_context(now, &session, usage.context_tokens, usage.context_window);
         let usage = Usage { context: None, cost: usage.cost, tokens: None, tokens_in: usage.tokens_in, tokens_out: usage.tokens_out };
@@ -107,32 +107,12 @@ impl Daemon {
         }
     }
 
-    /// An agent said how much of its plan limits is used. A window it did not name keeps its last
-    /// figure. One that already started over is left out: Claude's status line repeats the last
-    /// figure it heard for as long as its session sits idle.
     pub(super) fn report_limits(&mut self, agent: &str, limits: Vec<Limit>) {
-        let now = term::unix_now();
-        for limit in limits.into_iter().filter(|limit| limit.resets_at > now) {
-            let held = self.limits.entry(agent.to_owned()).or_default();
-            match held.iter_mut().find(|one| one.name == limit.name) {
-                Some(one) if *one == limit => continue,
-                Some(one) => *one = limit,
-                None => held.push(limit),
-            }
-            self.dirty = true;
-        }
+        self.dirty |= self.usage_store.note_limits(term::unix_now(), agent, limits);
     }
 
-    /// Forget the limits that have started over: their figure is for a window that is gone, and
-    /// what the new one has used is not known until an agent says.
     pub(super) fn drop_ended_limits(&mut self) {
-        let now = term::unix_now();
-        for held in self.limits.values_mut() {
-            let before = held.len();
-            held.retain(|limit| limit.resets_at > now);
-            self.dirty |= held.len() != before;
-        }
-        self.limits.retain(|_, held| !held.is_empty());
+        self.dirty |= self.usage_store.drop_ended_limits(term::unix_now());
     }
 
     /// Provider-reported usage over `period`, per session and per day.
@@ -376,6 +356,7 @@ impl Daemon {
                 continue;
             }
             let reset = self
+                .usage_store
                 .limits
                 .get(&agent)
                 .and_then(|ls| {

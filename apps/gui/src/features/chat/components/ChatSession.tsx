@@ -14,11 +14,11 @@ import { findRow, registerChatFind } from '../chatSearch'
 import { useLatest } from '@/lib/useLatest'
 import { useChatFeed } from '../useChatFeed'
 import { MAX_QUOTES } from '../quoteMessage'
-import { COMMAND_SUBMIT_GAP_MS, typeMessage, useChatComposer, type PaneQueue } from '../useChatComposer'
+import { typeMessage, useChatComposer, type PaneQueue } from '../useChatComposer'
 import { countUserMessages } from '../workPhase'
 import { sentTexts } from '../promptRecall'
 import { startedBypassed } from '../bypassSessions'
-import { asksToSwitchModel, CHAT_PERMISSION_MODES, CODEX_MODE_COMMAND, CODEX_MODE_REFUSED, CODEX_START_MODES, DANGER_MODES, modeFromScreen, modeLabel, PICKABLE_MODES, PLAN_MODE } from '../chatMeta'
+import { asksToSwitchModel, CHAT_PERMISSION_MODES, CODEX_START_MODES, DANGER_MODES, modeLabel, PICKABLE_MODES, PLAN_MODE } from '../chatMeta'
 import type { ApprovalDecision } from '../chatEvents'
 import type { PermissionAsk } from '@/data/preview'
 import { ANSWER_KEYS, ANSWER_STEP_MS, answerKeys, choiceKey, formQuestions, ownAnswerKeys, type AskChoice, type FormAnswer } from '../permissionAsk'
@@ -45,6 +45,7 @@ import { HelpersDock } from './HelpersDock'
 import { dockHelpers, HelpersLiveContext, liveAgentsRow, type HelpersLive } from '../helpersDock'
 import { ChatItem, type ChatItemContext } from './ChatItems'
 import { KnownRowsContext } from '../knownRows'
+import { TypingRows, TypingRowsContext } from '../typingRows'
 import { ChatSkeleton } from './ChatSkeleton'
 import { FilesHereContext } from '../filesHere'
 import { askedPlan, PLAN_TOOL, planMenuChoices } from '../planApproval'
@@ -82,16 +83,8 @@ import { agentLabel } from '@/features/workspace/model/session'
 const END_OF_TURN_READ_MS = 600
 /** How long the working line stays after a turn ends with no reply read yet, so the pane is never blank between the two. */
 const SETTLE_MS = 650
-/** Shift+Tab, which cycles the agent's permission mode, and how long after it the new mode is read back. */
-const SHIFT_TAB = '\x1b[Z'
-const MODE_READ_MS = 400
-/**
- * How long after typing a Codex command its Enter is pressed. Codex takes keys that arrive together for a paste, and an Enter
- * that comes with them for a line break: the command then sits in its box unsent (seen on Codex 0.166 on Windows).
- */
-/** The most presses of Shift+Tab a full turn of Claude's modes takes. */
-const MODE_CYCLE_MAX = 5
-
+/** How long after `/model` is typed the screen is read for Claude Code's "Switch model?". */
+const SWITCH_READ_MS = 400
 /** A row not yet measured is drawn as if it were this tall, which a message or a card usually is. */
 const ESTIMATED_ROW_PX = 72
 
@@ -102,6 +95,9 @@ function announcement(feed: ChatFeed, agent: ChatAgent, working: boolean): strin
   if (feed.status === 'Done') return `${agentLabel(agent)} finished`
   return ''
 }
+
+/** Why the mode of a chat that follows a terminal is not picked here. */
+const MODE_IN_TERMINAL = "Change it in the agent's terminal (Settings switches to the Terminal view)."
 
 const rowKey = (row: ChatRow) => row.key
 /** A message the person sent: the row the view stands on after a send. */
@@ -239,11 +235,10 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   }
   const pickChoices = typeKeys === undefined ? undefined : (answers: readonly FormAnswer[]) => typeKeys(answerKeys(formQuestions(ask), answers))
   const answerOwn = typeKeys === undefined ? undefined : (text: string) => typeKeys(ownAnswerKeys(ask?.choices?.length ?? 0, text))
-  // A chat that follows the agent's own terminal changes its mode, model and reasoning the way its user would: by typing the agent's commands
-  // (Shift+Tab, /model, /effort). A mode picked while it works is held and typed once the turn ends, so no key lands in the turn.
-  // What it shows meanwhile is read back from its screen (mode) or taken from what was picked (model, effort), until the agent's own file says it.
+  // A chat that follows the agent's own terminal changes its model and reasoning the way its user would: by typing the agent's
+  // commands (/model, /effort). Its permission mode is changed in that terminal, never from here: a mode could only be
+  // checked by reading the agent's screen (ADR 0020). What was picked shows until the agent's own file says it.
   // The agent's files are the one record of what it runs, so a terminal command and a pick here always show the same.
-  const [liveMode, setLiveMode] = useState<{ base: string | null; value: string } | null>(null)
   const [liveModel, setLiveModel] = useState<{ base: string | null; value: string } | null>(null)
   const [liveEffort, setLiveEffort] = useState<{ base: string | null; value: string } | null>(null)
   const metaMode = feed.meta?.mode ?? null
@@ -259,27 +254,23 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const [changed, setChanged] = useState<{ key: string; value: SessionPermissions } | null>(null)
   const permissions = changed?.key === ownKey ? changed.value : recorded
   const chatMode = chatModes?.find((entry) => entry.permissions === permissions)?.mode ?? null
-  const shownMode = (liveMode !== null && liveMode.base === metaMode ? liveMode.value : metaMode) ?? chatMode ?? started?.mode ?? null
+  const shownMode = metaMode ?? chatMode ?? started?.mode ?? null
   const startedModel = started === null || started.model === DEFAULT_PICK ? null : started.model
   const startedEffort = started === null || started.reasoning === DEFAULT_PICK ? null : started.reasoning
   const shownModel = (liveModel !== null && liveModel.base === metaModel ? liveModel.value : metaModel) ?? startedModel
   const shownEffort = (liveEffort !== null && liveEffort.base === effort ? liveEffort.value : effort) ?? startedEffort
   const abilities = abilitiesOf(agent)
   const canChangeAgent = typeInto !== undefined && abilities.changeAgent && link.readOnly === true
-  // Another machine's chat: its screen cannot be read from here, so a mode that must be checked on screen is not picked
-  // from here, and its commands and models are that machine's, not this computer's.
+  // Another machine's chat: its screen cannot be read from here, and its commands and models are that machine's, not this computer's.
   const remote = sessionId !== undefined && machineNameOf(sessionId) !== null
   // Whose commands the box lists: the machine the chat runs on. A machine this window has not been told of has none.
   const commandsMachine = sessionId !== undefined && remote ? (parseSessionId(sessionId)?.machine ?? null) : LOCAL_MACHINE
-  const canPickCodexMode = typeInto !== undefined && abilities.permissionModes?.switchBy === 'command' && link.readOnly === true && !remote
+  const canOpenModelMenu = typeInto !== undefined && agent === 'codex' && link.readOnly === true && !remote
   // The chips stay drawn while their keys would land in a turn or nowhere; they are only greyed out, so the box does not rearrange.
   const pickerLocked = !online ? 'The Maiker service is offline' : stoppedOnPrompt ? `${agentLabel(agent)} is asking something. Answer it first.` : null
   const chipsLocked = !online ? 'The Maiker service is offline' : working ? `${agentLabel(agent)} is working. Change this when it finishes.` : null
   // Picked commands are typed one after another: each waits for its Enter, so a model and an effort picked together do not interleave.
   const commandChain = useRef<Promise<void>>(Promise.resolve())
-  // A mode picked while the agent works, typed in once the turn ends; numbered, so each is typed once.
-  const [heldMode, setHeldMode] = useState<{ mode: string; pick: number } | null>(null)
-  const appliedPick = useRef(0)
   // A menu the agent's own command opened (Codex's /model), drawn in the chat until it is closed.
   const [menuOpen, setMenuOpen] = useState(false)
   const agentControls = useMemo(() => {
@@ -298,7 +289,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
         },
       }
     }
-    if (canPickCodexMode) {
+    if (canOpenModelMenu) {
       return {
         // Codex has no model flag a chat can set on a running session: its /model menu is typed and shown here, and the person picks in it.
         onOpenModelMenu: () => {
@@ -311,30 +302,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
           })
         },
         modelMenuLocked: pickerLocked ?? chipsLocked,
-        modes: CODEX_START_MODES,
-        modeAgent: 'Codex',
-        onPickMode: (target: string) => {
-          const command = CODEX_MODE_COMMAND[target]
-          if (sessionId === undefined || command === undefined) return
-          // Codex has no file that says its mode, so the pick stands unless its screen says the command was refused.
-          const before = shownMode
-          setLiveMode({ base: metaMode, value: target })
-          const step = async () => {
-            await typeInto(command)
-            await new Promise<void>((resolve) => { window.setTimeout(resolve, COMMAND_SUBMIT_GAP_MS) })
-            await typeInto('\r')
-            await new Promise<void>((resolve) => { window.setTimeout(resolve, MODE_READ_MS) })
-            if (CODEX_MODE_REFUSED.test(await loadTerminalScreen({ id: sessionId, generation: 0 }))) {
-              setLiveMode(before === null ? null : { base: metaMode, value: before })
-              toast.error(`Codex did not switch to ${modeLabel(target) ?? target}. Its terminal says why.`)
-            }
-            refresh()
-          }
-          void step().catch((error: unknown) => {
-            setLiveMode(before === null ? null : { base: metaMode, value: before })
-            toast.failed('Could not change the permission mode', error)
-          })
-        },
+        modeLocked: MODE_IN_TERMINAL,
       }
     }
     if (!canChangeAgent) return {}
@@ -342,6 +310,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       // A question the agent is asking holds the picker, since typed text would answer it; the composer also greys the model
       // and effort while the agent works, and the mode waits for the turn's end here.
       agentChips: { locked: pickerLocked, pickerLocked, remote },
+      modeLocked: MODE_IN_TERMINAL,
       onCommand: (text: string) => {
         if (pickerLocked !== null) return
         const model = /^\/model (\S+)/.exec(text)?.[1]
@@ -353,7 +322,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
         const typed = commandChain.current.then(() => typeMessage(typeInto, agent, text)).then(async () => {
           // Picking the model was the answer: Claude Code's own "Switch model?" that can follow it is said yes to here.
           if (model === undefined || sessionId === undefined) return
-          await new Promise<void>((resolve) => { window.setTimeout(resolve, MODE_READ_MS) })
+          await new Promise<void>((resolve) => { window.setTimeout(resolve, SWITCH_READ_MS) })
           if (asksToSwitchModel(await loadTerminalScreen({ id: sessionId, generation: 0 }))) await typeInto('1')
         }).then(refresh)
         commandChain.current = typed.catch((error: unknown) => {
@@ -362,58 +331,10 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
           toast.failed('Could not type the command', error)
         })
       },
-      ...(remote ? {} : { onPickMode: (target: string) => {
-        if (sessionId === undefined) return
-        const before = shownMode
-        // Shift+Tab only cycles, so press it until the screen shows the picked mode; a mode that never comes up is not allowed in this session.
-        // The chip shows the pick at once and the presses happen behind it; the screen has the last word when they end.
-        setLiveMode({ base: metaMode, value: target })
-        const step = async () => {
-          for (let press = 0; press <= MODE_CYCLE_MAX; press += 1) {
-            const mode = modeFromScreen(await loadTerminalScreen({ id: sessionId, generation: 0 }))
-            if (mode === target) {
-              refresh()
-              return
-            }
-            if (press === MODE_CYCLE_MAX) break
-            await typeInto(SHIFT_TAB)
-            await new Promise<void>((resolve) => { window.setTimeout(resolve, MODE_READ_MS) })
-          }
-          const now = modeFromScreen(await loadTerminalScreen({ id: sessionId, generation: 0 }))
-          setLiveMode(now === null ? null : { base: metaMode, value: now })
-          toast.error(`${modeLabel(target) ?? target} is not available in this session. Claude has to be started allowing it.`)
-          refresh()
-        }
-        void step().catch((error: unknown) => {
-          setLiveMode(before === null ? null : { base: metaMode, value: before })
-          toast.failed('Could not change the permission mode', error)
-        })
-      } }),
     }
-  }, [agent, canChangeAgent, canPickCodexMode, chatModes, permissions, ownKey, link.generation, working, chipsLocked, typeInto, refresh, sessionId, metaMode, metaModel, effort, shownMode, pickerLocked, remote])
-  // The mode is picked at any time but typed only between turns: a pick while the agent works shows at once and is held.
-  const applyNow = 'onPickMode' in agentControls ? agentControls.onPickMode : undefined
-  const pickHeld = useCallback((target: string) => {
-    if (applyNow === undefined) return
-    if (pickerLocked !== null) {
-      toast.info(pickerLocked)
-      return
-    }
-    if (!working) {
-      applyNow(target)
-      return
-    }
-    setHeldMode((was) => ({ mode: target, pick: (was?.pick ?? 0) + 1 }))
-    setLiveMode({ base: metaMode, value: target })
-    toast.info(`${modeLabel(target) ?? target} from the next turn`, { description: `${agentLabel(agent)} is working, so the mode changes once this turn ends.` })
-  }, [applyNow, pickerLocked, working, metaMode, agent])
+  }, [agent, canChangeAgent, canOpenModelMenu, chatModes, permissions, ownKey, link.generation, working, chipsLocked, typeInto, refresh, sessionId, metaModel, effort, pickerLocked, remote])
   // A chat the daemon runs takes a pick at once, even mid-turn: the daemon hands it to the agent with the next message.
-  const pickMode = applyNow === undefined ? undefined : chatModes === null ? pickHeld : applyNow
-  useEffect(() => {
-    if (applyNow === undefined || heldMode === null || heldMode.pick <= appliedPick.current || working || pickerLocked !== null) return
-    appliedPick.current = heldMode.pick
-    applyNow(heldMode.mode)
-  }, [applyNow, heldMode, working, pickerLocked])
+  const pickMode = agentControls.onPickMode
   const composer = useChatComposer({ link, agent, feed, online, refresh, paneWorking, ...(typeInto ? { typeInto } : {}), ...(paneQueue ? { paneQueue } : {}) })
   // A command that opens a menu of its own is drawn only by the agent's terminal, and a chat never shows one (ADR 0020):
   // it is not typed, so no menu is left open out of sight, and the person is told where it runs.
@@ -561,6 +482,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   // the chat opened (until then it shows what this window remembered, which may be behind) and one after the window was
   // hidden. Only a reply that comes while the chat is being looked at is typed in.
   const [known, setKnown] = useState<Set<string> | null>(null)
+  const [typingRows] = useState(() => new TypingRows())
   const [knownAsOf, setKnownAsOf] = useState(0)
   if (feed.loaded && knownAsOf !== unwatchedReads) {
     setKnownAsOf(unwatchedReads)
@@ -855,6 +777,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       ) : feed.loaded || rows.length > 0 ? (
         // A message held from the starting chat is a row before the history is read, so it stays where it was and no skeleton replaces it.
         <KnownRowsContext.Provider value={known}>
+          <TypingRowsContext.Provider value={typingRows}>
           <OpenFileContext.Provider value={openFile}>
           <HelpersLiveContext.Provider value={helpersLive}>
           <ChatActionsContext.Provider value={actions}>
@@ -864,6 +787,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
           </ChatActionsContext.Provider>
           </HelpersLiveContext.Provider>
           </OpenFileContext.Provider>
+          </TypingRowsContext.Provider>
         </KnownRowsContext.Provider>
       ) : (
         <ChatSkeleton />
@@ -884,7 +808,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
         queueNote={queueNote}
         waiting={held !== null}
         files={fileSearch}
-        facts={{ ...(usage === undefined ? {} : { usage }), ...(windowActions === undefined ? {} : { onOpenUsage: () => { windowActions.openSettings('usage') } }), mode: modeLabel(shownMode), modeDanger, model: shownModel, effort: shownEffort, modeKey: shownMode, bypassAllowed: chatModes !== null || startedBypassed(sessionId), ...(link.acp === true ? { ownSettings: true } : {}), ...agentControls, ...(pickMode === undefined ? {} : { onPickMode: pickMode }) }}
+        facts={{ ...(usage === undefined ? {} : { usage }), ...(windowActions === undefined ? {} : { onOpenUsage: () => { windowActions.openSettings('usage') } }), mode: modeLabel(shownMode), modeDanger, model: shownModel, effort: shownEffort, modeKey: shownMode, bypassAllowed: chatModes !== null || startedBypassed(sessionId), ...(link.acp === true ? { ownSettings: true } : {}), ...agentControls }}
         sent={sentMessages}
         place={place}
         // Nothing has run in a chat that is read and empty, with no turn under way: its chips can still change where it works.

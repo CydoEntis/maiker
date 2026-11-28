@@ -293,7 +293,7 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
     setMode(modeAtStart(next, loose))
   }
   // A chat with no terminal (the Chat view, `otherAgents`) starts only in the modes the daemon has permissions for.
-  const modes = otherAgents && hasAbility(agent, 'structuredChat') ? CHAT_PERMISSION_MODES[agent].map((each) => each.mode) : abilitiesOf(agent).permissionModes?.modes ?? []
+  const modes = otherAgents && hasAbility(agent, 'structuredChat') ? CHAT_PERMISSION_MODES[agent].map((each) => each.mode) : abilitiesOf(agent).permissionModes ?? []
   const bypass = DANGER_MODES.includes(mode)
   // Bypass Permissions already starts Codex with full access, and its flag cannot be combined with a mode's.
   const forcedFull = abilitiesOf(agent).yoloExcludesMode && bypass
@@ -467,7 +467,7 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   }
   const branchLabel = branch?.create === true && branch.base === undefined ? branch.name : onBranch ?? 'detached'
   const busyLine = busyWith !== undefined && workIn !== 'folder' && onBranch !== null
-    ? `${busyWith} is already working on ${onBranch} here, so this session gets its own worktree. Your checkout stays untouched.`
+    ? `${busyWith} is already on ${onBranch} here, so this session gets its own worktree. Your checkout stays untouched.`
     : null
   const treeLine = busyLine ?? (treeMode && branch !== null ? `A copy of ${branch.base ?? 'the repository'} on its own branch, ${branch.name}. Your checkout stays untouched.` : null)
   // The checkout is judged only when the session would edit it, on the branch it is on: another branch is switched to, a new one is made from here.

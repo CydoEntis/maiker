@@ -1,14 +1,13 @@
-//! The process a Claude chat starts ahead for its next message (`claude.rs`, `Warm`), with the
-//! scripted fake `claude`: the next message goes to it; a changed choice, a dead process or a
-//! transcript written elsewhere gets a new one; it says nothing until a message is handed to it,
-//! so it cannot change status (ADR 0003); and an interrupt still reaches the turn it runs.
+//! A Claude chat's one process (`claude.rs`, `Kept`), with the scripted fake `claude`: every
+//! message goes to the process that ran the last turn; a changed choice, a dead process or a
+//! transcript written elsewhere gets a new one; between turns it says nothing, so it cannot change
+//! status (ADR 0003); and an interrupt still reaches the turn it runs.
 
 use super::*;
 use maitty_provider::ProviderEvent;
 
 /// Long enough for a stray event to arrive, short enough to keep the tests quick.
 const QUIET: Duration = Duration::from_millis(300);
-const LOG_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 struct LogLine {
@@ -39,19 +38,6 @@ fn pids(log: &[LogLine], kind: &str) -> Vec<u32> {
     log.iter().filter(|line| line.kind == kind).map(|line| line.pid).collect()
 }
 
-/// The pids of the first `count` processes of `kind`, once that many are logged.
-async fn wait_for(executable: &Path, kind: &str, count: usize) -> Vec<u32> {
-    let until = tokio::time::Instant::now() + LOG_DEADLINE;
-    loop {
-        let found = pids(&fake_log(executable).await, kind);
-        if found.len() >= count {
-            return found;
-        }
-        assert!(tokio::time::Instant::now() < until, "{kind} {count} never logged: {found:?}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
 fn message(token: u64, model: Option<&str>) -> super::runtime::Command {
     let choice = crate::conversation::TurnChoice { model: model.map(str::to_owned), effort: None };
     super::runtime::Command { token, request: claude_message(choice) }
@@ -73,7 +59,7 @@ async fn finish_turn(received: &mut mpsc::Receiver<Ev>, owner: super::runtime::O
     }
 }
 
-/// The adapter emits nothing while no turn runs: a process waiting for a message is never read.
+/// The adapter emits nothing while no turn runs: a process waiting for a message says nothing.
 async fn assert_quiet(received: &mut mpsc::Receiver<Ev>) {
     assert!(
         tokio::time::timeout(QUIET, received.recv()).await.is_err(),
@@ -81,7 +67,7 @@ async fn assert_quiet(received: &mut mpsc::Receiver<Ev>) {
     );
 }
 
-/// A Claude adapter whose first turn has ended and whose next process waits for a message.
+/// A Claude adapter whose first turn has ended and whose process waits for the next message.
 struct Waiting {
     directory: crate::daemon::persist::ScratchDir,
     executable: PathBuf,
@@ -90,8 +76,8 @@ struct Waiting {
     stop: mpsc::Sender<()>,
     requests: mpsc::Sender<super::runtime::Command>,
     received: mpsc::Receiver<Ev>,
-    /// The waiting process.
-    warm: u32,
+    /// The chat's process, which ran the first turn.
+    kept: u32,
 }
 
 impl Waiting {
@@ -102,17 +88,17 @@ impl Waiting {
         let (task, stop, requests, mut received) = start_claude_adapter(launch, owner).await;
         start_claude_thread(&requests, &mut received, owner).await;
         requests.send(message(3, None)).await.unwrap();
-        if scenario == Some("interrupt") {
+        if scenario.is_some_and(|name| name.starts_with("interrupt")) {
             interrupt(&requests, &mut received, owner).await;
         } else {
             finish_turn(&mut received, owner).await;
         }
-        let started = wait_for(&executable, "start", 2).await;
         let log = fake_log(&executable).await;
-        let warm = log.iter().find(|line| line.pid == started[1]).unwrap();
-        assert!(warm.arguments.contains("--resume=fixture-session"), "{warm:?}");
-        assert_eq!(pids(&log, "message"), [started[0]]);
-        Self { directory, executable, owner, task, stop, requests, received, warm: started[1] }
+        let started = pids(&log, "start");
+        assert_eq!(started.len(), 1, "no process is started ahead: {log:?}");
+        assert_eq!(pids(&log, "message"), started);
+        assert!(pids(&log, "eof").is_empty(), "the process is kept after its turn: {log:?}");
+        Self { directory, executable, owner, task, stop, requests, received, kept: started[0] }
     }
 
     /// Sends the second message and reads its turn to the end; gives the process that took it.
@@ -170,20 +156,20 @@ async fn interrupt(
 }
 
 #[tokio::test]
-async fn the_next_claude_message_goes_to_the_process_started_after_the_last() {
+async fn every_claude_message_goes_to_the_process_that_ran_the_last_turn() {
     let mut chat = Waiting::new(None).await;
     assert_quiet(&mut chat.received).await;
 
-    assert_eq!(chat.second_message(None).await, chat.warm);
+    assert_eq!(chat.second_message(None).await, chat.kept);
+    assert_eq!(pids(&fake_log(&chat.executable).await, "start"), [chat.kept]);
 
-    // Stopping the conversation stops the process waiting for its third message, by closing its
-    // input as for any Claude process.
-    let third = wait_for(&chat.executable, "start", 3).await[2];
+    // Stopping the conversation stops its process by closing its input, as for any Claude process.
+    let kept = chat.kept;
     let executable = chat.executable.clone();
     let directory = chat.stop().await;
-    stopped(vec![third]).await;
+    stopped(vec![kept]).await;
     let log = fake_log(&executable).await;
-    assert_eq!(pids(&log, "eof"), [third], "{log:?}");
+    assert_eq!(pids(&log, "eof"), [kept], "{log:?}");
     drop(directory);
 }
 
@@ -200,15 +186,17 @@ async fn permissions_changed_mid_chat_start_the_next_claude_process_with_them() 
     finish_turn(&mut chat.received, chat.owner).await;
     let log = fake_log(&chat.executable).await;
     let sent_to = pids(&log, "message")[1];
-    assert_ne!(sent_to, chat.warm, "the process started on the old permissions is not used: {log:?}");
+    assert_ne!(sent_to, chat.kept, "the process started on the old permissions is not used: {log:?}");
     let started = log.iter().find(|line| line.kind == "start" && line.pid == sent_to).unwrap();
     assert!(started.arguments.contains("--permission-mode bypassPermissions"), "{started:?}");
     assert!(started.arguments.contains("--allow-dangerously-skip-permissions"), "{started:?}");
-    // They hold for the turns after: the next process waiting is started with them too.
-    let next = wait_for(&chat.executable, "start", 4).await[3];
+    assert!(pids(&log, "eof").contains(&chat.kept), "the old process was closed: {log:?}");
+    // They hold for the turns after, which go to the process started with them.
+    chat.requests.send(message(6, None)).await.unwrap();
+    finish_turn(&mut chat.received, chat.owner).await;
     let log = fake_log(&chat.executable).await;
-    let waiting = log.iter().find(|line| line.kind == "start" && line.pid == next).unwrap();
-    assert!(waiting.arguments.contains("--permission-mode bypassPermissions"), "{waiting:?}");
+    assert_eq!(pids(&log, "message")[2], sent_to, "{log:?}");
+    assert_eq!(pids(&log, "start").len(), 2, "{log:?}");
     chat.stop().await;
 }
 
@@ -218,30 +206,30 @@ async fn a_message_with_another_model_starts_a_new_claude_process() {
 
     let sent_to = chat.second_message(Some("opus")).await;
     let log = fake_log(&chat.executable).await;
-    assert_ne!(sent_to, chat.warm, "{log:?}");
+    assert_ne!(sent_to, chat.kept, "{log:?}");
     let started = log.iter().find(|line| line.kind == "start" && line.pid == sent_to).unwrap();
     assert!(started.arguments.contains("--model opus"), "{started:?}");
-    assert!(pids(&log, "eof").contains(&chat.warm), "the unused process was stopped: {log:?}");
+    assert!(pids(&log, "eof").contains(&chat.kept), "the old process was closed: {log:?}");
     chat.stop().await;
 }
 
 #[tokio::test]
 async fn a_dead_waiting_claude_process_is_never_used_and_says_nothing() {
     let mut chat = Waiting::new(None).await;
-    let warm = chat.warm;
+    let kept = chat.kept;
     tokio::task::spawn_blocking(move || {
-        let pid = sysinfo::Pid::from_u32(warm);
+        let pid = sysinfo::Pid::from_u32(kept);
         let mut system = sysinfo::System::new();
         system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
         assert!(system.process(pid).expect("the waiting process runs").kill());
     })
     .await
     .unwrap();
-    stopped(vec![warm]).await;
+    stopped(vec![kept]).await;
     // Its end is not the conversation's: no status, no termination.
     assert_quiet(&mut chat.received).await;
 
-    assert_ne!(chat.second_message(None).await, warm);
+    assert_ne!(chat.second_message(None).await, kept);
     chat.stop().await;
 }
 
@@ -258,19 +246,29 @@ async fn a_transcript_written_elsewhere_starts_a_new_claude_process() {
     std::io::Write::write_all(&mut file, b"{\"type\":\"user\"}\n").unwrap();
     drop(file);
 
-    assert_ne!(chat.second_message(None).await, chat.warm);
+    assert_ne!(chat.second_message(None).await, chat.kept);
     let log = fake_log(&chat.executable).await;
-    assert!(pids(&log, "eof").contains(&chat.warm), "the stale process was stopped: {log:?}");
+    assert!(pids(&log, "eof").contains(&chat.kept), "the stale process was stopped: {log:?}");
     chat.stop().await;
 }
 
 #[tokio::test]
-async fn an_interrupt_reaches_a_turn_on_the_process_started_ahead() {
+async fn an_interrupt_reaches_a_later_turn_on_the_same_process() {
     let mut chat = Waiting::new(Some("interrupt")).await;
 
     chat.requests.send(message(5, None)).await.unwrap();
     interrupt(&chat.requests, &mut chat.received, chat.owner).await;
     let log = fake_log(&chat.executable).await;
-    assert_eq!(pids(&log, "message")[1], chat.warm, "{log:?}");
+    assert_eq!(pids(&log, "message")[1], chat.kept, "{log:?}");
+    chat.stop().await;
+}
+
+#[tokio::test]
+async fn the_late_end_of_a_stopped_command_starts_no_turn() {
+    let mut chat = Waiting::new(Some("interrupt-late-task")).await;
+    assert_quiet(&mut chat.received).await;
+
+    chat.requests.send(message(5, None)).await.unwrap();
+    interrupt(&chat.requests, &mut chat.received, chat.owner).await;
     chat.stop().await;
 }

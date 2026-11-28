@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksToSwitchModel, modeFromScreen, modelLabel } from './chatMeta'
+import { asksToSwitchModel, modelLabel } from './chatMeta'
 
 describe('the mode and model in plain words', () => {
 
@@ -12,22 +12,6 @@ describe('the mode and model in plain words', () => {
     expect(modelLabel('claude-haiku-latest')).toBe('haiku-latest')
     expect(modelLabel('gpt-6-luna')).toBe('gpt-6-luna')
     expect(modelLabel(null)).toBeNull()
-  })
-})
-
-describe('reading the permission mode from the agent\'s screen', () => {
-  const screen = (footer: string) => `> hello\n\n  Hey! What are we working on?\n\n────────\n❯ \n────────\n  dev · Sonnet 5.5\n  ${footer}\n`
-
-  it('names each mode the footer shows', () => {
-    expect(modeFromScreen(screen('⏵⏵ auto mode on (shift+tab to cycle)'))).toBe('auto')
-    expect(modeFromScreen(screen('⏵⏵ accept edits on (shift+tab to cycle)'))).toBe('acceptEdits')
-    expect(modeFromScreen(screen('⏸ plan mode on (shift+tab to cycle)'))).toBe('plan')
-    expect(modeFromScreen(screen('⏵⏵ bypass permissions on (shift+tab to cycle)'))).toBe('bypassPermissions')
-  })
-
-  it('is the default mode when the footer shows none, and unknown on an empty screen', () => {
-    expect(modeFromScreen(screen('? for shortcuts'))).toBe('default')
-    expect(modeFromScreen('  \n')).toBeNull()
   })
 })
 

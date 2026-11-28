@@ -205,6 +205,19 @@ fn a_restart_does_not_count_a_session_again() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+#[test]
+fn a_restart_keeps_the_plan_limits_that_have_not_started_over() {
+    let path = temp_file("limits");
+    let limit = |name: &str, resets_at| Limit { name: name.into(), used: 40.0, resets_at };
+    let mut store = UsageStore::open(path.clone(), DAY0);
+    assert!(store.note_limits(DAY0, "claude", vec![limit("5h", DAY0 + 60), limit("week", DAY0 + 900)]));
+    assert!(!store.note_limits(DAY0, "claude", vec![limit("week", DAY0 + 900)]));
+    store.save_now(DAY0);
+    let again = UsageStore::open(path.clone(), DAY0 + 100);
+    assert_eq!(again.limits["claude"], vec![limit("week", DAY0 + 900)]);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn the_file_is_private_and_leaves_no_temporary_behind() {
