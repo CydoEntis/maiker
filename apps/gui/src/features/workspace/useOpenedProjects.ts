@@ -15,6 +15,8 @@ export type OpenedProjects = {
    * Compare it with `sameProject`, not by identity.
    */
   readonly selected: OpenedProject | null
+  /** Counts every `open`, so one of the project already selected is told from none. */
+  readonly asked: number
   /**
    * Adds `project` and saves the list, unless its folder is open already (in any spelling); either way the entry that
    * stands for it is selected and given back.
@@ -44,6 +46,7 @@ export function useOpenedProjectsState(sessions: readonly SessionView[], looseFo
   const [stored] = useState<readonly OpenedProject[]>(readOpenedProjects)
   const [saved, setSaved] = useState(stored)
   const [selected, setSelected] = useState<OpenedProject | null>(null)
+  const [asked, setAsked] = useState(0)
   const grouping = useMemo(() => groupByProject(sessions, saved, looseFolder ?? ''), [sessions, saved, looseFolder])
   // `groupByProject` gives back the same list when no session needed a project, so this settles after one adjustment.
   if (looseFolder !== null && grouping.opened !== saved) setSaved(grouping.opened)
@@ -55,6 +58,7 @@ export function useOpenedProjectsState(sessions: readonly SessionView[], looseFo
     // From the newest list, not this render's: an open that waited on a machine must not drop what was added meanwhile.
     setSaved((current) => openProject(current, entry).opened)
     setSelected(entry)
+    setAsked((count) => count + 1)
     return entry
   }, [opened])
   const close = useCallback((project: OpenedProject) => {
@@ -75,7 +79,7 @@ export function useOpenedProjectsState(sessions: readonly SessionView[], looseFo
     setSelected((current) => (current !== null && done(current) ? null : current))
     setEmptying((current) => current.filter((candidate) => !done(candidate)))
   }
-  return { opened, machines, selected, open, select: setSelected, close, closeOnceEmpty }
+  return { opened, machines, selected, asked, open, select: setSelected, close, closeOnceEmpty }
 }
 
 /** The opened projects, from any part of the window. */

@@ -40,6 +40,8 @@ export type SidebarProps = {
   projects: readonly MachineProjects[]
   /** The project last opened or picked (`useOpenedProjects().selected`): it is unfolded when it changes. */
   selectedProject: OpenedProject | null
+  /** How often a project was opened (`useOpenedProjects().asked`): opening the selected one again unfolds it again. */
+  askedProjects?: number
   /** Every opened project in the order it was opened (`useOpenedProjects().opened`), for the Recent order. */
   opened: readonly OpenedProject[]
   /** How the projects are ordered, and how the filter menu changes it. */
@@ -160,7 +162,7 @@ function Expanded(props: SidebarProps) {
   const order = sidebarOrder(props.machines, props.projects, filter, held, props.sort, props.opened)
   // The project just opened or picked is unfolded, so its sessions show.
   const revealKeys = listedSelected === null ? [] : [listedSelected.key]
-  const folds = useSidebarFolds(selected, revealKeys)
+  const folds = useSidebarFolds(selected === null ? null : `${selected.machineName ?? ''}\n${selected.folder}\n${String(props.askedProjects ?? 0)}`, revealKeys)
 
   // The session whose name is being typed in its row.
   const [renaming, setRenaming] = useState<string | null>(null)

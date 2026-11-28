@@ -19,7 +19,7 @@ function RadioGroupItem({ className, ...props }: React.ComponentProps<typeof Rad
  * the row fills the width it is given.
  */
 function Segmented({ className, full = false, ...props }: React.ComponentProps<typeof RadioGroupPrimitive.Root> & { full?: boolean }) {
-  return <RadioGroupPrimitive.Root data-slot="segmented" data-fold orientation="horizontal" className={cn("mx-segmented", full && "is-full", className)} {...props} />
+  return <RadioGroupPrimitive.Root data-slot="segmented" orientation="horizontal" className={cn("mx-segmented", full && "is-full", className)} {...props} />
 }
 
 type SegmentedItemProps = React.ComponentProps<typeof RadioGroupPrimitive.Item> & {

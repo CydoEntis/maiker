@@ -240,6 +240,10 @@ describe('a project heading', () => {
     await user.click(heading('shop'))
     again({ selectedProject: { ...SHOP } })
     expect(heading('shop')).toHaveAttribute('aria-expanded', 'true')
+    // Opened again while it is the one selected.
+    await user.click(heading('shop'))
+    again({ selectedProject: { ...SHOP }, askedProjects: 1 })
+    expect(heading('shop')).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('starts a session with the agent picked from its + menu, by click or by its number', async () => {

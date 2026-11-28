@@ -30,7 +30,7 @@ export function WorkCard({ steps, root, openDiff, waitingStep, rowKey }: WorkCar
   const [openStep, setOpenStep] = useState<string | null>(null)
   const failed = status === 'failed'
   return (
-    <div className="mx-work" data-fold="" role="group" aria-label={`${workSummary(steps)}${SUFFIX[status]}, ${String(steps.length)} steps`}>
+    <div className="mx-work" role="group" aria-label={`${workSummary(steps)}${SUFFIX[status]}, ${String(steps.length)} steps`}>
       <button type="button" className="mx-work-head" aria-expanded={open} onClick={() => { setOpen(!open) }}>
         <StepGlyph status={status} />
         <span className="mx-work-text">{workSummary(steps)}{status === 'interrupted' && ', then stopped'}</span>

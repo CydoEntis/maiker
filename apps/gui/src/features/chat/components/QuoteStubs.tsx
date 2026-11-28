@@ -36,7 +36,7 @@ export function QuoteStub({ quote, from }: { quote: Quote; from: string }) {
 export function QuoteStrip({ quotes, onRemove, onClear }: { quotes: readonly DraftQuote[]; onRemove: (id: string) => void; onClear: () => void }) {
   if (quotes.length === 0) return null
   return (
-    <div className="mx-quote-strip" data-fold="" role="group" aria-label="Quotes for your next message">
+    <div className="mx-quote-strip" role="group" aria-label="Quotes for your next message">
       <ul className="mx-quote-list">
         {quotes.map((quote) => (
           <li key={quote.id} className="mx-quote-row">

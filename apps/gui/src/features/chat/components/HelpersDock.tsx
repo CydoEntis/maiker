@@ -132,7 +132,7 @@ export function HelpersDock({ helpers, open, onOpenChange }: Props) {
   return (
     <div className="mx-dock-helpers" role="region" aria-label="Helpers running">
       {open && <HelpersList helpers={helpers} id={list} />}
-      <button type="button" className="mx-dock-line" data-fold="1" aria-expanded={open} aria-controls={open ? list : undefined} onClick={() => { onOpenChange(!open) }}>
+      <button type="button" className="mx-dock-line" aria-expanded={open} aria-controls={open ? list : undefined} onClick={() => { onOpenChange(!open) }}>
         <StatusIcon status="working" />
         <span className="mx-dock-now">
           {current !== null && <span className="mx-dock-now-name">{current.label}</span>}

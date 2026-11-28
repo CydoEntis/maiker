@@ -44,6 +44,7 @@ export type ShortcutAction =
   | 'close'
   | 'switch-view'
   | 'model-picker'
+  | 'mode-picker'
   | 'fetch'
   | 'inspect'
   | 'toggle-sidebar'
@@ -127,6 +128,7 @@ export const BINDINGS: readonly Binding[] = [
   { action: 'close', label: 'Close the session, or the focused split', group: 'Sessions', mac: [cmd('W')], other: [ctrlShift('W')] },
   { action: 'switch-view', label: 'Switch between Chat and Terminal view', group: 'Sessions', mac: [cmd('Y', 'shift')], other: [ctrlShift('Y')] },
   { action: 'model-picker', label: 'Agent and model picker', group: 'Sessions', mac: [cmd('A', 'shift')], other: [ctrlShift('A')] },
+  { action: 'mode-picker', label: 'Permission mode', group: 'Sessions', mac: [cmd('K', 'shift')], other: [ctrlShift('K')] },
   { action: 'fetch', label: 'Fetch the repository', group: 'Sessions', mac: [], other: [] },
 
   { action: 'inspect', label: 'Show or hide the side panel', group: 'Side panel', mac: [cmd('B')], other: [ctrlShift('B')] },

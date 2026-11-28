@@ -39,6 +39,7 @@ const TABLE: readonly [ShortcutAction, string, string][] = [
   ['close', '⌘W', 'Ctrl+Shift+W'],
   ['switch-view', '⌘⇧Y', 'Ctrl+Shift+Y'],
   ['model-picker', '⌘⇧A', 'Ctrl+Shift+A'],
+  ['mode-picker', '⌘⇧K', 'Ctrl+Shift+K'],
   ['inspect', '⌘B', 'Ctrl+Shift+B'],
   ['toggle-sidebar', '⌘\\', 'Ctrl+Shift+\\'],
   ['terminal', '⌃`', 'Ctrl+`'],
