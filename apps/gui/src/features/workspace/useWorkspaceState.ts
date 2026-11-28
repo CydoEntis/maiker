@@ -384,7 +384,7 @@ export function useWorkspaceState() {
   // A name is typed in its row where the full sidebar shows; the rail and Focus mode ask in a dialog.
   // The request of a terminal session whose dialog is open (`useOutsideAsks`).
   const [openAsk, setOpenAsk] = useState<OpenAsk | null>(null)
-  const dialogOpen = openAsk !== null || settingsSection !== null || renameId !== null || getFileId !== null || specialistsId !== null || newChatOpen || renamingMachine !== null || recentOpen || importOpen || openProject !== null || openWorktreeFor !== null || workspaceFor !== null
+  const dialogOpen = openAsk !== null || settingsSection !== null || renameId !== null || getFileId !== null || specialistsId !== null || newChatOpen || worktreeFrom !== null || projectWorktreeFrom !== null || renamingMachine !== null || recentOpen || importOpen || openProject !== null || openWorktreeFor !== null || workspaceFor !== null
   // After a restart, the sessions it cut mid-reply, asked about once no other dialog is up.
   const cutOff = useMemo(() => cutOffSessions(sessions, dismissedRestores), [sessions, dismissedRestores])
   const cutOffOpen = cutOff.length > 0 && online && !dialogOpen && !welcomeOpen
@@ -392,7 +392,7 @@ export function useWorkspaceState() {
   const offerImport = useCallback(() => { setImportOpen(true) }, [setImportOpen])
   useImportOffer(online && !dialogOpen && !welcomeOpen && !cutOffOpen && !overlayOpen, offerImport)
   // Only the New session draft is up, with no dialog over it.
-  const onNewChatPage = newChatOpen && settingsSection === null && renameId === null && getFileId === null && specialistsId === null && renamingMachine === null && !recentOpen && openProject === null && openWorktreeFor === null
+  const onNewChatPage = newChatOpen && settingsSection === null && renameId === null && getFileId === null && specialistsId === null && renamingMachine === null && !recentOpen && openProject === null && openWorktreeFor === null && worktreeFrom === null && projectWorktreeFrom === null
   useShortcutKeys({ runShortcut, dialogOpen, onNewChatPage, overlayOpen, paletteOpen, focusMode, drawerShown, welcomeOpen, shortcutsOpen, setPaletteOpen, setSettingsSection, setNewChatOpen, setDrawerOpen, setFocusMode, platform, keyOverrides: preferences.keyOverrides })
 
   // The folder each session sits in, for the notices and the palette.
