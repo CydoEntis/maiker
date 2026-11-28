@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use maitty_shared::brand::{env_name, remove_child_env};
-use maitty_test_support::{fake_ssh, output_within, text};
+use maitty_test_support::{daemon_pids, end_leftover_daemons, fake_ssh, output_within, text};
 
 const MAITTY: &str = env!("CARGO_BIN_EXE_maiker");
 const WAIT: Duration = Duration::from_secs(60);
@@ -107,7 +107,25 @@ impl Drop for Sandbox {
                 std::thread::sleep(Duration::from_millis(25));
             }
         }
+        end_leftover_daemons(&self.data());
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn a_daemon_the_sandbox_left_is_ended() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.remote("proxy", &["ls", "--json"]);
+    assert!(first.status.success(), "{}", text(&first.stderr));
+    let pids = daemon_pids(&sandbox.data());
+    assert_eq!(pids.len(), 1, "the call started one daemon");
+    end_leftover_daemons(&sandbox.data());
+    let start = Instant::now();
+    // The next call finds no daemon and starts its own.
+    while daemon_pids(&sandbox.data()) == pids {
+        let _ = sandbox.remote("proxy", &["ls", "--json"]);
+        assert!(start.elapsed() < WAIT, "the daemon was still there");
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 

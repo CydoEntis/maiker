@@ -285,21 +285,45 @@ impl Sandbox {
         let text = std::fs::read_to_string(self.calls()).expect("the shim recorded its call");
         let last = text.lines().last().expect("at least one call");
         for pid in last.split_whitespace().filter(|pid| *pid != "0") {
-            #[cfg(windows)]
-            let mut kill = Command::new("taskkill");
-            #[cfg(windows)]
-            kill.args(["/F", "/PID", pid]);
-            #[cfg(unix)]
-            let mut kill = Command::new("kill");
-            #[cfg(unix)]
-            kill.args(["-9", pid]);
-            let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
+            kill_process(pid);
         }
     }
 
     /// How many times the shim has been called.
     pub fn calls_made(&self) -> usize {
         std::fs::read_to_string(self.calls()).map_or(0, |text| text.lines().count())
+    }
+}
+
+fn kill_process(pid: &str) {
+    #[cfg(windows)]
+    let mut kill = Command::new("taskkill");
+    #[cfg(windows)]
+    kill.args(["/F", "/PID", pid]);
+    #[cfg(unix)]
+    let mut kill = Command::new("kill");
+    #[cfg(unix)]
+    kill.args(["-9", pid]);
+    let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+/// The process ids the daemons of this data folder noted. One that was stopped takes its note
+/// away, so what is left after `kill-server` gave up is a daemon still running.
+pub fn daemon_pids(data: &std::path::Path) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(data) else { return Vec::new() };
+    files
+        .flatten()
+        .filter(|file| file.path().extension().is_some_and(|ext| ext == "pid"))
+        .filter_map(|file| std::fs::read_to_string(file.path()).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|pid| !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit()))
+        .collect()
+}
+
+/// End the daemons of this data folder that `kill-server` did not.
+pub fn end_leftover_daemons(data: &std::path::Path) {
+    for pid in daemon_pids(data) {
+        kill_process(&pid);
     }
 }
 
