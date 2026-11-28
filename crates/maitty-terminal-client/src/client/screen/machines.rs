@@ -141,6 +141,14 @@ impl App {
             .collect()
     }
 
+    /// Whether the chosen machine's row already says what the notice does.
+    fn row_says_notice(&self, v: &MachinesView, t: &Theme) -> bool {
+        let Some((notice, sel)) = v.notice.as_ref().zip(v.machine_sel) else { return false };
+        let text = sanitize(&notice.text, false);
+        let rows = self.machine_rows(t);
+        rows.get(sel.min(rows.len().saturating_sub(1))).and_then(|row| row.detail.as_ref()) == Some(&text)
+    }
+
     fn machine_row(&self, def: &MachineDef, t: &Theme) -> MachineRow {
         let found = self
             .remotes
@@ -598,6 +606,9 @@ pub(in crate::client) fn draw_machines(
 ) {
     let buf = f.buffer_mut();
     dim_all(app, buf, area, t);
+    // The chosen machine's row says why under it: a notice with the same words is not said twice.
+    let quiet = app.row_says_notice(v, t).then(|| MachinesView { notice: None, ..v.clone() });
+    let v = quiet.as_ref().unwrap_or(v);
     let title = match v.step {
         // Opened on one of your machines, it is about that machine, not about adding one.
         MachineStep::Browse if v.machine_sel.is_some() => "MACHINES",
