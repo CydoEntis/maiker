@@ -252,13 +252,8 @@ impl Daemon {
         self.conversation_since
             .retain(|id, _| listed.iter().any(|(listed_id, _)| listed_id == id));
         for (id, status) in listed {
-            let before = self.conversation_since.get(&id).copied();
-            if before.is_some_and(|(was, _)| was == status) {
-                continue;
-            }
-            self.conversation_since.insert(id, (status, now));
-            if let Some((Status::Working, since)) = before {
-                self.note_chat_turn(id, now.saturating_sub(since));
+            if self.conversation_since.get(&id).is_none_or(|(was, _)| *was != status) {
+                self.conversation_since.insert(id, (status, now));
             }
         }
     }

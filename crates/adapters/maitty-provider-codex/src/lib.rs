@@ -9,6 +9,7 @@ pub mod approvals;
 pub mod dialect;
 pub mod envelope;
 pub mod history;
+mod shell;
 pub mod requests;
 mod runtime_policy;
 mod status_hooks;

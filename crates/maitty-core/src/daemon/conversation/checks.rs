@@ -37,6 +37,9 @@ impl Daemon {
             return;
         }
         self.snapshot_conversation_turn(id, "after");
+        if let Some((Status::Working, since)) = self.conversation_since.get(&id) {
+            self.note_chat_turn(id, crate::daemon::term::unix_now().saturating_sub(*since));
+        }
         let state = self.conversation_states.entry(id).or_default();
         let Some(turn) = state.checks.turn.checked_add(1) else {
             state.set_status(id, Status::Blocked, "its checks ran out of turn numbers");
