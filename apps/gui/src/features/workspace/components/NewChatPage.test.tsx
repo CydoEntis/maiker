@@ -722,6 +722,14 @@ describe('the empty draft\'s question and where it runs', () => {
     await waitFor(() => { expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ folder: '/home/me', message: 'go' })) })
   })
 
+  it('offers a chat with no terminal only the modes it can start in', async () => {
+    dialog(undefined, { otherAgents: true })
+    await ready()
+    await userEvent.click(screen.getByRole('button', { name: 'Permission mode: Ask before edits. Pick another.' }))
+    expect(await screen.findByRole('menuitemradio', { name: /Plan/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitemradio', { name: /Accept edits|Auto/ })).not.toBeInTheDocument()
+  })
+
   it('opens in the start folder as No project in the agent\'s usual mode while Bypass Permissions is on, and the shield can still pick it', async () => {
     const onStart = vi.fn<(request: NewChatRequest) => Promise<void>>().mockResolvedValue(undefined)
     render(<NewChatPage machine={0} machines={HERE} projects={[]} defaultAgent="claude" bypassOff={[]} pickFolder={null} onStart={onStart} onOtherMachine={() => undefined} seed={{ folder: '/home/me', message: '' }} looseFolder="/home/me" />, { container: windowRoot() })
