@@ -14,8 +14,8 @@ export const MAX_SPLITS = 4
 export type SplitPlace = { beside: string; down: boolean }
 
 /**
- * Where a new terminal of a session is shown: a split beside one in the drawer, a tab of its own in the drawer, or a tab
- * of the side panel that does not come to the front. Left out, it is a side-panel tab in front.
+ * Where a new terminal of a session is shown: a split beside one in the drawer, or a tab of its own in the drawer.
+ * Left out, it is a side-panel tab in front.
  */
 export type TerminalPlace = SplitPlace | 'drawer'
 
