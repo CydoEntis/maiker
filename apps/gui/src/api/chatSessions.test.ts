@@ -114,11 +114,28 @@ describe('chat sessions', () => {
     expect([starting?.chat?.waking, running?.chat?.waking]).toEqual([true, undefined])
   })
 
+  it('says a chat is stopped when nothing will start its agent by itself', () => {
+    const chats = conversationsFromSnapshot(snapshot([
+      summary({ id: 44, state: 'Stopped', status: 'Idle' }),
+      summary({ id: 45, state: 'RecoveryRequired', status: 'Blocked', interrupted: true }),
+      summary({ id: 46, state: 'RecoveryRequired', status: 'Idle' }),
+      summary({ id: 47 }),
+    ]))
+    expect(chats.map((chat) => chat.chat?.stopped)).toEqual([true, true, undefined, undefined])
+  })
+
   it('gives a chat the time its status changed, and none from an older daemon', () => {
     const [chat] = conversationsFromSnapshot(snapshot([summary({ status_since: 1_780_000_000 })]))
     expect(chat?.details?.since).toBe(1_780_000_000)
     const [older] = conversationsFromSnapshot(snapshot([summary()]))
     expect(older?.details?.since).toBe(0)
+  })
+
+  it('gives a chat what its session used, and nothing from an older daemon', () => {
+    const [chat] = conversationsFromSnapshot(snapshot([summary({ usage: { context: 12.5, cost: null, tokens: 900 } })]))
+    expect(chat?.details?.usage).toEqual({ context: 12.5, cost: null, tokens: 900 })
+    const [older] = conversationsFromSnapshot(snapshot([summary()]))
+    expect(older?.details?.usage).toEqual({ context: null, cost: null, tokens: null })
   })
 
   it('names the pane of a chat that has one as the starter of that chat\'s helper', () => {

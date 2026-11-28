@@ -370,12 +370,28 @@ async fn only_a_person_can_clone_or_ask_about_github_and_an_oversized_clone_is_a
         let discard = Query::DiscardFile { term: from.0, path: "a.txt".into(), tag: 9 };
         let refused = exchange(&mut session, 454, crate::protocol::ClientMsg::Query(discard), Some(from)).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("Only a human")), "{refused:?}");
-        let nowhere = Query::DiscardFile { term: u32::MAX, path: "a.txt".into(), tag: 9 };
+        let nowhere = Query::DiscardFile { term: u32::MAX >> 1, path: "a.txt".into(), tag: 9 };
         let refused = exchange(&mut session, 455, crate::protocol::ClientMsg::Query(nowhere), None).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no pane")), "{refused:?}");
-        let nowhere = Query::Git { term: u32::MAX, request: crate::protocol::GitRequest::Fetch, tag: 9 };
+        let nowhere = Query::Git { term: u32::MAX >> 1, request: crate::protocol::GitRequest::Fetch, tag: 9 };
         let refused = exchange(&mut session, 451, crate::protocol::ClientMsg::Query(nowhere), None).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no pane")), "{refused:?}");
+
+        // A chat's folder stands where a pane would (`chat_folder`); one that is not here is said so.
+        let chat = session.fixture.record.id;
+        session.daemon.conversations.push(session.fixture.record.clone());
+        let place = crate::protocol::chat_folder(chat).unwrap();
+        assert_eq!(crate::protocol::chat_in(place), Some(chat));
+        let tree = |term| Query::Repo { term, tag: 9, request: crate::repo::RepoRequest::Tree { path: None } };
+        let listed = exchange(&mut session, 456, crate::protocol::ClientMsg::Query(tree(place)), None).await;
+        assert!(matches!(listed, ServerMsg::Reply(crate::protocol::Reply::Repo { tag: 9, reply: crate::repo::RepoReply::Tree(_) })), "{listed:?}");
+        let gone = crate::protocol::chat_folder(crate::conversation::ConversationId(4242)).unwrap();
+        let refused = exchange(&mut session, 457, crate::protocol::ClientMsg::Query(tree(gone)), None).await;
+        assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no chat 4242")), "{refused:?}");
+        let from = authenticated_pane(&mut session);
+        let refused = exchange(&mut session, 458, crate::protocol::ClientMsg::Query(tree(place)), Some(from)).await;
+        assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("Only a human")), "{refused:?}");
+        session.daemon.conversations.retain(|c| c.id != chat);
 
         let long = format!("https://example.invalid/{}", "a".repeat(4096));
         let answered = exchange(&mut session, 441, clone(long), None).await;

@@ -295,7 +295,7 @@ stays a checkbox. Focus is UI's one focus rule (*GUI design system rules*).
 
 **Motion.** Panels that open from a side slide and fade over `--panel-in`/`--panel-out` and stay, unclickable, until gone
 (`usePresence`). A popover grows from its anchor's corner and shrinks back; a dialog does not grow. Panes change places
-with a glide (`movePanes`, pictures only, so text never reflows); picking a session shows it at once, the layout never
+with a glide (`movePanes`, pictures only, so text never reflows; none on Linux, where it crashes the web view); picking a session shows it at once, the layout never
 eases, and changing the view plays no animation. No waves, shimmer or glow on rows and tabs; the only loop is the
 spinner, which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
 tint or flash when their status changes. The terminal caret is steady unless Settings turns blinking on.

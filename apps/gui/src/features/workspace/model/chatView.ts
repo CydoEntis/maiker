@@ -42,6 +42,8 @@ export type ChatLink = {
   readonly steers?: boolean
   /** Its agent is not up yet: asleep since a service restart until it is opened, or starting again on its own session. */
   readonly waking?: boolean
+  /** Its agent is not running and nothing will start it by itself: a message starts it again first. */
+  readonly stopped?: boolean
 }
 
 export type ChatAvailability =

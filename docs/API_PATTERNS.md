@@ -173,6 +173,10 @@ JavaScript number carries it exactly, and is reused only for the same text resen
 **Prewarm.** `Command::Prewarm` runs a hidden spare agent (`daemon/warm.rs`). Only an app window
 may ask, never a pane or a structured runtime.
 
+**A chat's folder.** A request about a checkout names a pane. A chat has none, so
+`protocol::chat_folder` writes the chat's id as one, and the daemon (`Daemon::folder_for`) answers
+about the folder the chat works in, for a person's client only. Read since `CHAT_FOLDER_SINCE`.
+
 **Worktrees from a window.** `Command::BranchWorktree` makes a worktree for a window with no pane
 to ask from. The daemon checks `branch` as the branch agent does; `project` must be a git
 repository the app shows, or from a person's own window any folder the person picked

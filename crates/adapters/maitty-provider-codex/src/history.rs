@@ -154,7 +154,7 @@ pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<Histor
         }
         "commandExecution" => Content::Tool {
             kind: kind.into(),
-            label: command_label(item.get("command").and_then(Value::as_str)),
+            label: command_label(item.get("command").and_then(Value::as_str).map(crate::shell::typed).as_deref()),
             output: item
                 .get("aggregatedOutput")
                 .and_then(Value::as_str)

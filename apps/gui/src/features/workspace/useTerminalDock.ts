@@ -39,11 +39,10 @@ export function useTerminalDock({ panelOf, changePanel, inspectOpen, setInspectO
   }, [setActiveTerminals])
 
   const onTerminalAdded = useCallback((agentId: string, terminalId: string, place?: TerminalPlace) => {
-    if (place === undefined || place === 'behind') {
-      // Behind: the tab is there, and what the person was looking at stays in front.
-      changePanel(agentId, (panel) => (place === 'behind' && panel.active !== null ? showTab(openTab(panel, tabOf('terminal', terminalId)), panel.active) : openTab(panel, tabOf('terminal', terminalId))))
+    if (place === undefined) {
+      changePanel(agentId, (panel) => openTab(panel, tabOf('terminal', terminalId)))
       setInspectOpen(true)
-      if (place === undefined) setKeys('panel')
+      setKeys('panel')
     } else {
       changePanel(agentId, (panel) => withPinned(panel, terminalId))
       if (place !== 'drawer') {

@@ -147,6 +147,7 @@ impl Daemon {
                     session: (c.execution == ExecutionKind::Structured)
                         .then(|| c.binding.session_id.clone())
                         .filter(|id| !id.is_empty()),
+                    usage: if c.execution == ExecutionKind::Structured { self.usage_store.chat_usage(&c.binding.session_id) } else { Default::default() },
                 }
             })
             .collect();
@@ -176,6 +177,7 @@ impl Daemon {
                 status_since: Some(term.status_since),
                 interrupted: false,
                 session: None,
+                usage: Default::default(),
             })
         }));
         summaries.extend(self.pending_starts.iter().map(|p| {
@@ -202,6 +204,7 @@ impl Daemon {
                 status_since: self.conversation_since.get(&p.id).map(|(_, at)| *at),
                 interrupted: false,
                 session: None,
+                usage: Default::default(),
             }
         }));
         summaries

@@ -79,10 +79,60 @@ impl Daemon {
             t.usage = usage;
             self.dirty = true;
         }
-        if !limits.is_empty() && self.limits.get(&agent) != Some(&limits) {
-            self.limits.insert(agent, limits);
+        self.report_limits(&agent, limits);
+    }
+
+    /// A chat's agent said what its session has used.
+    pub(super) fn report_chat_usage(&mut self, id: crate::conversation::ConversationId, usage: maitty_provider::SessionUsage) {
+        let Some(c) = self.conversations.iter().find(|c| c.id == id) else { return };
+        let (session, agent, project) = (c.binding.session_id.clone(), chat_agent(c), chat_place(c));
+        if session.is_empty() {
+            return;
+        }
+        // An agent that reports plan limits runs on a plan, whose cost is not money the user pays.
+        let subscription = self.limits.contains_key(&agent);
+        let now = term::unix_now();
+        self.usage_store.note_context(now, &session, usage.context_tokens, usage.context_window);
+        let usage = Usage { context: None, cost: usage.cost, tokens: None, tokens_in: usage.tokens_in, tokens_out: usage.tokens_out };
+        self.usage_store.observe(now, usage_store::Reported { session: &session, agent: &agent, project: &project, usage: &usage, subscription });
+        self.dirty = true;
+    }
+
+    /// A chat's turn ended after `secs`.
+    pub(super) fn note_chat_turn(&mut self, id: crate::conversation::ConversationId, secs: u64) {
+        let Some(c) = self.conversations.iter().find(|c| c.id == id) else { return };
+        let (session, agent, project) = (c.binding.session_id.clone(), chat_agent(c), chat_place(c));
+        if !session.is_empty() {
+            self.note_turn(agent, project, secs, session);
+        }
+    }
+
+    /// An agent said how much of its plan limits is used. A window it did not name keeps its last
+    /// figure. One that already started over is left out: Claude's status line repeats the last
+    /// figure it heard for as long as its session sits idle.
+    pub(super) fn report_limits(&mut self, agent: &str, limits: Vec<Limit>) {
+        let now = term::unix_now();
+        for limit in limits.into_iter().filter(|limit| limit.resets_at > now) {
+            let held = self.limits.entry(agent.to_owned()).or_default();
+            match held.iter_mut().find(|one| one.name == limit.name) {
+                Some(one) if *one == limit => continue,
+                Some(one) => *one = limit,
+                None => held.push(limit),
+            }
             self.dirty = true;
         }
+    }
+
+    /// Forget the limits that have started over: their figure is for a window that is gone, and
+    /// what the new one has used is not known until an agent says.
+    pub(super) fn drop_ended_limits(&mut self) {
+        let now = term::unix_now();
+        for held in self.limits.values_mut() {
+            let before = held.len();
+            held.retain(|limit| limit.resets_at > now);
+            self.dirty |= held.len() != before;
+        }
+        self.limits.retain(|_, held| !held.is_empty());
     }
 
     /// Provider-reported usage over `period`, per session and per day.
@@ -289,12 +339,7 @@ impl Daemon {
                 }
             }
         }
-        if let Some(l) = limits
-            && self.limits.get("codex") != Some(&l)
-        {
-            self.limits.insert("codex".into(), l);
-            self.dirty = true;
-        }
+        self.report_limits("codex", limits.unwrap_or_default());
     }
 
     /// An agent stopped by a plan limit gets "continue" once the limit resets.
@@ -360,6 +405,17 @@ impl Daemon {
 
 /// What names a session in the usage store: the agent's own session id, else the pane's
 /// number within this daemon run (pane numbers start over with each daemon).
+/// The agent a chat runs, by the name a pane's agent goes by.
+fn chat_agent(c: &crate::conversation::Conversation) -> String {
+    c.binding.agent.clone().unwrap_or_else(|| c.binding.provider.agent_name().to_owned())
+}
+
+/// The folder a chat works in, by the name a pane's goes by (`Term::place`).
+fn chat_place(c: &crate::conversation::Conversation) -> String {
+    let folder = c.binding.worktree.as_ref().unwrap_or(&c.binding.cwd);
+    folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 pub(super) fn session_key(t: &Term, boot: u64) -> String {
     t.session
         .clone()

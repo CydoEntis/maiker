@@ -23,6 +23,9 @@ pub struct Saved {
     /// Chat conversations that were in a turn when this was saved: what a restart cut.
     #[serde(default)]
     pub turns_in_flight: Vec<crate::conversation::ConversationId>,
+    /// Chats a restart left asleep that nobody has opened since, so the next one wakes them too.
+    #[serde(default)]
+    pub asleep: Vec<crate::conversation::ConversationId>,
     pub workspaces: Vec<SavedWs>,
     /// Index into `workspaces`.
     pub active: usize,

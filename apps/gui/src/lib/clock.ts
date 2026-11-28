@@ -50,6 +50,17 @@ function now(): number {
   return current
 }
 
+const MINUTE_MS = 60_000
+
+function minute(): number {
+  return Math.floor(current / MINUTE_MS) * MINUTE_MS
+}
+
+/** The time, to the minute: for text no finer than that, which then renders only once a minute. */
+export function useMinute(): number {
+  return useSyncExternalStore(subscribe, minute, minute)
+}
+
 /** The time, to the second, for text such as "0:42" or "4m". */
 export function useNow(): number {
   return useSyncExternalStore(subscribe, now, now)

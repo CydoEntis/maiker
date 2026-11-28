@@ -62,6 +62,12 @@ const ConversationSummarySchema = z.object({
   interrupted: z.boolean().default(false),
   // The agent's own conversation id, which its resume takes, for a chat session; absent for a pane's and from an older daemon.
   session: z.string().nullable().default(null).catch(null),
+  // What a chat session has used, as its agent reports it; absent from an older daemon.
+  usage: z.object({
+    context: z.number().nullable().default(null),
+    cost: z.number().nullable().default(null),
+    tokens: z.number().nullable().default(null),
+  }).nullable().default(null).catch(null),
 })
 // What links a terminal pane to its chat: nothing else in a summary may take the chat away (a field this window does
 // not know yet, another agent's name). The full summary below is only for the list.
@@ -1332,8 +1338,8 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
           repo: root === null ? null : (root.split(/[\\/]/).filter(Boolean).at(-1) ?? null),
           agent,
           process: agent,
-          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
-          details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, timeline: [], usage: { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
+          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.state !== 'Running' && !waking ? { stopped: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
+          details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, timeline: [], usage: summary.usage ?? { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
         }
       : {}),
   }

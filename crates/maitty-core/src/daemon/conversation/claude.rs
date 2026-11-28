@@ -53,6 +53,9 @@ struct Client {
     input: Option<FramedWrite<tokio::process::ChildStdin, LinesCodec>>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    usage: maitty_provider_claude::UsageReader,
+    /// What the latest frame said was used.
+    reported: Option<maitty_provider::SessionUsage>,
 }
 
 impl Client {
@@ -106,6 +109,8 @@ impl Client {
             )),
             output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
+            usage: Default::default(),
+            reported: None,
         })
     }
 
@@ -126,6 +131,7 @@ impl Client {
             .context("Claude Code stdout closed before a complete frame")?
             .context("Read Claude Code stream frame")
             .map_err(|_| anyhow::anyhow!("Claude Code stream frame is invalid or too large"))?;
+        self.reported = self.usage.read(&line);
         parse_output_frame(&line)
     }
 
@@ -162,7 +168,7 @@ impl Client {
                         );
                         return Ok(());
                     }
-                    OutputFrame::Other => {}
+                    OutputFrame::Other | OutputFrame::Limits(_) => {}
                     OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
                     _ => {
                         bail!("Claude Code sent an unexpected frame during adapter initialization")
@@ -491,6 +497,12 @@ async fn tend(
         OutputFrame::Unknown { kind } => {
             log_unknown_frame(&kind);
             return Tended::Kept(kept);
+        }
+        OutputFrame::Limits(limits) => {
+            return match super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await {
+                Ok(()) => Tended::Kept(kept),
+                Err(error) => Tended::Failed(error),
+            };
         }
         _ => return Tended::Kept(kept),
     };
@@ -943,6 +955,7 @@ async fn drive_turn(
     let (session, owner, events) = (*session, *owner, *events);
     let mut approvals = BTreeMap::new();
     let mut interrupts = BTreeMap::new();
+    let mut stopping = false;
     loop {
         tokio::select! {
             biased;
@@ -979,6 +992,7 @@ async fn drive_turn(
                         }
                         let request_id = format!("interrupt-{}", command.token);
                         interrupts.insert(request_id.clone(), command.token);
+                        stopping = true;
                         client.write(&serde_json::json!({"type":"control_request","request_id":request_id,"request":{"subtype":"interrupt"}}))
                             .await
                             .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
@@ -1005,12 +1019,24 @@ async fn drive_turn(
                     log_unknown_frame(kind);
                     continue;
                 }
+                if let Some(usage) = client.reported.take() {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Usage(usage)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                }
+                if let OutputFrame::Limits(limits) = frame {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    continue;
+                }
                 if let OutputFrame::BackgroundTasks(listed) = frame {
                     *tasks = listed;
                     continue;
                 }
                 if let OutputFrame::TaskEnded { task_id, status, report } = &frame {
-                    let text = task_notification_text(task_id, tasks.iter().find(|task| &task.id == task_id), status, report.as_deref());
+                    let task = tasks.iter().find(|task| &task.id == task_id);
+                    // Stopping a turn ends the command it was waiting on, which was never in the background.
+                    if stopping && task.is_none() {
+                        continue;
+                    }
+                    let text = task_notification_text(task_id, task, status, report.as_deref());
                     let item = session_id().map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     for event in projector.note(item, text) {
                         super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;

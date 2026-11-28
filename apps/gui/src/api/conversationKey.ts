@@ -23,6 +23,18 @@ export function splitConversationKey(key: number): { machine: number; id: number
   return { machine: Math.floor(key / MACHINE_STRIDE), id: key % MACHINE_STRIDE }
 }
 
+/** The bit that makes a pane number name a chat's folder instead (the daemon's `chat_folder`). */
+const CHAT_FOLDER = 2_147_483_648 // 2 to the 31st
+
+/**
+ * What stands for the folder the chat `key` works in where a repository request names a pane: a chat has no pane of its
+ * own. Null for a chat whose number cannot be written that way.
+ */
+export function chatFolder(key: number): number | null {
+  const { id } = splitConversationKey(key)
+  return id < CHAT_FOLDER ? CHAT_FOLDER + id : null
+}
+
 /** What a host command needs to reach a conversation's machine: nothing for this computer. */
 export function machineArgOfKey(key: number): { machine?: number } {
   const { machine } = splitConversationKey(key)

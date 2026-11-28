@@ -64,6 +64,13 @@ describe('edit step', () => {
     expect(screen.getByText(/didn.t keep this diff/)).toBeInTheDocument()
   })
 
+  it('shows what a write waiting for an answer would change', () => {
+    render(<EditStep event={editEvent('e', { status: 'running' })} root={null} onOpen={null} alone waiting />)
+
+    expect(screen.getByText('old')).toBeInTheDocument()
+    expect(screen.queryByText(/Still writing/)).toBeNull()
+  })
+
   it('opens the file in the side panel from its diff', async () => {
     const onOpen = vi.fn()
     render(<EditStep event={editEvent('e', { file: '/repo/src/a.ts' })} root="/repo" onOpen={onOpen} />)

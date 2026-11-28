@@ -4,6 +4,7 @@
 use super::{ClientId, Daemon, Grant};
 use crate::protocol::{Status, Surface, TermId};
 use anyhow::Result;
+use std::path::PathBuf;
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
 const MIN_DIMENSION: u16 = 2;
@@ -29,6 +30,30 @@ impl Daemon {
             app_name(t.owner)
         );
         Ok(())
+    }
+
+    /// The folder a question about the checkout at `place` is about, once `client` may ask it: a
+    /// pane's, or a chat's (`protocol::chat_folder`), which no app owns.
+    pub(super) fn folder_for(&self, client: ClientId, place: TermId, grant: Grant) -> Result<PathBuf> {
+        if crate::protocol::chat_in(place).is_some() {
+            self.may(client, grant, None)?;
+        } else {
+            self.may_use_terminal(client, place)?;
+            self.may(client, grant, Some(place))?;
+        }
+        self.folder_of(place)
+    }
+
+    /// The folder `place` names: where a pane is, or where a chat's agent works.
+    pub(super) fn folder_of(&self, place: TermId) -> Result<PathBuf> {
+        let Some(chat) = crate::protocol::chat_in(place) else {
+            return self.terms.get(&place).map(|t| t.cwd.clone()).ok_or_else(|| anyhow::anyhow!("no pane {place}"));
+        };
+        self.conversations
+            .iter()
+            .find(|c| c.id == chat && c.execution == crate::conversation::ExecutionKind::Structured)
+            .map(|c| c.binding.worktree.clone().unwrap_or_else(|| c.binding.cwd.clone()))
+            .ok_or_else(|| anyhow::anyhow!("no chat {}", chat.0))
     }
 
     /// The visible screen as ANSI text a terminal emulator can repaint from.

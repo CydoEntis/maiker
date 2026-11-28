@@ -377,6 +377,7 @@ impl Daemon {
             conversation_operations: self.conversation_operations.clone(),
             turn_continues: self.turn_continues.clone(),
             turns_in_flight: self.turns_in_flight(),
+            asleep: self.resumable_conversations.iter().map(|(id, _)| *id).collect(),
         }
     }
 
@@ -385,11 +386,14 @@ impl Daemon {
     fn turns_in_flight(&self) -> Vec<crate::conversation::ConversationId> {
         self.conversations
             .iter()
-            .filter(|c| c.state == crate::conversation::RecoveryState::Running)
             .filter(|c| {
-                self.conversation_states
-                    .get(&c.id)
-                    .is_some_and(|state| state.history_ready && state.status == Status::Working)
+                // A cut chat nobody took up yet is still cut after the next restart.
+                self.waits_after_cut(c.id)
+                    || c.state == crate::conversation::RecoveryState::Running
+                        && self
+                            .conversation_states
+                            .get(&c.id)
+                            .is_some_and(|state| state.history_ready && state.status == Status::Working)
             })
             .map(|c| c.id)
             .collect()
@@ -659,10 +663,16 @@ impl Daemon {
         let mut resumable = Vec::new();
         let mut cut = std::collections::BTreeSet::new();
         for record in &mut saved.conversations {
-            let was_in_turn = record.state == crate::conversation::RecoveryState::Running
+            // Left asleep by the last daemon and never opened: it had no writer to fence, and waits on.
+            let still_asleep = record.state == crate::conversation::RecoveryState::RecoveryRequired
+                && saved.asleep.contains(&record.id);
+            let was_in_turn = (still_asleep || record.state == crate::conversation::RecoveryState::Running)
                 && saved.turns_in_flight.contains(&record.id);
             match record.recover() {
-                Ok(true) if record.execution == crate::conversation::ExecutionKind::Structured => {
+                Ok(fenced)
+                    if (fenced || still_asleep)
+                        && record.execution == crate::conversation::ExecutionKind::Structured =>
+                {
                     resumable.push((record.id, record.generation));
                     if was_in_turn {
                         cut.insert(record.id);

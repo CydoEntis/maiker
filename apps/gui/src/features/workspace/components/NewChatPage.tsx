@@ -7,7 +7,7 @@ import { SendingRows } from '@/features/chat/components/ChatItems'
 import { explainError, explainStartFailure, PICK_ANOTHER_BRANCH, type ExplainedError } from '@/lib/error-message'
 import { DEFAULT_PICK, START_REASONING, type AgentChoice } from '@/features/chat/agentChoice'
 import { AGENT_LABEL } from '@/features/chat/modelName'
-import { BYPASS_MODE, CODEX_FULL_MODE, DANGER_MODES, modeLabel, START_MODE } from '@/features/chat/chatMeta'
+import { BYPASS_MODE, CHAT_PERMISSION_MODES, CODEX_FULL_MODE, DANGER_MODES, modeLabel, START_MODE } from '@/features/chat/chatMeta'
 import { Composer, type ComposerFacts } from '@/features/chat/components/Composer'
 import { FolderChip } from '@/features/chat/place/FolderChip'
 import { MachineChip } from '@/features/chat/place/MachineChip'
@@ -17,7 +17,7 @@ import type { PlacePicking } from '@/features/chat/place/picking'
 import { openAgentDocs, pullFolder } from '@/api/daemon'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { chatAgentOf, type ChatAgent } from '../model/chatView'
-import { abilitiesOf } from '../model/agentAbilities'
+import { abilitiesOf, hasAbility } from '../model/agentAbilities'
 import { useFolderBranches, useFolderSync, useInstalledAgents } from '../model/newChatHost'
 import type { BusyBranches, NewSessionProject } from '../model/newSession'
 import { nameForTask, slugFromTask, suggestBranchName } from '../model/worktreeName'
@@ -292,7 +292,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
     // Whether it skips permission prompts is the agent's own setting too.
     setMode(modeAtStart(next, loose))
   }
-  const modes = abilitiesOf(agent).permissionModes?.modes ?? []
+  // A chat with no terminal (the Chat view, `otherAgents`) starts only in the modes the daemon has permissions for.
+  const modes = otherAgents && hasAbility(agent, 'structuredChat') ? CHAT_PERMISSION_MODES[agent].map((each) => each.mode) : abilitiesOf(agent).permissionModes?.modes ?? []
   const bypass = DANGER_MODES.includes(mode)
   // Bypass Permissions already starts Codex with full access, and its flag cannot be combined with a mode's.
   const forcedFull = abilitiesOf(agent).yoloExcludesMode && bypass
@@ -535,10 +536,9 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const place: SessionPlace = {
     machine: null, project: folderName, branch: branches !== null && !remote && folder !== '' ? branchLabel : null, worktree: treeMode, folder, machineId: machine, worktreeName: null, picking,
   }
-  const abilities = abilitiesOf(agent)
   const facts: ComposerFacts = {
     mode: modeLabel(mode), modeDanger: bypass, modeKey: mode, model: null,
-    modes: abilities.permissionModes?.modes ?? GEMINI_MODES, modeAgent: agent, onPickMode: setMode, bypassAllowed: true,
+    modes: modes.length > 0 ? modes : GEMINI_MODES, modeAgent: agent, onPickMode: setMode, bypassAllowed: true,
     agentChips: {
       locked: null, start: choice, remote, onChange: changeChoice, onAgent: pickAgent, installed: remote ? null : installed,
       ...(otherAgents && !remote ? { others: { list: railOthers, current: acp?.id ?? null, onPick: (id: string | null) => { setOther(id === null ? null : railOthers.find((candidate) => candidate.id === id) ?? null) } } } : {}),

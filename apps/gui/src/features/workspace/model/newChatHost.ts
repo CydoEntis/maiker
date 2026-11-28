@@ -72,7 +72,8 @@ export function withBypass(agent: ChatAgent, words: readonly string[], on: boole
 /** What a chat with no terminal may do, for each mode the New session draft can carry into one. Accept edits and Auto are absent: the daemon has no posture for them. */
 const CHAT_PERMISSIONS: Readonly<Record<StructuredAgent, Readonly<Record<string, SessionPermissions>>>> = {
   claude: { default: 'workspace-write', plan: 'read-only', [BYPASS_MODE]: 'full-access' },
-  codex: { codexReadOnly: 'read-only', codexAuto: 'workspace-write', [CODEX_FULL_MODE]: 'full-access' },
+  // `default` is the draft's word for "nothing on the launch line", which is what Codex's Full access is while its switch is on.
+  codex: { default: 'workspace-write', codexReadOnly: 'read-only', codexAuto: 'workspace-write', [CODEX_FULL_MODE]: 'full-access' },
 }
 
 /**

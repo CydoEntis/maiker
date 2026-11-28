@@ -128,9 +128,13 @@ const matches = (query: string, ...words: readonly string[]): boolean => {
 
 /**
  * The first level: recent projects, a browse row per machine, the two ways to clone, and adding a machine (left out
- * where the palette was given no way to add one). Typing filters.
+ * where the palette was given no way to add one). Typing filters, and a path is gone to on the machine picked.
  */
 export function sourceRows({ mode, recent, machines, query, canAddMachine = true }: { mode: PaletteMode; recent: readonly RecentProject[]; machines: readonly PaletteMachine[]; query: string; canAddMachine?: boolean }): Row[] {
+  if (isPathQuery(query)) {
+    const path = query.trim()
+    return machines.map((machine) => row({ id: `goto:${String(machine.machine)}`, group: 'Browse folders on', title: machine.label, detail: `Go to ${path}`, icon: machine.name === null ? 'monitor' : 'server', tag: machine.ready ? null : 'Offline', action: { do: 'browse', machine: machine.machine, path } }))
+  }
   const browse = machines.filter((machine) => matches(query, machine.label, 'browse folders')).map((machine) => row({
     id: `browse:${String(machine.machine)}`,
     group: 'Browse folders on',

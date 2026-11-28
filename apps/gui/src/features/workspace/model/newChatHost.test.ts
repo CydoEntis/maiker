@@ -80,6 +80,11 @@ describe('what a chat started from the draft may do', () => {
     expect(chatPermissions('codex', 'codexAuto', true)).toBe('full-access')
   })
 
+  it('starts Codex when the draft sends no mode, as it does on Full access', () => {
+    expect(chatPermissions('codex', 'default', true)).toBe('full-access')
+    expect(chatPermissions('codex', 'default', false)).toBe('workspace-write')
+  })
+
   it('keeps a narrower mode picked for Claude while the switch is on, and Codex\'s switch wins as it does on its launch line', () => {
     expect(chatPermissions('claude', 'plan', true)).toBe('read-only')
     expect(chatPermissions('codex', 'codexReadOnly', true)).toBe('full-access')

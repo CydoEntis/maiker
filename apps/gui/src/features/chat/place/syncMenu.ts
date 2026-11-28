@@ -21,10 +21,10 @@ const DOING: Readonly<Record<SyncAction, string>> = { fetch: 'Fetching…', pull
 /** `Pull 2 commits`, or just `Pull` while there is nothing to count. */
 const moveWords = (verb: string, count: number): string => (count === 0 ? verb : `${verb} ${String(count)} commit${count === 1 ? '' : 's'}`)
 
-/** What the chip says: the move running, `Synced` when level, the two counts, or just `Sync` where nothing is counted. */
-export function syncFace({ counts, running }: Pick<SyncStanding, 'counts' | 'running'>): string {
+/** What the chip says: the move running, `Synced` when level, the two counts, or just `Sync` where nothing is counted or there is no upstream to be level with. */
+export function syncFace({ upstream, counts, running }: Pick<SyncStanding, 'upstream' | 'counts' | 'running'>): string {
   if (running !== null) return DOING[running]
-  if (counts === null) return 'Sync'
+  if (counts === null || upstream === null) return 'Sync'
   const { ahead, behind } = counts
   if (ahead === 0 && behind === 0) return 'Synced'
   return [behind > 0 ? `↓${String(behind)}` : '', ahead > 0 ? `↑${String(ahead)}` : ''].filter((part) => part !== '').join(' ')
@@ -47,10 +47,22 @@ export function syncMenu({ branch, upstream, counts, fetched, running }: SyncSta
       ],
     }
   }
+  if (upstream === null) {
+    // Nothing to pull, but a push is how a new branch first gets an upstream; git says when there is no remote.
+    return {
+      head: `${branch} ⇄ no upstream`,
+      sub: 'This branch is not on a remote yet',
+      items: [
+        { key: 'fetch', label: 'Fetch', disabled: busy },
+        { key: 'pull', label: 'Pull', disabled: true },
+        { key: 'push', label: 'Push', disabled: busy },
+      ],
+    }
+  }
   const { ahead, behind } = counts
   const waiting = `${behind > 0 ? `${String(behind)} to pull` : 'Up to date'}${ahead > 0 ? ` · ${String(ahead)} to push` : ''}`
   return {
-    head: `${branch} ⇄ ${upstream ?? 'no upstream'}`,
+    head: `${branch} ⇄ ${upstream}`,
     sub: `${waiting} · ${fetched === null ? 'not fetched yet' : `fetched ${fetched}`}`,
     items: [
       { key: 'fetch', label: 'Fetch', disabled: busy },

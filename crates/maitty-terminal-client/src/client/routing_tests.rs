@@ -211,6 +211,7 @@ fn a_chat_command_goes_to_the_machine_that_lists_the_chat() {
         status_since: None,
         interrupted: false,
         session: None,
+        usage: Default::default(),
     };
     app.remotes.get_mut(&THERE).unwrap().snap.conversations = vec![chat];
     app.archive_conversation(id);

@@ -46,6 +46,12 @@ describe('the sources level', () => {
     expect(sourceRows({ mode: 'open', recent, machines: [LOCAL, DEVBOX], query: 'zzz' })).toEqual([])
   })
 
+  it('goes to a typed or pasted path on the machine picked', () => {
+    for (const path of ['/srv/app', '~/code', 'C:\\dev\\app']) {
+      expect(actions(sourceRows({ mode: 'open', recent: [], machines: [LOCAL, DEVBOX], query: ` ${path}` }))).toEqual([{ do: 'browse', machine: 0, path }, { do: 'browse', machine: 4, path }])
+    }
+  })
+
   it('only browses when a folder is being picked', () => {
     const rows = sourceRows({ mode: 'pick', recent: [{ machine: 0, machineLabel: 'This computer', name: 'x', folder: '/x' }], machines: [LOCAL, DEVBOX], query: '' })
     expect(rows.every((row) => row.action.do === 'browse')).toBe(true)

@@ -9,7 +9,8 @@
 
 use super::history_provider::CONTEXT_SUMMARY_ITEM;
 use super::tool_input::{bound_input, clean_text};
-use maitty_provider_claude::bounded_content_text;
+use maitty_provider_claude::{bounded_content_text, tool_outcome};
+use maitty_shared::conversation::history::ItemState;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -474,14 +475,19 @@ impl Transcript {
             return;
         };
         let failed = block.get("is_error").and_then(Value::as_bool) == Some(true);
+        let (output, state) = tool_outcome(bounded_content_text(block.get("content")), failed);
         let turn = self.turn_id(at_ms, notes);
         let item = json!({
             "id": tool_id,
             "type": "commandExecution",
             "command": tool.command,
             "input": tool.input,
-            "status": if failed { "failed" } else { "completed" },
-            "aggregatedOutput": bounded_content_text(block.get("content")),
+            "status": match state {
+                ItemState::Interrupted => "interrupted",
+                ItemState::Failed => "failed",
+                _ => "completed",
+            },
+            "aggregatedOutput": output,
         });
         notes.push(self.note("item/completed", item_params(&turn, item, at_ms)));
     }

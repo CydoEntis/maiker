@@ -1,18 +1,22 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 use maitty_shared::conversation::TurnChoice;
+use maitty_shared::conversation::history::ItemState;
+use maitty_shared::protocol::Limit;
 use std::ffi::OsString;
 
 pub mod approvals;
 pub mod dialect;
 mod hooks;
 mod projection;
+mod usage;
 pub use hooks::{
     HookShell, JsonHookGroupOptions, STATUS_EVENTS, StatusLineFileChange, command_line, is_our_hook_group, is_our_name,
     is_our_statusline, json_hook_group, replace_json_hook_group, runs_our_hook, stale_hooks,
     status_from_hook, update_statusline,
 };
 pub use projection::{MAX_PENDING_TOOLS, TurnProjector};
+pub use usage::UsageReader;
 
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.
@@ -72,6 +76,8 @@ pub enum OutputFrame {
         /// The task's own report (a helper's answer), when Claude Code gives one.
         report: Option<String>,
     },
+    /// How much of each plan limit is used.
+    Limits(Vec<Limit>),
     Other,
     /// A frame type this adapter does not know. Claude Code adds output frames between releases;
     /// a frame that asks nothing is skipped (and logged by the caller), never a reason to end a
@@ -130,6 +136,28 @@ fn parse_background_tasks(frame: &Value) -> OutputFrame {
         })
         .collect();
     OutputFrame::BackgroundTasks(tasks)
+}
+
+/// Claude's names for the plan windows Maiker shows, and Maiker's own.
+const LIMIT_WINDOWS: &[(&str, &str)] = &[("five_hour", "5h"), ("seven_day", "week")];
+const PERCENT: f64 = 100.0;
+
+/// The plan limits. Read leniently: a window without its figures is left out, never a reason to
+/// end the turn.
+fn parse_limits(frame: &Value) -> OutputFrame {
+    let windows = &frame["rate_limit_info"]["unifiedWindows"];
+    let limits: Vec<Limit> = LIMIT_WINDOWS
+        .iter()
+        .filter_map(|(key, name)| {
+            let window = &windows[key];
+            Some(Limit {
+                name: (*name).to_owned(),
+                used: (window["utilization"].as_f64()? * PERCENT) as f32,
+                resets_at: window["resetsAt"].as_u64()?,
+            })
+        })
+        .collect();
+    if limits.is_empty() { OutputFrame::Other } else { OutputFrame::Limits(limits) }
 }
 
 fn parse_task_ended(frame: &Value) -> OutputFrame {
@@ -205,7 +233,8 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
             })
         }
         "user" => parse_user_frame(&frame),
-        "assistant" | "rate_limit_event" | "tool_progress" => Ok(OutputFrame::Other),
+        "rate_limit_event" => Ok(parse_limits(&frame)),
+        "assistant" | "tool_progress" => Ok(OutputFrame::Other),
         _ => Ok(OutputFrame::Unknown {
             kind: kind.chars().take(MAX_UNKNOWN_KIND_CHARS).collect(),
         }),
@@ -377,6 +406,25 @@ pub fn bounded_content_text(content: Option<&Value>) -> String {
     preview
 }
 
+/// How Claude Code starts the result of a tool call the person refused or stopped: words for the
+/// agent, not for the person, who knows what they did.
+const STOPPED_BY_PERSON: &str = "The user doesn't want to proceed with this tool use.";
+const TOOL_ERROR: (&str, &str) = ("<tool_use_error>", "</tool_use_error>");
+
+/// How a tool call ended and what it printed, as the person reads it.
+pub fn tool_outcome(output: String, is_error: bool) -> (String, ItemState) {
+    if !is_error {
+        return (output, ItemState::Completed);
+    }
+    if output.starts_with(STOPPED_BY_PERSON) {
+        return (String::new(), ItemState::Interrupted);
+    }
+    match output.trim().strip_prefix(TOOL_ERROR.0) {
+        Some(error) => (error.strip_suffix(TOOL_ERROR.1).unwrap_or(error).trim().to_owned(), ItemState::Failed),
+        None => (output, ItemState::Failed),
+    }
+}
+
 fn required_text(frame: &Value, field: &str) -> Result<String> {
     frame
         .get(field)
@@ -544,7 +592,20 @@ mod tests {
         CliTag, check_cli, verified_version, version_number,
     };
     use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox};
+    use maitty_shared::protocol::Limit;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_tool_result_is_put_in_the_persons_words() {
+        use super::{ItemState, tool_outcome};
+        let outcome = |text: &str, error| tool_outcome(text.to_owned(), error);
+        assert_eq!(outcome("hi", false), ("hi".into(), ItemState::Completed));
+        assert_eq!(outcome("<tool_use_error>File not found</tool_use_error>", true), ("File not found".into(), ItemState::Failed));
+        assert_eq!(outcome("Exit code 1\nboom", true), ("Exit code 1\nboom".into(), ItemState::Failed));
+        let stopped = "The user doesn't want to proceed with this tool use. The tool use was rejected. STOP what you are doing";
+        assert_eq!(outcome(stopped, true), (String::new(), ItemState::Interrupted));
+        assert_eq!(outcome(stopped, false).0, stopped, "a tool that printed the words is shown as it is");
+    }
 
     #[test]
     fn only_the_locally_verified_cli_version_read_from_its_output_is_supported() {
@@ -588,6 +649,22 @@ mod tests {
         assert!(check_cli("", HELP).is_err());
         assert!(check_cli("hello (Claude Code)", HELP).is_err());
         assert!(check_cli("2.1.330 (Claude Code)", "").is_err());
+    }
+
+    /// The frame is as Claude Code 2.1.332 sent it on a weekly-only plan.
+    #[test]
+    fn reads_the_plan_limits_claude_reports_in_a_turn() {
+        let frame = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796407200,"rateLimitType":"seven_day","unifiedWindows":{"seven_day":{"utilization":0.25,"resetsAt":1796407200,"status":"allowed"}}},"session_id":"s"}"#;
+        assert_eq!(
+            parse_output_frame(frame).unwrap(),
+            OutputFrame::Limits(vec![Limit { name: "week".into(), used: 25.0, resets_at: 1796407200 }])
+        );
+        for unread in [
+            r#"{"type":"rate_limit_event"}"#,
+            r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":null,"resetsAt":1}}}}"#,
+        ] {
+            assert_eq!(parse_output_frame(unread).unwrap(), OutputFrame::Other);
+        }
     }
 
     #[test]

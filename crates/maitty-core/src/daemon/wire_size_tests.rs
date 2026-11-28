@@ -440,6 +440,7 @@ fn conversation(i: u32) -> ConversationSummary {
         status_since: Some(1_780_000_000),
         interrupted: false,
         session: None,
+        usage: Default::default(),
     }
 }
 

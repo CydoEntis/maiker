@@ -27,6 +27,12 @@ describe('agentUsages', () => {
     expect(usages.map((usage) => usage.agent)).toEqual(['codex'])
   })
 
+  it('leaves out a limit that has started over, until the agent reports it again', () => {
+    const [claude] = agentUsages([{ process: 'claude', limits: [limit('5h', 10), limit('week', 75, NOW)] }], {}, NOW)
+    expect(claude?.items.map((item) => item.window)).toEqual(['5h'])
+    expect(agentUsages([{ process: 'claude', limits: [limit('week', 75, NOW - 1)] }], {}, NOW)).toEqual([])
+  })
+
   it('takes each window from the session that reported it last', () => {
     const [claude] = agentUsages([
       { process: 'claude', limits: [limit('week', 20, NOW + 100)] },
