@@ -62,7 +62,7 @@ import { useServiceReads } from './useServiceReads'
 import { useSessionList } from './useSessionList'
 import { usePaneFiles } from './usePaneFiles'
 import { useWindowTheme } from './useWindowTheme'
-import { remoteRepoPane, useInspectActions, useTurnDiff } from './useInspectActions'
+import { repoPlace, useInspectActions, useTurnDiff } from './useInspectActions'
 import { useAgentStarts } from './useAgentStarts'
 import { useSessionSplits, useSplitStore } from './useSessionSplits'
 import { draftFolderOn, startProjectOn } from './model/startProject'
@@ -418,21 +418,15 @@ export function useWorkspaceState() {
   useTrayItem(attentionSessions, showSessionById)
   const needsElsewhere = sessions.filter((item) => sectionOf(item) === 'needs' && item.id !== focusedId).length
 
-  // The side panel's Files and Changes look at the focused pane's own repository.
-  // A pane of another machine is asked of that machine's daemon, and only for its changes.
-  // A chat session has no pane of its own to ask, so its first terminal answers: it runs in the same folder.
-  const repoPaneOf = useCallback((session: SessionView): number | null => {
-    if (!online || !isDesktop()) return null
-    if (session.machine !== LOCAL_MACHINE) return remoteRepoPane(session)
-    if (!isChatSession(session.conversation)) return session.pane
-    return sessionMap.get(agentTerminals.get(session.id)?.[0] ?? '')?.pane ?? null
-  }, [online, sessionMap, agentTerminals])
-  // A restore writes the checkout of the pane `repoPaneOf` answers with, so that pane's checkout is the one compared.
+  // The side panel's Files and Changes look at the focused session's own repository, through its pane or a chat's folder.
+  // One of another machine is asked of that machine's daemon, and only for its changes.
+  const repoPaneOf = useCallback((session: SessionView): number | null => (online && isDesktop() ? repoPlace(session) : null), [online])
+  // A restore writes the checkout `repoPaneOf` names, so that one is compared. A chat in its project's main checkout
+  // has no worktree of its own.
   const sharedFolderRefusalOf = useCallback((session: SessionView): string | null => {
-    const terminals = ownedShells.get(session.id) ?? []
-    const restorer = isChatSession(session.conversation) ? sessionMap.get(terminals[0] ?? '') : session
-    return sharedCheckoutRefusal(sessions, { machine: session.machine, checkout: restorer?.checkout ?? null }, new Set([session.id, ...terminals]))
-  }, [sessions, sessionMap, ownedShells])
+    const checkout = session.checkout ?? (isChatSession(session.conversation) ? session.repoRoot : null)
+    return sharedCheckoutRefusal(sessions, { machine: session.machine, checkout }, new Set([session.id, ...(ownedShells.get(session.id) ?? [])]))
+  }, [sessions, ownedShells])
   const inspectTerm = focusedSession ? repoPaneOf(focusedSession) : null
   const { openDocument, openPath } = useDocuments({ layout, setLayout, showSessionById })
   // Opening a finished session acknowledges it: the daemon that runs it turns its done to idle (it decides; this only

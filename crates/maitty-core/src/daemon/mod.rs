@@ -3439,15 +3439,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can list specialist agents".into())
                     }
                     Query::Specialists { term } => {
-                        let cwd = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Read, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let cwd = self.folder_for(client, term, Grant::Read);
                         match cwd {
                             Ok(cwd) => {
                                 let tx = self.tx.clone();
@@ -3783,15 +3775,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can change a checkout this way".into())
                     }
                     Query::Git { term, request, tag } => {
-                        let folder = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Write, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let folder = self.folder_for(client, term, Grant::Write);
                         let folder = match folder {
                             Ok(folder) => folder,
                             Err(error) => {
@@ -3815,15 +3799,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can discard a file's changes".into())
                     }
                     Query::DiscardFile { term, path, tag } => {
-                        let folder = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Write, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let folder = self.folder_for(client, term, Grant::Write);
                         let folder = match folder {
                             Ok(folder) => folder,
                             Err(error) => {
@@ -3849,15 +3825,7 @@ impl Daemon {
                         )
                     }
                     Query::Repo { term, tag, request } => {
-                        let root = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Read, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let root = self.folder_for(client, term, Grant::Read);
                         let root = match root {
                             Ok(root) => root,
                             Err(error) => {

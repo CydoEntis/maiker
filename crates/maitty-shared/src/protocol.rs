@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 131;
+pub const PROTOCOL_VERSION: u32 = 132;
 
 /// The first version that reads a value it does not know in `Status`, `SubagentState`,
 /// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
@@ -525,6 +525,23 @@ impl std::fmt::Debug for StructuredIdentity {
 }
 
 pub type TermId = u32;
+
+/// The bit that makes a `TermId` name a chat's folder instead of a pane. Panes count up from 1 and
+/// never reach it, so an older daemon finds no pane by it and does nothing.
+const CHAT_FOLDER: TermId = 1 << 31;
+
+/// What stands for the folder chat `id` works in where a request about a checkout names a pane
+/// (`Query::Repo`, `Git` and `DiscardFile`; `Command::SaveFile`, `WriteFile` and
+/// `RestoreSnapshot`): a chat has no pane of its own. `None` for an id too large to be written
+/// this way. Read since `CHAT_FOLDER_SINCE`.
+pub fn chat_folder(id: crate::conversation::ConversationId) -> Option<TermId> {
+    TermId::try_from(id.0).ok().filter(|id| id & CHAT_FOLDER == 0).map(|id| id | CHAT_FOLDER)
+}
+
+/// The chat whose folder `place` stands for, or `None` when it is a pane.
+pub fn chat_in(place: TermId) -> Option<crate::conversation::ConversationId> {
+    (place & CHAT_FOLDER != 0).then(|| crate::conversation::ConversationId(u64::from(place & !CHAT_FOLDER)))
+}
 pub type WsId = u32;
 pub type TabId = u32;
 
@@ -2911,6 +2928,10 @@ impl ClientMsg {
     pub fn introduced_in(&self) -> u32 {
         use crate::settings_view::SettingKey;
         match self {
+            ClientMsg::Query(Query::Repo { term, .. } | Query::Git { term, .. } | Query::DiscardFile { term, .. } | Query::Specialists { term })
+            | ClientMsg::Command(
+                Command::SaveFile { term, .. } | Command::WriteFile { term, .. } | Command::RestoreSnapshot { term, .. },
+            ) if chat_in(*term).is_some() => CHAT_FOLDER_SINCE,
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
@@ -2969,6 +2990,9 @@ pub const READY_CLOSED_FOLDER_SINCE: u32 = 129;
 /// older daemon cannot decode the start and never answers it, so a client refuses in words instead
 /// of sending it, and starts a new conversation with the agent.
 pub const ACP_SESSION_SINCE: u32 = 130;
+
+/// The first version whose daemon answers about a chat's folder (`chat_folder`).
+pub const CHAT_FOLDER_SINCE: u32 = 132;
 
 /// The first version whose daemon reads `Query::DiscardFile`. A daemon before it passes the
 /// request over and never answers, so a client refuses in words instead of asking it.
@@ -4142,6 +4166,11 @@ mod tests {
         let discard = ClientMsg::Query(Query::DiscardFile { term: 3, path: "src/a file.rs".into(), tag: 5 });
         assert_eq!(discard.introduced_in(), DISCARD_FILE_SINCE);
         assert!(speaks_with(DISCARD_FILE_SINCE - 1, 0), "a daemon from before it is still talked to");
+        let chat = chat_folder(crate::conversation::ConversationId(7)).unwrap();
+        let in_a_chat = ClientMsg::Query(Query::DiscardFile { term: chat, path: "a.txt".into(), tag: 5 });
+        assert_eq!(in_a_chat.introduced_in(), CHAT_FOLDER_SINCE, "a chat's folder is newer than the request");
+        assert_eq!(chat_in(chat), Some(crate::conversation::ConversationId(7)));
+        assert_eq!((chat_in(7), chat_folder(crate::conversation::ConversationId(1 << 31))), (None, None));
         round_trips(&discard);
 
         // What a peer on 122 writes, in its own declarations.

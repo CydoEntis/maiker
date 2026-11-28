@@ -1,4 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useState } from 'react'
+import { chatFolder } from '@/api/conversationKey'
 import { toast } from '@/lib/toast'
 import { guardLocal } from '@/lib/localOnly'
 import { isChatSession } from './model/chatSession'
@@ -21,17 +22,15 @@ export function useTurnDiff(focusedId: string | null) {
   return [turnDiff, setTurnDiff] as const
 }
 
-/**
- * The pane another machine's daemon is asked about for `session`'s changes, or null when it has
- * none: a chat there has no terminal of its own to stand for its folder.
- */
-export function remoteRepoPane(session: SessionView): number | null {
-  return isChatSession(session.conversation) ? (session.conversation.nativePane ?? null) : session.pane
+/** What the daemon of `session`'s machine is asked about its repository through: its pane, or a chat's own folder. */
+export function repoPlace(session: SessionView): number | null {
+  if (!isChatSession(session.conversation)) return session.pane
+  return session.conversation.nativePane ?? (session.conversation.chat === undefined ? null : chatFolder(session.conversation.chat.conversation))
 }
 
-/** Why the side panel has nothing for `session`, or null when it has: a session of another machine needs a pane its daemon can be asked about. */
+/** Why the side panel has nothing for `session`, or null when it has: a session of another machine needs something its daemon can be asked about. */
 function panelRefusal(session: SessionView | undefined): string | null {
-  return session !== undefined && remoteRepoPane(session) === null ? guardLocal(session, 'inspect') : null
+  return session !== undefined && repoPlace(session) === null ? guardLocal(session, 'inspect') : null
 }
 
 /** Opens and closes the side panel. For a session of another machine it shows that machine's changes; one with no pane to ask is told so instead. */

@@ -1210,12 +1210,21 @@ pub async fn repo_query(term: u32, question: maitty_shared::repo::RepoRequest, d
     });
     let reply = match daemon.into() {
         Daemon::Local(_) if repo_question_needs_version(&message) => ask_running_daemon_if_it_reads(&message).await?,
-        daemon => request(message, daemon).await?,
+        daemon => request(message, daemon).await.map_err(|error| said_of_a_chat(term, error))?,
     };
     match reply {
         Reply::Repo { reply, .. } => Ok(serde_json::to_value(reply)?),
         _ => bail!("The Maiker service gave an answer this app does not understand (repository). Restart the service in Settings, or update the app so both are the same version."),
     }
+}
+
+/// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
+/// not have; its answer says what to do about it instead.
+fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {
+    if maitty_shared::protocol::chat_in(place).is_some() && format!("{error:#}").contains("no pane") {
+        return anyhow::anyhow!("the Maiker service there is older than this app and cannot read a chat's folder yet: update Maiker on that machine");
+    }
+    error
 }
 
 /// Which commit name and email git uses on a daemon's machine, and its folder rules, as a
