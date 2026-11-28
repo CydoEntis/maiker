@@ -70,7 +70,7 @@ export function BrowseLevel({ level }: { level: Extract<Level, { kind: 'browse' 
     : read.state === 'failed' ? { tone: 'offline', title: `${machine.label} did not answer`, detail: read.why, action: tryAgain }
     : read.state === 'reading' ? (read.late ? { tone: 'working', title: `Listing ${where}`, detail: `on ${machine.label}` } : null)
     : !read.listing.exists ? { tone: 'plain', title: `There is no folder ${read.listing.path} on ${machine.label}`, detail: 'Or it cannot be read. Backspace goes back.' }
-    : view.note === 'empty' ? { tone: 'plain', title: 'This folder is empty', detail: shell.mode === 'open' ? 'Open it anyway to start something new here.' : 'Choose it anyway, or type a name to make a folder in it.' }
+    : view.note === 'empty' ? { tone: 'plain', title: 'No folders in here', detail: shell.mode === 'open' ? 'Open it anyway to start something new here.' : 'Choose it anyway, or type a name to make a folder in it.' }
     : view.note === 'no-match' ? { tone: 'plain', title: `No folder here matches “${query.trim()}”`, detail: 'Backspace clears the filter, then goes up a level.' }
     : null
   const locked = shell.locked || making?.state === 'making'
