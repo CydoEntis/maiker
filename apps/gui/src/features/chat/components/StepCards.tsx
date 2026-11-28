@@ -250,7 +250,8 @@ const EDIT_TONE: Partial<Record<EditEvent['status'], MetaTone>> = { running: 'wo
 /** The diff, or why there is none: the history kept none, the file is a secret, or it is too large to show. */
 function EditBody({ event, file, sidePanel }: { event: EditEvent; file: string | null; sidePanel: ReactNode }) {
   const [all, setAll] = useState(false)
-  if (event.status === 'running') return <p className="mx-step-well is-writing"><span className="mx-step-wellspin" aria-hidden="true"><Spinner /></span>Still writing…</p>
+  // An edit waiting for an answer already says what it would write.
+  if (event.status === 'running' && event.diff.status === 'unavailable') return <p className="mx-step-well is-writing"><span className="mx-step-wellspin" aria-hidden="true"><Spinner /></span>Still writing…</p>
   if (event.diff.status === 'unavailable') return <p className="mx-step-absent">The history didn&apos;t keep this diff.</p>
   if (event.diff.status === 'omitted') return <p className="mx-step-well mx-step-secret"><Lock className="size-3 shrink-0" aria-hidden="true" />Secret file: Maiker doesn&apos;t show its contents.</p>
   if (event.diff.truncated) return <p className="mx-step-well mx-step-toolarge">Diff too large to show here{sidePanel}</p>
@@ -299,7 +300,7 @@ export function EditStep({ event, root, onOpen, alone = false, waiting = false, 
           actions={openFile !== null ? <button type="button" className="mx-block-action" aria-label="Open in side panel" onClick={openFile}>Open</button> : undefined}
         >
           {event.status === 'running' && <span className="mx-block-light" aria-hidden="true"><StatusIcon status="working" size={RUNNING_LIGHT_PX} /></span>}
-          <span className="mx-block-label">{EDIT_LABEL[event.change] ?? (event.tool === 'Write' ? 'Wrote' : 'Edited')}</span>
+          <span className="mx-block-label">{event.status === 'running' ? verb : EDIT_LABEL[event.change] ?? (event.tool === 'Write' ? 'Wrote' : 'Edited')}</span>
           {file === null ? <span className="mx-step-plain">a file</span> : <FileBadge path={file} />}
           <span className="mx-spacer" />
           {waiting ? <span className="mx-step-meta is-warn">waiting for you ↓</span> : <span className={`mx-step-meta is-${metaTone}`}><EditMeta event={event} /></span>}
@@ -309,7 +310,7 @@ export function EditStep({ event, root, onOpen, alone = false, waiting = false, 
     )
   }
   const sidePanel = openFile !== null && <button type="button" className="mx-ghost-btn" onClick={openFile}>Open in side panel<ArrowUpRight className="size-3" aria-hidden="true" /></button>
-  const hasDiff = event.diff.status === 'available' && !event.diff.truncated && event.status !== 'running'
+  const hasDiff = event.diff.status === 'available' && !event.diff.truncated
   return (
     <div role="group" aria-label={`${verb} ${name}`} className="mx-step">
       <StepRow status={event.status} verb={verb} target={target} meta={<EditMeta event={event} />} metaTone={metaTone} open={open} onToggle={toggle} waiting={waiting} />
