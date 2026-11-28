@@ -236,12 +236,8 @@ impl TurnProjector {
                         .tools_by_id
                         .remove(&result.id)
                         .context("Claude returned a result for an unknown tool call")?;
-                    let state = if result.is_error {
-                        ItemState::Failed
-                    } else {
-                        ItemState::Completed
-                    };
-                    events.push(self.ended(result.id, tool.step(result.output), state));
+                    let (output, state) = crate::tool_outcome(result.output, result.is_error);
+                    events.push(self.ended(result.id, tool.step(output), state));
                 }
             }
             OutputFrame::ControlRequest { .. } => {

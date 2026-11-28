@@ -955,6 +955,7 @@ async fn drive_turn(
     let (session, owner, events) = (*session, *owner, *events);
     let mut approvals = BTreeMap::new();
     let mut interrupts = BTreeMap::new();
+    let mut stopping = false;
     loop {
         tokio::select! {
             biased;
@@ -991,6 +992,7 @@ async fn drive_turn(
                         }
                         let request_id = format!("interrupt-{}", command.token);
                         interrupts.insert(request_id.clone(), command.token);
+                        stopping = true;
                         client.write(&serde_json::json!({"type":"control_request","request_id":request_id,"request":{"subtype":"interrupt"}}))
                             .await
                             .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
@@ -1029,7 +1031,12 @@ async fn drive_turn(
                     continue;
                 }
                 if let OutputFrame::TaskEnded { task_id, status, report } = &frame {
-                    let text = task_notification_text(task_id, tasks.iter().find(|task| &task.id == task_id), status, report.as_deref());
+                    let task = tasks.iter().find(|task| &task.id == task_id);
+                    // Stopping a turn ends the command it was waiting on, which was never in the background.
+                    if stopping && task.is_none() {
+                        continue;
+                    }
+                    let text = task_notification_text(task_id, task, status, report.as_deref());
                     let item = session_id().map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     for event in projector.note(item, text) {
                         super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;

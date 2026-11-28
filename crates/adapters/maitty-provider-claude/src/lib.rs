@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 use maitty_shared::conversation::TurnChoice;
+use maitty_shared::conversation::history::ItemState;
 use maitty_shared::protocol::Limit;
 use std::ffi::OsString;
 
@@ -405,6 +406,25 @@ pub fn bounded_content_text(content: Option<&Value>) -> String {
     preview
 }
 
+/// How Claude Code starts the result of a tool call the person refused or stopped: words for the
+/// agent, not for the person, who knows what they did.
+const STOPPED_BY_PERSON: &str = "The user doesn't want to proceed with this tool use.";
+const TOOL_ERROR: (&str, &str) = ("<tool_use_error>", "</tool_use_error>");
+
+/// How a tool call ended and what it printed, as the person reads it.
+pub fn tool_outcome(output: String, is_error: bool) -> (String, ItemState) {
+    if !is_error {
+        return (output, ItemState::Completed);
+    }
+    if output.starts_with(STOPPED_BY_PERSON) {
+        return (String::new(), ItemState::Interrupted);
+    }
+    match output.trim().strip_prefix(TOOL_ERROR.0) {
+        Some(error) => (error.strip_suffix(TOOL_ERROR.1).unwrap_or(error).trim().to_owned(), ItemState::Failed),
+        None => (output, ItemState::Failed),
+    }
+}
+
 fn required_text(frame: &Value, field: &str) -> Result<String> {
     frame
         .get(field)
@@ -574,6 +594,18 @@ mod tests {
     use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox};
     use maitty_shared::protocol::Limit;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_tool_result_is_put_in_the_persons_words() {
+        use super::{ItemState, tool_outcome};
+        let outcome = |text: &str, error| tool_outcome(text.to_owned(), error);
+        assert_eq!(outcome("hi", false), ("hi".into(), ItemState::Completed));
+        assert_eq!(outcome("<tool_use_error>File not found</tool_use_error>", true), ("File not found".into(), ItemState::Failed));
+        assert_eq!(outcome("Exit code 1\nboom", true), ("Exit code 1\nboom".into(), ItemState::Failed));
+        let stopped = "The user doesn't want to proceed with this tool use. The tool use was rejected. STOP what you are doing";
+        assert_eq!(outcome(stopped, true), (String::new(), ItemState::Interrupted));
+        assert_eq!(outcome(stopped, false).0, stopped, "a tool that printed the words is shown as it is");
+    }
 
     #[test]
     fn only_the_locally_verified_cli_version_read_from_its_output_is_supported() {
