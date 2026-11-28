@@ -41,7 +41,7 @@ impl Daemon {
             StartTarget::Create(settings) => {
                 validate_settings(&settings)
                     .map_err(|_| anyhow::anyhow!("Invalid structured launch settings"))?;
-                let id = self.next_conversation_id()?;
+                let id = self.unused_conversation_id()?;
                 let pending = PendingStart {
                     id,
                     generation: 1,
@@ -84,7 +84,7 @@ impl Daemon {
                     ));
                 }
                 let pending = PendingStart {
-                    id: self.next_conversation_id()?,
+                    id: self.unused_conversation_id()?,
                     generation: 1,
                     settings,
                     thread_id: Some(thread_id),
@@ -320,21 +320,6 @@ impl Daemon {
             arguments: agent.args.iter().map(Into::into).collect(),
             environment: agent.env.iter().map(|(key, value)| (key.into(), value.into())).collect(),
         })
-    }
-
-    pub(super) fn next_conversation_id(&self) -> Result<ConversationId> {
-        let last = self
-            .conversations
-            .iter()
-            .map(|c| c.id.0)
-            .chain(self.pending_starts.iter().map(|p| p.id.0))
-            .chain(self.followed.iter().map(|f| f.id.0))
-            .chain(std::iter::once(self.followed_high_water))
-            .max()
-            .unwrap_or(0);
-        last.checked_add(1)
-            .map(ConversationId)
-            .ok_or_else(|| anyhow::anyhow!("Conversation identity exhausted"))
     }
 
     pub(in crate::daemon) fn conversation_validated(

@@ -4,7 +4,7 @@
  */
 
 const STORAGE_KEY = 'maiker.gui.composer-drafts.v1'
-/** A draft not touched for this long is dropped: a conversation number the daemon hands out again names another chat. */
+/** A draft not touched for this long is dropped: a service from before 0.88 can hand out a conversation number again, and it then names another chat. */
 const DAY_MS = 86_400_000
 const DAYS_KEPT = 7
 export const DRAFT_KEPT_MS = DAYS_KEPT * DAY_MS
