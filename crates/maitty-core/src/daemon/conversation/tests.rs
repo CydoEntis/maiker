@@ -794,7 +794,7 @@ mod codex_version;
 mod acp_chat;
 mod live;
 
-mod claude_warm;
+mod claude_process;
 
 mod turn_snapshot;
 

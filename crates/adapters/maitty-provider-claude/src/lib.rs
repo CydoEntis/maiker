@@ -527,8 +527,9 @@ pub fn command_arguments(
 }
 
 /// The launch arguments for one message. A picked model replaces the conversation's own for this
-/// message and an effort adds `--effort`; each message starts its own process, so the choice holds
-/// exactly as long as the caller keeps sending it. Permission arguments never depend on it.
+/// message and an effort adds `--effort`; a message whose arguments differ from those of the
+/// chat's running process gets a new process, so the choice holds exactly as long as the caller
+/// keeps sending it. Permission arguments never depend on it.
 pub fn command_arguments_for_turn(
     session_id: &str,
     resume: bool,

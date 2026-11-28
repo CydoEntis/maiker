@@ -100,15 +100,15 @@ runs in a `system` `background_tasks_changed` frame each time the list changes; 
 sends `system` `task_notification` (`task_id`, `status`, and `summary` with `summary_is_report` for a
 helper's answer), then the list again, then an `init` and a whole turn of its own with no user
 replay, ending in its own `result`. Its transcript keeps the news as a user message of
-`<task-notification>` blocks. So `claude.rs` keeps the process after a turn while anything runs
-(`Lingering`). Each `task_notification` becomes that block as a user message, so live and read back
-look the same (`task_notification_text`): in the running turn when one is open, otherwise it opens a
-turn Claude started (`TurnProjector::unprompted`, no delivery receipt). The person's next message goes
-to the same process when it needs the same launch arguments. The process is closed once the list is
-empty and no turn is open, and then a process for the next message is started ahead as after any
-turn. It is also closed when a message needs other arguments, when the conversation stops, or after
-`BACKGROUND_TIME_LIMIT` (2 hours). Each of those ends the tasks, so the daemon writes a `stopped`
-notification for each one first. A tool request that arrives between turns has nobody to ask, so it
+`<task-notification>` blocks. A chat keeps one process for all its messages (`claude.rs`, `Kept`;
+see [PERFORMANCE](../PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)
+for when it is replaced), so its tasks live across turns. Each `task_notification` becomes that block
+as a user message, so live and read back look the same (`task_notification_text`): in the running
+turn when one is open, otherwise it opens a turn Claude started (`TurnProjector::unprompted`, no
+delivery receipt). A process with tasks running waits `BACKGROUND_TIME_LIMIT` (2 hours) for them, not
+the idle hour. When the process is closed while tasks run (a message needs other arguments, the
+transcript changed, the conversation stops, or that limit), the tasks end with it, so the daemon
+writes a `stopped` notification for each one first. A tool request that arrives between turns has nobody to ask, so it
 is refused (never granted) with a reason the helper reads.
 
 After a daemon restart, a stop, or an agent gone mid-turn or between turns, a Claude chat is taken

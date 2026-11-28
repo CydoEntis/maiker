@@ -550,9 +550,8 @@ async fn a_turn_that_succeeds_after_a_failed_one_clears_its_error() {
     }
 }
 
-/// A helper started in the background outlives the turn that started it: the process is kept
-/// until the helper ends, the turn Claude starts to read its news shows in the chat with that
-/// news, and only then is the process closed.
+/// A helper started in the background outlives the turn that started it: the chat's process is
+/// kept, and the turn Claude starts to read the helper's news shows in the chat with that news.
 #[tokio::test]
 async fn a_background_helper_outlives_its_turn_and_its_news_is_read_in_a_turn_of_its_own() {
     let mut session = conversation_fixture("conversation-background-helper").await;
@@ -580,19 +579,11 @@ async fn a_background_helper_outlives_its_turn_and_its_news_is_read_in_a_turn_of
         let page = format!("{page:?}");
         assert!(page.contains("<task-id>a-helper</task-id>") && page.contains("<result>Found 3 call sites</result>"), "{page}");
         assert!(page.contains("The helper found 3."), "{page}");
-        let log = executable.with_extension("log");
-        let mut closed_after_helper = false;
-        for _ in 0..100 {
-            let text = tokio::fs::read_to_string(&log).await.unwrap_or_default();
-            let helper = text.lines().position(|line| line.starts_with("helper done"));
-            let eof = text.lines().position(|line| line.starts_with("eof"));
-            if let (Some(helper), Some(eof)) = (helper, eof) {
-                closed_after_helper = eof > helper;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert!(closed_after_helper, "the process is closed only after the helper ended");
+        // One process ran both turns and is still there for the next message.
+        let log = tokio::fs::read_to_string(executable.with_extension("log")).await.unwrap();
+        assert_eq!(log.lines().filter(|line| line.starts_with("start")).count(), 1, "{log}");
+        assert!(log.lines().any(|line| line.starts_with("helper done")), "{log}");
+        assert!(!log.lines().any(|line| line.starts_with("eof")), "{log}");
     })
     .catch_unwind()
     .await;
