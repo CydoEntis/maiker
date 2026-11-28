@@ -64,7 +64,9 @@ function Inlines({ nodes }: { nodes: readonly Inline[] }): ReactNode {
       case 'strong':
         return <strong key={index} className="font-semibold text-fg"><Inlines nodes={node.children} /></strong>
       case 'em':
-        return <em key={index}><Inlines nodes={node.children} /></em>
+        return <em key={index} className="mx-md-em"><Inlines nodes={node.children} /></em>
+      case 'struck':
+        return <del key={index}><Inlines nodes={node.children} /></del>
       case 'link':
         return <LinkButton key={index} href={node.href}><Inlines nodes={node.children} /></LinkButton>
     }

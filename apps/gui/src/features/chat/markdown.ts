@@ -5,7 +5,7 @@
  * only when it is an http(s) address. Images are never loaded; they show as their alt text.
  *
  * Supported: paragraphs, `#` headings, fenced code, bullet and numbered lists, `>` quotes, rules,
- * tables, and inline code, bold, italic and links. Anything else reads as the plain text it is.
+ * tables, and inline code, bold, italic, struck and links. Anything else reads as the plain text it is.
  */
 
 export type Inline =
@@ -13,6 +13,7 @@ export type Inline =
   | { readonly kind: 'code'; readonly text: string }
   | { readonly kind: 'strong'; readonly children: readonly Inline[] }
   | { readonly kind: 'em'; readonly children: readonly Inline[] }
+  | { readonly kind: 'struck'; readonly children: readonly Inline[] }
   /** `href` is a safe http(s) address, shown to the reader beside the label. */
   | { readonly kind: 'link'; readonly href: string; readonly children: readonly Inline[] }
 
@@ -26,8 +27,8 @@ export type Block =
   /** Every row has one cell per header cell; `align` is each column's, `null` when the column has none. */
   | { readonly kind: 'table'; readonly align: readonly TableAlign[]; readonly header: readonly (readonly Inline[])[]; readonly rows: readonly (readonly (readonly Inline[])[])[] }
 
-/** What sits beside one list entry: how deep it is nested and, for a `- [ ]` / `- [x]` task, whether it is ticked. */
-export type ListMark = { readonly level: number; readonly checked: boolean | null }
+/** What sits beside one list entry: how deep it is nested, for a `- [ ]` / `- [x]` task whether it is ticked, and, where it is not as the list's own entries are, whether it is numbered. */
+export type ListMark = { readonly level: number; readonly checked: boolean | null; readonly ordered?: boolean }
 
 export type TableAlign = 'left' | 'center' | 'right' | null
 
@@ -36,6 +37,7 @@ export const INLINE_PARSE_LIMIT = 6000
 const MAX_INLINE_DEPTH = 4
 const ESCAPE_LENGTH = 2
 const LINK_TARGET_OFFSET = 2
+const STRIKE = '~~'
 const SCHEME_PROBE_LENGTH = 8
 const LANGUAGE_LIMIT = 24
 const SAFE_PROTOCOLS: readonly string[] = ['http:', 'https:']
@@ -117,6 +119,17 @@ export function parseInline(source: string, depth = 0): readonly Inline[] {
       buffer += run
       i += run.length
       continue
+    }
+    if (char === '~' && source.charAt(i + 1) === '~') {
+      const start = i + STRIKE.length
+      const end = source.indexOf(STRIKE, start)
+      const inner = end === -1 ? '' : source.slice(start, end)
+      if (inner !== '' && !/^[\s~]|\s$/.test(inner)) {
+        flush()
+        out.push({ kind: 'struck', children: parseInline(inner, depth + 1) })
+        i = end + STRIKE.length
+        continue
+      }
     }
     if (char === '*' || char === '_') {
       const double = source.charAt(i + 1) === char
@@ -296,6 +309,7 @@ export function parseMarkdown(source: string): readonly Block[] {
       const indents: number[] = []
       let entry: string | null = item[1] ?? ''
       let indent = 0
+      let ordered = bullet === null
       while (entry !== null) {
         let text = entry
         // An indented line after a list entry continues it, unless it is itself a nested entry.
@@ -306,7 +320,7 @@ export function parseMarkdown(source: string): readonly Block[] {
         while (indents.length > 0 && (indents[indents.length - 1] ?? 0) >= indent) indents.pop()
         const task = TASK.exec(text)
         indents.push(indent)
-        marks.push({ level: Math.min(indents.length - 1, MAX_LIST_DEPTH), checked: task === null ? null : task[1] !== ' ' })
+        marks.push({ level: Math.min(indents.length - 1, MAX_LIST_DEPTH), checked: task === null ? null : task[1] !== ' ', ...(ordered === (bullet === null) ? {} : { ordered }) })
         items.push([...parseInline(task === null ? text : text.slice(task[0].length))])
         // Blank lines between entries leave it one list: split, each numbered entry would count from 1 again.
         let after = i + 1
@@ -319,6 +333,7 @@ export function parseMarkdown(source: string): readonly Block[] {
           // A bare entry at column 0-1 is a sibling of the first, whatever indent stack came before.
           indent = nested === null ? 0 : (nested[1]?.length ?? 0)
           entry = nested === null ? (following[1] ?? '') : (nested[2] ?? '')
+          ordered = nested === null ? bullet === null : NUMBERED.test(next.trimStart())
         } else entry = null
       }
       const plain = marks.every((mark) => mark.level === 0 && mark.checked === null)
@@ -397,6 +412,10 @@ function openMarks(paragraph: string): string[] {
       i = end + ticks
     } else if (char === '_' && isWordChar(text[i - 1])) {
       i += underscoresAt(text, i).length
+    } else if (char === '~' && text.charAt(i + 1) === '~') {
+      if (open.at(-1) === STRIKE) open.pop()
+      else if (!/^\s/.test(text.slice(i + STRIKE.length))) open.push(STRIKE)
+      i += STRIKE.length
     } else if (char === '*' || char === '_') {
       const mark = text.charAt(i + 1) === char ? char + char : char
       const next = text.charAt(i + mark.length)
@@ -435,7 +454,7 @@ export function streamingText(text: string): string {
   if (LINK_TARGET_OPEN.test(tail)) tail += ')'
   if (open.length === 0) return head + tail
   const body = tail.trimEnd()
-  const apart = /[*_`]$/.test(body) ? ZERO_WIDTH_SPACE : ''
+  const apart = /[*_`~]$/.test(body) ? ZERO_WIDTH_SPACE : ''
   return head + body + apart + open.reverse().join(ZERO_WIDTH_SPACE)
 }
 
@@ -447,6 +466,6 @@ export function listBullets(block: Extract<Block, { kind: 'list' }>): readonly s
     const level = block.marks?.[index]?.level ?? 0
     counts.length = level + 1
     counts[level] = (counts[level] ?? (level === 0 ? (block.start ?? 1) : 1) - 1) + 1
-    return block.ordered ? `${String(counts[level])}.` : '\u2022'
+    return (block.marks?.[index]?.ordered ?? block.ordered) ? `${String(counts[level])}.` : '\u2022'
   })
 }

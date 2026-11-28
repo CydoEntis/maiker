@@ -24,6 +24,7 @@ function inlineMarkdown(nodes: readonly Inline[]): string {
       case 'code': return `\`${node.text}\``
       case 'strong': return `**${inlineMarkdown(node.children)}**`
       case 'em': return `*${inlineMarkdown(node.children)}*`
+      case 'struck': return `~~${inlineMarkdown(node.children)}~~`
       case 'link': return `[${inlineMarkdown(node.children)}](${node.href})`
     }
   }).join('')
