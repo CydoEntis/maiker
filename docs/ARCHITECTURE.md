@@ -276,8 +276,8 @@ implements: the `ProviderDialect` trait, a state machine with no I/O, and the co
 and events it exchanges with the daemon. It also holds what every adapter needs to make
 provider text safe to show: secret masking (`redact.rs`) and tool-input cleaning
 (`tool_input.rs`). `CodexDialect` (`maitty-provider-codex/src/dialect.rs`) implements the
-contract from the open connection on, and `ClaudeDialect` (`maitty-provider-claude/src/dialect.rs`)
-implements it whole. `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
+contract from the open connection on; Claude has no dialect and runs in the daemon's own loop
+(`conversation/claude.rs`). `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
 adapter of its own ([stack/acp.md](stack/acp.md)). Every provider's events reach one place in the daemon
 (`conversation_reported`, `conversation_asked`), so a turn's status and history are decided the
 same way for every provider.

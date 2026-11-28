@@ -6,7 +6,6 @@ use maitty_shared::protocol::Limit;
 use std::ffi::OsString;
 
 pub mod approvals;
-pub mod dialect;
 mod hooks;
 mod projection;
 mod usage;

@@ -10,7 +10,7 @@ import { forgetChatFeeds, IDLE_POLL_MS } from '../useChatFeed'
 import { COMMAND_SUBMIT_GAP_MS } from '../useChatComposer'
 import { ChatSession } from './ChatSession'
 
-const fake = vi.hoisted(() => ({ current: null as null | { read: (cursor: never) => Promise<unknown> }, screen: '> hi\n\n  dev · Sonnet 5.5\n  ⏵⏵ accept edits on (shift+tab to cycle)\n' }))
+const fake = vi.hoisted(() => ({ current: null as null | { read: (cursor: never) => Promise<unknown> }, screen: '> hi\n' }))
 
 vi.mock('@/api/daemon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/daemon')>()),
@@ -23,7 +23,7 @@ vi.mock('@/api/daemon', async (importOriginal) => ({
 }))
 
 beforeEach(() => {
-  fake.screen = '> hi\n\n  dev · Sonnet 5.5\n  ⏵⏵ accept edits on (shift+tab to cycle)\n'
+  fake.screen = '> hi\n'
   vi.useFakeTimers({ shouldAdvanceTime: true })
   forgetChatFeeds()
   forgetComposers()
@@ -66,7 +66,7 @@ function WithPaneQueue({ agent, typeInto }: { agent: 'claude' | 'codex'; typeInt
 /** Longer than the pause before the screen is read for Claude Code's switch-model question. */
 const SWITCH_READ_MS = 1000
 
-describe('changing the mode, the model and the reasoning of a chat that follows the terminal', () => {
+describe('changing the model and the reasoning of a chat that follows the terminal', () => {
 
   it('says yes for the person when Claude Code asks whether to switch the model they picked', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -102,52 +102,17 @@ describe('changing the mode, the model and the reasoning of a chat that follows 
     expect(typeInto.mock.calls.map(([text]) => text).slice(2)).toEqual(['/effort high', '\r'])
   })
 
-  it('moves a running Codex to the picked mode with its own /permissions command', async () => {
+  it.each(['claude', 'codex'] as const)('shows the mode %s runs in and leaves changing it to its terminal', async (agent) => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('codex')
+    const typeInto = open(agent)
     await settle(IDLE_POLL_MS)
 
-    await user.click(screen.getByRole('button', { name: /^Permission mode: .* Pick another/ }))
-    expect(await screen.findAllByRole('menuitemradio')).toHaveLength(3)
-    await user.click(screen.getByRole('menuitemradio', { name: /^Read only/ }))
-    await settle(IDLE_POLL_MS)
-    // The command first and its Enter a moment later: Codex takes an Enter that comes with the text for a line break.
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/permissions :read-only --approval-policy=on-request', '\r'])
-    expect(screen.getByRole('button', { name: /^Permission mode: Read only/ })).toBeInTheDocument()
-  })
-
-  it('holds a mode picked while Codex works and sends it once the turn ends', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('codex', 'Working')
-    await settle(IDLE_POLL_MS)
-
-    await user.click(screen.getByRole('button', { name: /^Permission mode: .* Pick another/ }))
-    await user.click(await screen.findByRole('menuitemradio', { name: /^Read only/ }))
-    expect(typeInto).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: /^Permission mode: Read only/ })).toBeInTheDocument()
-
-    if (fake.current instanceof FakeDaemonHistory) fake.current.status = 'Idle'
-    await settle(IDLE_POLL_MS * 2)
-    await settle(COMMAND_SUBMIT_GAP_MS)
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/permissions :read-only --approval-policy=on-request', '\r'])
-  })
-
-  it('lets the mode be picked while Claude works, typing nothing until the turn ends', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('claude', 'Working')
-    await settle(IDLE_POLL_MS)
-
-    const mode = screen.getByRole('button', { name: /^Permission mode: .* Pick another/ })
-    expect(mode).not.toHaveAttribute('aria-disabled', 'true')
+    const mode = screen.getByRole('button', { name: /^Permission mode: Auto\. Change it in the agent's terminal/ })
+    expect(mode).toHaveAttribute('aria-disabled', 'true')
     await user.click(mode)
-    await user.click(await screen.findByRole('menuitemradio', { name: /Plan/ }))
-    expect(typeInto).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: /^Permission mode: Plan/ })).toBeInTheDocument()
-
-    if (fake.current instanceof FakeDaemonHistory) fake.current.status = 'Idle'
+    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument()
     await settle(IDLE_POLL_MS * 2)
-    // The fake screen shows Accept edits, so Shift+Tab is pressed to move on towards Plan.
-    expect(typeInto).toHaveBeenCalledWith('\u001b[Z')
+    expect(typeInto).not.toHaveBeenCalled()
   })
 
   it('locks the model and effort while the agent works, and says when they unlock', async () => {
