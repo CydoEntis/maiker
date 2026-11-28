@@ -147,6 +147,7 @@ impl Daemon {
                     session: (c.execution == ExecutionKind::Structured)
                         .then(|| c.binding.session_id.clone())
                         .filter(|id| !id.is_empty()),
+                    usage: if c.execution == ExecutionKind::Structured { self.usage_store.chat_usage(&c.binding.session_id) } else { Default::default() },
                 }
             })
             .collect();
@@ -176,6 +177,7 @@ impl Daemon {
                 status_since: Some(term.status_since),
                 interrupted: false,
                 session: None,
+                usage: Default::default(),
             })
         }));
         summaries.extend(self.pending_starts.iter().map(|p| {
@@ -202,6 +204,7 @@ impl Daemon {
                 status_since: self.conversation_since.get(&p.id).map(|(_, at)| *at),
                 interrupted: false,
                 session: None,
+                usage: Default::default(),
             }
         }));
         summaries
@@ -249,8 +252,13 @@ impl Daemon {
         self.conversation_since
             .retain(|id, _| listed.iter().any(|(listed_id, _)| listed_id == id));
         for (id, status) in listed {
-            if self.conversation_since.get(&id).is_none_or(|(was, _)| *was != status) {
-                self.conversation_since.insert(id, (status, now));
+            let before = self.conversation_since.get(&id).copied();
+            if before.is_some_and(|(was, _)| was == status) {
+                continue;
+            }
+            self.conversation_since.insert(id, (status, now));
+            if let Some((Status::Working, since)) = before {
+                self.note_chat_turn(id, now.saturating_sub(since));
             }
         }
     }

@@ -8,12 +8,14 @@ pub mod approvals;
 pub mod dialect;
 mod hooks;
 mod projection;
+mod usage;
 pub use hooks::{
     HookShell, JsonHookGroupOptions, STATUS_EVENTS, StatusLineFileChange, command_line, is_our_hook_group, is_our_name,
     is_our_statusline, json_hook_group, replace_json_hook_group, runs_our_hook, stale_hooks,
     status_from_hook, update_statusline,
 };
 pub use projection::{MAX_PENDING_TOOLS, TurnProjector};
+pub use usage::UsageReader;
 
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.

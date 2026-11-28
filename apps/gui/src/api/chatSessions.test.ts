@@ -121,6 +121,13 @@ describe('chat sessions', () => {
     expect(older?.details?.since).toBe(0)
   })
 
+  it('gives a chat what its session used, and nothing from an older daemon', () => {
+    const [chat] = conversationsFromSnapshot(snapshot([summary({ usage: { context: 12.5, cost: null, tokens: 900 } })]))
+    expect(chat?.details?.usage).toEqual({ context: 12.5, cost: null, tokens: 900 })
+    const [older] = conversationsFromSnapshot(snapshot([summary()]))
+    expect(older?.details?.usage).toEqual({ context: null, cost: null, tokens: null })
+  })
+
   it('names the pane of a chat that has one as the starter of that chat\'s helper', () => {
     const term = (id: number, extra: Record<string, unknown> = {}) => ({ id, agent: 'claude', process: 'claude', status: 'Working', cwd: '/srv', summary: '', name: 'n', label: '', pinned: false, archived: false, branch: null, root: null, conversation_id: null, popup: false, remote: null, ...extra })
     const followed = summary({ id: 9, execution: 'Native', native_term: 7 })

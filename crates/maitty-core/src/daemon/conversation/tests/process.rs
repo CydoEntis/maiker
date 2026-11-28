@@ -336,6 +336,36 @@ async fn a_chat_reports_its_accounts_plan_limits() {
     }).await;
 }
 
+/// A chat's context and totals come over its own connection too, and are listed and recorded.
+#[tokio::test]
+async fn a_chat_reports_what_its_session_used() {
+    with_fixture(move |session| {
+        Box::pin(async move {
+            let TestSession { fixture: f, daemon: d, events: rx } = session;
+            d.start_conversation(f.launch("normal")).unwrap();
+            let ready = next(rx).await;
+            let owner = ready.owner;
+            d.handle(Ev::Conversation(ready));
+            d.handle(Ev::Conversation(next(rx).await));
+            let thread = d.conversations[0].binding.session_id.clone();
+            let used = |thread: &str, last: u64| Payload::Notification {
+                method: maitty_provider_codex::USAGE_NOTIFICATION.into(),
+                params: json!({"threadId":thread,"turnId":"t","tokenUsage":{"modelContextWindow":200_000,"last":{"totalTokens":last},"total":{"inputTokens":900,"outputTokens":100}}}),
+            };
+            d.handle(Ev::Conversation(Event { owner, payload: used(&thread, 50_000) }));
+            // A helper's thread fills its own context, not the chat's.
+            d.handle(Ev::Conversation(Event { owner, payload: used("another-thread", 190_000) }));
+            let listed = d.snapshot().conversations[0].usage.clone();
+            assert_eq!((listed.context, listed.tokens), (Some(25.0), Some(1000)));
+            let report = d.usage_report(crate::usage_report::UsagePeriod::Week);
+            assert_eq!(report.sessions.len(), 1, "the Usage page lists the chat");
+            d.dispose_conversation(f.record.id).unwrap();
+            d.handle(Ev::Conversation(next(rx).await));
+            stopped(f.pids().await).await;
+        })
+    }).await;
+}
+
 /// The order Codex 0.166's app-server sent when a turn started one helper (measured live): the
 /// parent's `subAgentActivity` items, then the helper's own turn on its own thread. The helper is
 /// listed and finishes with its answer; its turn never reaches the conversation's history, error or

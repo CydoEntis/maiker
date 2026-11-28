@@ -308,6 +308,18 @@ impl Daemon {
                 self.conversation_asked(id, asked)
             }
             Payload::Event(event) => self.conversation_provider_event(id, generation, event),
+            Payload::Usage(usage) => {
+                self.report_chat_usage(id, usage);
+                Ok(())
+            }
+            Payload::Notification { method, params } if method == maitty_provider_codex::USAGE_NOTIFICATION => {
+                if let Some((thread, usage)) = maitty_provider_codex::reported_usage(&params)
+                    && self.conversations.iter().any(|c| c.id == id && c.binding.session_id == thread)
+                {
+                    self.report_chat_usage(id, usage);
+                }
+                Ok(())
+            }
             Payload::Limits(limits) => {
                 self.report_limits("claude", limits);
                 Ok(())

@@ -592,6 +592,10 @@ pub struct ConversationSummary {
     /// in a project's saved open set (`Command::SaveWorkspace`). Absent from an older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What a chat session has used, as its agent reports it. A pane's conversation leaves it
+    /// empty, since its pane says it (`TermInfo.usage`). Empty from an older daemon.
+    #[serde(default)]
+    pub usage: Usage,
 }
 
 impl ConversationSummary {
@@ -4200,6 +4204,7 @@ mod tests {
         assert!(summary.helper_ask.is_empty(), "an older daemon's chat asks for no helpers");
         assert_eq!(summary.capabilities, None, "an older daemon reports no capabilities");
         assert_eq!(summary.status_since, None, "an older daemon says no status time");
+        assert_eq!(summary.usage, Usage::default(), "an older daemon says nothing of a chat's usage");
         assert!(!summary.interrupted, "an older daemon says no chat was cut by a restart");
         assert_eq!(summary.session, None, "an older daemon says no agent conversation id");
 

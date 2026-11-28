@@ -53,6 +53,9 @@ struct Client {
     input: Option<FramedWrite<tokio::process::ChildStdin, LinesCodec>>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    usage: maitty_provider_claude::UsageReader,
+    /// What the latest frame said was used.
+    reported: Option<maitty_provider::SessionUsage>,
 }
 
 impl Client {
@@ -106,6 +109,8 @@ impl Client {
             )),
             output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
+            usage: Default::default(),
+            reported: None,
         })
     }
 
@@ -126,6 +131,7 @@ impl Client {
             .context("Claude Code stdout closed before a complete frame")?
             .context("Read Claude Code stream frame")
             .map_err(|_| anyhow::anyhow!("Claude Code stream frame is invalid or too large"))?;
+        self.reported = self.usage.read(&line);
         parse_output_frame(&line)
     }
 
@@ -1010,6 +1016,9 @@ async fn drive_turn(
                 if let OutputFrame::Unknown { kind } = &frame {
                     log_unknown_frame(kind);
                     continue;
+                }
+                if let Some(usage) = client.reported.take() {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Usage(usage)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                 }
                 if let OutputFrame::Limits(limits) = frame {
                     super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;

@@ -136,6 +136,24 @@ pub fn session_facts(tail: &str) -> (Option<Usage>, Option<Vec<Limit>>) {
     (usage, (!limits.is_empty()).then_some(limits))
 }
 
+/// What Codex's app-server calls its report of what a thread has used.
+pub const USAGE_NOTIFICATION: &str = "thread/tokenUsage/updated";
+
+/// The usage in a `USAGE_NOTIFICATION`, and the thread it is of: a helper's thread reports its own.
+pub fn reported_usage(params: &Value) -> Option<(&str, maitty_provider::SessionUsage)> {
+    let usage = &params["tokenUsage"];
+    Some((
+        params["threadId"].as_str()?,
+        maitty_provider::SessionUsage {
+            context_tokens: usage["last"]["totalTokens"].as_u64(),
+            context_window: usage["modelContextWindow"].as_u64(),
+            cost: None,
+            tokens_in: usage["total"]["inputTokens"].as_u64(),
+            tokens_out: usage["total"]["outputTokens"].as_u64(),
+        },
+    ))
+}
+
 /// What Codex's app-server calls its report of the plan limits.
 pub const LIMITS_NOTIFICATION: &str = "account/rateLimits/updated";
 
