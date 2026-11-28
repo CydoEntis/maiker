@@ -123,9 +123,9 @@ terminal sessions and with `claude mcp list`, not through a chat:
 
 - Claude Code passes its whole environment to the stdio MCP servers it starts: a `mcp` child of a
   session in a pane held the pane's variables.
-- A chat is started with `CLAUDE_CONFIG_DIR` set, and Claude Code then reads the user's MCP
-  servers from `<config root>/.claude.json`, not from `~/.claude.json`. `integrate` registers
-  Maiker's server in `~/.claude.json` for the default root, so a chat on the default root loads
-  no Maiker tool server and starts no helper.
+- With `CLAUDE_CONFIG_DIR` set, even to the default folder, Claude Code reads the user's MCP servers
+  from `<config root>/.claude.json`, not from `~/.claude.json`. So a chat on the default root is
+  started without it (`set_config_root`) and loads the servers the person's own `claude` loads, Maiker's
+  among them. Another root, or a service started with `CLAUDE_CONFIG_DIR` set, still names it.
 A Claude chat in the desktop app on 2.1.330 (approve, decline, Stop, close the window, reopen),
 native Linux/Omarchy and macOS checks, and daemon recovery after interruption remain open.

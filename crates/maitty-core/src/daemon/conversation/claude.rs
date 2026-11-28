@@ -61,6 +61,26 @@ struct Client {
     background: BTreeSet<String>,
 }
 
+const CONFIG_ROOT: &str = "CLAUDE_CONFIG_DIR";
+
+/// Has Claude Code read `root`. The folder it reads by itself is not named: named, even that one
+/// takes the person's MCP servers and folder settings from `<root>/.claude.json` and not from the
+/// `~/.claude.json` their own `claude` uses, so a chat would have none of their tools.
+pub(super) fn set_config_root(command: &mut Command, root: &Path) {
+    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+    let inherited = std::env::var_os(CONFIG_ROOT).filter(|folder| !folder.is_empty());
+    if is_own_root(root, home.as_deref(), inherited.is_some()) {
+        command.env_remove(CONFIG_ROOT);
+    } else {
+        command.env(CONFIG_ROOT, root);
+    }
+}
+
+/// Whether the person's own `claude` reads `root` with nothing naming it.
+fn is_own_root(root: &Path, home: Option<&Path>, named: bool) -> bool {
+    !named && home.is_some_and(|home| root == home.join(".claude"))
+}
+
 impl Client {
     async fn spawn(
         executable: &Path,
@@ -78,13 +98,13 @@ impl Client {
                 (!crate::ipc::is_identity_env(&name) && !name.eq_ignore_ascii_case("CODEX_HOME"))
                     .then_some((key, value))
             }))
-            .env("CLAUDE_CONFIG_DIR", config_root)
             .env_remove("CLAUDECODE")
             .args(arguments)
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        set_config_root(&mut command, config_root);
         super::transport::identify(&mut command, identity);
         crate::proc::quiet(&mut command);
         let mut process = super::process::OwnedChild::spawn(command)
@@ -687,9 +707,9 @@ async fn cli_output(
                 })
                 .map(|(key, value)| (key.clone(), value.clone())),
         )
-        .env("CLAUDE_CONFIG_DIR", config_root)
         .current_dir(cwd)
         .kill_on_drop(true);
+    set_config_root(command.as_std_mut(), config_root);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1174,6 +1194,16 @@ mod tests {
         for (line, frame) in cases {
             assert_eq!(parse_output_frame(line).unwrap(), frame, "{line}");
         }
+    }
+
+    #[test]
+    fn the_folder_claude_reads_by_itself_is_not_named_to_it() {
+        use std::path::Path;
+        let home = Path::new("/home/me");
+        assert!(super::is_own_root(Path::new("/home/me/.claude"), Some(home), false));
+        assert!(!super::is_own_root(Path::new("/home/me/.claude-work"), Some(home), false), "another account");
+        assert!(!super::is_own_root(Path::new("/home/me/.claude"), Some(home), true), "named where this service runs");
+        assert!(!super::is_own_root(Path::new("/home/me/.claude"), None, false));
     }
 
     #[test]

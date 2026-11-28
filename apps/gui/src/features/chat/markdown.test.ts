@@ -28,6 +28,7 @@ describe('inline markdown', () => {
     ['use `ls -la` here', [text('use '), { kind: 'code', text: 'ls -la' }, text(' here')]],
     ['**bold** and *soft* and _under_', [{ kind: 'strong', children: [text('bold')] }, text(' and '), { kind: 'em', children: [text('soft')] }, text(' and '), { kind: 'em', children: [text('under')] }]],
     ['snake_case_name stays', [text('snake_case_name stays')]],
+    ['mcp__maiker__maiker_list stays', [text('mcp__maiker__maiker_list stays')]],
     ['2 * 3 * 4', [text('2 * 3 * 4')]],
     ['a \\*star\\*', [text('a *star*')]],
     ['unclosed **bold', [text('unclosed **bold')]],
@@ -206,6 +207,7 @@ describe('a reply that is still streaming', () => {
 
   it('drops a mark that has nothing after it yet, rather than showing it', () => {
     expect(streamingText('Use **')).toBe('Use ')
+    expect(streamingText('Use mcp__maiker')).toBe('Use mcp__maiker')
     expect(streamingText('Use `')).toBe('Use ')
     expect(streamingText('Use **bold*')).toBe('Use **bold**')
   })

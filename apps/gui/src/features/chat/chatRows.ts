@@ -278,7 +278,7 @@ export function doneText(steps: number): string {
   return steps === 0 ? 'Done' : `Done · ${String(steps)} ${steps === 1 ? 'step' : 'steps'}`
 }
 
-/** The lead sentence of an agent message: its first sentence, cut at 220 characters. The rest is the body. */
+/** The longest first sentence lifted out as an agent message's lead. The rest is the body. */
 const LEAD_LIMIT = 220
 
 // A first paragraph that is a code block, list, heading, quote or table has no lead sentence to lift out of it.
@@ -320,9 +320,10 @@ export function splitLead(paragraphs: readonly string[]): { lead: string; rest: 
   const [firstLine = '', secondLine] = first.split('\n')
   if (BLOCK_START.test(first) || startsTable(firstLine, secondLine)) return { lead: '', rest: paragraphs }
   const sentence = firstSentence(first)
-  const lead = sentence.length > LEAD_LIMIT ? first.slice(0, LEAD_LIMIT) : sentence
-  // A cut inside `code` or **bold** would leave the mark bare in the lead and unmatched in the rest, so the paragraph stays whole.
-  if (!marksClosed(lead)) return { lead: first, rest: others }
+  // A sentence too long to stand alone is never cut: the paragraph reads on as it was written. Neither is one cut inside
+  // `code` or **bold**, which would leave the mark bare in the lead and unmatched in the rest.
+  if (sentence.length > LEAD_LIMIT || !marksClosed(sentence)) return { lead: first, rest: others }
+  const lead = sentence
   const remainder = first.slice(lead.length).trim()
   return { lead, rest: remainder === '' ? others : [remainder, ...others] }
 }
