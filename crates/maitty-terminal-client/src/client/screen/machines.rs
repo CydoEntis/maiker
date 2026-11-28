@@ -1089,16 +1089,19 @@ fn draw_allow_clipboard(buf: &mut Buffer, inner: Rect, name: &str, t: &Theme) {
 /// The keys under the dialog. `fix`: what `u` does for the chosen machine, when it needs it.
 fn bar_keys(v: &MachinesView, fix: Option<AppFix>) -> Vec<(&'static str, &'static str)> {
     match &v.step {
-        MachineStep::Browse if v.machine_sel.is_some() => vec![
-            ("r", "reconnect"),
-            ("u", fix.map_or("update", AppFix::verb)),
-            ("n s c", "toasts sounds copies"),
-            ("i", "details"),
-            ("e", "edit"),
-            ("x", "remove"),
-            ("↑↓", "move"),
-            ("Esc", "close"),
-        ],
+        MachineStep::Browse if v.machine_sel.is_some() => [
+            Some(("r", "reconnect")),
+            fix.map(|fix| ("u", fix.verb())),
+            Some(("n s c", "toasts sounds copies")),
+            Some(("i", "details")),
+            Some(("e", "edit")),
+            Some(("x", "remove")),
+            Some(("↑↓", "move")),
+            Some(("Esc", "close")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
         MachineStep::Browse => vec![
             ("Enter", "connect"),
             ("↑↓", "input / hosts"),

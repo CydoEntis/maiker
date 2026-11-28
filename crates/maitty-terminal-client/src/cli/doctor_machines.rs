@@ -10,7 +10,7 @@
 //! ssh lines are the fixed ones `ssh_command` builds.
 
 use super::block_on;
-use crate::brand::APP_COMMAND;
+use crate::brand::{APP_COMMAND, APP_NAME};
 use crate::ipc::{self, Machine, other_version};
 use crate::link_failure::{FailureClass, Subject, classify, sentence_here};
 use crate::machine_probe::{self, Located, Probe};
@@ -173,7 +173,14 @@ fn check_machine(def: &MachineDef, ssh: &str, ours: &str, budget: Duration) -> V
 
 /// A failure as the shared sentence, the same words the window shows.
 fn explain(class: &FailureClass, subject: &Subject<'_>) -> String {
-    sentence_here(class, subject)
+    match class {
+        // The shared sentence offers another try, and trying again here never starts anything.
+        FailureClass::NoDaemon => format!(
+            "{APP_NAME} is not running on {}: open {APP_NAME} here to start it there.",
+            subject.name
+        ),
+        _ => sentence_here(class, subject),
+    }
 }
 
 /// Two versions that differ, then the shared sentence: the numbers are what `doctor` adds.
@@ -346,6 +353,13 @@ mod tests {
             }, &BOX);
         assert_eq!(check.ok, Some(true));
         assert_eq!(next, Next::Go("maiker 0.60.0".into()));
+    }
+
+    #[test]
+    fn a_machine_with_nothing_running_is_never_told_to_try_the_doctor_again() {
+        let said = explain(&FailureClass::NoDaemon, &BOX);
+        assert_ne!(said, sentence_here(&FailureClass::NoDaemon, &BOX));
+        assert!(said.contains("box") && !said.contains("try again"), "{said}");
     }
 
     #[test]

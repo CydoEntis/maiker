@@ -89,6 +89,9 @@ pub(super) fn state_mark(state: &ConnectionState, ascii: bool, t: &Theme) -> Sta
             (pick("✕", "x"), "newer than this app".to_string(), t.err)
         }
         ConnectionState::NeedsUpdate { .. } => (pick("✕", "x"), "needs update".to_string(), t.err),
+        ConnectionState::Unreachable { failure: FailureClass::RefusingConnections, .. } => {
+            (pick("✕", "x"), "refusing for now".to_string(), t.err)
+        }
         ConnectionState::Unreachable { .. } => (pick("✕", "x"), "unreachable".to_string(), t.err),
     };
     StateMark { glyph, word, color }
@@ -160,6 +163,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_turning_connections_away_is_not_called_unreachable() {
+        let word = |failure| {
+            let since = std::time::Instant::now();
+            state_mark(&ConnectionState::Unreachable { since, failure }, false, &Theme::named("mocha")).word
+        };
+        assert_ne!(word(FailureClass::RefusingConnections), word(FailureClass::Unreachable("x".into())));
+    }
 
     #[test]
     fn the_failure_tells_an_install_from_an_update_and_nothing_else_needs_one() {

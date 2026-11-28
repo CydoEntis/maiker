@@ -444,8 +444,9 @@ impl App {
                 .unwrap_or_default();
             self.mode = Mode::Confirm(Box::new(menu::Confirm {
                 title: "changes".into(),
+                // Named, not spelled out: a whole path can be longer than the dialog is wide.
+                what: format!("{name} isn't a git repository yet."),
                 sub: name,
-                what: format!("{} isn't a git repository yet.", dir.display()),
                 detail: String::new(),
                 note: "Git lets you review and undo what agents change here.".into(),
                 list: Vec::new(),
