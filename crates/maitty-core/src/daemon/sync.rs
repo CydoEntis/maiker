@@ -135,6 +135,11 @@ impl<'a> Git<'a> {
         self.run(&["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|name| !name.is_empty())
     }
 
+    /// The branch a clone of `origin` starts on (`origin/main`), when this checkout was told.
+    pub(super) fn origin_head(&self) -> Option<String> {
+        self.run(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).ok()
+    }
+
     fn has_upstream(&self) -> bool {
         self.run(&["rev-parse", "--abbrev-ref", "@{upstream}"]).is_ok()
     }
