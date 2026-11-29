@@ -2812,6 +2812,38 @@ mod screen_tests {
     }
 
     #[test]
+    fn every_popup_a_command_opens_fits_the_small_window_and_closes_on_esc() {
+        const POPUPS: [&str; 14] = [
+            "filter-sessions", "usage", "close-pane", "close-tab", "rename-tab", "new-workspace", "close-workspace",
+            "new-worktree", "palette", "updates", "history", "machines", "find-file", "search-code",
+        ];
+        // Drawn in their own place, not through the modal frame.
+        const ELSEWHERE: [&str; 5] = ["rename-workspace", "settings", "jump", "agent-status-setup", "help"];
+        for name in POPUPS.into_iter().chain(ELSEWHERE) {
+            for (w, h) in [(80, 24), (100, 30)] {
+                let (_, mut app) = super::design_tests::render_with(w, h);
+                let before = std::mem::discriminant(&app.mode);
+                app.act(name.parse().unwrap());
+                let open = std::mem::discriminant(&app.mode);
+                assert_ne!(open, before, "{name}: it opens");
+                app.screen.modal_rects.clear();
+                let text = draw(&mut app, w, h);
+                let drawn = app.screen.modal_rects.last().copied();
+                assert_eq!(drawn.is_some(), POPUPS.contains(&name), "{name} at {w}x{h}\n{text}");
+                if let Some(r) = drawn {
+                    assert!(r.right() <= w && r.bottom() <= h, "{name} at {w}x{h}: {r:?} runs off the screen\n{text}");
+                }
+                app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+                app.screen.modal_rects.clear();
+                let text = draw(&mut app, w, h);
+                // The filter is typed in the sidebar's mode, which goes on without it.
+                assert!(drawn.is_some() || std::mem::discriminant(&app.mode) != open, "{name} at {w}x{h}: Esc left it open\n{text}");
+                assert!(app.screen.modal_rects.is_empty(), "{name} at {w}x{h}: Esc left it drawn\n{text}");
+            }
+        }
+    }
+
+    #[test]
     fn settings_open_as_a_centered_modal_without_reflow_and_tabs_are_mouse_reachable() {
         for (width, height) in [(80, 24), (100, 30), (160, 45)] {
             let (_, mut app) = super::design_tests::render_with(width, height);

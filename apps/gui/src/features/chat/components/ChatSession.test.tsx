@@ -117,11 +117,11 @@ describe('the chat history', () => {
 
     daemon.failure = new Error('the kept line went stale')
     await settle(IDLE_POLL_MS)
-    expect(screen.queryByText(/Reconnecting to the daemon/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Reconnecting to this chat/)).not.toBeInTheDocument()
     daemon.failure = null
     await settle(RETRY_READ_MS)
 
-    expect(screen.queryByText(/Reconnecting to the daemon/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Reconnecting to this chat/)).not.toBeInTheDocument()
     expect(screen.getByText('message 1')).toBeInTheDocument()
     warn.mockRestore()
   })

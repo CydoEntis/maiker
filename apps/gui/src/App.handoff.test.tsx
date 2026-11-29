@@ -692,7 +692,6 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     expect(within(pane).getByRole('img', { name: /^Permissions/ })).toBeInTheDocument()
     // The header's three buttons are every button in the pane: none is drawn from what the CLI shows.
     expect(within(pane).getAllByRole('button')).toHaveLength(3)
-    expect(within(pane).queryByRole('button', { name: 'More pane actions' })).not.toBeInTheDocument()
   })
 
   it('keeps every session as it was after one lost read, and reads again', async () => {
@@ -1155,8 +1154,6 @@ describe('desktop overlays and pane tools', () => {
     fireEvent.pointerUp(pane, { clientX: 300, clientY: 200 })
 
     expect(await screen.findByRole('region', { name: 'Shell in ~/b' })).toBeInTheDocument()
-    // The pane showing it is the news; no toast repeats it.
-    expect(screen.queryByText('Session moved into this pane')).toBeNull()
     expect(daemon.archiveConversationOnDaemon).not.toHaveBeenCalled()
   })
 

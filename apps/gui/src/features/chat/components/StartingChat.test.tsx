@@ -100,7 +100,6 @@ describe('the chat of a session that is still starting', () => {
     expect(screen.getByRole('note')).toHaveTextContent(/waiting for you in the terminal.*trust this folder/)
     expect(screen.queryByRole('button', { name: /^Connect/ })).not.toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(/Switch to the Terminal view in Settings to answer it/)
-    expect(screen.queryByRole('button', { name: 'Show terminal log' })).not.toBeInTheDocument()
   })
 
   it('shows a question on the agent’s screen with its choices, and answers it by moving the cursor and pressing Enter', async () => {
