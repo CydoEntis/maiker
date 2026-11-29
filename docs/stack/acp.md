@@ -139,6 +139,6 @@ The dialect is tested against lines written by hand from the protocol's version 
 Linux through the daemon, each from an `[[agents]]` entry, and each answered a message and
 showed its tool calls: `@agentclientprotocol/claude-agent-acp` 0.109.1 and
 `@agentclientprotocol/codex-acp` 2.9.0. That shows the dialect speaks to real agents; it is not
-how Claude Code and Codex are run. Gemini CLI and OpenCode
-have not been run here; recording their real output and pinning their versions is MAITTY-469,
-MAITTY-496 and MAITTY-497.
+how Claude Code and Codex are run. OpenCode 2.3.2, installed from the registry, answered a chat on
+Linux too, but its output was not recorded, so nothing of it is pinned (MAITTY-497). Gemini CLI has
+not been run here (MAITTY-469, MAITTY-496).
