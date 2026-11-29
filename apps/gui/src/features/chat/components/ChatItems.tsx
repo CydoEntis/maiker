@@ -31,7 +31,7 @@ import { ThoughtRow } from './ThoughtRow'
 import { TurnFooter } from './TurnFooter'
 import { WorkCard } from './WorkCard'
 import { MessageMenu } from './MessageMenu'
-import { stripRestoreNote, type EditFromHere } from '../editFromHere'
+import { stripRestoreNote, type MessageActions } from '../editFromHere'
 
 /**
  * The rows of the chat (v18 C.1). Every fact the daemon's history carries is shown, and one it does
@@ -60,8 +60,8 @@ export type ChatItemContext = {
   goToStep: ((key: string) => void) | null
   /** The id of the tool step a pending request is about, so that step says it is waiting. */
   waitingStep: string | null
-  /** Edit from here on a message the person sent; absent where the chat offers none. */
-  editFromHere?: EditFromHere | null
+  /** Edit and fork from a message the person sent; absent where the chat offers neither. */
+  messageActions?: MessageActions | null
 }
 
 type RowProps = { row: ChatRow } & ChatItemContext
@@ -105,7 +105,7 @@ function sameRow(a: ChatRow, b: ChatRow): boolean {
 }
 
 function sameProps(a: RowProps, b: RowProps): boolean {
-  return a.agent === b.agent && a.workingSince === b.workingSince && a.root === b.root && a.openDiff === b.openDiff && a.goToStep === b.goToStep && a.waitingStep === b.waitingStep && a.editFromHere === b.editFromHere && sameRow(a.row, b.row)
+  return a.agent === b.agent && a.workingSince === b.workingSince && a.root === b.root && a.openDiff === b.openDiff && a.goToStep === b.goToStep && a.waitingStep === b.waitingStep && a.messageActions === b.messageActions && sameRow(a.row, b.row)
 }
 
 /**
@@ -215,7 +215,7 @@ function SaidText({ text: sent, rowKey }: { text: string; rowKey: string }) {
 }
 
 /** One row of the list. Memoised: a streamed update re-renders only the rows whose events changed. */
-export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root, openDiff, goToStep, waitingStep, editFromHere = null }: RowProps) {
+export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root, openDiff, goToStep, waitingStep, messageActions = null }: RowProps) {
   const canQuote = useContext(ChatActionsContext) !== null
   switch (row.kind) {
     case 'user': {
@@ -225,11 +225,11 @@ export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root,
         <Frame>
           <div className="mx-msg-user">
             <SaidText text={row.event.text} rowKey={row.key} />
-            {(sentAt !== null || editFromHere !== null || canQuote) && (
+            {(sentAt !== null || messageActions !== null || canQuote) && (
               <div className="mx-msg-meta">
                 {sentAt !== null && <time className="mx-msg-time" dateTime={new Date(sentAt).toISOString()}>{clock(sentAt)}</time>}
                 {canQuote && <QuoteOwn text={row.event.text} />}
-                {editFromHere !== null && <MessageMenu message={row.event} editFromHere={editFromHere} />}
+                {messageActions !== null && <MessageMenu message={row.event} actions={messageActions} />}
               </div>
             )}
           </div>

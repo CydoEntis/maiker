@@ -3,8 +3,8 @@ import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef
 import type { QueryClient } from '@tanstack/react-query'
 import { type RemoteMachine, remoteStartRefusal, remoteTargetOf } from './model/machines'
 import { toast } from '@/lib/toast'
-import { DEFAULT_PICK, everywhereModel, writeChoice } from '@/features/chat/agentChoice'
-import { addWorktree, defaultSessionFolder, handoffBrief, dropPrewarmedAgent, prewarmAgentSession, startAgentSession as launchAgentSession, loadConversations, conversationActiveAt, renameConversationOnDaemon, sendTerminalInput, sendWhenAgentReady, resumeChatSession, startAcpChat, startChatSession, startShellSession, submitMessage, switchBranch } from '@/api/daemon'
+import { DEFAULT_PICK, everywhereModel, readChoice, writeChoice } from '@/features/chat/agentChoice'
+import { addWorktree, closeSession, defaultSessionFolder, forkConversation, handoffBrief, dropPrewarmedAgent, prewarmAgentSession, startAgentSession as launchAgentSession, loadConversations, conversationActiveAt, renameConversationOnDaemon, sendTerminalInput, sendWhenAgentReady, resumeChatSession, startAcpChat, startChatSession, startShellSession, submitMessage, switchBranch, type ForkPoint } from '@/api/daemon'
 import { LOCAL_MACHINE, askMachineList, remoteChatId, startSessionOnMachine } from '@/api/machines'
 import { conversationKey } from '@/api/conversationKey'
 import { startGitHubSignIn } from '@/api/githubAccounts'
@@ -12,7 +12,7 @@ import { useSessionsEnded } from './useSessionsEnded'
 import type { DesktopSettingsSection } from '@/features/settings/components/DesktopSettings'
 import type { SettingsPreferences } from '@/features/settings/preferences'
 import { newWorktreeSession } from '@/features/worktrees/api'
-import { rememberConversationPermissions } from '@/data/conversationPermissions'
+import { readConversationPermissions, rememberConversationPermissions } from '@/data/conversationPermissions'
 import { reserveOperation } from '@/features/chat/sendOperation'
 import { updateComposer } from '@/features/chat/composerStore'
 import { entrustFirstMessage, holdFirstMessage, holdSentFirstMessage, holdStartChoice, releaseFirstMessage } from '@/features/chat/firstMessage'
@@ -27,13 +27,17 @@ import { rememberBypassSession } from '@/features/chat/bypassSessions'
 import { bypasses } from '@/features/settings/preferences'
 import { chatPermissions, launchFlags, startsBypassed, withBypass } from './model/newChatHost'
 import { CODEX_FULL_MODE, START_MODE } from '@/features/chat/chatMeta'
-import { type Layout, openArrangement } from './model/layout'
+import { type Layout, openArrangement, showInstead } from './model/layout'
 import type { SessionView } from './model/session'
 import { bypassFor, resolveStartFolder } from './model/startFolder'
 import { resumeWords } from './model/moveToWorktree'
 import { hasAbility } from './model/agentAbilities'
 import { makeId } from './makeId'
-import { agentLabel } from '@/features/workspace/model/session'
+import { markClosed, unmarkClosed } from './closedSessions'
+import { machineLabel } from '@/data/machineNicknames'
+import { stripRestoreNote } from '@/features/chat/editFromHere'
+import { messageIntoDraft } from '@/features/chat/useChatComposer'
+import { agentLabel, displayName } from '@/features/workspace/model/session'
 
 /** How a start runs beside others: `alone` (refused while anything starts, and holds off the rest), `alongside` (a new chat
  * page start that opens its pane), `background` (one that opens nothing and rejects with the reason it failed). */
@@ -228,6 +232,61 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       .catch((error: unknown) => { console.warn(`Could not start ${spec.agent} ahead of the first message`, error) })
   }, [online, startWords, chatView])
 
+  // Another machine's chat is `build/c12`, and its feed, box and sends are kept under a key that holds the machine too.
+  const startedChat = useCallback((started: number, machine: number, machineName: string, there: RemoteMachine | null) => {
+    const id = there === null ? String(started) : remoteChatId(started, there.state.name)
+    const key = there === null ? started : conversationKey(machine, started)
+    if (key === null) throw new Error(`${machineName} gave the chat a number this window cannot keep apart from other machines'`)
+    return { id, key }
+  }, [])
+  const untilListed = useCallback(async (id: string, machine: number, machineName: string) => {
+    if (machine === LOCAL_MACHINE) {
+      await queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      await queryClient.query({ queryKey: ['conversations'], queryFn: loadConversations, staleTime: 0 })
+      return
+    }
+    // The machine tells its new chat in its next list, and the pane opens when it does (see `startOnMachine`).
+    void askMachineList(machine).catch((error: unknown) => { console.warn(`Could not ask ${machineName} for its session list`, error) })
+    const deadline = Date.now() + REMOTE_START_WAIT_MS
+    while (!machinesRef.current.get(machine)?.conversations.some((item) => item.id === id)) {
+      if (Date.now() >= deadline) throw new Error(`${machineName} started the chat but did not list it. It shows once the machine reports its sessions`)
+      await new Promise((resolve) => { setTimeout(resolve, REMOTE_START_POLL_MS) })
+    }
+  }, [queryClient, machinesRef])
+
+  // Fork and rewind: a chat on a copy of `from`'s conversation that ends before one of its messages, with that message
+  // in its box. A rewind's chat takes the old one's place, and the old one closes into Recent sessions.
+  const forkChat = useCallback(async (from: SessionView, conversation: number, at: ForkPoint, rewind: boolean) => {
+    if (!online) throw new Error('The Maiker service is not reachable')
+    const permissions = readConversationPermissions()[from.id] ?? chatPermissions('claude', START_MODE.claude, bypasses({ bypassOff }, 'claude'))
+    if (permissions === null) throw new Error('Claude cannot start a chat in this permission mode yet')
+    const there = from.machine === LOCAL_MACHINE ? null : machinesRef.current.get(from.machine)
+    if (there === undefined) throw new Error("The chat's machine is not one of this computer's machines")
+    const machineName = there === null ? 'This computer' : machineLabel(there.state.name)
+    if (!beginStart('alongside')) throw new Error(ANOTHER_START_RUNNING)
+    try {
+      const name = rewind ? displayName(from) : `Fork of ${displayName(from)}`
+      const started = await forkConversation(conversation, at, name, permissions)
+      const { id, key } = startedChat(started.id, from.machine, machineName, there)
+      rememberConversationPermissions(id, permissions)
+      writeChoice(key, readChoice(conversation, 'claude'))
+      void renameConversationOnDaemon({ id }, name).catch((error: unknown) => { console.warn('Could not name the fork', error) })
+      await untilListed(id, from.machine, machineName)
+      updateComposer(key, messageIntoDraft(stripRestoreNote(at.text)))
+      await placePanes(() => { setLayout((current) => (rewind ? showInstead(current, from.id, id) : openArrangement(current, id, makeId))) })
+      if (rewind) {
+        markClosed(new Set([from.id]))
+        await closeSession(from.conversation).catch((error: unknown) => {
+          unmarkClosed([from.id])
+          toast.failed('The chat before the rewind is still open', error)
+        })
+        await queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      }
+    } finally {
+      endStart('alongside')
+    }
+  }, [online, bypassOff, machinesRef, beginStart, endStart, startedChat, untilListed, setLayout, queryClient])
+
   // What the New session draft starts in the Chat view: a chat the daemon owns, with no terminal (ADR 0020). Claude Code
   // and Codex run through their own adapters, with the mode, model and effort picked, on a new session or a saved one;
   // any other agent runs over ACP by its name, where its own settings decide those. The start answers once the agent is up, so the page stays until
@@ -249,10 +308,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       const started = hasAbility(agent, 'structuredChat') && permissions !== undefined
         ? request.resume === null ? await startChatSession(request.folder, agent, null, permissions, request.machine) : await resumeChatSession(request.folder, agent, request.resume, permissions)
         : await startAcpChat(request.folder, request.acp ?? agent, request.machine, request.resume)
-      // Another machine's chat is `build/c12`, and its feed, box and sends are kept under a key that holds the machine too.
-      const id = there === null ? String(started.id) : remoteChatId(started.id, there.state.name)
-      const key = there === null ? started.id : conversationKey(request.machine, started.id)
-      if (key === null) throw new Error(`${request.machineName} gave the chat a number this window cannot keep apart from other machines'`)
+      const { id, key } = startedChat(started.id, request.machine, request.machineName, there)
       const choice: WireChoice = permissions === undefined ? {} : { ...(model === DEFAULT_PICK ? {} : { model }), ...(reasoning === DEFAULT_PICK ? {} : { effort: reasoning }) }
       if (permissions !== undefined) {
         rememberConversationPermissions(id, permissions)
@@ -264,18 +320,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       // A saved conversation's row counts its age from when it was last used, not from this start. Asked before the list is
       // read so the first row already says it; a daemon that cannot take it leaves the age as the start.
       if (request.lastActive !== undefined) await conversationActiveAt(id, request.lastActive).catch((error: unknown) => { console.warn('Could not date the resumed session', error) })
-      if (there === null) {
-        await queryClient.invalidateQueries({ queryKey: ['conversations'] })
-        await queryClient.query({ queryKey: ['conversations'], queryFn: loadConversations, staleTime: 0 })
-      } else {
-        // The machine tells its new chat in its next list, and the pane opens when it does (see `startOnMachine`).
-        void askMachineList(request.machine).catch((error: unknown) => { console.warn(`Could not ask ${request.machineName} for its session list`, error) })
-        const deadline = Date.now() + REMOTE_START_WAIT_MS
-        while (!machinesRef.current.get(request.machine)?.conversations.some((item) => item.id === id)) {
-          if (Date.now() >= deadline) throw new Error(`${request.machineName} started the chat but did not list it. It shows once the machine reports its sessions`)
-          await new Promise((resolve) => { setTimeout(resolve, REMOTE_START_POLL_MS) })
-        }
-      }
+      await untilListed(id, request.machine, request.machineName)
       // The chat draws the message sent from its first frame, as the page did, with the working line under it, until its
       // history has it: no skeleton and no empty chat in between, and nothing moves when the history comes.
       if (request.message !== '') holdSentFirstMessage(id, request.message)
@@ -309,7 +354,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     } finally {
       endStart(mode)
     }
-  }, [bypassOff, beginStart, endStart, queryClient, setNewChatOpen, setStartedFrom, setLayout, machinesRef])
+  }, [bypassOff, beginStart, endStart, startedChat, untilListed, setNewChatOpen, setStartedFrom, setLayout, machinesRef])
 
   // `background` leaves the new session unopened, listed in the sidebar, and the window as it was.
   const startAgentSession = useCallback((folder: () => Promise<string>, agent: ChatAgent, firstMessage = '', flags = '', placed: { afterPlace?: (id: string) => void; alongside?: boolean; background?: boolean; /** This session's Bypass Permissions choice, over Settings. */ bypass?: boolean; /** A name typed for it, in place of the first message's words. */ name?: string } = {}): Promise<boolean> => {
@@ -507,5 +552,5 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     )
   }, [setSettingsSection, watchSignIn, startOnMachine, runStart, home, setLayout])
 
-  return { signInAgent, signInGitHub, gitHubSignInsEnded, runStart, startRemoteShell, newTerminal, startAgentSession, startChatHere, handoffSession, newChatWithSummary, startNewChat, warmNewChat, createWorktree }
+  return { signInAgent, signInGitHub, gitHubSignInsEnded, runStart, startRemoteShell, newTerminal, startAgentSession, startChatHere, handoffSession, newChatWithSummary, forkChat, startNewChat, warmNewChat, createWorktree }
 }

@@ -8,6 +8,7 @@ pub(super) mod continue_turn;
 mod daemon;
 mod dialect_runtime;
 pub(super) mod follow;
+pub(super) mod fork;
 pub(in crate::daemon) mod follow_transcript;
 pub(super) mod helper_record;
 pub(super) mod history;

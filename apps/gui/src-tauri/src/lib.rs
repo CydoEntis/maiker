@@ -1394,6 +1394,27 @@ async fn start_chat_session(
         .map_err(|error| format!("{error:#}"))
 }
 
+/// A chat on a copy of Claude conversation `id` that ends before the message `said` (`same_after`: how many of the
+/// person's later messages say exactly the same). The daemon finds the session and makes the copy.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn fork_conversation(
+    app: tauri::AppHandle,
+    wire: tauri::State<'_, terminal_stream::Wire>,
+    machine: Option<u16>,
+    id: u64,
+    said: String,
+    same_after: u32,
+    title: String,
+    permissions: String,
+) -> Result<serde_json::Value, String> {
+    let permissions = maitty_desktop_client::Permissions::parse(&permissions)
+        .map_err(|error| format!("{error:#}"))?;
+    maitty_desktop_client::fork_conversation(id, said, same_after, title, permissions, wire.start_daemon(machine, || daemon_executable(&app))?)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// A saved Claude Code or Codex conversation of this computer, opened as a chat session: the agent's
 /// own session `session` in `cwd`, with its earlier messages as the chat's history.
 #[tauri::command]
@@ -1648,6 +1669,7 @@ pub fn run() {
             conversation_active_at,
             start_chat_session,
             resume_chat_session,
+            fork_conversation,
             start_acp_chat,
             daemon_restart_status,
             restart_mismatched_daemon,

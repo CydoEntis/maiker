@@ -13,7 +13,7 @@ import type { EndedActions } from './Composer'
 import type { SessionUsage } from '../usageStrip'
 import type { ChatProblem } from '../problem'
 import { StartingChat } from './StartingChat'
-import type { RewindPlace } from '../editFromHere'
+import type { ForkPlace, RewindPlace } from '../editFromHere'
 import type { FileSearchPlace } from '../fileMention'
 
 export type ChatPaneProps = {
@@ -64,6 +64,8 @@ export type ChatPaneProps = {
   effort?: string | null | undefined
   /** Where a sent message's Edit from here restores the files from. */
   rewind?: RewindPlace | undefined
+  /** Where its messages fork and rewind the agent's conversation. */
+  fork?: ForkPlace | undefined
   /** Where an `@` in the message box looks for files. */
   fileSearch?: FileSearchPlace | undefined
   /** Leaves out runs of reads and searches that succeeded (the desktop setting). */
@@ -114,6 +116,7 @@ export function ChatPane(props: ChatPaneProps) {
             effort={props.effort ?? null}
             hideSuccessfulTools={props.hideSuccessfulTools ?? false}
             {...(props.rewind === undefined ? {} : { rewind: props.rewind })}
+            {...(props.fork === undefined ? {} : { fork: props.fork })}
             {...(props.fileSearch === undefined ? {} : { fileSearch: props.fileSearch })}
             {...(props.sessionId === undefined ? {} : { sessionId: props.sessionId })}
             {...(props.paneStatus === undefined ? {} : { paneStatus: props.paneStatus })}

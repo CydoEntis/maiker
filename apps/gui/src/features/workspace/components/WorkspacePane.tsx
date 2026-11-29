@@ -1,6 +1,8 @@
 import { OpenSubagentContext, subagentNamed, type OpenSubagent } from '@/features/chat/openSubagent'
 import { movePanes } from './paneTransition'
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
+import { useLatest } from '@/lib/useLatest'
+import { abilitiesOf } from '../model/agentAbilities'
 import { TerminalView } from '@/TerminalView'
 import { useTipWithKeys } from '@/features/shortcuts/platform'
 import { useWorkspace } from '../workspaceContext'
@@ -25,7 +27,7 @@ import { toSubagentView } from '../model/subagents'
 import { isShell } from '../model/sidebar'
 import { agentLabel } from '../model/session'
 import { guardLocal } from '@/lib/localOnly'
-import type { RewindPlace } from '@/features/chat/editFromHere'
+import type { ForkPlace, RewindPlace } from '@/features/chat/editFromHere'
 import { fileSearchOf } from '@/features/chat/fileMention'
 import { ShowSidebarButton } from './ShowSidebarButton'
 import { placeOf } from '@/features/chat/sessionPlace'
@@ -46,11 +48,24 @@ export function WorkspacePane({ shown, pane, kept }: {
   pane: PaneSlot
   kept: boolean
 }) {
-  const { dismissedRestores, setDismissedRestores, resumeInterrupted, continueCut, paneSessions, chatOf, openSubagent, ownsTerminals, panelFocused, repoPaneOf, sharedFolderRefusalOf, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, showChanges, online, setOpenSubagent, openPanel, setSettingsSection, setRecentOpen, saveName, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, heads, retryNamed, setUpdateAsk, newChatWithSummary , resumeEnded, setOpenAsk, showSubagent, dockFocused, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
+  const { dismissedRestores, setDismissedRestores, resumeInterrupted, continueCut, paneSessions, chatOf, openSubagent, ownsTerminals, panelFocused, repoPaneOf, sharedFolderRefusalOf, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, showChanges, online, setOpenSubagent, openPanel, setSettingsSection, setRecentOpen, saveName, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, heads, retryNamed, setUpdateAsk, newChatWithSummary, forkChat, resumeEnded, setOpenAsk, showSubagent, dockFocused, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
   const tip = useTipWithKeys()
   // Bound to this pane, so a row opened from a pane without the focus focuses it and shows its own session's changes.
   const openDiff = useCallback((file: string, turn?: TurnSpan | null) => { showChanges(pane.id, pane.sessionId, file, turn) }, [showChanges, pane.id, pane.sessionId])
   const session = paneSessions.get(pane.sessionId)
+  // A chat the daemon runs is rewound by a chat in its place; an agent in a terminal keeps its own conversation.
+  const forks = session !== undefined && !session.ended && abilitiesOf(session.process).forks
+  const structured = session?.conversation.execution === 'Structured'
+  // The session is a new object on every list, and the chat's rows are drawn again when this changes.
+  const sessionNow = useLatest(() => session)
+  const fork = useMemo<ForkPlace | undefined>(() => {
+    if (!forks) return undefined
+    const make = (rewind: boolean): ForkPlace['fork'] => async (conversation, at) => {
+      const from = sessionNow()
+      if (from !== undefined) await forkChat(from, conversation, at, rewind)
+    }
+    return { fork: make(false), rewind: structured ? make(true) : null }
+  }, [forks, structured, sessionNow, forkChat])
   if (!session) return null
   const focused = pane.id === shown.focus && !kept
   // The session's own panes: its agent's, and a shell for each split. One pane is the whole tree.
@@ -152,6 +167,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           ended={session.ended ? endedActions : undefined}
           effort={session.agentEffort ?? null}
           rewind={rewind}
+          {...(fork === undefined ? {} : { fork })}
           {...(fileSearch === null ? {} : { fileSearch })}
           paneStatus={session.status}
           {...(session.hooked === undefined ? {} : { hooked: session.hooked })}

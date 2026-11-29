@@ -933,6 +933,18 @@ export async function resumeChatSession(folder: string, agent: 'claude' | 'codex
   })
 }
 
+/** A message the person sent, as a fork names it: its words, and how many of their later messages say exactly the same. */
+export type ForkPoint = { readonly text: string; readonly sameAfter: number }
+
+/**
+ * Starts a chat on a copy of a Claude conversation that ends before the message `at`; the conversation itself is not
+ * changed. `permissions` is for one that has none of its own (an agent in a terminal).
+ */
+export async function forkConversation(conversation: number, at: ForkPoint, title: string, permissions: SessionPermissions): Promise<{ id: number; generation: number }> {
+  const { id } = splitConversationKey(conversation)
+  return invokeParsed('fork_conversation', CreatedConversationSchema, { id, ...machineArgOfKey(conversation), said: at.text, sameAfter: at.sameAfter, title, permissions })
+}
+
 /**
  * Starts a chat with `agent` over ACP in `folder`, on this computer (ADR 0020). Only the agent's name is sent: the
  * daemon picks the program from its own config, and the agent's own settings decide its model and what it may do.
