@@ -1,7 +1,6 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { Quote as QuoteIcon } from 'lucide-react'
 import { Icon } from '@/features/workspace/components/glyphs'
-import type { ChatAgent } from '@/features/workspace/model/chatView'
 import type { TurnSpan } from '@/features/inspect/turnRange'
 import { ECHO_ROW_KEY, paragraphsOf, splitLead, streamingParagraphs, WORKING_ROW_KEY, type ChatRow } from '../chatRows'
 import { describeWork } from '../workPhase'
@@ -48,7 +47,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** What the rows need from the window besides the row itself. */
 export type ChatItemContext = {
-  agent: ChatAgent
+  agent: string
   workingSince: number | null
   /** The session's folder, so file names are shown relative to it. */
   root: string | null
@@ -114,7 +113,7 @@ function sameProps(a: RowProps, b: RowProps): boolean {
  * shows is read in its finished form (`streamingParagraphs`), so a half-written mark or table does not flash; each block is
  * parsed and drawn again only when its own text changed (`Markdown`).
  */
-function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; paragraphs: readonly string[]; status: ItemStatus; agent: ChatAgent }) {
+function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; paragraphs: readonly string[]; status: ItemStatus; agent: string }) {
   const actions = useContext(ChatActionsContext)
   const reduced = useContext(ReducedMotionContext)
   const known = useContext(KnownRowsContext)
@@ -309,7 +308,7 @@ function CompactedLine({ compaction, text }: { compaction: Compaction; text: str
  * message (`buildRows` with an echo and no events). The New session page shows them while the chat starts, so the swap
  * to the chat moves nothing.
  */
-export function SendingRows({ text, agent }: { text: string; agent: ChatAgent }) {
+export function SendingRows({ text, agent }: { text: string; agent: string }) {
   const context: ChatItemContext = { agent, workingSince: null, root: null, openDiff: null, goToStep: null, waitingStep: null }
   return (
     <>

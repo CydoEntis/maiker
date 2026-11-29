@@ -673,21 +673,21 @@ Claude Code.
 
 ## Project-specific: desktop chat view
 
-The chat view is a second view of a session, never a second session ([chat view
+A chat is a kind of session, not a second view of a terminal (ADR 0020; [chat view
 plan](features/chat-gui/chat-view-plan.md), ADR 0006). Code is `apps/gui/src/features/chat/`.
 
 **Source and kinds.**
 
-- It renders only the daemon's structured events, never terminal output, for its history. `model/chatView.ts` decides
-  availability. `model/agentAbilities.ts` is the one table of what each agent supports: code asks `abilitiesOf` or
+- It renders only the daemon's structured events, never terminal output, for its history. `model/chatView.ts` (`shownAs`)
+  decides which sessions are chats. `model/agentAbilities.ts` is the one table of what each agent supports: code asks `abilitiesOf` or
   `hasAbility`, never the agent's name.
-- A CLI agent in a pane gets a **read-only** conversation that follows its transcript; its composer types into the
-  agent's terminal only while the trusted status says idle or done. The daemon refuses send, approve and cancel for it.
+- A CLI agent in a pane is shown as its **terminal** in either view (`shownAs`). The daemon still follows its transcript
+  as a read-only conversation, and refuses send, approve and cancel for it.
 - A **chat session** (`isChatSession`) has **no terminal**: nothing that needs a pane number is offered for it.
 - The Chat view's draft starts a daemon-owned chat with no terminal (`startDirectChat`, ADR 0020). Claude Code and Codex
   run through their adapters; Claude's Accept edits and Auto have no daemon posture, so the draft refuses them. Other
   agents run over ACP with their own settings. Every start in the Terminal view is the agent's own session.
-- **One view for the whole app** (`chatOf`, `effectiveView`): no per-session or per-pane switch, no key for one, and
+- **One view for the whole app**, which decides only what a new session is: no per-session or per-pane switch, no key for one, and
   no control that moves a session between chat and terminal ([ADR 0020](adr/0020-the-chat-view-talks-to-the-agent-directly.md)).
   A plain shell is never made in the Chat view.
 

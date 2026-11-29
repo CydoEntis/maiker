@@ -37,7 +37,9 @@ survive is small: a pseudo-terminal, the program in it, and its recent output.
   pane: a daemon of another release starts its panes in a host that holds some, and replaces a
   host that holds none when it starts. One host runs per socket.
 - The daemon still owns sessions as 0001 says: the host takes orders only from the daemon,
-  never from a client, and a client still only draws and sends input.
+  never from a client, and a client still only draws and sends input. It knows the daemon by its
+  process: the one that listens on the daemon's socket, not one outside the panes' process trees,
+  because a daemon started in a hosted pane (an update typed there) is inside one.
 
 ## Alternatives considered
 

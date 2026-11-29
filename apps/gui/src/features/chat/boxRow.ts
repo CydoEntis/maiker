@@ -1,20 +1,22 @@
-import type { ChatAgent } from '@/features/workspace/model/chatView'
+import { chatAgentOf } from '@/features/workspace/model/chatView'
+import { agentLabel } from '@/features/workspace/model/session'
 import { modeLabel, modeShortLabel, START_MODE } from './chatMeta'
-import { AGENT_LABEL } from './modelName'
 
 /**
  * The words beside the chat box's shield. The mode an agent starts in needs none: the shield alone stands for it, so
  * the row only speaks up when the session was moved off it. A mode the agent has not said yet shows no words either.
  */
-export function permissionWords(agent: ChatAgent, modeKey: string | null | undefined, label: string | null): string | null {
+export function permissionWords(agent: string, modeKey: string | null | undefined, label: string | null): string | null {
   if (label === null) return null
-  const usual = modeKey == null ? label === modeLabel(START_MODE[agent]) : modeKey === START_MODE[agent]
+  const known = chatAgentOf(agent)
+  if (known === null) return modeShortLabel(label)
+  const usual = modeKey == null ? label === modeLabel(START_MODE[known]) : modeKey === START_MODE[known]
   return usual ? null : modeShortLabel(label)
 }
 
 /** Why the model and reasoning level cannot be changed while the agent works; null when it is not working. */
-export function workingLock(agent: ChatAgent, working: boolean): string | null {
-  return working ? `You can change this when ${AGENT_LABEL[agent]} finishes, or after you stop it (Esc).` : null
+export function workingLock(agent: string, working: boolean): string | null {
+  return working ? `You can change this when ${agentLabel(agent)} finishes, or after you stop it (Esc).` : null
 }
 
 /**

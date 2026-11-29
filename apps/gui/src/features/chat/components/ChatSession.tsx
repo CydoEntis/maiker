@@ -3,7 +3,7 @@ import { toast } from '@/lib/toast'
 import { allowAlways, answerUserInput, approveRequest, loadTerminalScreen, resumeChat, setChatPermissions, type SessionPermissions } from '@/api/daemon'
 import { LOCAL_MACHINE, machineNameOf, parseSessionId, terminalOf } from '@/api/machines'
 import { readConversationPermissions, rememberConversationPermissions } from '@/data/conversationPermissions'
-import type { ChatAgent, ChatLink } from '@/features/workspace/model/chatView'
+import type { ChatLink } from '@/features/workspace/model/chatView'
 import { abilitiesOf } from '@/features/workspace/model/agentAbilities'
 import type { SecretAsk, SessionStatus } from '@/features/workspace/model/session'
 import type { SubagentView } from '@/features/workspace/model/subagents'
@@ -89,7 +89,7 @@ const SWITCH_READ_MS = 400
 const ESTIMATED_ROW_PX = 72
 
 /** What a screen reader hears when the conversation changes state: one short line per change, never the text. */
-function announcement(feed: ChatFeed, agent: ChatAgent, working: boolean): string {
+function announcement(feed: ChatFeed, agent: string, working: boolean): string {
   if (hasPendingApproval(feed) || feed.status === 'Blocked') return `${agentLabel(agent)} is waiting for your answer`
   if (working) return `${agentLabel(agent)} is working`
   if (feed.status === 'Done') return `${agentLabel(agent)} finished`
@@ -120,7 +120,7 @@ const truncateError = (reason: string) => (reason.length > ERROR_WORDS_MAX ? `${
 
 type Props = {
   link: ChatLink
-  agent: ChatAgent
+  agent: string
   /** The daemon is connected: a message or an answer can be sent. */
   online: boolean
   /** The session's folder, so file names read relative to it. */

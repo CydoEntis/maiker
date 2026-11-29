@@ -42,8 +42,7 @@ impl Record {
         self.client
     }
 
-    /// Adds what the conversation looks like now, under `moment`.
-    async fn step(&mut self, session: &mut TestSession, id: ConversationId, moment: &str) {
+    async fn history(&mut self, session: &mut TestSession, id: ConversationId) -> super::super::history::Page {
         let client = self.next_client();
         let read = exchange(
             session,
@@ -55,6 +54,12 @@ impl Record {
         let ServerMsg::Reply(Reply::ConversationRead(read)) = read else {
             panic!("{read:?}");
         };
+        read.history
+    }
+
+    /// Adds what the conversation looks like now, under `moment`.
+    async fn step(&mut self, session: &mut TestSession, id: ConversationId, moment: &str) {
+        let history = self.history(session, id).await;
         let state = &session.daemon.conversation_states[&id];
         let record = session.daemon.conversations.iter().find(|c| c.id == id).unwrap();
         let mut step = json!({
@@ -64,8 +69,8 @@ impl Record {
             "error": state.shown_error(),
             "open_requests": state.approvals.values().collect::<Vec<_>>(),
             "answered_requests": state.answered_approvals,
-            "history_complete": format!("{:?}", read.history.completeness),
-            "history": read.history.entries,
+            "history_complete": format!("{:?}", history.completeness),
+            "history": history.entries,
         });
         self.steady(&mut step);
         self.steps.push(step);
@@ -177,11 +182,21 @@ async fn turn_over(session: &mut TestSession, id: ConversationId) {
     session.settle_background().await;
 }
 
-async fn turn_running(session: &mut TestSession, id: ConversationId) {
+/// Waits until the turn runs and its first `entries` entries are in the history: the chat works as
+/// soon as its message is taken, before its provider has reported anything of the turn.
+async fn turn_running(session: &mut TestSession, record: &mut Record, id: ConversationId, entries: usize) {
     handle_until(session, "the turn starts", |daemon| {
         daemon.conversation_states[&id].status == Status::Working
     })
     .await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while record.history(session, id).await.entries.len() < entries {
+            let event = session.events.recv().await.expect("the daemon's events stay open");
+            session.daemon.handle(event);
+        }
+    })
+    .await
+    .expect("the running turn's entries arrive");
 }
 
 async fn cancel(session: &mut TestSession, record: &mut Record, id: ConversationId, generation: u64) {
@@ -270,15 +285,16 @@ fn through_an_approval<'a>(
     })
 }
 
-/// A turn that a person stops while it runs.
-fn cancelled_while_running<'a>(
+/// A turn that a person stops while it runs, once its provider has reported `ENTRIES` entries: all
+/// it reports before it is stopped.
+fn cancelled_while_running<'a, const ENTRIES: usize>(
     session: &'a mut TestSession,
     record: &'a mut Record,
     id: ConversationId,
     generation: u64,
 ) -> FixtureCheck<'a> {
     Box::pin(async move {
-        turn_running(session, id).await;
+        turn_running(session, record, id, ENTRIES).await;
         record.step(session, id, "the turn is running").await;
         cancel(session, record, id, generation).await;
         turn_over(session, id).await;
@@ -308,7 +324,7 @@ async fn a_codex_file_change_approval_matches_its_record() {
 
 #[tokio::test]
 async fn a_cancelled_codex_turn_matches_its_record() {
-    codex_turn("codex-cancel", "conversation-cancel", cancelled_while_running).await;
+    codex_turn("codex-cancel", "conversation-cancel", cancelled_while_running::<1>).await;
 }
 
 #[tokio::test]
@@ -328,5 +344,5 @@ async fn a_claude_edit_with_its_approval_matches_its_record() {
 
 #[tokio::test]
 async fn a_cancelled_claude_turn_matches_its_record() {
-    claude_turn("claude-cancel", "interrupt-any", cancelled_while_running).await;
+    claude_turn("claude-cancel", "interrupt-any", cancelled_while_running::<2>).await;
 }

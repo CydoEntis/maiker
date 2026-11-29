@@ -26,6 +26,7 @@ const daemon = vi.hoisted(() => ({
   startChatSession: vi.fn<(folder: string, agent: string, branch: string | null, permissions: string, machine?: number) => Promise<{ id: number; generation: number }>>(() => Promise.resolve({ id: 44, generation: 1 })),
   submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string, choice?: { model?: string; effort?: string }) => Promise<null>>(() => Promise.resolve(null)),
   prewarmAgentSession: vi.fn(() => Promise.resolve()),
+  handoffBrief: vi.fn(() => Promise.resolve('What was done so far')),
   readyClosedFolder: vi.fn<(agent: string, session: string) => Promise<string | null>>(() => Promise.resolve('/dev/app-wt')),
   reopenClosedSession: vi.fn<(agent: string, session: string) => Promise<boolean>>(() => Promise.resolve(true)),
 }))
@@ -44,6 +45,7 @@ vi.mock('./model/agentHooks', () => ({ connectAgentOnce: () => Promise.resolve()
 import { useSessionStarts } from './useSessionStarts'
 import { useRecentSessions } from './useRecentSessions'
 import type { ClosedSession } from '@/api/daemon'
+import type { SessionView } from './model/session'
 import { LOCAL_MACHINE } from '@/api/machines'
 import type { NewChatRequest } from './components/NewChatPage'
 
@@ -436,5 +438,22 @@ describe('reopening a saved session whose worktree the service makes again', () 
 
     expect(daemon.startAgentSession).toHaveBeenCalledWith('/dev/app-wt', 'gemini', expect.not.arrayContaining(['--resume']))
     expect(daemon.startAcpChat).not.toHaveBeenCalled()
+  })
+})
+
+describe('handing a session off to another agent', () => {
+  const from = { machine: LOCAL_MACHINE, machineName: null, cwd: '/dev/app' } as unknown as SessionView
+
+  it('starts a chat with the brief in the Chat view, as every start there does', async () => {
+    await starts({ openSessionsIn: 'chat' }).handoffSession(from, 'codex')
+    expect(daemon.startChatSession).toHaveBeenCalledWith('/dev/app', 'codex', null, expect.any(String), LOCAL_MACHINE)
+    expect(daemon.submitMessage).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'What was done so far', undefined)
+    expect(daemon.startAgentSession).not.toHaveBeenCalled()
+  })
+
+  it("starts the agent's own terminal in the Terminal view", async () => {
+    await starts({ openSessionsIn: 'terminal' }).handoffSession(from, 'codex')
+    expect(daemon.startAgentSession).toHaveBeenCalled()
+    expect(daemon.startChatSession).not.toHaveBeenCalled()
   })
 })

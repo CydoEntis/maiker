@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { warmChatFeed } from '@/features/chat/useChatFeed'
-import { chatAvailability, chatSourceOf } from './model/chatView'
+import { shownAs } from './model/chatView'
 import type { SessionView } from './model/session'
 
 /** How long a pointer rests on a row before its chat is read ahead: a pointer passing over rows reads none. */
@@ -8,7 +8,7 @@ export const PREFETCH_DELAY_MS = 100
 
 /**
  * Warms the chat of the sidebar row the pointer or the keyboard is on, so a click paints from memory. `hover(id)` starts
- * the wait, `hover(null)` (the pointer left) cancels it. A terminal or a session with no chat reads nothing.
+ * the wait, `hover(null)` (the pointer left) cancels it. A terminal reads nothing.
  */
 export function useChatPrefetch(sessionFor: (id: string) => SessionView | undefined): (id: string | null) => void {
   const timer = useRef(0)
@@ -21,8 +21,8 @@ export function useChatPrefetch(sessionFor: (id: string) => SessionView | undefi
     timer.current = window.setTimeout(() => {
       const session = lookup.current(id)
       if (session === undefined) return
-      const chat = chatAvailability(chatSourceOf(session))
-      if (chat.kind !== 'ready') return
+      const chat = shownAs(session)
+      if (chat.view !== 'chat') return
       void warmChatFeed(chat.link.conversation, chat.link.generation, chat.agent)
     }, PREFETCH_DELAY_MS)
   }, [])

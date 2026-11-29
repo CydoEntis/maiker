@@ -141,7 +141,7 @@ export function abilitiesOf(agent: string | null | undefined): AgentAbilities {
 export type StructuredAbility = 'structuredChat' | 'resumeSaved' | 'discoversModels'
 
 /** Whether the agent has the ability, narrowing it to a `StructuredAgent` for the daemon call behind it. */
-export function hasAbility(agent: ChatAgent, ability: StructuredAbility): agent is StructuredAgent {
+export function hasAbility(agent: string, ability: StructuredAbility): agent is StructuredAgent {
   return abilitiesOf(agent)[ability]
 }
 

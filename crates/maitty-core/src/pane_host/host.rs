@@ -1,11 +1,12 @@
 //! The pane host process (`<app> pane-host`, ADR 0022): it holds every pseudo-terminal and the
 //! program in it, so a daemon that stops (an update, a crash) leaves them running for the next
 //! one. It does no terminal emulation, status or saving: it relays bytes, keeps each pane's
-//! latest output, and takes orders only from the daemon over its private socket.
+//! latest output, and takes orders only from the daemon over its private socket (`may_order`).
 
 use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame};
 use anyhow::{Context, Result};
-use interprocess::local_socket::ListenerOptions;
+use interprocess::ConnectWaitMode;
+use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use interprocess::local_socket::prelude::*;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::collections::{BTreeMap, VecDeque};
@@ -98,12 +99,12 @@ pub fn run() -> Result<()> {
                 }
             })?;
     }
-    accept(listener, state);
+    accept(listener, state, crate::ipc::name()?);
     Ok(())
 }
 
 /// Serve each connection on a thread of its own, for as long as the socket takes them.
-fn accept(listener: interprocess::local_socket::Listener, state: Shared) {
+fn accept(listener: interprocess::local_socket::Listener, state: Shared, daemon: Name<'static>) {
     let mut next_connection = 0u64;
     for stream in listener.incoming() {
         let stream = match stream {
@@ -114,26 +115,57 @@ fn accept(listener: interprocess::local_socket::Listener, state: Shared) {
             }
         };
         next_connection += 1;
-        let state = state.clone();
+        let (state, daemon) = (state.clone(), daemon.clone());
         let connection = next_connection;
         if let Err(error) = std::thread::Builder::new()
             .name(format!("pane-host-conn-{connection}"))
-            .spawn(move || serve(stream, connection, state))
+            .spawn(move || serve(stream, connection, state, &daemon))
         {
             tracing::warn!("pane host: no thread for a connection: {error}");
         }
     }
 }
 
-/// A host on `name`, on threads of this process, for tests.
+/// A host on `name` that takes orders from the process listening on `daemon`, on threads of this
+/// process, for tests.
 #[cfg(test)]
-pub(super) fn serve_for_test(name: interprocess::local_socket::Name<'static>) -> Result<()> {
+pub(super) fn serve_for_test(name: Name<'static>, daemon: Name<'static>) -> Result<()> {
     let listener = ListenerOptions::new().name(name).create_sync()?;
-    std::thread::spawn(move || accept(listener, Shared::default()));
+    std::thread::spawn(move || accept(listener, Shared::default(), daemon));
     Ok(())
 }
 
-fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Shared) {
+/// The process at the other end of `stream`; `None` where the system does not say (macOS).
+fn peer_pid(stream: &interprocess::local_socket::Stream) -> Option<u32> {
+    let pid = stream.peer_creds().ok()?.pid()?;
+    #[cfg(unix)]
+    let pid = u32::try_from(pid).ok()?;
+    Some(pid)
+}
+
+/// How long the daemon's socket may take to let the host in. Windows makes a caller wait until the
+/// daemon has taken the one before it.
+const DAEMON_ANSWERS_WITHIN: Duration = Duration::from_secs(10);
+
+/// Whether `peer` may give this order: the daemon may give any, and it is the process that listens
+/// on the daemon's socket. A pane's program is not, so it can't reach another pane through the
+/// host, however it was started; a daemon started from inside a hosted pane is. While no daemon
+/// runs, `kill-server --forget` may end the host. A peer the system does not name is let in:
+/// turning the daemon away would leave its panes running with nobody to show them.
+pub(super) fn may_order(order: &ToHost, peer: Option<u32>, daemon: &Name<'_>) -> bool {
+    let Some(peer) = peer else { return true };
+    let asked = ConnectOptions::new()
+        .name(daemon.borrow())
+        .wait_mode(ConnectWaitMode::Timeout(DAEMON_ANSWERS_WITHIN))
+        .connect_sync();
+    match asked {
+        Ok(stream) => peer_pid(&stream) == Some(peer),
+        Err(_) => matches!(order, ToHost::Shutdown),
+    }
+}
+
+fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Shared, daemon: &Name<'_>) {
+    let peer = peer_pid(&stream);
     let (mut input, mut output) = stream.split();
     let (tx, rx) = mpsc::channel::<FromHost>();
     let writer = std::thread::spawn(move || {
@@ -148,9 +180,17 @@ fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Sha
         s.connections += 1;
         s.idle_since = None;
     }
+    let mut trusted = false;
     loop {
         match read_frame::<ToHost>(&mut input) {
-            Ok(Some(message)) => handle(message, connection, &tx, &state),
+            Ok(Some(message)) if message.is_order() && !trusted && !may_order(&message, peer, daemon) => {
+                tracing::warn!("pane host: refused {} from process {peer:?}, which is not the server", message.kind());
+                break;
+            }
+            Ok(Some(message)) => {
+                trusted |= message.is_order();
+                handle(message, connection, &tx, &state);
+            }
             Ok(None) => break,
             Err(error) => {
                 tracing::warn!("pane host: dropped a connection that sent something unreadable: {error:#}");

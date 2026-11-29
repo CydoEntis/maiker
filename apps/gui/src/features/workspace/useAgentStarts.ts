@@ -74,7 +74,7 @@ export function useAgentStarts({ sessionMap, endSessions, confirm, setAgentTermi
 
   // In the Chat view Claude Code, Codex and Gemini open the New session draft with that agent picked: the folder, branch, model
   // and permissions are chosen there and nothing starts before the first message. In the Terminal view they start at once as a
-  // real agent session (`startNewChat`) shown as its terminal. An agent with no chat (OpenCode, Cursor) is typed into a new
+  // real agent session (`startNewChat`), in its terminal. An agent with no chat (OpenCode, Cursor) is typed into a new
   // shell and run. On this computer it uses the folder in front (when that is on this computer), else the start folder; on
   // another machine, that machine's home folder.
   const startAgent = useCallback((program: string, machine: number = focusedSession?.machine ?? LOCAL_MACHINE) => {

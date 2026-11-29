@@ -20,12 +20,48 @@ fn maiker(sandbox: &Sandbox, args: &[&str]) -> String {
     maitty_test_support::text(&out.stdout)
 }
 
-/// The first pane's id in `ls --json`.
-fn first_pane(sandbox: &Sandbox) -> Option<String> {
-    let listing = maiker(sandbox, &["ls", "--json"]);
-    let panes = &listing[listing.find("\"panes\"")?..];
-    let id = &panes[panes.find("\"id\":")? + 5..];
-    Some(id.trim_start().chars().take_while(char::is_ascii_digit).collect())
+/// Each session's pane in `ls --json`: these tests split nothing, so a tab's focus is its pane.
+/// None while no server answers.
+fn panes(sandbox: &Sandbox) -> Vec<String> {
+    let mut command = sandbox.maiker();
+    command.args(["ls", "--json"]);
+    maitty_test_support::text(&run(command).stdout)
+        .split("\"focus\":")
+        .skip(1)
+        .map(|id| id.trim_start().chars().take_while(char::is_ascii_digit).collect())
+        .collect()
+}
+
+/// Open a session in the sandbox's folder, and its pane's id once it is listed.
+fn new_pane(sandbox: &Sandbox) -> String {
+    let before = panes(sandbox);
+    maiker(sandbox, &["new", &sandbox.dir.display().to_string()]);
+    let started = Instant::now();
+    loop {
+        if let Some(pane) = panes(sandbox).into_iter().find(|pane| !before.contains(pane)) {
+            return pane;
+        }
+        assert!(started.elapsed() < WITHIN, "no pane appeared");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A server that keeps its panes running when it stops.
+fn keep_running() -> (Sandbox, EndHost) {
+    let mut sandbox = Sandbox::new();
+    let config = sandbox.dir.join("config.toml");
+    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
+    text.push_str("\n[restore]\nkeep_running = true\n");
+    std::fs::write(&config, text).unwrap();
+    let end_host = EndHost(sandbox.maiker());
+    sandbox.start_daemon();
+    (sandbox, end_host)
+}
+
+/// A line that prints `marker` and the shell's own process id: `$$` in a POSIX shell, `$PID` in
+/// PowerShell.
+fn print_pid(marker: &str) -> String {
+    if cfg!(windows) { format!("echo \"{marker}$PID\"") } else { format!("echo {marker}$$") }
 }
 
 /// Type `line` into the pane until its screen shows the process id after `marker`: a shell
@@ -70,26 +106,9 @@ impl Drop for EndHost {
 
 #[test]
 fn a_panes_shell_is_the_same_process_after_the_server_restarts() {
-    let mut sandbox = Sandbox::new();
-    let config = sandbox.dir.join("config.toml");
-    let mut text = std::fs::read_to_string(&config).unwrap_or_default();
-    text.push_str("\n[restore]\nkeep_running = true\n");
-    std::fs::write(&config, text).unwrap();
-    let _end_host = EndHost(sandbox.maiker());
-    sandbox.start_daemon();
-    let folder = sandbox.dir.display().to_string();
-    maiker(&sandbox, &["new", &folder]);
-    let started = Instant::now();
-    let pane = loop {
-        if let Some(pane) = first_pane(&sandbox).filter(|p| !p.is_empty()) {
-            break pane;
-        }
-        assert!(started.elapsed() < WITHIN, "no pane appeared");
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    // `$$` in a POSIX shell, `$PID` in PowerShell: the shell's own process id.
-    let ask = if cfg!(windows) { "echo \"before-$PID\"" } else { "echo before-$$" };
-    let before = ask_pid(&sandbox, &pane, ask, "before-");
+    let (mut sandbox, _end_host) = keep_running();
+    let pane = new_pane(&sandbox);
+    let before = ask_pid(&sandbox, &pane, &print_pid("before-"), "before-");
 
     let doctor = maiker(&sandbox, &["doctor"]);
     assert!(doctor.contains("holding 1 pane"), "doctor names the host:\n{doctor}");
@@ -97,9 +116,40 @@ fn a_panes_shell_is_the_same_process_after_the_server_restarts() {
     assert!(stopped.contains("1 pane keeps running"), "kill-server says what it left:\n{stopped}");
     sandbox.start_daemon();
 
-    let ask = if cfg!(windows) { "echo \"after-$PID\"" } else { "echo after-$$" };
-    let after = ask_pid(&sandbox, &pane, ask, "after-");
+    let after = ask_pid(&sandbox, &pane, &print_pid("after-"), "after-");
     let screen = maiker(&sandbox, &["read", &pane]);
+    assert_eq!(before, after, "the same shell answered; the screen:\n{screen}");
+    assert!(!screen.contains("restarted here"), "the pane was not started again; the screen:\n{screen}");
+}
+
+/// The host takes orders only from the server, and a server started in one of its own panes (an
+/// update typed there) is still the server: it takes up every pane.
+#[test]
+fn a_server_started_from_inside_a_kept_pane_takes_up_the_panes() {
+    let (sandbox, _end_host) = keep_running();
+    let (starter, other) = (new_pane(&sandbox), new_pane(&sandbox));
+    ask_pid(&sandbox, &starter, &print_pid("ready-"), "ready-");
+    let before = ask_pid(&sandbox, &other, &print_pid("before-"), "before-");
+
+    // It waits until the server below is gone, then is the next one, in the pane's foreground.
+    let exe = env!("CARGO_BIN_EXE_maiker");
+    let gone = sandbox.dir.join("gone");
+    let line = if cfg!(windows) {
+        format!("while (-not (Test-Path '{}')) {{ Start-Sleep -Milliseconds 100 }}; & '{exe}' daemon", gone.display())
+    } else {
+        format!("while [ ! -e '{}' ]; do sleep 0.1; done; '{exe}' daemon", gone.display())
+    };
+    maiker(&sandbox, &["send", "--pane", &starter, &line]);
+    maiker(&sandbox, &["kill-server"]);
+    std::fs::write(&gone, "").unwrap();
+
+    let started = Instant::now();
+    while !panes(&sandbox).contains(&other) {
+        assert!(started.elapsed() < WITHIN, "the server in the pane did not take the panes up");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let after = ask_pid(&sandbox, &other, &print_pid("after-"), "after-");
+    let screen = maiker(&sandbox, &["read", &other]);
     assert_eq!(before, after, "the same shell answered; the screen:\n{screen}");
     assert!(!screen.contains("restarted here"), "the pane was not started again; the screen:\n{screen}");
 }

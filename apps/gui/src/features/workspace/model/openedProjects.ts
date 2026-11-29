@@ -32,18 +32,21 @@ export type CloseResult =
 
 /** A drive (`C:\`, `c:/`) or a share (`\\server`): such a path is compared the way Windows compares it. */
 const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/
+/** A folder of macOS's own layout: its usual volumes keep a name's case and ignore it when they look one up. */
+const MACOS_PATH = /^\/(?:Users|Volumes)(?:\/|$)/
 const WINDOWS_SEPARATOR = '\\'
 const POSIX_SEPARATOR = '/'
 const BARE_DRIVE = /^[A-Za-z]:$/
 
 /**
- * One spelling per folder for comparing, never for showing. Windows takes either slash and ignores case, and git writes a
- * main checkout as `C:/dev/x` while a shell reports `C:\dev\x`.
+ * One spelling per folder for comparing, never for showing. macOS ignores case, read from the path itself because a
+ * remote folder comes with no system. Windows takes either slash and ignores case, and git writes a main checkout as
+ * `C:/dev/x` while a shell reports `C:\dev\x`.
  */
 function pathKey(folder: string): string {
   const windows = WINDOWS_PATH.test(folder)
   const separator = windows ? WINDOWS_SEPARATOR : POSIX_SEPARATOR
-  const spelled = windows ? folder.replaceAll(POSIX_SEPARATOR, WINDOWS_SEPARATOR).toLowerCase() : folder
+  const spelled = windows ? folder.replaceAll(POSIX_SEPARATOR, WINDOWS_SEPARATOR).toLowerCase() : MACOS_PATH.test(folder) ? folder.toLowerCase() : folder
   const trimmed = spelled.replace(/[\\/]+$/, '')
   // A root keeps its separator, so `/` and `C:\` still contain what is under them.
   if (trimmed === '' || BARE_DRIVE.test(trimmed)) return `${trimmed}${separator}`

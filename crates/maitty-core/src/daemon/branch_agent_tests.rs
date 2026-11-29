@@ -379,10 +379,12 @@ fn a_worktree_with_a_base_is_a_new_branch_cut_from_it_even_when_the_base_is_free
 
 #[test]
 fn a_worktree_request_that_names_its_repo_needs_no_workspace_open() {
+    // Before the runtime, so it is removed after it: ending the runtime waits for the worktree
+    // being made, which would put the folder back.
+    let root = scratch("worktree-no-workspace");
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _in_rt = rt.enter();
     let (mut d, _rx) = daemon_with(Config::default());
-    let root = scratch("worktree-no-workspace");
     let repo = repo_in(&root);
     assert!(d.workspaces.is_empty(), "only chats are open");
     let before = d.pending_ops;
