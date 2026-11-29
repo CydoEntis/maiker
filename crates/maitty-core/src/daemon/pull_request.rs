@@ -21,6 +21,9 @@ fn open_with(git: &Git, program: &OsStr) -> Result<String, String> {
     let branch = git
         .branch()
         .ok_or("this checkout is on no branch, so there is nothing to open a pull request from")?;
+    if let Some(why) = maitty_shared::repo::no_pull_request_from(&branch, git.origin_head().as_deref()) {
+        return Err(why);
+    }
     push(git)?;
     let mut command = super::github::gh(program);
     command.current_dir(git.folder()).args(["pr", "create", "--fill", "--head", &branch]);
@@ -100,6 +103,18 @@ mod tests {
         assert_eq!(git(&mine, &["rev-parse", "--abbrev-ref", "@{upstream}"]), "origin/topic");
         let asked = std::fs::read_to_string(dir.path().join("bin").join("args.txt")).unwrap();
         assert_eq!(asked.replace('"', "").trim(), "pr create --fill --head topic");
+    }
+
+    #[test]
+    fn nothing_is_pushed_from_the_branch_pull_requests_go_into() {
+        let dir = crate::daemon::persist::scratch_dir();
+        let mine = topic(dir.path());
+        git(&mine, &["checkout", "-q", "main"]);
+        crate::daemon::sync::fixtures::commit(&mine, "b.txt", "on main");
+        let gh = fake_gh(&dir.path().join("bin"), "https://github.com/o/r/pull/12\n", "", 0);
+        let why = open_with(&Git::new(&mine, LIMIT), gh.as_os_str()).expect_err("main is where they go");
+        assert_eq!(why, "main is the branch pull requests go into: make a branch for this work first");
+        assert_eq!(git(&mine, &["rev-list", "--count", "@{upstream}..HEAD"]), "1", "the commit stays here");
     }
 
     #[test]

@@ -70,14 +70,20 @@ fn pull_request_url(printed: &str) -> Option<String> {
 /// from its commits; answers the pull request's address.
 fn create_pull_request(folder: &Path) -> Result<String, String> {
     let branch = current_branch(folder)?;
+    let origin_head = run_program("git", folder, &["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], QUICK).ok();
+    if let Some(why) = maitty_shared::repo::no_pull_request_from(&branch, origin_head.as_deref()) {
+        return Err(why);
+    }
     run_program("git", folder, &["push", "-u", "origin", &branch], NETWORK_TIMEOUT)?;
-    let printed = run_program("gh", folder, &["pr", "create", "--fill", "--head", &branch], NETWORK_TIMEOUT).map_err(|error| {
-        if error.starts_with("could not run gh") {
-            "the branch was pushed, but GitHub's gh program is needed to open the pull request (https://cli.github.com)".to_string()
-        } else {
-            error
+    let printed = match run_program("gh", folder, &["pr", "create", "--fill", "--head", &branch], NETWORK_TIMEOUT) {
+        Ok(printed) => printed,
+        Err(error) if error.starts_with("could not run gh") => {
+            return Err("the branch was pushed, but GitHub's gh program is needed to open the pull request (https://cli.github.com)".into());
         }
-    })?;
+        // Asked twice, gh refuses and ends with the address of the one that is already open: that is the answer.
+        Err(error) if error.contains("/pull/") => error,
+        Err(error) => return Err(error),
+    };
     pull_request_url(&printed).ok_or_else(|| "gh did not say where the pull request is".to_string())
 }
 
@@ -370,6 +376,7 @@ mod tests {
     #[test]
     fn a_push_with_nowhere_to_go_says_what_git_said_went_wrong() {
         let folder = repository("no-remote");
+        git(&folder, &["checkout", "-q", "-b", "topic"]);
         let error = create_pull_request(&folder).expect_err("there is no origin");
         assert!(error.starts_with("fatal:") && error.contains("origin"), "{error}");
         let _ = std::fs::remove_dir_all(&folder);

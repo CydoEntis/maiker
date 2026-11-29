@@ -10973,13 +10973,11 @@ fn a_background_part_that_panics_is_turned_off_not_the_daemon() {
 
 #[test]
 fn a_conversation_number_is_never_given_twice() {
-    const NOW: u64 = 1_795_000_000_000_000;
-    const JAVASCRIPT_SAFE: u64 = 1 << 53;
+    const NOW: u64 = 218_000_000;
     let (mut d, _rx) = daemon();
     d.conversation_clock = || NOW;
     let first = d.unused_conversation_id().unwrap();
     assert_eq!(first.0, NOW, "a new chat's number says when it was made");
-    assert!(first.0 < JAVASCRIPT_SAFE);
     // The chat is gone and the clock went back: its number stays its own.
     d.conversation_clock = || NOW - 1;
     assert_eq!(d.unused_conversation_id().unwrap().0, NOW + 1);
@@ -10987,4 +10985,18 @@ fn a_conversation_number_is_never_given_twice() {
     let (mut next, _rx) = daemon();
     next.conversation_clock = || NOW + 2;
     assert_eq!(next.unused_conversation_id().unwrap().0, NOW + 2);
+}
+
+/// The desktop app keeps a chat under its number and its machine's in one, and names its folder by
+/// it: a number too large for that is a chat the app cannot open.
+#[test]
+fn a_conversation_number_is_one_a_client_can_write() {
+    let (mut d, _rx) = daemon();
+    d.conversation_clock = super::term::seconds_since_2020;
+    let id = d.unused_conversation_id().unwrap();
+    assert!(crate::protocol::chat_folder(id).is_some(), "{id:?}");
+    // A chat that already has too large a number does not make the next one's too large.
+    d.last_conversation_id = 1_795_000_000_000_000;
+    let next = d.unused_conversation_id().unwrap();
+    assert!(crate::protocol::chat_folder(next).is_some(), "{next:?}");
 }
