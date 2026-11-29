@@ -123,6 +123,17 @@ installed Codex is newer than the pinned version, and so does the Gemini CLI one
 an agent updates, and bring the list and its pinned version up to date. Each test says it was skipped when its agent is
 not installed.
 
+### The built desktop package
+
+`scripts/start-package.sh <package.deb>` (Linux) and `scripts/start-package.ps1 <package.msi>` (Windows) unpack a
+built package without installing it, start the app with data, config, socket and installed command of its own, and
+stop everything they started. A release runs each on its own platform before anything is published (`release.yml`),
+and `test-build.yml` runs them on a branch.
+
+They prove that the packaged app is still running after 15 seconds and that the service it ships was installed and
+runs. They do not prove that the window drew anything, that an agent or a pane works, that the installer or the
+updater works, or anything about the `.rpm`, the AppImage and the Windows `.exe` installer.
+
 ## Project-specific: layout and fixtures
 
 Tests live next to the code they test. Client UI tests build a fake snapshot

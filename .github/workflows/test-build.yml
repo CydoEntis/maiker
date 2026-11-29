@@ -38,6 +38,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # As a release reads it (release.yml).
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+          save-if: false
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
@@ -60,6 +67,16 @@ jobs:
       - name: Build GUI installers
         working-directory: apps/gui
         run: pnpm desktop:build
+
+      # A package that cannot start, or cannot find the service inside it, stops here.
+      - name: Start the Linux package
+        if: runner.os == 'Linux'
+        run: scripts/start-package.sh target/release/bundle/deb/*.deb
+
+      - name: Start the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
 
       - name: Collect GUI installers
         shell: bash
