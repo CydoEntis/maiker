@@ -109,6 +109,11 @@ describe('chat sessions', () => {
     expect([asleep?.chat?.waking, cut?.chat?.waking, older?.chat?.waking]).toEqual([true, undefined, undefined])
   })
 
+  it('lists a chat that starts for the first time as working, not as stopped', () => {
+    const [starting] = conversationsFromSnapshot(snapshot([summary({ id: 44, state: 'RecoveryRequired', status: 'Working' })]))
+    expect([starting?.status, starting?.chat?.stopped]).toEqual(['working', undefined])
+  })
+
   it('says an existing chat is waking while it starts again, and not a running one', () => {
     const [starting, running] = conversationsFromSnapshot(snapshot([summary({ id: 44, state: 'Stopped', status: 'Working' }), summary({ id: 45 })]))
     expect([starting?.chat?.waking, running?.chat?.waking]).toEqual([true, undefined])

@@ -1298,7 +1298,8 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
   const cwd = summary.worktree ?? summary.cwd
   const workspace = workspaces.find((candidate) => candidate.cwd === cwd || candidate.cwd === summary.cwd)
   // A chat a service restart left asleep is listed idle by its daemon: it starts when opened, and nothing is wrong with it.
-  const status: SessionStatus = summary.state === 'RecoveryRequired' && summary.status !== 'Idle'
+  // One still starting for the first time is not yet running either, and its daemon says it works.
+  const status: SessionStatus = summary.state === 'RecoveryRequired' && summary.status !== 'Idle' && summary.status !== 'Working'
     ? 'recovery'
     : summary.status === 'Blocked'
       ? 'needs-you'
@@ -1350,7 +1351,7 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
           repo: root === null ? null : (root.split(/[\\/]/).filter(Boolean).at(-1) ?? null),
           agent,
           process: agent,
-          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.state !== 'Running' && !waking ? { stopped: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
+          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.state !== 'Running' && !waking && summary.status !== 'Working' ? { stopped: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
           details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, timeline: [], usage: summary.usage ?? { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
         }
       : {}),
