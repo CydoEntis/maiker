@@ -68,20 +68,20 @@ impl Daemon {
                 {
                     bail!("Claude Code has no saved conversation `{thread_id}` for this folder");
                 }
-                if self.conversations.iter().any(|c| {
+                if let Some(held) = self.conversations.iter().find(|c| {
                     c.binding.provider == settings.provider
                         && c.binding.session_id == thread_id
                         && c.binding.config_root == settings.config_root
-                }) || self.pending_starts.iter().any(|p| {
+                }) {
+                    let title = held.title.as_deref().map_or_else(String::new, |title| format!(" \"{title}\""));
+                    bail!("Another chat already has this conversation:{title} (chat {}). Open that one instead", held.id.0);
+                }
+                if self.pending_starts.iter().any(|p| {
                     p.settings.provider == settings.provider
                         && p.thread_id.as_ref() == Some(&thread_id)
                         && p.settings.config_root == settings.config_root
                 }) {
-                    bail!(concat!(
-                        "Exact thread is already owned by ",
-                        env!("APP_COMMAND"),
-                        "; use --conversation"
-                    ));
+                    bail!("Another chat is already starting with this conversation");
                 }
                 let pending = PendingStart {
                     id: self.unused_conversation_id()?,

@@ -52,7 +52,8 @@ export function useSessionReplies({ sessionMap, flash, showSessionById, setDismi
     if (!command) return
     const chat = startAsChat === null ? null : interruptedStart(target)
     if (startAsChat !== null && chat !== null) {
-      startAsChat({ ...chat, name: displayName(target) })
+      // Only a name a person gave: the shell that came back is otherwise called after its branch.
+      startAsChat(target.name === null ? chat : { ...chat, name: target.name })
         .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
         .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
       return

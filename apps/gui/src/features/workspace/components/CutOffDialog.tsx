@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ModalBody, ModalFoot, ModalHead } from '@/components/ui/modal'
-import { displayName, type SessionView } from '../model/session'
+import { agentLabel, displayName, type SessionView } from '../model/session'
 import { AppIcon } from './glyphs'
 import { windowRoot } from './windowRoot'
 
@@ -22,6 +22,12 @@ type Props = {
   onContinue: (ticked: readonly SessionView[]) => void
   /** Leaves them all as they are: each still offers itself in its own pane. */
   onNotNow: () => void
+}
+
+/** What a row calls its session: a terminal agent that came back as a shell with no name of its own is called after the agent that was cut. */
+function cutName(session: SessionView): string {
+  if (session.interrupted === null || session.name !== null) return displayName(session)
+  return agentLabel(session.interrupted.agent)
 }
 
 /**
@@ -65,8 +71,8 @@ export function CutOffDialog({ sessions, onContinue, onNotNow }: Props) {
                 <li key={session.id}>
                   <label className="mx-cutoff-row">
                     <input type="checkbox" data-bare checked={!unticked.has(session.id)} onChange={() => { toggle(session.id) }} />
-                    <AppIcon process={session.process} size={14} />
-                    <span className="mx-cutoff-name">{displayName(session)}</span>
+                    <AppIcon process={session.interrupted?.agent ?? session.process} size={14} />
+                    <span className="mx-cutoff-name">{cutName(session)}</span>
                     <span className="mx-cutoff-where">{session.machineName === null ? session.repoName ?? session.cwdLabel : `${session.repoName ?? session.cwdLabel} · ${session.machineName}`}</span>
                   </label>
                 </li>
