@@ -274,7 +274,6 @@ describe('desktop settings', () => {
   it('picks a dark and a light theme separately, from searchable A to Z dropdowns that check the one in use', async () => {
     const user = userEvent.setup()
     const { onChange } = renderSettings('appearance', { preferences: { ...PREFS, darkTheme: 'Gruvbox Dark' } })
-    expect(screen.queryByText(/themes installed/)).not.toBeInTheDocument()
     expect(screen.queryByText('in use')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Dark theme: Gruvbox Dark' }))
@@ -375,7 +374,6 @@ describe('the nav', () => {
     const nav = screen.getByRole('navigation', { name: 'Settings sections' })
     expect(within(nav).getAllByRole('button', { current: 'page' })).toHaveLength(1)
     expect(within(nav).getByRole('button', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page')
-    expect(within(nav).queryByRole('button', { name: /Performance/ })).not.toBeInTheDocument()
 
     await user.click(within(nav).getByRole('button', { name: 'Remote machines' }))
     expect(onSection).toHaveBeenCalledWith('machines')

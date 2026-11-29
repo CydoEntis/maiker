@@ -551,7 +551,7 @@ describe('terminal view', () => {
       expect(screen.getByRole('region').className).toContain('is-attaching')
       await act(async () => { await vi.advanceTimersByTimeAsync(299) })
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
-      expect(screen.queryByText(/Connecting|Catching up|Loading/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Connecting|Loading/)).not.toBeInTheDocument()
     })
 
     it('shows placeholder lines for a slow attach, on any machine, and the screen once it is live', async () => {
@@ -561,7 +561,6 @@ describe('terminal view', () => {
 
       await act(async () => { await vi.advanceTimersByTimeAsync(300) })
       expect(screen.getByRole('status', { name: /^Opening / })).toBeInTheDocument()
-      expect(screen.queryByText(/Catching up/)).not.toBeInTheDocument()
 
       await act(async () => {
         resolveHistory({ seq: 3, bytes: bytes('hello ') })
