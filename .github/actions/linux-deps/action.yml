@@ -1,4 +1,4 @@
-# The Ubuntu packages the desktop app builds against, kept between runs.
+# The Ubuntu packages the desktop app builds against and is started with, kept between runs.
 #
 # The package mirror GitHub's runners use goes quiet for minutes at a time, and that failed whole
 # runs with nothing wrong in the change. The packages are downloaded once for each runner image,
@@ -29,4 +29,4 @@ runs:
       run: |
         scripts/ci-apt-install.sh \
           build-essential curl file libayatana-appindicator3-dev libssl-dev \
-          libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf rpm wget
+          libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf rpm wget xvfb dbus

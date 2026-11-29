@@ -61,6 +61,16 @@ jobs:
         working-directory: apps/gui
         run: pnpm desktop:build
 
+      # A package that cannot start, or cannot find the service inside it, stops here.
+      - name: Start the Linux package
+        if: runner.os == 'Linux'
+        run: scripts/start-package.sh target/release/bundle/deb/*.deb
+
+      - name: Start the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
+
       - name: Collect GUI installers
         shell: bash
         run: |
