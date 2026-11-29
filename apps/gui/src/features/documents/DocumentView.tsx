@@ -10,7 +10,8 @@ import { PatchView, type PatchComments } from '@/features/inspect/PatchView'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { askAboutDrafts, registerDraft, type DraftHandle, type DraftOwner } from './draftGuard'
 import { documentTargetOf, routeDocumentLinks } from './documentLinks'
-import { PREVIEW_BESIDE_MIN_PX, type FileAsk, type FileMode, isDirty, isFileMode, mayOverwrite, modesOffered, needsConfirmToLeave, shownMode } from './documentEdit'
+import { isDiffLayout, rememberLayout, rememberedLayout } from './diffLayout'
+import { BESIDE_MIN_PX, type FileAsk, type FileMode, isDirty, isFileMode, mayOverwrite, modesOffered, needsConfirmToLeave, shownMode } from './documentEdit'
 import { isMarkdownPath, resolveDocumentLink } from './documentPaths'
 import { dominantEnding, toDisk, toEditable } from './lineEndings'
 import { modeKey, rememberedMode, rememberMode } from './modeMemory'
@@ -75,6 +76,7 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
   const [draft, setDraft] = useState<string | null>(null)
   const [preview, setPreview] = useState(true)
   const [wide, setWide] = useState(false)
+  const [layout, setLayout] = useState(rememberedLayout)
   const shell = useRef<HTMLElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
 
@@ -107,11 +109,13 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
   const modes = modesOffered({ markdown, changed: change !== null, readable, canEdit: doc.canEdit })
   const mode: FileMode | null = editing ? 'edit' : shownMode(chosen, modes)
 
-  // Whether the drawn page fits beside the text: measured, not guessed from the window.
+  // Whether the drawn page fits beside the text, and old beside new: measured, not guessed from the window.
   useEffect(() => {
     const node = shell.current
     if (node === null || typeof ResizeObserver === 'undefined') return undefined
-    const watch = new ResizeObserver(([entry]) => { if (entry !== undefined) setWide(entry.contentRect.width >= PREVIEW_BESIDE_MIN_PX) })
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) setWide(entry.contentRect.width >= BESIDE_MIN_PX)
+    })
     watch.observe(node)
     return () => { watch.disconnect() }
   }, [])
@@ -209,6 +213,12 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
             {modes.map((one) => <SegmentedItem key={one} value={one}>{MODE_LABEL[one]}</SegmentedItem>)}
           </Segmented>
         )}
+        {mode === 'changes' && change?.binary === false && wide && (
+          <Segmented aria-label="How to draw the changes" value={layout} onValueChange={(value) => { if (isDiffLayout(value)) { setLayout(value); rememberLayout(value) } }}>
+            <SegmentedItem value="unified">Unified</SegmentedItem>
+            <SegmentedItem value="split">Split</SegmentedItem>
+          </Segmented>
+        )}
         {mode === 'edit' && markdown && wide && <button type="button" className="mx-text-button" aria-pressed={preview} onClick={() => { setPreview((on) => !on) }}>Side by side</button>}
         {mode === 'edit' && <button type="button" className="mx-text-button is-primary" disabled={!dirty || doc.step.kind === 'saving'} onClick={() => { void save(false) }}>{doc.step.kind === 'saving' ? 'Saving…' : 'Save'}</button>}
         {onClose !== undefined && <IconButton label={`Close ${name}`} tip="Close file" onClick={onClose}><Icon name="close" /></IconButton>}
@@ -252,7 +262,7 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
       <div className={`mx-docview-body${sideBySide ? ' is-beside' : ''}`}>
         {mode === 'changes' && change !== null && (change.binary
           ? <p className="mx-docview-note" role="status">Binary file; no diff to show.</p>
-          : <PatchView key={path} patch={change.patch} path={path} comments={comments} />)}
+          : <PatchView key={path} patch={change.patch} path={path} comments={comments} split={wide && layout === 'split'} />)}
         {doc.phase === 'ready' && mode === 'preview' && drawn(doc.text)}
         {doc.phase === 'ready' && mode === 'file' && <CodeView path={path} text={doc.text} target={ask?.line} />}
         {doc.phase === 'ready' && mode === 'edit' && draft !== null && (
