@@ -116,6 +116,12 @@ up again by reading its past from Claude Code's own transcript (`begin_saved_his
 turn was cut (the daemon or the agent went away mid-turn) the transcript stops partway through it,
 so the daemon marks that last turn interrupted (`stop_open_turn`) rather than leave it running.
 
+A fork (`conversation/fork.rs`) is `claude -p --resume <session> --fork-session --session-id <new>
+--resume-session-at <line>` with `/rename <name>` on stdin, seen with 2.1.332 on Linux, 2026-11-28: the
+copy ends at that line of the transcript (any line's `uuid`, also a `system` or `attachment` one), the
+original file is not written to, and no model is called. `--resume-session-at` is not in `--help`. Without
+something asked, Claude Code writes no file for the copy.
+
 Every Claude Code process a chat starts gets the chat's runtime identity (the four reserved
 variables, ADR 0016) after the inherited pane and chat variables are removed, so a Maiker tool
 server it loads is known as the chat. Seen on Linux with Claude Code 2.1.330 on 2026-11-21, on

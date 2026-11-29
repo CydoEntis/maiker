@@ -212,6 +212,12 @@ pub enum Ev {
         set_up: bool,
         result: Result<(PathBuf, String), String>,
     },
+    /// The copy a fork starts on is made: its session id, or why not.
+    ConversationForkMade {
+        client: ClientId,
+        settings: crate::conversation::LaunchSettings,
+        result: Result<String, String>,
+    },
     WorktreeRemoved {
         client: ClientId,
         path: PathBuf,
@@ -1097,6 +1103,7 @@ impl Daemon {
             && matches!(
                 cmd,
                 Command::ConversationStart { .. }
+                    | Command::ConversationFork { .. }
                     | Command::NewTab { .. }
                     | Command::NewFleet { .. }
                     | Command::NewShip { .. }
@@ -2617,6 +2624,7 @@ impl Daemon {
                 set_up,
                 result,
             } => self.chat_worktree_created(client, settings, branch, set_up, result),
+            Ev::ConversationForkMade { client, settings, result } => self.conversation_fork_made(client, settings, result),
             Ev::BranchWorktreeMade {
                 client,
                 set_up,

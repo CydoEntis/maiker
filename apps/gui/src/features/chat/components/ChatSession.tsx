@@ -74,7 +74,7 @@ import { nowSeconds } from '@/features/workspace/model/newChatHost'
 import { SignInCard } from '@/features/signin/SignInCard'
 import { useAgentSignIn } from '@/features/signin/useAgentSignIn'
 import { AsideCard } from './AsideCard'
-import type { RewindPlace } from '../editFromHere'
+import type { ForkPlace, RewindPlace } from '../editFromHere'
 import type { FileSearchPlace } from '../fileMention'
 import { useEditFromHere } from '../useEditFromHere'
 import { agentLabel } from '@/features/workspace/model/session'
@@ -165,6 +165,8 @@ type Props = {
   effort?: string | null | undefined
   /** Where a sent message's Edit from here restores the files from; absent where it is not offered. */
   rewind?: RewindPlace | undefined
+  /** Where a sent message's Fork from here, and the rewind of Edit from here, copy the agent's conversation; absent where they are not offered. */
+  fork?: ForkPlace | undefined
   /** Where an `@` in the message box looks for files; absent where it is not offered. */
   fileSearch?: FileSearchPlace | undefined
   /** Leaves out runs of reads and searches that succeeded (Settings › Chat). */
@@ -189,7 +191,7 @@ export type WindowActions = {
 }
 
 /** The chat of one session: its history as a virtualised list, the daemon's status, and the composer under it. */
-export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, typeInto, paneQueue, ask = null, asking = '', helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
+export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, typeInto, paneQueue, ask = null, asking = '', helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, fork, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
   const { feed, events, offline, readError, refresh, recordAnswer, unwatchedReads } = useChatFeed({ conversation: link.conversation, generation: link.generation, provider: agent, paused })
   const agentFree = helpersOnly > 0
   const paneWorking = paneStatus === 'working' && !agentFree
@@ -647,14 +649,14 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const plan = useMemo(() => (ask?.tool === PLAN_TOOL ? askedPlan(events) : null), [ask?.tool, events])
   // The daemon refuses a restore while the agent works too: its files would be rolled back under it.
   const rewindBusy = !online ? 'The Maiker service is offline' : working ? `${agentLabel(agent)} is working. Edit from here when it finishes.` : null
-  const editFromHere = useEditFromHere({ place: rewind ?? null, conversation: link.conversation, events, agent, busy: rewindBusy })
-  const editAction = editFromHere.action
+  const editFromHere = useEditFromHere({ place: rewind ?? null, fork: fork ?? null, conversation: link.conversation, events, agent, busy: rewindBusy })
+  const messageActions = editFromHere.actions
   const renderRow = useCallback(
     (row: ChatRow) => {
-      const item = <ChatItem row={row} agent={agent} workingSince={workingSince} root={root} openDiff={onOpenDiff} goToStep={goToStep} waitingStep={waitingStep} editFromHere={editAction} />
+      const item = <ChatItem row={row} agent={agent} workingSince={workingSince} root={root} openDiff={onOpenDiff} goToStep={goToStep} waitingStep={waitingStep} messageActions={messageActions} />
       return row.key === found ? <div className="mx-chat-found" data-found="true">{item}</div> : item
     },
-    [agent, workingSince, root, onOpenDiff, goToStep, found, waitingStep, editAction],
+    [agent, workingSince, root, onOpenDiff, goToStep, found, waitingStep, messageActions],
   )
 
   // A card's letters and a question's numbers answer from anywhere in the chat but a field: what is typed in the

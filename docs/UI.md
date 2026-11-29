@@ -726,8 +726,10 @@ A paste with any text stays a text paste. Attach uses `aria-disabled` with its r
 - **Markdown** (`markdown.ts`): no HTML anywhere, images never load, only `http(s)` links are kept, and a link hands the
   address to the host (`open_link`); it never navigates the webview.
 - A saved CSV cell a spreadsheet would run as a formula gets a leading `'`; an HTML table's cells are escaped.
-- **Edit from here** restores files only after the person's yes and never rewinds the agent's conversation. It is off
-  while the agent works or another open session shares the checkout (`sharedCheckoutRefusal`).
+- **Edit from here** restores files only after the person's yes. A Claude chat's conversation goes back with them, in a
+  chat that takes its place; the one before closes into Recent sessions, so nothing said is lost. Elsewhere the agent's
+  conversation stays and the next message says the files were restored. It is off while the agent works or another open
+  session shares the checkout (`sharedCheckoutRefusal`). **Fork from here** changes neither the files nor the chat.
 - Quotes use one format, written and read only in `quoteMessage.ts`.
 
 **Other rules.** The chat never looks stuck (`ChatSkeleton`, `StartingChat`). A chat that fails to draw breaks only its

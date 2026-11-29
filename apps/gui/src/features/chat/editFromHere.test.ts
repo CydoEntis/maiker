@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildAttachmentMessage, parseAttachmentMessage } from './attachmentMessage'
 import type { ChatEvent } from './chatEvents'
-import { restoreNote, stripRestoreNote, turnSpanOf, withRestoreNote } from './editFromHere'
+import { forkPointOf, restoreNote, saidFrom, stripRestoreNote, turnSpanOf, withRestoreNote } from './editFromHere'
 import { messageEvent } from './eventFixtures'
 
 const turnEnd = (turnId: string, timed: boolean): ChatEvent => ({ kind: 'turn', id: `turn:${turnId}`, turnId, outcome: 'completed', startedAtMs: 1_000, endedAtMs: 9_000, timed })
@@ -69,5 +69,21 @@ describe('the turn a message started', () => {
   it('has no span while it runs or when its times are not the daemon\'s', () => {
     expect(turnSpanOf([messageEvent('u1', 'user', 'Fix it')], 't1')).toBeNull()
     expect(turnSpanOf([turnEnd('t1', false)], 't1')).toBeNull()
+  })
+})
+
+describe('a message a fork starts from', () => {
+  const first = messageEvent('u1', 'user', 'go on')
+  const last = messageEvent('u3', 'user', 'go on ')
+  const said = [first, messageEvent('a1', 'agent', 'go on'), messageEvent('u2', 'user', 'other'), last]
+
+  it('is told apart from later ones of the person that say the same', () => {
+    expect(forkPointOf(said, first)).toEqual({ text: 'go on', sameAfter: 1 })
+    expect(forkPointOf(said, last)).toEqual({ text: 'go on ', sameAfter: 0 })
+  })
+
+  it('counts the messages a rewind would take out, its own included', () => {
+    expect(saidFrom(said, 'u1')).toBe(3)
+    expect(saidFrom(said, 'u3')).toBe(1)
   })
 })

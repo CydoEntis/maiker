@@ -179,15 +179,24 @@ fn failed(reason: &str) -> SideAnswer {
     SideAnswer::Failed { reason: reason.to_owned() }
 }
 
-/// Runs `ask` beside `target`'s session and gives back what Claude Code printed. The process is
-/// killed when it overruns `ANSWER_TIMEOUT` or this future is dropped.
+/// Runs `ask` beside `target`'s session and gives back what Claude Code printed.
 pub(in crate::daemon) async fn answer(target: Target, ask: SideAsk) -> SideAnswer {
     let Some(_place) = Place::take(&RUNNING) else {
         return failed("Claude Code is already answering other side questions; try again in a moment");
     };
+    match run_beside(&target, &arguments(&target, &ask), &prompt(&ask), ANSWER_TIMEOUT).await {
+        Ok(text) if text.is_empty() => failed("Claude Code answered with nothing"),
+        Ok(text) => SideAnswer::Answered { text },
+        Err(reason) => failed(reason),
+    }
+}
+
+/// Starts Claude Code on a copy of `target`'s session, gives it `said`, and gives back what it
+/// printed. The process is killed when it overruns `limit` or this future is dropped.
+pub(super) async fn run_beside(target: &Target, arguments: &[OsString], said: &str, limit: Duration) -> Result<String, &'static str> {
     let mut command = tokio::process::Command::new(&target.executable);
     command
-        .args(arguments(&target, &ask))
+        .args(arguments)
         .current_dir(&target.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -206,7 +215,7 @@ pub(in crate::daemon) async fn answer(target: Target, ask: SideAsk) -> SideAnswe
         let mut child = command.spawn().map_err(|_| "Could not start Claude Code")?;
         let mut stdin = child.stdin.take().ok_or("Could not start Claude Code")?;
         stdin
-            .write_all(prompt(&ask).as_bytes())
+            .write_all(said.as_bytes())
             .await
             .map_err(|_| "Claude Code stopped before it read the question")?;
         drop(stdin);
@@ -224,12 +233,7 @@ pub(in crate::daemon) async fn answer(target: Target, ask: SideAsk) -> SideAnswe
         }
         Ok::<_, &'static str>(shown(&printed))
     };
-    match tokio::time::timeout(ANSWER_TIMEOUT, run).await {
-        Ok(Ok(text)) if text.is_empty() => failed("Claude Code answered with nothing"),
-        Ok(Ok(text)) => SideAnswer::Answered { text },
-        Ok(Err(reason)) => failed(reason),
-        Err(_) => failed("Claude Code took too long to answer"),
-    }
+    tokio::time::timeout(limit, run).await.unwrap_or(Err("Claude Code took too long to answer"))
 }
 
 impl crate::daemon::Daemon {

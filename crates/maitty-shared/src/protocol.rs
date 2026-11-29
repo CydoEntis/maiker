@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 132;
+pub const PROTOCOL_VERSION: u32 = 133;
 
 /// The first version that reads a value it does not know in `Status`, `SubagentState`,
 /// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
@@ -888,6 +888,18 @@ pub enum Command {
     ConversationActiveAt {
         id: crate::conversation::ConversationId,
         at: u64,
+    },
+    /// Starts a chat on a copy of Claude conversation `id` that ends before the message `said` (human
+    /// clients only): the copy is the agent's own (`--fork-session`) and `id` is not changed.
+    /// `same_after` counts the person's later messages that say exactly the same. `permissions` is
+    /// for a chat that has none of its own (an agent in a terminal); any other keeps the chat's.
+    /// Answered with `Reply::ConversationStarted`.
+    ConversationFork {
+        id: crate::conversation::ConversationId,
+        said: String,
+        same_after: u32,
+        title: String,
+        permissions: crate::conversation::Permissions,
     },
     /// Type into a terminal pane (human clients only).
     TerminalInput {
@@ -2943,6 +2955,7 @@ impl ClientMsg {
                 ..
             }) => ACP_SESSION_SINCE,
             ClientMsg::Command(Command::ConversationActiveAt { .. }) => CHAT_ACTIVE_AT_SINCE,
+            ClientMsg::Command(Command::ConversationFork { .. }) => CONVERSATION_FORK_SINCE,
             ClientMsg::Command(
                 Command::ConversationMarkSeen { .. }
                 | Command::ConversationSetPermissions { .. }
@@ -2993,6 +3006,13 @@ pub const ACP_SESSION_SINCE: u32 = 130;
 
 /// The first version whose daemon answers about a chat's folder (`chat_folder`).
 pub const CHAT_FOLDER_SINCE: u32 = 132;
+
+/// The first version whose daemon reads `Command::ConversationFork`. An older one passes it over and
+/// never answers, so a client refuses in words instead of sending it.
+pub const CONVERSATION_FORK_SINCE: u32 = 133;
+
+/// The longest message `Command::ConversationFork` names its place by, in bytes.
+pub const FORK_MESSAGE_MAX_BYTES: usize = 256 * 1024;
 
 /// The first version whose daemon reads `Query::DiscardFile`. A daemon before it passes the
 /// request over and never answers, so a client refuses in words instead of asking it.
@@ -3351,6 +3371,16 @@ mod tests {
             }),
             ClientMsg::Command(Command::ConversationMarkSeen { id }),
             ClientMsg::Command(Command::ConversationActiveAt { id, at: 1_780_000_000 }),
+            ClientMsg::Command(Command::ConversationFork {
+                id,
+                said: "Fix it".into(),
+                same_after: 1,
+                title: "Fork of Login".into(),
+                permissions: crate::conversation::Permissions {
+                    approval_policy: crate::conversation::ApprovalPolicy::OnRequest,
+                    sandbox: crate::conversation::Sandbox::WorkspaceWrite,
+                },
+            }),
             ClientMsg::Command(Command::ConversationSetPermissions {
                 id,
                 generation: 2,
@@ -3715,6 +3745,7 @@ mod tests {
                     | Command::BranchWorktree { base: Some(_), .. },
                 ) => CHAT_CONTROLS_SINCE,
                 ClientMsg::Command(Command::ConversationActiveAt { .. }) => CHAT_ACTIVE_AT_SINCE,
+                ClientMsg::Command(Command::ConversationFork { .. }) => CONVERSATION_FORK_SINCE,
                 ClientMsg::Query(Query::Workspace { .. })
                 | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
                 ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3813,6 +3844,31 @@ mod tests {
         unreadable_before::<Command125, _>(&active);
         round_trips(&active);
         assert_eq!(ClientMsg::Command(active).introduced_in(), CHAT_ACTIVE_AT_SINCE);
+    }
+
+    /// 133 added `Command::ConversationFork`. A peer at 132 still talks to this build, cannot read the
+    /// command, and is never sent it.
+    #[test]
+    fn a_peer_from_before_forks_still_talks_and_is_never_sent_one() {
+        #[derive(Serialize, Deserialize)]
+        enum Command132 {
+            ConversationActiveAt { id: crate::conversation::ConversationId, at: u64 },
+        }
+        const { assert!(CONVERSATION_FORK_SINCE > COMPATIBLE_SINCE && CONVERSATION_FORK_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(CONVERSATION_FORK_SINCE - 1, 0));
+        let fork = Command::ConversationFork {
+            id: crate::conversation::ConversationId(3),
+            said: "Fix it".into(),
+            same_after: 0,
+            title: "Fork".into(),
+            permissions: crate::conversation::Permissions {
+                approval_policy: crate::conversation::ApprovalPolicy::OnRequest,
+                sandbox: crate::conversation::Sandbox::WorkspaceWrite,
+            },
+        };
+        unreadable_before::<Command132, _>(&fork);
+        round_trips(&fork);
+        assert_eq!(ClientMsg::Command(fork).introduced_in(), CONVERSATION_FORK_SINCE);
     }
 
     /// 127 added a project's saved open set as a command, a question and an answer of their own. A

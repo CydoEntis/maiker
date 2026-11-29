@@ -178,6 +178,9 @@ Host commands that run or write something take only the agent's name, a machine,
   tools or MCP servers; a command comes from a fixed list that takes no argument. Pane and chat
   variables are removed. A followed pane is answered only for the app it is shown in. Concurrency and
   run time are bounded; a failure is reported in the daemon's words.
+- **Forks** (`daemon/conversation/fork.rs`): a person's only, and by the same rules as a side answer. The
+  message a client names is only looked for in the transcript; what reaches the command line is the line
+  id found there (a UUID). The name is one bounded line on stdin.
 - **Providers** run in their own process group (a job object on Windows) and are stopped by
   `kill-server`. Groups are recorded in `<socket id>.providers`; the next daemon stops recorded groups
   before restoring, never one whose leader's start time differs, and never ids 0, 1 or negatives.

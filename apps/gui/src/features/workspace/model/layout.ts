@@ -181,6 +181,11 @@ export function showSession(layout: Layout, sessionId: string, makeId: MakeId): 
 }
 
 /** Dropping one pane's header on another exchanges their sessions; each pane keeps its place. */
+/** Every pane of `from` shows `to` instead, where it is; a file pane of `from` goes with it. */
+export function showInstead(layout: Layout, from: string, to: string): Layout {
+  return { ...layout, arrangements: layout.arrangements.map((tab) => ({ ...tab, panes: tab.panes.map((pane) => (pane.sessionId === from ? { ...pane, sessionId: to } : pane)) })) }
+}
+
 export function swapSessions(layout: Layout, fromPaneId: string, toPaneId: string): Layout {
   const tab = layout.arrangements.find((candidate) => candidate.panes.some((pane) => pane.id === fromPaneId))
   const from = tab?.panes.find((pane) => pane.id === fromPaneId)

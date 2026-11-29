@@ -39,6 +39,8 @@ export type AgentAbilities = {
   readonly bangToTerminal: boolean
   /** This computer's daemon lists the agent's saved conversations, and one can be resumed from the New chat page. */
   readonly resumeSaved: boolean
+  /** The agent can copy its session up to an earlier message, so a chat forks and rewinds there. */
+  readonly forks: boolean
   /** The host can ask the agent which models it offers; otherwise the fixed list stands. */
   readonly discoversModels: boolean
   /** The agent reports what it asks through its own hooks, so its screen is never read for the question. */
@@ -68,6 +70,7 @@ const NONE: AgentAbilities = {
   changeAgent: false,
   bangToTerminal: false,
   resumeSaved: false,
+  forks: false,
   discoversModels: false,
   hookedAsks: false,
   midTurnCommands: [],
@@ -89,6 +92,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     changeAgent: true,
     bangToTerminal: true,
     resumeSaved: true,
+    forks: true,
     discoversModels: true,
     hookedAsks: true,
     midTurnCommands: ['btw'],
@@ -109,6 +113,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     changeAgent: false,
     bangToTerminal: false,
     resumeSaved: true,
+    forks: false,
     discoversModels: true,
     hookedAsks: false,
     midTurnCommands: [],

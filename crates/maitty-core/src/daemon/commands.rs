@@ -21,6 +21,10 @@ impl Daemon {
                 }
                 return Ok(false);
             }
+            Command::ConversationFork { id, said, same_after, title, permissions } => {
+                self.conversation_fork(client, id, permissions, conversation::fork::ForkAsk { said, same_after, title })?;
+                return Ok(false);
+            }
             Command::ConversationSend {
                 id,
                 generation,

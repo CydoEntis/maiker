@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FAKE_CONVERSATION, FakeDaemonHistory } from '../fakeDaemonHistory'
 import { forgetChatFeeds } from '../useChatFeed'
 import { forgetComposers, peekComposer } from '../composerStore'
+import type { ForkPlace } from '../editFromHere'
 import { ChatSession } from './ChatSession'
 
 const fake = vi.hoisted(() => ({
@@ -89,8 +90,8 @@ async function settle(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
 
-async function open(place: { term: number } | { refusal: string } = { term: TERM }) {
-  render(<ChatSession link={link} agent="claude" online rewind={place} />)
+async function open(place: { term: number } | { refusal: string } | undefined = { term: TERM }, fork?: ForkPlace) {
+  render(<ChatSession link={link} agent="claude" online rewind={place} fork={fork} />)
   await settle()
   await settle()
 }
@@ -235,5 +236,65 @@ describe('Edit from here on a message the person sent', () => {
     expect(fake.restoreSnapshot).not.toHaveBeenCalled()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(fake.toastError).toHaveBeenCalledWith("Can't edit from here: Another session is using this folder")
+  })
+})
+
+describe('Fork and rewind where the agent can copy its conversation', () => {
+  const copies = () => ({ fork: vi.fn(() => Promise.resolve()), rewind: vi.fn(() => Promise.resolve()) })
+
+  it('forks from a message and leaves this chat as it is', async () => {
+    twoTurns()
+    const place = copies()
+    await open({ term: TERM }, place)
+    await openMenu('Add b.txt')
+    await click(screen.getByRole('menuitem', { name: 'Fork from here' }))
+
+    expect(place.fork).toHaveBeenCalledWith(FAKE_CONVERSATION, { text: 'Add b.txt', sameAfter: 0 })
+    expect(place.rewind).not.toHaveBeenCalled()
+    expect(fake.restoreSnapshot).not.toHaveBeenCalled()
+    expect(box()).toHaveValue('')
+  })
+
+  it('rewinds the conversation with the files, saying what leaves the chat and where it stays', async () => {
+    twoTurns()
+    const place = copies()
+    await open({ term: TERM }, place)
+    await editFromHere('Add a.txt')
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('2 messages and their replies leave this chat')
+    expect(dialog).toHaveTextContent('Recent sessions')
+    await click(confirmButton('Restore 2 files'))
+
+    expect(fake.restoreSnapshot).toHaveBeenCalledWith(TERM, 'before1')
+    expect(place.rewind).toHaveBeenCalledWith(FAKE_CONVERSATION, { text: 'Add a.txt', sameAfter: 0 })
+    // The message is put in the box of the chat that takes this one's place, not here.
+    expect(box()).toHaveValue('')
+  })
+
+  it('keeps the message here, with the line about the files, when only the conversation could not go back', async () => {
+    twoTurns()
+    const place = { ...copies(), rewind: vi.fn(() => Promise.reject(new Error('not saved yet'))) }
+    await open({ term: TERM }, place)
+    await editFromHere('Add b.txt')
+    await click(confirmButton('Restore 2 files'))
+
+    expect(box()).toHaveValue('Add b.txt')
+    expect(peekComposer(FAKE_CONVERSATION).note).toContain('I restored the files')
+  })
+
+  it('offers only the fork where no files can be restored, and no rewind in a terminal', async () => {
+    twoTurns()
+    render(<ChatSession link={link} agent="claude" online fork={{ ...copies(), rewind: null }} />)
+    await settle()
+    await settle()
+    await openMenu('Add a.txt')
+    expect(screen.queryByRole('menuitem', { name: 'Edit from here' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Fork from here' })).toBeEnabled()
+    cleanup()
+
+    await open({ term: TERM }, { ...copies(), rewind: null })
+    await editFromHere('Add a.txt')
+    expect(screen.getByRole('alertdialog')).toHaveTextContent("Claude's conversation is not rewound")
   })
 })

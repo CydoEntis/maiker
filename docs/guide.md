@@ -1127,14 +1127,24 @@ it and send it again. It asks first. The prompt says how many files change back 
 files**), and that what is there now is kept as a "before a restore" snapshot. Nothing is changed
 until you confirm. If you had typed something in the box, the message goes above it.
 
-The agent's own conversation is not rewound. The next message you send starts with one line telling
-it the files were restored, and a line under the box lets you drop it (**Leave it out**).
+In a Claude chat the conversation goes back too: the messages from that one on leave the chat, and
+Claude no longer knows of them. The prompt says how many. The chat as it was closes into **Recent
+sessions**, where you can open it again. Anywhere else (an agent in a terminal, or Codex) the agent's
+own conversation is not rewound: the next message you send starts with one line telling it the files
+were restored, and a line under the box lets you drop it (**Leave it out**).
 
 It is greyed out, with the reason in the menu, while the agent works, while the service is offline,
 for a session on another machine, and, with the reason "Another session is using this folder", when
 another open session on this computer, other than a plain shell, is in the same checkout, even if it
 is idle. A restore would undo that session's files too. If no snapshot from before the message
 is kept, a notice says so and nothing is restored.
+
+### Fork from here
+
+**Fork from here**, in the same menu, starts a second Claude chat that knows everything said before
+that message and nothing after it, with the message in its box to change. It is called "Fork of …"
+after the chat it came from, which carries on as it was. Both work in the same folder. It is not
+offered for Codex, and the first message of a chat has nothing before it to start from.
 
 ### The worktree manager
 

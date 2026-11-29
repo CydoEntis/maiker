@@ -219,6 +219,20 @@ fn claude_lines_that_are_not_the_conversation_are_left_out() {
     assert_eq!(said, ["/clear", "real prompt"]);
 }
 
+#[test]
+fn naming_a_claude_session_is_not_a_row() {
+    let history = history_of(
+        Format::Claude,
+        &[
+            claude_user("u1", "real prompt"),
+            claude_user("c", "<command-name>/rename</command-name>\n<command-args>Fork of Login</command-args>"),
+            claude_local_command("o", "<local-command-stdout>Session renamed to: Fork of Login</local-command-stdout>"),
+        ],
+    );
+    let said: Vec<_> = items(&history).into_iter().map(|e| message(e).1.to_string()).collect();
+    assert_eq!(said, ["real prompt"]);
+}
+
 const SLASH_COMMAND: &str = "<command-name>/plugin</command-name>\n            <command-message>plugin</command-message>\n            <command-args>marketplace add acme/factory</command-args>";
 const SLASH_OUTPUT: &str =
     "<local-command-stdout>Added the \u{1b}[1mfactory\u{1b}[0m marketplace</local-command-stdout>";

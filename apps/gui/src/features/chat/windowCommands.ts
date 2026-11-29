@@ -75,7 +75,7 @@ const CLEAR: WindowRoute = { kind: 'confirm', ask: { title: 'Start a new convers
 // The Permissions page lists the commands approved for each project, the window's view of Claude Code's allow rules.
 const SETTINGS_PERMISSIONS: WindowRoute = { kind: 'settings', section: 'permissions' }
 // Going back is Edit from here on the message itself, which restores the files of that turn: the card says where it is.
-const GO_BACK = note('Go back', 'To go back to an earlier point, open the menu on the message you sent there and pick **Edit from here**. Maiker puts the files back as they were before that turn, after telling you how many change, and returns the message to the box.')
+const GO_BACK = note('Go back', 'To go back to an earlier point, open the menu on the message you sent there and pick **Edit from here**. Maiker puts the files back as they were before that turn, after telling you how many change, and returns the message to the box. A Claude chat goes back with them.')
 // The Extensions page lists, adds, switches and removes the skills, plugins and MCP servers these commands open a menu for.
 const SETTINGS_EXTENSIONS: WindowRoute = { kind: 'settings', section: 'extensions' }
 

@@ -2442,6 +2442,40 @@ async fn start_conversation(target: StartTarget, branch: Option<String>, daemon:
     }
 }
 
+/// How long copying a conversation may take: the daemon's own limit, with a margin for the start after it.
+const FORK_TIMEOUT: Duration = Duration::from_secs(80);
+
+/// Start a chat on a copy of Claude conversation `id` that ends before the message `said`. Refused in words
+/// when this computer's daemon is older than the command.
+pub async fn fork_conversation(id: u64, said: String, same_after: u32, title: String, permissions: Permissions, daemon: impl Into<Daemon>) -> Result<Value> {
+    let (sandbox, approval_policy) = permissions.launch_policy();
+    let message = ClientMsg::Command(Command::ConversationFork {
+        id: maitty_shared::conversation::ConversationId(id),
+        said,
+        same_after,
+        title,
+        permissions: maitty_shared::conversation::Permissions { approval_policy, sandbox },
+    });
+    let reply = match daemon.into() {
+        // This computer's daemon may be older than the app; another machine's is on this version or not used (`dial`).
+        Daemon::Local(_) => {
+            answered_within(FORK_TIMEOUT, async {
+                let (mut connection, version) = ipc::open_for_user_knowing_version()
+                    .await
+                    .context("Could not reach the Maiker service")?;
+                refuse_unless_daemon_reads(&message, version)?;
+                ask(&mut connection, &message).await
+            })
+            .await?
+        }
+        remote => request_within(message, remote, FORK_TIMEOUT).await?,
+    };
+    match reply {
+        Reply::ConversationStarted { id, generation } => Ok(json!({"id": id, "generation": generation})),
+        _ => bail!("The Maiker service gave an answer this app does not understand (fork). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// Start a chat with `agent` over ACP in `cwd`, or, with `session`, open the agent's own saved
 /// conversation by its id (this computer only, where it was saved). Only the agent's name is sent:
 /// the daemon picks its program from its own config, so this app never names a program to run. A

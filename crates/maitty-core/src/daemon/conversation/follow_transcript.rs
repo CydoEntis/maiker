@@ -93,6 +93,11 @@ enum Helper {
     ParentCopy,
 }
 
+/// Whether `command` only names the session. A fork is made by one (`conversation/fork.rs`).
+fn names_session(command: &str) -> bool {
+    command.split_whitespace().next() == Some("/rename")
+}
+
 /// The longest session name taken from a transcript, as a pane's name is cut.
 pub(super) const TITLE_MAX_CHARS: usize = 60;
 
@@ -365,7 +370,10 @@ impl Transcript {
         match claude_line(text) {
             ClaudeLine::Said => self.user_message(uuid, &without_paste_tags(text), at_ms, notes),
             ClaudeLine::Command(command) => {
-                self.user_message(uuid, &command, at_ms, notes);
+                // The name it gave is the session's own, shown as that.
+                if !names_session(&command) {
+                    self.user_message(uuid, &command, at_ms, notes);
+                }
                 self.local_command = Some(command);
             }
             ClaudeLine::CommandOutput(output) => {
@@ -389,6 +397,9 @@ impl Transcript {
         notes: &mut Vec<Note>,
     ) {
         let command = self.local_command.take();
+        if command.as_deref().is_some_and(names_session) {
+            return;
+        }
         // A model picked in the terminal is the model from here on, before any reply says so.
         if command.as_deref().is_some_and(|command| command.split_whitespace().next() == Some("/model"))
             && let Some(model) = model_set_to(output)
