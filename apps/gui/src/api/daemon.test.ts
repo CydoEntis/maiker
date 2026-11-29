@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { forgetMachines, registerMachine } from './machines'
 import { conversationKey } from './conversationKey'
 import type { Conversation } from '@/data/preview'
-import { loadTerminalScreen, loadTerminalReplay, sendTerminalInput, resizeTerminal, renameConversationOnDaemon, loadConversations, checkConversations, conversationsFromSnapshot, daemonSaidRemoved, daemonSaidEnded, localListRevision, markSeenOnDaemon, closeSession, readConversationPage, submitMessage, cancelTurn, reloadAgentOnDaemon, loadDaemonRestartStatus, loadDaemonUpdateStatus, loadMachines, restartMismatchedDaemon, restartStaleDaemon, allowAlways, sideAnswer, conversationActiveAt, importableChats } from './daemon'
+import { loadTerminalReplay, sendTerminalInput, resizeTerminal, renameConversationOnDaemon, loadConversations, checkConversations, conversationsFromSnapshot, daemonSaidRemoved, daemonSaidEnded, localListRevision, markSeenOnDaemon, closeSession, readConversationPage, submitMessage, cancelTurn, reloadAgentOnDaemon, loadDaemonRestartStatus, loadDaemonUpdateStatus, loadMachines, restartMismatchedDaemon, restartStaleDaemon, allowAlways, sideAnswer, conversationActiveAt, importableChats } from './daemon'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -99,7 +99,7 @@ describe('the chat of a pane whose conversation the daemon lists with more than 
   it('still links the pane to its chat, and says in the log what it could not read', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const [shown] = conversationsFromSnapshot({ terms: { '9': pane }, workspaces: [], conversations: [summary] })
-    expect(shown?.chat).toMatchObject({ conversation: 6, generation: 1, readOnly: true })
+    expect(shown?.chat).toMatchObject({ conversation: 6, generation: 1 })
     expect(shown?.details?.hooked).toBe(true)
     expect(shown?.details?.hookProblem).toBeNull()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('provider'))
@@ -126,9 +126,9 @@ describe('the chat of a session on another machine', () => {
   it('gets a chat link under a key that holds the machine, and lists no session of its own', () => {
     const [shown, ...others] = conversationsFromSnapshot(snapshot, { id: 3, name: 'build' })
     expect(others).toEqual([])
-    expect(shown?.chat).toEqual({ conversation: key, generation: 4, readOnly: true, machine: 'build' })
+    expect(shown?.chat).toEqual({ conversation: key, generation: 4, machine: 'build' })
     expect(key).not.toBe(5)
-    expect(conversationsFromSnapshot(snapshot)[0]?.chat).toEqual({ conversation: 5, generation: 4, readOnly: true })
+    expect(conversationsFromSnapshot(snapshot)[0]?.chat).toEqual({ conversation: 5, generation: 4 })
   })
 
   it('has "always in this project" remembered by its own machine, under its own number', async () => {
@@ -475,7 +475,7 @@ describe('terminal sessions shown beside chats', () => {
     const sessions = await loadConversations()
 
     // A followed agent's chat only shows what it did (ADR 0003), so the link says it cannot send.
-    expect(sessions.find((session) => session.id === 't5')?.chat).toEqual({ conversation: 40, generation: 3, readOnly: true })
+    expect(sessions.find((session) => session.id === 't5')?.chat).toEqual({ conversation: 40, generation: 3 })
     expect(sessions.find((session) => session.id === 't6')?.chat).toBeUndefined()
   })
 
@@ -496,8 +496,6 @@ describe('terminal sessions shown beside chats', () => {
     vi.mocked(invoke).mockResolvedValue(null)
     const target = { id: 't5', generation: 0 }
 
-    vi.mocked(invoke).mockResolvedValueOnce('screen')
-    await expect(loadTerminalScreen(target)).resolves.toBe('screen')
     vi.mocked(invoke).mockResolvedValueOnce(Uint8Array.from([1, 2]).buffer)
     await expect(loadTerminalReplay(target)).resolves.toEqual(Uint8Array.from([1, 2]))
     await sendTerminalInput(target, 'ls\r')
@@ -505,7 +503,6 @@ describe('terminal sessions shown beside chats', () => {
     await renameConversationOnDaemon({ id: 't5' }, 'Fix login')
 
     expect(vi.mocked(invoke).mock.calls.map(([name, args]) => [name, args])).toEqual([
-      ['pane_terminal_screen', { term: 5 }],
       ['pane_terminal_replay', { term: 5 }],
       ['terminal_input', { term: 5, data: [108, 115, 13] }],
       ['pane_terminal_resize', { term: 5, cols: 100, rows: 30 }],
@@ -588,8 +585,7 @@ describe('commands for a pane, on whichever machine it is', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
-  it('does not ask this computer\'s daemon for the screen or replay of another machine\'s pane', async () => {
-    await expect(loadTerminalScreen(there)).rejects.toThrow('The screen text is local-only in v1: the files are on build, not on this computer.')
+  it('does not ask this computer\'s daemon for the replay of another machine\'s pane', async () => {
     await expect(loadTerminalReplay(there)).rejects.toThrow('A fresh replay is local-only in v1: the files are on build, not on this computer.')
     expect(invoke).not.toHaveBeenCalled()
   })

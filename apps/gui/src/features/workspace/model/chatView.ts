@@ -19,11 +19,6 @@ export type ChatLink = {
   /** The conversation's key: its number on this computer, or another machine's number kept apart from it (`api/conversationKey.ts`). */
   readonly conversation: number
   readonly generation: number
-  /**
-   * The conversation follows an agent the user started in the terminal (ADR 0003): the chat shows what
-   * it did, but sending, answering and interrupting happen in the terminal.
-   */
-  readonly readOnly?: boolean
   /** The agent runs over ACP (ADR 0020): its model and permissions are its own settings, so the chat offers no picker for them. */
   readonly acp?: boolean
   /** The machine the agent runs on, so attachments are sent there; absent for this computer. */

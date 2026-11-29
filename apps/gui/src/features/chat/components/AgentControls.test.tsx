@@ -2,15 +2,12 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FAKE_CONVERSATION, FakeDaemonHistory } from '../fakeDaemonHistory'
-import { useFakePaneQueue } from '../fakePaneQueue'
 import { forgetComposers } from '../composerStore'
-import { forgetFirstMessages, holdStartChoice, startChoiceOf } from '../firstMessage'
 import { forgetChoices } from '../agentChoice'
 import { forgetChatFeeds, IDLE_POLL_MS } from '../useChatFeed'
-import { COMMAND_SUBMIT_GAP_MS } from '../useChatComposer'
 import { ChatSession } from './ChatSession'
 
-const fake = vi.hoisted(() => ({ current: null as null | { read: (cursor: never) => Promise<unknown> }, screen: '> hi\n' }))
+const fake = vi.hoisted(() => ({ current: null as null | { read: (cursor: never) => Promise<unknown> } }))
 
 vi.mock('@/api/daemon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/daemon')>()),
@@ -18,16 +15,13 @@ vi.mock('@/api/daemon', async (importOriginal) => ({
     if (fake.current === null) throw new Error('no fake daemon')
     return fake.current.read(cursor as never)
   },
-  loadTerminalScreen: () => Promise.resolve(fake.screen),
   loadAgentModels: () => Promise.resolve([{ id: 'claude-opus-5-5', label: 'Opus 5.5', blurb: 'The most capable' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', blurb: 'Fast' }]),
 }))
 
 beforeEach(() => {
-  fake.screen = '> hi\n'
   vi.useFakeTimers({ shouldAdvanceTime: true })
   forgetChatFeeds()
   forgetComposers()
-  forgetFirstMessages()
   forgetChoices()
   window.localStorage.clear()
 })
@@ -42,164 +36,43 @@ async function settle(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
 
-function open(agent: 'claude' | 'codex', status: 'Idle' | 'Working' = 'Idle') {
+function open(status: 'Idle' | 'Working' = 'Idle') {
   const daemon = new FakeDaemonHistory()
   daemon.status = status
-  daemon.meta = { mode: 'auto', model: 'claude-sonnet-5-5' }
+  daemon.meta = { mode: null, model: 'claude-sonnet-5-5' }
   fake.current = daemon
-  const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-  render(<WithPaneQueue agent={agent} typeInto={typeInto} />)
-  return typeInto
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const chat = (effort: string) => <ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1 }} agent="claude" online sessionId="s1" effort={effort} />
+  const { rerender } = render(chat('medium'))
+  return { daemon, user, agentSaysEffort: (effort: string) => { rerender(chat(effort)) } }
 }
 
-/** The chat with a pane queue that behaves as the daemon's does; what it holds is written out, oldest first. */
-function WithPaneQueue({ agent, typeInto }: { agent: 'claude' | 'codex'; typeInto: (text: string) => Promise<void> }) {
-  const paneQueue = useFakePaneQueue()
-  return (
-    <>
-      <ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }} agent={agent} online typeInto={typeInto} paneQueue={paneQueue} sessionId="s1" />
-      <output aria-label="The Maiker service holds">{paneQueue.queued.join(' | ')}</output>
-    </>
-  )
-}
+const picker = () => screen.getByRole('button', { name: /^Agent, model and reasoning/ })
 
-/** Longer than the pause before the screen is read for Claude Code's switch-model question. */
-const SWITCH_READ_MS = 1000
-
-describe('changing the model and the reasoning of a chat that follows the terminal', () => {
-
-  it('says yes for the person when Claude Code asks whether to switch the model they picked', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('claude')
-    await settle(IDLE_POLL_MS)
-    fake.screen = '> /model opus\n\nSwitch model?\n\n  1 Yes, switch to Opus 5.5\n  2 No, go back\n'
-
-    await user.click(screen.getByRole('button', { name: /^Agent, model and reasoning/ }))
-    await user.click(await screen.findByRole('radio', { name: /Opus 5.5/ }))
-    await settle(COMMAND_SUBMIT_GAP_MS + SWITCH_READ_MS)
-
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/model claude-opus-5-5', '\r', '1'])
-  })
-
-  it('sends /model and /effort when a model and a reasoning level are picked', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('claude')
+describe('the model and reasoning of a chat', () => {
+  it('cannot be changed while the agent works, and the button says when they can', async () => {
+    const { user } = open('Working')
     await settle(IDLE_POLL_MS)
 
-    await user.click(screen.getByRole('button', { name: /^Agent, model and reasoning/ }))
-    await user.click(await screen.findByRole('radio', { name: /Opus 5.5/ }))
-    await settle(COMMAND_SUBMIT_GAP_MS)
-    // The command first and its Enter after a pause: sent together, Claude Code takes the Enter for its completion.
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/model claude-opus-5-5', '\r'])
-    // The chip shows the picked model at once.
-    expect(screen.getByRole('button', { name: /^Agent, model and reasoning/ })).toHaveTextContent('Opus')
-    // The pick is made, so the menu goes; the reasoning is a pick of its own.
-    expect(screen.queryByRole('radiogroup', { name: 'Reasoning' })).not.toBeInTheDocument()
-    await settle(SWITCH_READ_MS)
-    await user.click(screen.getByRole('button', { name: /^Agent, model and reasoning/ }))
-    await user.click(within(await screen.findByRole('radiogroup', { name: 'Reasoning' })).getByRole('radio', { name: /^High/ }))
-    await settle(COMMAND_SUBMIT_GAP_MS)
-    expect(typeInto.mock.calls.map(([text]) => text).slice(2)).toEqual(['/effort high', '\r'])
-  })
-
-  it.each(['claude', 'codex'] as const)('shows the mode %s runs in and leaves changing it to its terminal', async (agent) => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open(agent)
-    await settle(IDLE_POLL_MS)
-
-    const mode = screen.getByRole('button', { name: /^Permission mode: Auto\. Change it in the agent's terminal/ })
-    expect(mode).toHaveAttribute('aria-disabled', 'true')
-    await user.click(mode)
-    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument()
-    await settle(IDLE_POLL_MS * 2)
-    expect(typeInto).not.toHaveBeenCalled()
-  })
-
-  it('locks the model and effort while the agent works, and says when they unlock', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('claude', 'Working')
-    await settle(IDLE_POLL_MS)
-
-    const model = screen.getByRole('button', { name: /^Agent, model and reasoning/ })
-    expect(model).toHaveAttribute('aria-disabled', 'true')
+    expect(picker()).toHaveAttribute('aria-disabled', 'true')
     // The reason is in the button's name, so it is read out and not only shown on hover.
-    expect(model).toHaveAccessibleName(/when Claude finishes/)
-    await user.click(model)
+    expect(picker()).toHaveAccessibleName(/when Claude finishes/)
+    await user.click(picker())
     expect(screen.queryByRole('radio', { name: /^Opus 5\.5/ })).not.toBeInTheDocument()
-    await settle(COMMAND_SUBMIT_GAP_MS * 2)
-    expect(typeInto).not.toHaveBeenCalled()
   })
 
-  it('names what the agent says it runs, whether it was picked here or typed in the terminal', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const daemon = new FakeDaemonHistory()
-    daemon.meta = { mode: 'auto', model: 'claude-sonnet-5-5' }
-    fake.current = daemon
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const chat = (effort: string) => <ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }} agent="claude" online typeInto={typeInto} sessionId="s1" effort={effort} />
-    const { rerender } = render(chat('medium'))
+  it('are the ones picked here, until the agent says it runs others', async () => {
+    const { daemon, user, agentSaysEffort } = open()
     await settle(IDLE_POLL_MS)
-    const button = () => screen.getByRole('button', { name: /^Agent, model and reasoning/ })
-    expect(button()).toHaveAccessibleName(/Sonnet 5.5 · Medium/)
+    expect(picker()).toHaveAccessibleName(/Sonnet 5.5 · Medium/)
 
-    // Picked here: shown at once, and the agent's files then say the same.
-    await user.click(button())
+    await user.click(picker())
     await user.click(within(screen.getByRole('radiogroup', { name: 'Reasoning' })).getByRole('radio', { name: /^High/ }))
-    await settle(COMMAND_SUBMIT_GAP_MS)
-    expect(button()).toHaveAccessibleName(/· High/)
-    rerender(chat('high'))
-    expect(button()).toHaveAccessibleName(/· High/)
+    expect(picker()).toHaveAccessibleName(/· High/)
 
-    // Typed in the terminal: the chat follows.
-    rerender(chat('low'))
-    daemon.meta = { mode: 'auto', model: 'claude-opus-5-5' }
+    agentSaysEffort('low')
+    daemon.meta = { mode: null, model: 'claude-opus-5-5' }
     await settle(IDLE_POLL_MS)
-    expect(button()).toHaveAccessibleName(/Opus 5.5 · Low/)
-    // No pick of its own is kept, so nothing can later disagree with the terminal.
-    expect(window.localStorage.getItem('maiker.gui.agentChoice.v1')).toBeNull()
-  })
-
-  it('ignores a pick this window kept for an earlier chat of the same number', async () => {
-    // Numbers start again when the daemon restarts; the earlier chat's agent had said what this one says.
-    window.localStorage.setItem('maiker.gui.agentChoice.v1', JSON.stringify({ [String(FAKE_CONVERSATION)]: { model: 'claude-opus-5-5', reasoning: 'max', saidModel: 'claude-sonnet-5-5', saidEffort: 'medium' } }))
-    const daemon = new FakeDaemonHistory()
-    daemon.meta = { mode: 'auto', model: 'claude-sonnet-5-5' }
-    fake.current = daemon
-    render(<ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }} agent="claude" online typeInto={vi.fn()} sessionId="s1" effort="medium" />)
-    await settle(IDLE_POLL_MS)
-    expect(screen.getByRole('button', { name: /^Agent, model and reasoning/ })).toHaveAccessibleName(/Sonnet 5.5 · Medium/)
-  })
-
-  it('starts from what was picked on the new-chat page, before the agent has said anything', async () => {
-    holdStartChoice('s1', { model: 'claude-opus-5-5', reasoning: 'high', mode: 'plan' })
-    const daemon = new FakeDaemonHistory()
-    daemon.meta = null
-    fake.current = daemon
-    render(<ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }} agent="claude" online typeInto={vi.fn()} sessionId="s1" />)
-    await settle(IDLE_POLL_MS)
-
-    // The effort is drawn as bars on the button, so it is in the button's name, not its text.
-    expect(screen.getByRole('button', { name: /^Agent, model and reasoning: Claude · Opus 5.5 · High/ })).toHaveTextContent('Opus 5.5')
-    expect(screen.getByRole('button', { name: /^Permission mode: Plan/ })).toBeInTheDocument()
-    expect(startChoiceOf('s1')).toBeNull()
-  })
-
-  it('opens Codex\'s own /model menu in the chat from the model label, and closes it with Esc', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    const typeInto = open('codex')
-    await settle(IDLE_POLL_MS)
-
-    await user.click(screen.getByRole('button', { name: /^Model: .* Open its menu/ }))
-    await settle(COMMAND_SUBMIT_GAP_MS)
-    // The command first and its Enter after a pause, as every typed command goes; nothing is typed that the person did not ask for.
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/model', '\r'])
-    const card = screen.getByRole('region', { name: 'Codex model menu' })
-    expect(within(card).getByRole('group', { name: "Keys for the agent's terminal" })).toBeInTheDocument()
-
-    await user.click(within(card).getByRole('button', { name: 'Down' }))
-    expect(typeInto).toHaveBeenLastCalledWith('\x1b[B')
-    await user.click(within(card).getByRole('button', { name: 'Close' }))
-    expect(typeInto).toHaveBeenLastCalledWith('\x1b')
-    expect(screen.queryByRole('region', { name: 'Codex model menu' })).not.toBeInTheDocument()
+    expect(picker()).toHaveAccessibleName(/Opus 5.5 · Low/)
   })
 })

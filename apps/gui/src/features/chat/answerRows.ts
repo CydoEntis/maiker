@@ -1,4 +1,3 @@
-import type { AlwaysAllowChoice } from './alwaysAllow'
 import type { ApprovalDecision, ApprovalEvent } from './chatEvents'
 import { ANSWER_KEY } from './permissionAsk'
 
@@ -44,25 +43,6 @@ export function approvalRows(event: Pick<ApprovalEvent, 'choices' | 'choiceLabel
     rows.push({ id: REMEMBER_ROW, label: 'Always in this project', key: null, quiet: true, hint: 'Allows this exact command in this project from now on, without asking' })
   }
   return rows
-}
-
-/** What a row of a terminal prompt sends: yes once, no, or the place of one of the agent's own "don't ask again" choices. */
-export type PromptRowId = 'Accept' | 'Decline' | `own:${string}`
-/** The place in the agent's menu a row's id names; null for yes and no. */
-export const ownChoiceIndex = (id: PromptRowId): number | null => (id === 'Accept' || id === 'Decline' ? null : Number(id.slice(OWN_PREFIX_LENGTH)))
-const OWN_PREFIX_LENGTH = 'own:'.length
-
-/**
- * The rows of a prompt an agent's terminal is stopped on, answered by the keys the daemon knows for that agent: yes
- * once and no, then the agent's own "don't ask again" choices in its own words. It has no "this session": the hook
- * reports none.
- */
-export function promptRows(own: readonly AlwaysAllowChoice[]): AnswerRow<PromptRowId>[] {
-  return [
-    { id: 'Accept', label: ANSWER_LABEL.Accept, key: ANSWER_KEY.Accept },
-    { id: 'Decline', label: ANSWER_LABEL.Decline, key: ANSWER_KEY.Decline },
-    ...own.map((choice) => ({ id: `own:${String(choice.index)}` as const, label: choice.label, key: null, quiet: true, hint: 'The agent’s own choice, in its words. The agent keeps it; Maiker adds no rule.' })),
-  ]
 }
 
 /** What the person answers a request to start helpers with (ADR 0016). */

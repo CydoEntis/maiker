@@ -16,7 +16,7 @@ describe('how a session is shown', () => {
   })
 
   it('is a terminal for an agent started in one, though the daemon follows its conversation', () => {
-    const followed = { kind: 'terminal', execution: 'Native', agent: 'claude', chat: { ...LINK, readOnly: true } } as const
+    const followed = { kind: 'terminal', execution: 'Native', agent: 'claude', chat: LINK } as const
     expect(shownAs({ conversation: followed })).toEqual({ view: 'terminal' })
     expect(shownAs({ conversation: { kind: 'terminal', execution: 'Native', agent: 'codex' } })).toEqual({ view: 'terminal' })
   })

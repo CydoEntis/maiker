@@ -407,12 +407,11 @@ function conversationsOf(snapshot: DaemonSnapshot, machine?: SnapshotMachine): C
     return parsed.success ? [parsed.data] : []
   })
   // A terminal session has a chat when the daemon holds a conversation whose native terminal is that pane.
-  // The daemon only follows an agent the user started there, so that chat is read-only (ADR 0003). Another
-  // machine's chat is named by a key that holds the machine too, so its number never meets this computer's.
+  // Another machine's chat is named by a key that holds the machine too, so its number never meets this computer's.
   const chatOf = new Map(links.flatMap((summary) => {
     const key = machine === undefined ? summary.id : conversationKey(machine.id, summary.id)
     if (summary.native_term === null || key === null) return []
-    return [[summary.native_term, { conversation: key, generation: summary.generation, ...(summary.execution === 'Native' ? { readOnly: true } : {}), ...(machine === undefined ? {} : { machine: machine.name }) }] as const]
+    return [[summary.native_term, { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }) }] as const]
   }))
   const limitsOf = new Map(snapshot.limits)
   const secretsOf = new Map<number, z.infer<typeof SecretAskSchema>[]>()
@@ -654,19 +653,6 @@ function refuseOtherMachine(pane: { machine: number; machineName: string | null 
   assertLocal(pane, feature)
 }
 
-export async function loadTerminalScreen(conversation: Pick<Conversation, 'id'> & { generation: number }): Promise<string> {
-  if (!isDesktop()) throw new Error('The native terminal is only available in the desktop app')
-  const pane = addressOf(conversation.id)
-  if (pane !== null) {
-    refuseOtherMachine(pane, 'screen-text')
-    return invokeParsed('pane_terminal_screen', z.string(), { term: pane.term })
-  }
-  return invokeParsed('terminal_screen', z.string(), {
-    id: localChatNumber(conversation.id),
-    generation: conversation.generation,
-  })
-}
-
 export async function loadTerminalReplay(conversation: Pick<Conversation, 'id'> & { generation: number }): Promise<Uint8Array> {
   if (!isDesktop()) throw new Error('The native terminal is only available in the desktop app')
   const pane = addressOf(conversation.id)
@@ -679,24 +665,6 @@ export async function loadTerminalReplay(conversation: Pick<Conversation, 'id'> 
       generation: conversation.generation,
     })
   return bytesOf(reply)
-}
-
-/**
- * Leaves a message with the pane's daemon for its working agent: typed in when the turn is over, whether or not
- * this window is open. `first` puts it ahead of the ones already waiting. A retry carries the same `operation`
- * (`terminalSendOperation`), so a daemon that took the first try does not queue it twice.
- */
-export async function queueFollowUp(conversation: Pick<Conversation, 'id'>, text: string, first: boolean, operation: number): Promise<void> {
-  const pane = addressOf(conversation.id)
-  if (!isDesktop() || pane === null) throw new Error('Only an agent in a terminal takes a queued message')
-  await invokeParsed('queue_follow_up', NullSchema, { term: pane.term, text, first, operation, ...machineArgs(pane) })
-}
-
-/** Takes back the queued message at `index`, while it still reads `text`: the queue moves when a turn ends. */
-export async function dropQueuedFollowUp(conversation: Pick<Conversation, 'id'>, index: number, text: string): Promise<void> {
-  const pane = addressOf(conversation.id)
-  if (!isDesktop() || pane === null) throw new Error('Only an agent in a terminal has queued messages')
-  await invokeParsed('drop_queued_follow_up', NullSchema, { term: pane.term, index, text, ...machineArgs(pane) })
 }
 
 export async function sendTerminalInput(conversation: Pick<Conversation, 'id'> & { generation: number }, input: string | Uint8Array): Promise<void> {

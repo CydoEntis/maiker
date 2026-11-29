@@ -34,11 +34,6 @@ pub enum PaneCommand {
     Rename(String),
     /// A message for the agent starting in the pane, held by its daemon until the agent takes input.
     SendWhenReady(String),
-    /// A message for the agent working in the pane, held by its daemon until the turn is over;
-    /// `first` puts it ahead of the ones already waiting.
-    Queue { text: String, first: bool },
-    /// Takes back the queued message at `index`, while it still reads `text`.
-    DropQueued { index: u32, text: String },
     Pin(bool),
     Archive(bool),
     /// Out of the way until a time (unix seconds), or awake again (`None`).
@@ -79,12 +74,6 @@ impl PaneCommand {
             PaneCommand::Rename(name) => ClientMsg::Command(Command::RenamePane { term, name }),
             PaneCommand::SendWhenReady(text) => {
                 ClientMsg::Command(Command::SendWhenReady { term, text, operation: None })
-            }
-            PaneCommand::Queue { text, first } => {
-                ClientMsg::Command(Command::QueueFollowUp { term, text, first, operation: None })
-            }
-            PaneCommand::DropQueued { index, text } => {
-                ClientMsg::Command(Command::DropQueued { term, index, text })
             }
             PaneCommand::Pin(pinned) => ClientMsg::Command(Command::PinPane { term, pinned }),
             PaneCommand::Archive(archived) => {
@@ -603,25 +592,6 @@ pub async fn conversation_file(
     }
 }
 
-pub async fn terminal_screen(
-    id: u64,
-    generation: u64,
-    daemon_executable: PathBuf,
-) -> Result<String> {
-    let reply = request(
-        ClientMsg::Query(Query::ConversationTerminalScreen {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::Text(screen) => Ok(screen),
-        _ => bail!("The Maiker service gave an answer this app does not understand (terminal screen). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
-
 pub async fn terminal_replay(
     id: u64,
     generation: u64,
@@ -1108,33 +1078,7 @@ pub async fn send_when_ready(
     }
 }
 
-/// What may be queued for a working agent: some words, and not more than the daemon is asked to keep.
-pub fn queued_message(text: String, first: bool) -> Result<PaneCommand> {
-    if text.trim().is_empty() {
-        bail!("there is no message to queue");
-    }
-    if text.len() > MAX_HELD_MESSAGE_BYTES {
-        bail!("the message is too long to queue for the agent");
-    }
-    Ok(PaneCommand::Queue { text, first })
-}
-
-pub async fn queue_follow_up(
-    term: u32,
-    text: String,
-    first: bool,
-    operation: Option<u64>,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply =
-        send_named(queued_message(text, first)?.message(term), operation, daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (reply to a queued message). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
-
-/// Sends a held or queued message to this computer's daemon, named by `operation` when that daemon
+/// Sends a held message to this computer's daemon, named by `operation` when that daemon
 /// honours it, so a retry is acknowledged instead of typed twice.
 async fn send_named(
     message: ClientMsg,
@@ -1163,27 +1107,13 @@ async fn send_named(
 /// the field and ignores it, so a retry there would be typed twice: it is sent the message unnamed.
 fn named_send(message: ClientMsg, operation: u64, daemon_version: u32) -> ClientMsg {
     let mut named = message.clone();
-    if let ClientMsg::Command(
-        Command::SendWhenReady { operation: slot, .. }
-        | Command::QueueFollowUp { operation: slot, .. },
-    ) = &mut named
-    {
+    if let ClientMsg::Command(Command::SendWhenReady { operation: slot, .. }) = &mut named {
         *slot = Some(operation);
     }
     if daemon_reads(&named, daemon_version) {
         named
     } else {
         message
-    }
-}
-
-/// Takes one queued message back. A daemon from before this could only drop them all, and would
-/// never answer, so it is not asked.
-pub async fn drop_queued(term: u32, index: u32, text: String) -> Result<Value> {
-    if ask_if_known(PaneCommand::DropQueued { index, text }.message(term)).await? {
-        Ok(Value::Null)
-    } else {
-        bail!("the Maiker service is from an older release: restart it to take back one queued message")
     }
 }
 
@@ -3691,28 +3621,6 @@ mod agent_command_tests {
     }
 
     #[test]
-    fn a_message_queued_for_a_working_agent_is_checked_and_one_is_dropped_only_by_a_daemon_that_can() {
-        use super::{ClientMsg, Command, PaneCommand, daemon_reads, queued_message};
-        use maitty_shared::protocol::PROTOCOL_VERSION;
-        assert!(queued_message("  ".into(), false).is_err());
-        assert!(queued_message("x".repeat(super::MAX_HELD_MESSAGE_BYTES + 1), false).is_err());
-        assert!(matches!(
-            queued_message("/model opus".into(), true).unwrap().message(4),
-            ClientMsg::Command(Command::QueueFollowUp { term: 4, text, first: true, operation: None }) if text == "/model opus"
-        ));
-        let drop = PaneCommand::DropQueued {
-            index: 1,
-            text: "then test".into(),
-        }
-        .message(4);
-        assert!(matches!(
-            &drop,
-            ClientMsg::Command(Command::DropQueued { term: 4, index: 1, text }) if text == "then test"
-        ));
-        assert!(daemon_reads(&drop, PROTOCOL_VERSION));
-    }
-
-    #[test]
     fn a_discard_is_refused_in_words_for_a_daemon_from_before_it_and_never_asked_twice() {
         use super::{ClientMsg, Query, refuse_unless_daemon_reads, safe_to_ask_twice};
         use maitty_shared::protocol::{COMPATIBLE_SINCE, DISCARD_FILE_SINCE, PROTOCOL_VERSION};
@@ -3802,20 +3710,15 @@ mod agent_command_tests {
 
     #[test]
     fn a_terminal_send_carries_its_operation_only_to_a_daemon_that_honours_it() {
-        use super::{ClientMsg, Command, held_message, named_send, queued_message};
+        use super::{ClientMsg, Command, held_message, named_send};
         use maitty_shared::protocol::PROTOCOL_VERSION;
         // The window draws operations within a JavaScript number's exact integers; the largest arrives whole.
         const LARGEST: u64 = (1 << 53) - 1;
         assert_eq!(serde_json::from_str::<u64>("9007199254740991").unwrap(), LARGEST);
         let held = held_message("fix it".into()).unwrap().message(3);
-        let queued = queued_message("next".into(), false).unwrap().message(3);
         assert!(matches!(
-            named_send(held.clone(), LARGEST, PROTOCOL_VERSION),
+            named_send(held, LARGEST, PROTOCOL_VERSION),
             ClientMsg::Command(Command::SendWhenReady { term: 3, operation: Some(LARGEST), .. })
-        ));
-        assert!(matches!(
-            named_send(queued.clone(), 9, PROTOCOL_VERSION),
-            ClientMsg::Command(Command::QueueFollowUp { term: 3, operation: Some(9), .. })
         ));
     }
 

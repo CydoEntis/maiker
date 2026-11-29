@@ -78,7 +78,7 @@
 :where(.mx-app) :where(
   button, a, summary, label, input, select, textarea, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"],
   [role="option"], [role="tab"], [role="radio"], [role="switch"], [role="checkbox"],
-  .mx-step-row, .mx-waiting-step, .mx-slash-row, .mx-pm-mode, .mx-agents-head, .mx-changes-row,
+  .mx-step-row, .mx-slash-row, .mx-pm-mode, .mx-agents-head, .mx-changes-row,
   .mx-chip, .mx-chip-row, .mx-ctx-item, .mx-tdock-tab, .mx-nsd-token, .mx-op-row, .mx-op-choice,
   .mx-scard-meta-button, .mx-getfile-row, .mx-palette-row, .mx-upd-button,
   .mx-rm-row, .mx-inspect-row, .mx-file-chip, .mx-model-button, .mx-changes-branch,

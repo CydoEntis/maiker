@@ -17,6 +17,7 @@ fn quick(connect: Duration) -> Timing {
         backoff: Backoff {
             first: Duration::from_millis(10),
             most: Duration::from_millis(40),
+            most_refused: Duration::from_millis(40),
         },
     }
 }

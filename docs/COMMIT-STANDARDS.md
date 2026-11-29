@@ -128,5 +128,6 @@ from here on.
 
 ## Project-specific: tooling
 
-None: no commit hooks or release tooling yet. The verification gate in
-`AGENTS.md` is run by hand (or by the agent) before each commit.
+There are no commit hooks: the verification gate in `AGENTS.md` is run by hand (or by the agent)
+before each commit. Releases go through `scripts/release.sh`; see
+[Releases](../AGENTS.md#project-specific-workflow-and-tooling).

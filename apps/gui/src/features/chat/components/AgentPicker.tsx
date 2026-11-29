@@ -35,8 +35,6 @@ type PickerProps = {
   onAgent?: (agent: ChatAgent) => void
   /** Given for a session that runs: its agent cannot change, so a model picked under another agent starts a new session with that agent. */
   onStartWith?: (agent: ChatAgent) => void
-  /** Given for a chat that follows the agent's own terminal: a pick is sent to it now, as its own `/model` and `/effort` commands. */
-  live?: (command: string) => void
   /** Why the choice cannot be changed right now. The button stays where it is, greyed out, so the chat box never rearranges. */
   locked?: string | undefined
   /**
@@ -67,7 +65,7 @@ const modelRowId = (index: number): string => `mx-mp-model-${String(index)}`
  * What is picked goes to the agent with the next message; the account's default model and a level that was never
  * picked send nothing, so the chat keeps what it started with.
  */
-export function AgentPicker({ agent, choice, onChange, currentModel = null, currentEffort = null, onAgent, onStartWith, live, locked, fixedModels = false, installed = null, others }: PickerProps) {
+export function AgentPicker({ agent, choice, onChange, currentModel = null, currentEffort = null, onAgent, onStartWith, locked, fixedModels = false, installed = null, others }: PickerProps) {
   const [open, setOpen] = useState(false)
   // The agent whose models show, when it is not the session's own: a running session can look at another agent's.
   const [browsed, setBrowsed] = useState<string | null>(null)
@@ -120,7 +118,6 @@ export function AgentPicker({ agent, choice, onChange, currentModel = null, curr
   }
   const pickLevel = (level: ReasoningPick) => {
     onChange({ reasoning: level })
-    if (level !== DEFAULT_PICK) live?.(`/effort ${level}`)
   }
   const pickModel = (option: ModelOption) => {
     if (!own) {
@@ -129,10 +126,7 @@ export function AgentPicker({ agent, choice, onChange, currentModel = null, curr
       return
     }
     onChange({ model: choiceFor(option) })
-    live?.(`/model ${choiceFor(option)}`)
     if (choice.reasoning !== DEFAULT_PICK && !effortAllowed(agent, option, choice.reasoning)) pickLevel(effortAllowed(agent, option, FALLBACK_LEVEL) ? FALLBACK_LEVEL : DEFAULT_PICK)
-    // A running session's pick is made: the menu goes, as a picked menu does. Before the start it stays for the effort.
-    if (live !== undefined) change(false)
   }
   const showAgent = (entry: RailAgent) => {
     setQuery('')

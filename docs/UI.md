@@ -693,20 +693,17 @@ plan](features/chat-gui/chat-view-plan.md), ADR 0006). Code is `apps/gui/src/fea
 
 **Answering from the chat.**
 
-- A terminal agent's ask card is built from its own hook, never the screen. Codex's buttons work only while the screen
-  is the verified menu (`codex_prompt_answerable`). Anything unverified shows the terminal's question as plain lines
-  (`TerminalPrompt`, `linesOfScreen`) with arrow, Enter and Esc keys. Sidebar and notification answers type only
-  verified keys (`sidebarAnswerKeys`). An "always allow" row is offered only for the verified wording and is never the
-  default; Maiker writes no rule of its own.
+- A terminal agent asks in its own terminal. Sidebar and notification answers type only verified keys
+  (`sidebarAnswerKeys`), and for Codex only while the screen is the verified menu (`codex_prompt_answerable`).
+- An "always" answer is never the default; Maiker writes no rule of its own.
 - Approvals come from `answerRows.ts`: only the decisions the provider sent, in its order and words. `y`, `a` and `n`
   pick rows from anywhere but a field; the message box is a field even when empty.
-- **Trust this folder**: neither button is the Enter default, and nothing is sent before a click.
 - The daemon presses Enter again when a typed message got no report in three seconds (`Term::enter_again_due`), never
   when the pane was typed into since.
 
 **Model, effort and mode.** The picker (`AgentPicker`, `modelPicker.ts`) marks the picked row with the selection fill,
 never a tick, and shows no shortcut hints. Nothing picked sends nothing, so the button never claims a model the chat is
-not using. A chat that follows a terminal types picks as `/model` or `/effort`. Model and reasoning lock while the agent
+not using. Model and reasoning lock while the agent
 works or asks (`workingLock`), with the reason in the accessible name. A started chat's agent never changes. The shield
 says only what the transcript reports, and Bypass permissions is pickable only when Claude started with it.
 

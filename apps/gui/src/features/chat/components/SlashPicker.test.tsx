@@ -130,44 +130,7 @@ describe('the agent\'s commands in the message box', () => {
     expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, '/nope')
   })
 
-  it('types the command into an agent that runs in a terminal, where a pasted one would be read as words, and Enter a moment later', async () => {
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto })
-
-    await user.type(box, '/comp{Enter}')
-    await settle(1000)
-
-    // Sent with the text, the Enter would pick from the path Claude Code is completing instead of running the command.
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/compact', '\r'])
-  })
-
   // ADR 0020: a chat never shows a terminal, so a command whose menu only the terminal draws is not typed into one.
-  it('offers the commands only the terminal runs to an agent that has one, and types nothing when one is run', async () => {
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto })
-
-    await user.type(box, '/perm')
-    expect(offered()).toEqual(['/permissionsterminalManage allow and deny tool permission rules'])
-    await user.keyboard('{Enter}')
-
-    await settle(1000)
-    expect(typeInto).not.toHaveBeenCalled()
-    expect(fake.submitMessage).not.toHaveBeenCalled()
-    expect(box).toHaveValue('')
-  })
-
-  it('types nothing for a terminal-only command typed out with what it takes, as its answer is only drawn there', async () => {
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto })
-
-    await user.type(box, '/btw which file is that?{Enter}')
-
-    await settle(1000)
-    expect(typeInto).not.toHaveBeenCalled()
-    expect(fake.submitMessage).not.toHaveBeenCalled()
-    expect(box).toHaveValue('')
-  })
-
   it('leaves the terminal\'s commands out for a chat session, which has no terminal to run them in', async () => {
     const { user, box } = await open()
 
@@ -176,18 +139,16 @@ describe('the agent\'s commands in the message box', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
-  it('offers Codex its own commands, and types one with a pause before Enter, as Codex takes it', async () => {
+  it('offers Codex its own commands, and sends the picked one', async () => {
     fake.loadAgentCommands.mockResolvedValue([])
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ agent: 'codex', link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto })
+    const { user, box } = await open({ agent: 'codex' })
     expect(fake.loadAgentCommands).toHaveBeenCalledWith('codex', ROOT)
 
     await user.type(box, '/comp')
     expect(offered('codex')).toEqual(['/compactSummarize the conversation to prevent hitting the context limit'])
     await user.keyboard('{Enter}')
-    await settle(1000)
 
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/compact', '\r'])
+    expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, '/compact')
   })
 
   it('offers the skills Codex lists, named after a dollar sign, and leaves one in the box to write the message around', async () => {
@@ -195,8 +156,7 @@ describe('the agent\'s commands in the message box', () => {
       { name: 'pdf', description: 'Read and write PDFs', hint: '', aliases: [] },
       { name: 'review', description: 'Review a diff the careful way', hint: '', aliases: [] },
     ])
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ agent: 'codex', link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto })
+    const { user, box } = await open({ agent: 'codex' })
 
     // After a slash they sit beside Codex's own commands, told apart by their sign.
     await user.type(box, '/review')
@@ -208,10 +168,9 @@ describe('the agent\'s commands in the message box', () => {
     expect(offered('codex')).toEqual(['$pdfskillRead and write PDFs', '$reviewskillReview a diff the careful way'])
     await user.type(box, 'p')
     await user.keyboard('{Enter}')
-    await settle(1000)
 
     expect(box).toHaveValue('$pdf ')
-    expect(typeInto).not.toHaveBeenCalled()
+    expect(fake.submitMessage).not.toHaveBeenCalled()
   })
 
   it('asks the machine a chat runs on for its commands, not this computer', async () => {

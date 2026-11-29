@@ -93,7 +93,7 @@ pub(super) async fn supervise(
     let mut failures = 0u32;
     let mut may_start = MayStart::FIRST;
     loop {
-        match pause(timing.backoff.delay(failures), &mut commands).await {
+        match pause(timing.backoff.delay(failures, link.state.failure()), &mut commands).await {
             Pause::Elapsed => {}
             Pause::Retry => {
                 failures = 0;

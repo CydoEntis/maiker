@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { forgetOperations, nextOperation, reserveOperation, STALE_OPERATION, terminalSendOperation, paneSendOperation, FAILED_SEND_REUSE_MS } from './sendOperation'
+import { forgetOperations, nextOperation, reserveOperation, STALE_OPERATION, terminalSendOperation } from './sendOperation'
 
 beforeEach(forgetOperations)
 
@@ -54,20 +54,5 @@ describe('terminalSendOperation', () => {
 
   it('differs from send to send', () => {
     expect(terminalSendOperation()).not.toBe(terminalSendOperation())
-  })
-})
-
-describe('paneSendOperation', () => {
-  const failed = { text: 'go', operation: 7, at: 1000 }
-  const fresh = () => 99
-
-  it('keeps the number of a send that failed a moment ago with the same text', () => {
-    expect(paneSendOperation(failed, 'go', 1000 + FAILED_SEND_REUSE_MS, fresh)).toBe(7)
-  })
-
-  it('takes a new number for other text, after the window, or with nothing failed', () => {
-    expect(paneSendOperation(failed, 'stop', 1001, fresh)).toBe(99)
-    expect(paneSendOperation(failed, 'go', 1001 + FAILED_SEND_REUSE_MS, fresh)).toBe(99)
-    expect(paneSendOperation(null, 'go', 1001, fresh)).toBe(99)
   })
 })
