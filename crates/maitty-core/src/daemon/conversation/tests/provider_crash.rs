@@ -172,7 +172,7 @@ async fn restart_daemon(session: &mut TestSession, id: ConversationId) {
     daemon.approvals_file = session.daemon.approvals_file.clone();
     daemon.followed_home = session.daemon.followed_home.clone();
     session.daemon = daemon;
-    session.events = events;
+    session.events = Events::new(events);
     assert!(session.daemon.restore(saved));
     session.daemon.initialize_conversation_cache().await.unwrap();
     session.daemon.resume_conversations();

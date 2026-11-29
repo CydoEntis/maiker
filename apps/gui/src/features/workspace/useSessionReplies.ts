@@ -4,13 +4,17 @@ import { toast } from '@/lib/toast'
 import { sendTerminalInput } from '@/api/daemon'
 import { isChatSession } from './model/chatSession'
 import { abilitiesOf } from './model/agentAbilities'
+import { interruptedStart, namedForResume } from './model/recentSessions'
+import type { NewChatRequest } from './components/NewChatPage'
 
 /** Answering a session that asks, resuming one that was interrupted, and typing into a session. */
-export function useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores }: {
+export function useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores, startAsChat }: {
   sessionMap: Map<string, SessionView>
   flash: (text: string) => void
   showSessionById: (sessionId: string) => void
   setDismissedRestores: Dispatch<SetStateAction<ReadonlySet<string>>>
+  /** Opens a conversation as a chat; null in the Terminal view, where an agent is resumed in its terminal. */
+  startAsChat: ((request: NewChatRequest) => Promise<void>) | null
 }) {
   const sendTo = useCallback((target: SessionView, data: string) => {
     // A chat session has no terminal to type into; its answers go through the chat, by request id.
@@ -41,16 +45,24 @@ export function useSessionReplies({ sessionMap, flash, showSessionById, setDismi
   }, [sessionMap, sendTo, flash])
 
 
-  // Types the resume command into the session, as you would. Nothing resumes without this click.
+  // In the Chat view its conversation opens as a chat; otherwise the resume command is typed into the session, as you
+  // would. Nothing resumes without this click.
   const resumeInterrupted = useCallback((target: SessionView) => {
     const command = target.interrupted?.resume
     if (!command) return
+    const chat = startAsChat === null ? null : interruptedStart(target)
+    if (startAsChat !== null && chat !== null) {
+      namedForResume(chat, target.name).then(startAsChat)
+        .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
+        .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
+      return
+    }
     showSessionById(target.id)
     void sendTo(target, `${command}
 `)
       .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
       .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
-  }, [sendTo, setDismissedRestores, showSessionById])
+  }, [sendTo, setDismissedRestores, showSessionById, startAsChat])
 
   return { answerSession, sendTo, resumeInterrupted }
 }

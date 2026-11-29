@@ -14,7 +14,7 @@ type BlockProps = Omit<HTMLAttributes<HTMLElement>, 'className'> & {
 
 export function Block({ waiting = false, className = '', children, ...rest }: BlockProps) {
   const state = `${waiting ? ' is-waiting' : ''}${className === '' ? '' : ` ${className}`}`
-  return <section data-fold="" className={`mx-block${state}`} {...rest}>{children}</section>
+  return <section className={`mx-block${state}`} {...rest}>{children}</section>
 }
 
 type BlockHeadProps = {

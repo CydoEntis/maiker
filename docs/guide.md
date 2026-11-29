@@ -209,7 +209,11 @@ order of trust; how to connect an agent so it reports for itself is in [agent-st
 | Failed | The last command in the session failed (in the terminal app, a failed check too). | A shell reads `exited`, an agent `stopped`; listed under **Needs you**. | Red mark. |
 
 A finished turn stays **done** until you look at it: open the session in the desktop app, or focus its pane in the
-terminal app. Then it becomes **idle**. In the desktop app a finished session's menu also has **Mark as done**, which files it
+terminal app. Then it becomes **idle**. A finish still unseen when Maiker restarts comes back **done**, without its sound or
+alert again. An agent whose process disappears while it is working or waiting for you (a crash, a kill) is reported in a
+notice, `claude in pane 4 exited while it was working`, before its pane becomes a plain shell. When a status report from
+an agent's hooks could not reach Maiker (it was busy or restarting), the pane's reason for its status ends
+`(unconfirmed: a status report from its hooks was lost)` until the agent's next report arrives. In the desktop app a finished session's menu also has **Mark as done**, which files it
 under Idle without opening it. A session you cannot reach (its machine is down) is shown as not known, with its last status,
 until the machine is back.
 
@@ -984,11 +988,19 @@ and per agent with `resume` / `resume_last`. Each pane's recent output is kept o
 there after a restart; it can hold secrets that were on screen, so `output = false` (Settings ›
 Sessions › Keep each pane's recent output) stops saving it and deletes what was saved.
 
+With `keep_running = true` (Settings › Sessions › Keep panes running) a restart ends nothing: a small
+pane host holds every pane's terminal while the server is down, so an agent mid-turn keeps working and
+a shell's running command goes on, and the next server picks each pane up where it is. It applies from
+the next server start. `maiker kill-server` leaves those panes running for the next server;
+`maiker kill-server --forget` ends them, and `maiker doctor` says how many the host holds. An update
+then asks nothing about agents in those panes. A chat in the desktop app's Chat view runs in the server
+itself, so an update still waits for (or asks about) one that is mid-reply.
+
 ## The desktop chat
 
-In the desktop app an agent has a chat view as well as its terminal. For an agent that runs in a
-terminal it is the same session: switching between the Chat and Terminal tabs in its pane's header never restarts the agent. (A chat that
-Maiker's background service runs, see [Worktrees](#worktrees), has no terminal.) This part is about working in the chat and
+In the desktop app a session is a chat or a terminal for its whole life. A chat is a conversation
+Maiker's background service runs, with no terminal. A terminal is the agent's own program, and stays a
+terminal in either view. This part is about working in the chat and
 checking what the agent did. What the status marks mean is in [What a session's status
 means](#what-a-sessions-status-means).
 
@@ -998,7 +1010,8 @@ means](#what-a-sessions-status-means).
 on a Mac) opens the New session draft: a chat that has not been sent, in the main window, not a dialog. When nothing is
 running, the window is that draft; Esc discards it. It asks where (machine, project, branch), what ("What should we work on?"), and who (the agent
 and its model). It starts on your most recent project: write the task and press Enter. Settings › Chat › **Open
-sessions in** decides whether every session, the open ones too, shows as its chat or its terminal; it is one setting for the whole app, so there is no switch on a pane. A plain shell is **New terminal**.
+sessions in** decides whether a new session is a chat or a terminal; sessions already open stay what they were
+started as. It is one setting for the whole app, so there is no switch on a pane. A plain shell is **New terminal**.
 
 **Where the chat runs** is in the dialog's header, as it is on a running chat's pane:
 
@@ -1011,8 +1024,7 @@ sessions in** decides whether every session, the open ones too, shows as its cha
   there: then it gets a worktree of its own, on a new branch with a short two-word name (like
   `quiet-otter`), so the two never edit the same files, and the menu says why. Choose **This folder**
   or **New worktree** to decide yourself.
-- **Chat or Terminal**, at the right. Chat starts an agent; it opens as its chat or its terminal as Settings › Chat
-  says for that agent, and you can switch once it runs. Terminal opens a plain shell, with no agent in it, on this
+- **Chat or Terminal**, at the right. Chat starts an agent, as Settings › Chat says. Terminal opens a plain shell, with no agent in it, on this
   computer or a remote machine: go to any folder and run claude, codex or any command yourself.
 
 Branch and Work in are left out when the folder is not a git repository, and on another machine.
@@ -1117,14 +1129,24 @@ it and send it again. It asks first. The prompt says how many files change back 
 files**), and that what is there now is kept as a "before a restore" snapshot. Nothing is changed
 until you confirm. If you had typed something in the box, the message goes above it.
 
-The agent's own conversation is not rewound. The next message you send starts with one line telling
-it the files were restored, and a line under the box lets you drop it (**Leave it out**).
+In a Claude chat the conversation goes back too: the messages from that one on leave the chat, and
+Claude no longer knows of them. The prompt says how many. The chat as it was closes into **Recent
+sessions**, where you can open it again. Anywhere else (an agent in a terminal, or Codex) the agent's
+own conversation is not rewound: the next message you send starts with one line telling it the files
+were restored, and a line under the box lets you drop it (**Leave it out**).
 
 It is greyed out, with the reason in the menu, while the agent works, while the service is offline,
 for a session on another machine, and, with the reason "Another session is using this folder", when
 another open session on this computer, other than a plain shell, is in the same checkout, even if it
 is idle. A restore would undo that session's files too. If no snapshot from before the message
 is kept, a notice says so and nothing is restored.
+
+### Fork from here
+
+**Fork from here**, in the same menu, starts a second Claude chat that knows everything said before
+that message and nothing after it, with the message in its box to change. It is called "Fork of …"
+after the chat it came from, which carries on as it was. Both work in the same folder. It is not
+offered for Codex, and the first message of a chat has nothing before it to start from.
 
 ### The worktree manager
 

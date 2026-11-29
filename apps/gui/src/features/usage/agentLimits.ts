@@ -24,6 +24,9 @@ const FIVE_HOUR = '5h'
 const appliesTo = (agent: string, plan: string, limit: PlanLimit): boolean =>
   !(limit.name === FIVE_HOUR && (WEEKLY_ONLY_PLANS[agent] ?? []).includes(plan.toLowerCase()))
 
+/** A limit past its reset is a figure for a window that is gone; what the new one has used is not known until the agent says. 0 is a reset nobody named. */
+const runs = (limit: PlanLimit, now: number): boolean => limit.resetsAt === 0 || limit.resetsAt > now
+
 /** Each window once, as the freshest session reported it: a later reset means a later report. */
 function latestPerWindow(reporters: readonly Reporter[]): PlanLimit[] {
   const byName = new Map<string, PlanLimit>()
@@ -42,7 +45,7 @@ export function agentUsages(sessions: readonly Reporter[], plans: Readonly<Recor
   const agents = [...new Set(sessions.filter((one) => one.limits.length > 0).map((one) => one.process))]
   return agents.flatMap((agent) => {
     const plan = plans[agent] ?? ''
-    const limits = latestPerWindow(sessions.filter((one) => one.process === agent)).filter((limit) => appliesTo(agent, plan, limit))
+    const limits = latestPerWindow(sessions.filter((one) => one.process === agent)).filter((limit) => appliesTo(agent, plan, limit) && runs(limit, now))
     const items = usageItems({ context: null, limits }, now)
     const tightest = items.reduce<UsageItem | null>((worst, item) => (worst === null || item.percent > worst.percent ? item : worst), null)
     return tightest === null ? [] : [{ agent, name: agentLabel(agent), plan, items, tightest }]

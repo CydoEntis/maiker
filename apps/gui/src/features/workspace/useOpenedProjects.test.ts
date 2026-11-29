@@ -52,6 +52,9 @@ describe('the window\'s opened projects', () => {
     expect(opened).toBe(before[0])
     expect(result.current.opened).toBe(before)
     expect(result.current.selected).toBe(before[0])
+    const asked = result.current.asked
+    act(() => { result.current.open({ machineName: null, folder: 'C:\\dev\\shop' }) })
+    expect(result.current.asked).toBe(asked + 1)
     expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toEqual({ 'this computer': ['C:\\dev\\shop', 'C:\\dev\\notes'] })
   })
 

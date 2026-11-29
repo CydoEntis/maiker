@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ClosedSession } from '@/api/daemon'
-import { endedResume, reopenRefusal, reopenRequest } from './recentSessions'
+import { endedResume, interruptedStart, reopenRefusal, reopenRequest } from './recentSessions'
 
 const closed = (over: Partial<ClosedSession> = {}): ClosedSession => ({
   agent: 'claude',
@@ -59,5 +59,23 @@ describe('endedResume', () => {
     expect(endedResume({ ...ended, machine: 2 })).toMatchObject({ kind: 'refused' })
     expect(endedResume({ ...ended, process: 'gemini' })).toMatchObject({ kind: 'refused' })
     expect(endedResume({ ...ended, agentSession: null })).toEqual({ kind: 'refused', why: 'No conversation was saved to resume' })
+  })
+})
+
+describe('resuming a terminal agent a restart cut as a chat', () => {
+  const cut = (agent: string, resume: string, machine = 0) => interruptedStart({ machine, cwd: '/dev/app', interrupted: { agent, resume } })
+
+  it('opens the conversation its command names, with the bypass that command names', () => {
+    expect(cut('claude', 'claude --resume abc-1')).toMatchObject({ agent: 'claude', folder: '/dev/app', resume: 'abc-1', bypass: false })
+    expect(cut('claude', 'claude --dangerously-skip-permissions --resume abc-1')).toMatchObject({ resume: 'abc-1', bypass: true })
+    expect(cut('codex', 'codex resume 019a-x')).toMatchObject({ agent: 'codex', resume: '019a-x', bypass: false })
+  })
+
+  it('leaves to the terminal what names no conversation, another agent, and another machine', () => {
+    expect(cut('codex', 'codex resume --last')).toBeNull()
+    expect(cut('claude', 'claude --continue')).toBeNull()
+    expect(cut('claude', 'claude --resume')).toBeNull()
+    expect(cut('gemini', 'gemini --resume abc')).toBeNull()
+    expect(cut('claude', 'claude --resume abc-1', 3)).toBeNull()
   })
 })

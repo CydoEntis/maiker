@@ -48,20 +48,22 @@ pub(super) fn compiled(cell: &'static std::sync::OnceLock<PathBuf>, source: &str
         if built.exists() {
             return built;
         }
-        // Built under a name of its own and moved into place, so a test run that starts at the
-        // same moment never runs half a program.
-        let partial = built.with_extension(format!("{}.partial", std::process::id()));
+        // Built in a folder of its own and moved into place, so a test run that starts at the same
+        // moment never runs half a program. A name of its own is not enough: rustc names its object
+        // files after the part before the last dots, so two runs wrote over each other's.
+        let workshop = cache.join(format!("{}-test-build-{}-{source}", crate::brand::APP_COMMAND, std::process::id()));
+        std::fs::create_dir_all(&workshop).unwrap();
+        let partial = workshop.join(built.file_name().unwrap());
         let mut command = std::process::Command::new("rustc");
         command.arg("--edition=2024").args(["-C", "debuginfo=0"]).arg(&file).arg("-o").arg(&partial);
         let output = crate::proc::quiet(&mut command).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        // Windows writes debugging data beside the program whatever is asked; nothing reads it.
-        let _ = std::fs::remove_file(partial.with_extension("pdb"));
         if std::fs::rename(&partial, &built).is_err() {
             // The other run got there first; its program is the same one.
-            let _ = std::fs::remove_file(&partial);
             assert!(built.exists(), "the compiled {source} is missing");
         }
+        // Windows writes debugging data beside the program whatever is asked; nothing reads it.
+        let _ = std::fs::remove_dir_all(&workshop);
         built
     })
 }
@@ -270,17 +272,17 @@ impl Fixture {
     }
 }
 
-fn daemon(record: Conversation) -> (Daemon, mpsc::Receiver<Ev>) {
+fn daemon(record: Conversation) -> (Daemon, Events) {
     let (tx, rx) = mpsc::channel(32);
     let mut daemon = Daemon::new(Config::default(), tx, || {});
     daemon.conversations.push(record);
-    (daemon, rx)
+    (daemon, Events::new(rx))
 }
 
 struct TestSession {
     fixture: Fixture,
     daemon: Daemon,
-    events: mpsc::Receiver<Ev>,
+    events: Events,
 }
 
 type FixtureCheck<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
@@ -366,11 +368,37 @@ impl TestSession {
     }
 }
 
-async fn next(rx: &mut mpsc::Receiver<Ev>) -> Event {
+/// What a fixture's daemon is sent. An event that `next` passes over is kept and received first
+/// the next time: the cleanup waits for checks and cache writes to be reported, and one thrown
+/// away here was waited for in vain.
+struct Events {
+    sent: mpsc::Receiver<Ev>,
+    passed_over: std::collections::VecDeque<Ev>,
+}
+
+impl Events {
+    fn new(sent: mpsc::Receiver<Ev>) -> Self {
+        Self { sent, passed_over: Default::default() }
+    }
+
+    async fn recv(&mut self) -> Option<Ev> {
+        match self.passed_over.pop_front() {
+            Some(event) => Some(event),
+            None => self.sent.recv().await,
+        }
+    }
+
+    fn try_recv(&mut self) -> Result<Ev, mpsc::error::TryRecvError> {
+        self.passed_over.pop_front().map_or_else(|| self.sent.try_recv(), Ok)
+    }
+}
+
+async fn next(events: &mut Events) -> Event {
     tokio::time::timeout(Duration::from_secs(40), async {
         loop {
-            if let Ev::Conversation(event) = rx.recv().await.unwrap() {
-                return event;
+            match events.sent.recv().await.unwrap() {
+                Ev::Conversation(event) => return event,
+                other => events.passed_over.push_back(other),
             }
         }
     })
@@ -409,25 +437,33 @@ async fn stopped(pids: Vec<u32>) {
         // machine it was measured landing twelve seconds later. A process that stopped ends the
         // wait at once, so the long deadline costs a passing test nothing.
         let until = std::time::Instant::now() + Duration::from_secs(60);
+        let watched: Vec<_> = pids.iter().map(|pid| sysinfo::Pid::from_u32(*pid)).collect();
         loop {
+            // Judged by what this look saw: a look begun in time is a fair one, however long it took.
+            let out_of_time = std::time::Instant::now() >= until;
             let mut system = sysinfo::System::new();
-            system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            // Only these: some sixty tests reading every process of the machine over and over
+            // were themselves what kept a busy machine from getting to the kill.
+            system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&watched), true);
             let alive: Vec<String> = pids
                 .iter()
                 .filter_map(|pid| {
                     let process = system.process(sysinfo::Pid::from_u32(*pid))?;
                     let running = process.status() != sysinfo::ProcessStatus::Zombie && !has_ended(*pid);
-                    running.then(|| format!("{pid} {:?}", process.name()))
+                    // Enough to tell a survivor from a number the system has given to another program.
+                    running.then(|| {
+                        format!("{pid} {:?} {:?}, parent {:?}, up {} s, {:?}", process.name(), process.status(), process.parent(), process.run_time(), process.cmd())
+                    })
                 })
                 .collect();
             if alive.is_empty() {
                 return;
             }
             assert!(
-                std::time::Instant::now() < until,
+                !out_of_time,
                 "provider process tree survived disposal: {alive:?}"
             );
-            std::thread::yield_now();
+            std::thread::sleep(Duration::from_millis(10));
         }
     })
     .await
@@ -457,7 +493,7 @@ async fn conversation_fixture(mode: &str) -> TestSession {
     let mut session = TestSession {
         fixture,
         daemon,
-        events,
+        events: Events::new(events),
     };
     session.fixture.record.binding.cwd = cwd;
     session
@@ -618,6 +654,7 @@ fn authenticated_pane(session: &mut TestSession) -> (u32, String) {
         &cfg,
         crate::daemon::term::SpawnSpec {
             id,
+            host: None,
             cmd: None,
             direct: None,
             cwd: &session.fixture.record.binding.cwd,
@@ -791,8 +828,9 @@ mod branch_chat;
 mod claude_chat;
 mod codex_version;
 mod acp_chat;
+mod live;
 
-mod claude_warm;
+mod claude_process;
 
 mod turn_snapshot;
 

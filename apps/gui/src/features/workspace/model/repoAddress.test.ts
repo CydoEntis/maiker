@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { carriesCredentials, cloneTargetOf, explainCloneFailure, parseRepoAddress } from './repoAddress'
-import { openViewFor } from './chatView'
 
 describe('reading a pasted repository address', () => {
   it.each([
@@ -78,13 +77,5 @@ describe('what a failed clone says', () => {
   it('shows a reason nothing here knows as it came', () => {
     expect(explainCloneFailure('git is not installed on this machine')).toEqual({ kind: 'other', message: 'git is not installed on this machine' })
     expect(explainCloneFailure('').message).toBe('The repository was not cloned.')
-  })
-})
-
-describe('the view a new session opens in', () => {
-  it('is what Settings says, except Gemini, which always opens in its terminal', () => {
-    expect(openViewFor('claude', 'chat')).toBe('chat')
-    expect(openViewFor('codex', 'terminal')).toBe('terminal')
-    expect(openViewFor('gemini', 'chat')).toBe('terminal')
   })
 })

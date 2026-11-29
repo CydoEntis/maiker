@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,18 +13,39 @@ use crate::conversation::TurnChoice;
 use maitty_provider::ProviderEvent;
 use maitty_provider_claude::approvals::approval_request;
 use maitty_provider_claude::{
-    MAX_FRAME_BYTES, MAX_PENDING_TOOLS, OutputFrame, TurnProjector,
-    CliTag, check_cli, command_arguments_for_turn, parse_output_frame, session_id,
+    BackgroundTask, MAX_FRAME_BYTES, MAX_PENDING_TOOLS, MAX_UNKNOWN_KIND_CHARS, OutputFrame, TurnProjector,
+    CliTag, check_cli, command_arguments_for_turn, parse_output_frame, session_id, task_notification_text,
 };
+
+/// Skip an output frame Claude Code added after this adapter was written. It asks for nothing,
+/// so the turn goes on; the log says what was skipped, so a frame worth showing can be added.
+fn log_unknown_frame(kind: &str) {
+    tracing::warn!(kind = %kind, "skipped a Claude Code output frame this adapter does not know");
+}
+
+/// The answer to a control request this adapter cannot read: an error, so nothing is granted.
+fn unsupported_control_response(request_id: &str, subtype: &str) -> Value {
+    serde_json::json!({
+        "type": "control_response",
+        "response": {
+            "subtype": "error",
+            "request_id": request_id,
+            "error": format!("Maiker's chat does not support the '{subtype}' control request"),
+        }
+    })
+}
 
 const STDERR_CHUNK_BYTES: usize = 8192;
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_REQUEST_ID: &str = "claude-initialize";
-/// How long a process started for the next message waits for it before it is stopped: long
-/// enough to read a reply and write the next message, short enough that idle chats do not each
-/// hold a Claude Code process.
-const WARM_IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// How long a chat's process waits for the next message before it is closed: an hour, so a person
+/// who reads a reply and writes back finds it running, and idle chats do not each hold a Claude
+/// Code process for good.
+const IDLE_LIMIT: Duration = Duration::from_secs(60 * 60);
+/// How long a process with background tasks waits for them before it is closed, which ends them:
+/// a task that runs this long is stuck, and the process holds its memory.
+const BACKGROUND_TIME_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 
 struct Client {
     process: super::process::OwnedChild,
@@ -32,6 +53,32 @@ struct Client {
     input: Option<FramedWrite<tokio::process::ChildStdin, LinesCodec>>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    usage: maitty_provider_claude::UsageReader,
+    /// What the latest frame said was used.
+    reported: Option<maitty_provider::SessionUsage>,
+    /// Every task this process has listed as running in the background. Claude Code also tells the
+    /// end of a command a turn waited on, and no turn of its own follows that.
+    background: BTreeSet<String>,
+}
+
+const CONFIG_ROOT: &str = "CLAUDE_CONFIG_DIR";
+
+/// Has Claude Code read `root`. The folder it reads by itself is not named: named, even that one
+/// takes the person's MCP servers and folder settings from `<root>/.claude.json` and not from the
+/// `~/.claude.json` their own `claude` uses, so a chat would have none of their tools.
+pub(super) fn set_config_root(command: &mut Command, root: &Path) {
+    let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+    let inherited = std::env::var_os(CONFIG_ROOT).filter(|folder| !folder.is_empty());
+    if is_own_root(root, home.as_deref(), inherited.is_some()) {
+        command.env_remove(CONFIG_ROOT);
+    } else {
+        command.env(CONFIG_ROOT, root);
+    }
+}
+
+/// Whether the person's own `claude` reads `root` with nothing naming it.
+fn is_own_root(root: &Path, home: Option<&Path>, named: bool) -> bool {
+    !named && home.is_some_and(|home| root == home.join(".claude"))
 }
 
 impl Client {
@@ -51,13 +98,13 @@ impl Client {
                 (!crate::ipc::is_identity_env(&name) && !name.eq_ignore_ascii_case("CODEX_HOME"))
                     .then_some((key, value))
             }))
-            .env("CLAUDE_CONFIG_DIR", config_root)
             .env_remove("CLAUDECODE")
             .args(arguments)
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        set_config_root(&mut command, config_root);
         super::transport::identify(&mut command, identity);
         crate::proc::quiet(&mut command);
         let mut process = super::process::OwnedChild::spawn(command)
@@ -85,6 +132,9 @@ impl Client {
             )),
             output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
+            usage: Default::default(),
+            reported: None,
+            background: BTreeSet::new(),
         })
     }
 
@@ -105,7 +155,12 @@ impl Client {
             .context("Claude Code stdout closed before a complete frame")?
             .context("Read Claude Code stream frame")
             .map_err(|_| anyhow::anyhow!("Claude Code stream frame is invalid or too large"))?;
-        parse_output_frame(&line)
+        self.reported = self.usage.read(&line);
+        let frame = parse_output_frame(&line)?;
+        if let OutputFrame::BackgroundTasks(listed) = &frame {
+            self.background.extend(listed.iter().map(|task| task.id.clone()));
+        }
+        Ok(frame)
     }
 
     async fn initialize(&mut self, expected_session: &str) -> Result<()> {
@@ -141,7 +196,8 @@ impl Client {
                         );
                         return Ok(());
                     }
-                    OutputFrame::Other => {}
+                    OutputFrame::Other | OutputFrame::Limits(_) => {}
+                    OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
                     _ => {
                         bail!("Claude Code sent an unexpected frame during adapter initialization")
                     }
@@ -182,24 +238,6 @@ async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<(
     Ok(())
 }
 
-/// A `claude` process started for the conversation's next message once a turn has ended, so the
-/// message does not wait on Claude Code's start-up (node, settings, MCP servers, the transcript).
-/// It has been asked to initialize and sent nothing of the conversation, so stopping it loses
-/// nothing. Its output is read only once a message is handed to it, so until then it cannot
-/// change status.
-struct Warm {
-    client: Client,
-    /// The exact arguments it was started with; a message that needs others gets a new process.
-    arguments: Vec<OsString>,
-    /// Claude Code reads the transcript once, at start-up, and only touches its time while it
-    /// waits. A transcript that has grown since (the session resumed elsewhere) means this
-    /// process would answer without those turns.
-    transcript: PathBuf,
-    transcript_length: u64,
-    /// When it is stopped to free its memory if no message has come.
-    expires: tokio::time::Instant,
-}
-
 /// Where Claude Code keeps this session's transcript. `None` for a session id that is not a plain
 /// file name, so no path outside the folder is ever looked at.
 pub(super) fn transcript_path(config_root: &Path, cwd: &Path, session: &str) -> Option<PathBuf> {
@@ -220,108 +258,240 @@ async fn transcript_length(transcript: &Path) -> std::io::Result<u64> {
         .map_err(std::io::Error::other)?
 }
 
-/// Starts the process for the next message. Without a transcript to check it against, none is
-/// started: the message then starts its own, as before.
-async fn prewarm(
-    launch: &super::transport::Launch,
-    settings: &crate::conversation::LaunchSettings,
-    transcript: Option<&Path>,
-    identity: &crate::protocol::StructuredIdentity,
+/// A chat's Claude Code process between turns. One process takes every message of a chat, as
+/// Claude Code's stream-json input does, so no message waits on its start-up (node, settings, MCP
+/// servers, the transcript) and what it runs in the background lives across turns. Claude Code
+/// says when a background task ends and then starts a turn of its own to read the news; those
+/// turns are read here too.
+struct Kept {
+    client: Client,
+    /// The arguments the next message would start a process with; a message that needs others
+    /// gets a new process.
     arguments: Vec<OsString>,
-) -> Option<Warm> {
-    let transcript = transcript?.to_path_buf();
-    let transcript_length = match transcript_length(&transcript).await {
-        Ok(length) => length,
-        Err(error) => {
-            tracing::debug!(%error, "Claude transcript cannot be checked; the next message starts its own process");
-            return None;
-        }
-    };
-    let (_, executable, cwd) = launch.paths();
-    let mut client = match Client::spawn(
-        executable,
-        cwd,
-        &settings.config_root,
-        &launch.environment,
-        identity,
-        &arguments,
-    )
-    .await
-    {
-        Ok(client) => client,
-        Err(failure) => {
-            // A process left behind is dropped here, and its guard ends its tree.
-            tracing::warn!(error = %failure.error, "Claude process for the next message failed to start; the message starts its own");
-            return None;
-        }
-    };
-    if let Err(error) = client.request_initialize().await {
-        retire(client, &format!("it refused initialization: {error:#}")).await;
-        return None;
+    tasks: Vec<BackgroundTask>,
+    /// The session's transcript and its length when this process last ended a turn. Claude Code
+    /// reads it only at start-up, so one that has grown since was written by another process (the
+    /// session resumed elsewhere), and this one would answer without those turns. `None` when it
+    /// cannot be read: such a process is kept for its background tasks but takes no message.
+    transcript: Option<(PathBuf, u64)>,
+    /// When it is closed to free its memory.
+    expires: tokio::time::Instant,
+}
+
+impl Kept {
+    async fn after_turn(client: Client, arguments: Vec<OsString>, tasks: Vec<BackgroundTask>, transcript: Option<&Path>) -> Self {
+        let mut kept = Self { client, arguments, tasks, transcript: None, expires: tokio::time::Instant::now() };
+        kept.idle(transcript).await;
+        kept
     }
-    Some(Warm {
-        client,
-        arguments,
-        transcript,
-        transcript_length,
-        expires: tokio::time::Instant::now() + WARM_IDLE_LIMIT,
-    })
-}
 
-/// Hands over the waiting process when it can take this message: started with exactly these
-/// arguments, not idle too long, the transcript unchanged, initialized and still running. Any
-/// other is stopped, and the caller starts a new one.
-async fn take_warm(
-    warm: &mut Option<Warm>,
-    arguments: &[OsString],
-    session: &str,
-) -> Option<Client> {
-    let mut warm = warm.take()?;
-    let unusable = if warm.arguments != arguments {
-        "the message needs other launch arguments".to_owned()
-    } else if tokio::time::Instant::now() >= warm.expires {
-        "it waited too long for a message".to_owned()
-    } else {
-        match transcript_length(&warm.transcript).await {
-            Ok(length) if length != warm.transcript_length => {
-                "the transcript changed since it started".to_owned()
-            }
-            Err(error) => format!("the transcript cannot be checked: {error}"),
-            Ok(_) => match warm.client.initialized(session).await {
-                Err(error) => format!("it did not initialize: {error:#}"),
-                // Its answers can still be buffered after it died; a dead one is never handed on.
-                Ok(()) => match warm.client.process.child.try_wait() {
-                    Ok(None) => return Some(warm.client),
-                    Ok(Some(status)) => format!("it exited ({status})"),
-                    Err(error) => format!("its state cannot be read: {error}"),
-                },
+    /// Marks the end of a turn: the transcript now holds it, and the idle time starts again.
+    async fn idle(&mut self, transcript: Option<&Path>) {
+        self.transcript = match transcript {
+            Some(path) => match transcript_length(path).await {
+                Ok(length) => Some((path.to_path_buf(), length)),
+                Err(error) => {
+                    tracing::debug!(%error, "Claude transcript cannot be checked; the next message starts its own process");
+                    None
+                }
             },
+            None => None,
+        };
+        self.renew();
+    }
+
+    /// A process that runs background tasks is not idle, but a task that runs past its limit is
+    /// stuck, so it has a longer limit rather than none.
+    fn renew(&mut self) {
+        let limit = if self.tasks.is_empty() { IDLE_LIMIT } else { BACKGROUND_TIME_LIMIT };
+        self.expires = tokio::time::Instant::now() + limit;
+    }
+
+    /// Why this process cannot take a message that needs `arguments`, or `None` when it can.
+    async fn refusal(&mut self, arguments: &[OsString]) -> Option<String> {
+        if self.arguments != arguments {
+            return Some("the message needs other launch arguments".to_owned());
         }
-    };
-    retire(warm.client, &unusable).await;
-    None
+        let Some((path, length)) = &self.transcript else {
+            return Some("its transcript cannot be checked".to_owned());
+        };
+        match transcript_length(path).await {
+            Ok(now) if now != *length => return Some("the transcript changed since its last turn".to_owned()),
+            Err(error) => return Some(format!("the transcript cannot be checked: {error}")),
+            Ok(_) => {}
+        }
+        // Its answers can still be buffered after it died; a dead one is never handed a message.
+        match self.client.process.child.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) => Some(format!("it exited ({status})")),
+            Err(error) => Some(format!("its state cannot be read: {error}")),
+        }
+    }
 }
 
-/// Resolves when the waiting process has to go: its idle time is up, or it exited.
-async fn expired(warm: &mut Option<Warm>) -> String {
-    let Some(warm) = warm else {
+/// What became of the kept process after one of its frames.
+enum Tended {
+    // Boxed: the process is far larger than the other outcomes.
+    Kept(Box<Kept>),
+    /// It was closed; the next message starts a new one.
+    Closed,
+    Failed(anyhow::Error),
+}
+
+/// The next frame of the kept process, or `None` once it waited past its limit.
+async fn next_kept(kept: &mut Option<Kept>) -> Option<Result<OutputFrame>> {
+    let Some(kept) = kept else {
         return std::future::pending().await;
     };
     tokio::select! {
-        () = tokio::time::sleep_until(warm.expires) => "it waited too long for a message".to_owned(),
-        status = warm.client.process.child.wait() => match status {
-            Ok(status) => format!("it exited ({status})"),
-            Err(error) => format!("its exit cannot be read: {error}"),
-        },
+        () = tokio::time::sleep_until(kept.expires) => None,
+        frame = kept.client.next() => Some(frame),
     }
 }
 
-/// Stops a waiting process that will not be used.
-async fn retire(mut client: Client, reason: &str) {
-    tracing::debug!(reason, "Stopping the Claude process started for the next message");
+/// Says in the chat that tasks were stopped because their process was closed, in the words Claude
+/// Code uses when a task ends, so each shows as stopped rather than as still running.
+async fn report_stopped(
+    tasks: &[BackgroundTask],
+    session: &str,
+    owner: super::runtime::Owner,
+    events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
+) {
+    if tasks.is_empty() {
+        return;
+    }
+    let (turn_id, item) = match (session_id(), session_id()) {
+        (Ok(turn_id), Ok(item)) => (turn_id, item),
+        (Err(error), _) | (_, Err(error)) => {
+            tracing::warn!(error = %format!("{error:#}"), "Could not say in the chat that background tasks were stopped");
+            return;
+        }
+    };
+    let turn = TurnProjector::unprompted(session.to_owned(), turn_id);
+    let text = tasks
+        .iter()
+        .map(|task| task_notification_text(&task.id, Some(task), "stopped", None))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for event in turn.begin().into_iter().chain(turn.note(item, text)).chain(turn.close()) {
+        if let Err(error) = super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await {
+            tracing::warn!(error = %format!("{error:#}"), "Could not say in the chat that background tasks were stopped");
+            return;
+        }
+    }
+}
+
+/// Closes the kept process, which ends what it runs in the background, and says so in the chat.
+async fn close_kept(
+    kept: Kept,
+    reason: &str,
+    session: &str,
+    owner: super::runtime::Owner,
+    events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
+) {
+    tracing::debug!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
+    report_stopped(&kept.tasks, session, owner, events).await;
+    let mut client = kept.client;
     if let Err(error) = client.stop().await {
         // The client is dropped next, and its guard ends the process tree.
-        tracing::warn!(error = %format!("{error:#}"), "Claude process started for the next message did not stop cleanly");
+        tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process did not stop cleanly");
+    }
+}
+
+/// Handles what the kept process says between the person's messages: its task list, a task's end
+/// (read in a turn Claude starts itself), or a turn it starts for news it already had.
+async fn tend(
+    mut kept: Box<Kept>,
+    outcome: Option<Result<OutputFrame>>,
+    transcript: Option<&Path>,
+    channels: &mut Channels<'_>,
+) -> Tended {
+    let (session, owner, events) = (channels.session, channels.owner, channels.events);
+    let frame = match outcome {
+        None => {
+            let reason = if kept.tasks.is_empty() { "it waited too long for a message" } else { "its background tasks ran past the time limit" };
+            close_kept(*kept, reason, session, owner, events).await;
+            return Tended::Closed;
+        }
+        Some(Err(error)) => {
+            // Not the conversation's end: the next message starts a new process.
+            tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process stopped between turns");
+            close_kept(*kept, "it stopped between turns", session, owner, events).await;
+            return Tended::Closed;
+        }
+        Some(Ok(frame)) => frame,
+    };
+    let (note, first) = match frame {
+        OutputFrame::BackgroundTasks(listed) => {
+            kept.tasks = listed;
+            kept.renew();
+            return Tended::Kept(kept);
+        }
+        OutputFrame::TaskEnded { task_id, .. } if !kept.client.background.contains(&task_id) => {
+            return Tended::Kept(kept);
+        }
+        OutputFrame::TaskEnded { task_id, status, report } => {
+            let text = task_notification_text(&task_id, kept.tasks.iter().find(|task| task.id == task_id), &status, report.as_deref());
+            (Some(text), None)
+        }
+        frame @ OutputFrame::MessageStarted { .. } => (None, Some(frame)),
+        OutputFrame::ControlRequest { request_id, request } => {
+            // A background helper asking for a tool while no turn is open has nobody to ask:
+            // it is refused, never granted, and the helper is told why.
+            let subtype: String = request.get("subtype").and_then(Value::as_str).unwrap_or_default().chars().take(MAX_UNKNOWN_KIND_CHARS).collect();
+            tracing::warn!(conversation = owner.conversation.0, subtype = %subtype, "refused a Claude request made between turns");
+            let answer = if subtype == "can_use_tool" {
+                serde_json::json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":{"behavior":"deny","message":"The person can't be asked while the chat is between turns. Finish without this tool, or report what you need."}}})
+            } else {
+                unsupported_control_response(&request_id, &subtype)
+            };
+            return match kept.client.write(&answer).await {
+                Ok(()) => Tended::Kept(kept),
+                Err(error) => Tended::Failed(error),
+            };
+        }
+        OutputFrame::Unknown { kind } => {
+            log_unknown_frame(&kind);
+            return Tended::Kept(kept);
+        }
+        OutputFrame::Limits(limits) => {
+            return match super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await {
+                Ok(()) => Tended::Kept(kept),
+                Err(error) => Tended::Failed(error),
+            };
+        }
+        _ => return Tended::Kept(kept),
+    };
+    let turn_id = match session_id() {
+        Ok(turn_id) => turn_id,
+        Err(error) => return Tended::Failed(error),
+    };
+    let mut projector = TurnProjector::unprompted(session.to_owned(), turn_id.clone());
+    let mut opened = projector.begin();
+    if let Some(text) = note {
+        match session_id() {
+            Ok(item) => opened.extend(projector.note(item, text)),
+            Err(error) => return Tended::Failed(error),
+        }
+    }
+    if let Some(frame) = first {
+        match projector.project(frame) {
+            Ok(projected) => opened.extend(projected),
+            Err(error) => return Tended::Failed(error),
+        }
+    }
+    for event in opened {
+        if let Err(error) = super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await {
+            return Tended::Failed(error);
+        }
+    }
+    match drive_turn(channels, &mut kept.client, &mut projector, &turn_id, None, &mut kept.tasks).await {
+        Ok(()) => {
+            kept.idle(transcript).await;
+            Tended::Kept(kept)
+        }
+        Err(TurnFailure::Active { error, .. } | TurnFailure::BeforeStart { error, .. }) => Tended::Failed(error),
+        Err(TurnFailure::Startup { failure, .. }) => Tended::Failed(failure.error),
     }
 }
 
@@ -379,13 +549,17 @@ pub(super) async fn run(
     }
 
     let transcript = transcript_path(&settings.config_root, launch.paths().2, &session);
-    let mut warm: Option<Warm> = None;
+    let mut kept: Option<Kept> = None;
     loop {
         tokio::select! {
             biased;
             _ = stop.recv() => {
-                let cleanup = match warm.take() {
-                    Some(mut warm) => warm.client.stop().await,
+                let cleanup = match kept.take() {
+                    Some(kept) => {
+                        report_stopped(&kept.tasks, &session, owner, &events).await;
+                        let mut client = kept.client;
+                        client.stop().await
+                    }
                     None => Ok(()),
                 };
                 let (failure, reaped) = match cleanup {
@@ -397,8 +571,8 @@ pub(super) async fn run(
             }
             command = requests.recv() => {
                 let Some(command) = command else {
-                    if let Some(warm) = warm.take() {
-                        retire(warm.client, "the conversation's commands ended").await;
+                    if let Some(kept) = kept.take() {
+                        close_kept(kept, "the conversation's commands ended", &session, owner, &events).await;
                     }
                     let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some("Claude command channel closed".into()), reaped: true }).await;
                     return;
@@ -431,21 +605,16 @@ pub(super) async fn run(
                                 events: &events,
                                 requests: &mut requests,
                                 stop: &mut stop,
-                                warm: &mut warm,
+                                kept: &mut kept,
                             },
                             command.token,
                             Message { session: target, text, choice },
                         ).await {
-                            Ok((mut client, choice)) => {
+                            Ok((client, choice, tasks)) => {
                                 awaiting_first_message = false;
-                                if let Err(error) = client.stop().await {
-                                    let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("Claude process cleanup failed: {error:#}")), reaped: false }).await;
-                                    return;
-                                }
-                                // Started only after the last process exited, so it loads the
-                                // whole transcript; it bets the next message keeps this model and effort.
+                                // It bets the next message keeps this model and effort.
                                 let arguments = command_arguments_for_turn(&session, true, &settings, &choice);
-                                warm = prewarm(&launch, &settings, transcript.as_deref(), &identity, arguments).await;
+                                kept = Some(Kept::after_turn(client, arguments, tasks, transcript.as_deref()).await);
                             }
                             Err(TurnFailure::BeforeStart { token, error }) => {
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
@@ -470,6 +639,8 @@ pub(super) async fn run(
                                         result: Err(super::transport::RpcError::adapter_failure(-32000)),
                                     }).await;
                                 }
+                                // The chat only says the process ended; the log keeps why.
+                                tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude turn ended its process");
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("{error:#}")), reaped: true }).await;
                                 return;
                             }
@@ -483,9 +654,17 @@ pub(super) async fn run(
                     }
                 }
             }
-            reason = expired(&mut warm) => {
-                if let Some(warm) = warm.take() {
-                    retire(warm.client, &reason).await;
+            outcome = next_kept(&mut kept) => {
+                let Some(current) = kept.take().map(Box::new) else { continue };
+                let mut channels = Channels { session: &session, owner, events: &events, requests: &mut requests, stop: &mut stop };
+                match tend(current, outcome, transcript.as_deref(), &mut channels).await {
+                    Tended::Kept(current) => kept = Some(*current),
+                    Tended::Closed => {}
+                    Tended::Failed(error) => {
+                        tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude turn ended its process");
+                        let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("{error:#}")), reaped: true }).await;
+                        return;
+                    }
                 }
             }
         }
@@ -528,9 +707,9 @@ async fn cli_output(
                 })
                 .map(|(key, value)| (key.clone(), value.clone())),
         )
-        .env("CLAUDE_CONFIG_DIR", config_root)
         .current_dir(cwd)
         .kill_on_drop(true);
+    set_config_root(command.as_std_mut(), config_root);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -572,8 +751,9 @@ struct TurnContext<'a> {
     events: &'a tokio::sync::mpsc::Sender<crate::daemon::Ev>,
     requests: &'a mut tokio::sync::mpsc::Receiver<super::runtime::Command>,
     stop: &'a mut tokio::sync::mpsc::Receiver<()>,
-    /// Taken only once the message is known to be sendable, so a refused one leaves it waiting.
-    warm: &'a mut Option<Warm>,
+    /// The chat's process from its last turn, which takes the message when it can. Taken only once
+    /// the message is known to be sendable, so a refused one leaves it waiting.
+    kept: &'a mut Option<Kept>,
 }
 
 /// A person's message for a session, with the model and effort picked for it.
@@ -587,7 +767,7 @@ async fn run_turn(
     context: TurnContext<'_>,
     token: u64,
     message: Message,
-) -> std::result::Result<(Client, TurnChoice), TurnFailure> {
+) -> std::result::Result<(Client, TurnChoice, Vec<BackgroundTask>), TurnFailure> {
     let TurnContext {
         launch,
         settings,
@@ -598,7 +778,7 @@ async fn run_turn(
         events,
         requests,
         stop,
-        warm,
+        kept,
     } = context;
     let Message { session: target, text, choice } = message;
     if target != session {
@@ -619,27 +799,15 @@ async fn run_turn(
         .validate()
         .map_err(|error| TurnFailure::BeforeStart { token, error: anyhow::Error::msg(error) })?;
     let args = command_arguments_for_turn(session, !awaiting_first_message, settings, &choice);
-    let mut client = match take_warm(warm, &args, session).await {
-        Some(client) => client,
-        None => {
-            let mut client = Client::spawn(
-                executable,
-                cwd,
-                &settings.config_root,
-                &launch.environment,
-                identity,
-                &args,
-            )
-            .await
-            .map_err(|failure| TurnFailure::Startup { token, failure })?;
-            if let Err(error) = client.initialize(session).await {
-                return Err(TurnFailure::Active {
-                    token: Some(token),
-                    error,
-                });
+    let reused = match kept.take() {
+        Some(mut current) => match current.refusal(&args).await {
+            None => Some((current.client, current.tasks)),
+            Some(reason) => {
+                close_kept(current, &reason, session, owner, events).await;
+                None
             }
-            client
-        }
+        },
+        None => None,
     };
     let turn_id = session_id().map_err(|error| TurnFailure::Active {
         token: Some(token),
@@ -655,21 +823,67 @@ async fn run_turn(
         text.clone(),
         user_item_id,
     );
-    if let Err(error) = client
-        .write(&serde_json::json!({
-            "type":"user",
-            "message":{"role":"user","content":[{"type":"text","text":text}]}
-        }))
-        .await
-    {
-        return Err(TurnFailure::Active {
-            token: Some(token),
-            error,
-        });
-    }
-    let mut pending_token = Some(token);
+    let input = serde_json::json!({
+        "type":"user",
+        "message":{"role":"user","content":[{"type":"text","text":text}]}
+    });
+    // A new process for the message: started, initialized and handed it.
+    let start = || async {
+        let mut client = Client::spawn(executable, cwd, &settings.config_root, &launch.environment, identity, &args)
+            .await
+            .map_err(|failure| TurnFailure::Startup { token, failure })?;
+        let sent = match client.initialize(session).await {
+            Ok(()) => client.write(&input).await,
+            Err(error) => Err(error),
+        };
+        sent.map_err(|error| TurnFailure::Active { token: Some(token), error })?;
+        Ok::<_, TurnFailure>(client)
+    };
+    let (mut client, mut tasks) = match reused {
+        Some((mut client, tasks)) => match client.write(&input).await {
+            Ok(()) => (client, tasks),
+            Err(error) => {
+                // It went away while it waited, before the message reached it: nothing was sent,
+                // so the message goes to a new process instead of failing.
+                tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process could not take the message; starting a new one");
+                report_stopped(&tasks, session, owner, events).await;
+                drop(client);
+                (start().await?, Vec::new())
+            }
+        },
+        None => (start().await?, Vec::new()),
+    };
+    let mut channels = Channels { session, owner, events, requests, stop };
+    drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await?;
+    Ok((client, choice, tasks))
+}
+
+/// What a turn talks to besides its process: the conversation's identity and channels.
+struct Channels<'a> {
+    session: &'a str,
+    owner: super::runtime::Owner,
+    events: &'a tokio::sync::mpsc::Sender<crate::daemon::Ev>,
+    requests: &'a mut tokio::sync::mpsc::Receiver<super::runtime::Command>,
+    stop: &'a mut tokio::sync::mpsc::Receiver<()>,
+}
+
+/// Reads one turn to its result: the person's own (`pending_token` answers their send once Claude
+/// shows it took the message) or one Claude Code started itself (no token). Background tasks
+/// that start or end meanwhile are kept in `tasks`, and the news of one that ended is shown in
+/// the turn.
+async fn drive_turn(
+    channels: &mut Channels<'_>,
+    client: &mut Client,
+    projector: &mut TurnProjector,
+    turn_id: &str,
+    mut pending_token: Option<u64>,
+    tasks: &mut Vec<BackgroundTask>,
+) -> std::result::Result<(), TurnFailure> {
+    let Channels { session, owner, events, requests, stop } = channels;
+    let (session, owner, events) = (*session, *owner, *events);
     let mut approvals = BTreeMap::new();
     let mut interrupts = BTreeMap::new();
+    let mut stopping = false;
     loop {
         tokio::select! {
             biased;
@@ -706,6 +920,7 @@ async fn run_turn(
                         }
                         let request_id = format!("interrupt-{}", command.token);
                         interrupts.insert(request_id.clone(), command.token);
+                        stopping = true;
                         client.write(&serde_json::json!({"type":"control_request","request_id":request_id,"request":{"subtype":"interrupt"}}))
                             .await
                             .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
@@ -728,9 +943,47 @@ async fn run_turn(
                 {
                     return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude initialized a different session than the requested identity") });
                 }
+                if let OutputFrame::Unknown { kind } = &frame {
+                    log_unknown_frame(kind);
+                    continue;
+                }
+                if let Some(usage) = client.reported.take() {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Usage(usage)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                }
+                if let OutputFrame::Limits(limits) = frame {
+                    super::runtime::emit(events, owner, super::runtime::Payload::Limits(limits)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    continue;
+                }
+                if let OutputFrame::BackgroundTasks(listed) = frame {
+                    *tasks = listed;
+                    continue;
+                }
+                if let OutputFrame::TaskEnded { task_id, status, report } = &frame {
+                    let task = tasks.iter().find(|task| &task.id == task_id);
+                    // Stopping a turn ends the command it was waiting on, which was never in the background.
+                    if stopping && !client.background.contains(task_id) {
+                        continue;
+                    }
+                    let text = task_notification_text(task_id, task, status, report.as_deref());
+                    let item = session_id().map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    for event in projector.note(item, text) {
+                        super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    }
+                    continue;
+                }
                 if let OutputFrame::ControlRequest { request_id, request } = &frame {
-                    if request.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
-                        return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Unsupported Claude control request") });
+                    let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or_default();
+                    if subtype != "can_use_tool" {
+                        // A request this adapter cannot read is refused, never granted: Claude
+                        // gets an error answer and carries on with its turn, as it does when an
+                        // SDK host lacks a handler. Ending the turn here broke every chat each
+                        // time a Claude Code release added a request kind.
+                        let subtype: String = subtype.chars().take(MAX_UNKNOWN_KIND_CHARS).collect();
+                        tracing::warn!(conversation = owner.conversation.0, subtype = %subtype, "refused a Claude control request this adapter does not know");
+                        client.write(&unsupported_control_response(request_id, &subtype))
+                            .await
+                            .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                        continue;
                     }
                     let tool_name = request.get("tool_name").and_then(Value::as_str).unwrap_or_default();
                     let input = request.get("input").filter(|input| input.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
@@ -743,7 +996,7 @@ async fn run_turn(
                     if approvals.len() >= MAX_PENDING_TOOLS || approvals.insert(request_id.clone(), input.clone()).is_some() {
                         return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude approval request queue overflow or ID reuse") });
                     }
-                    let (request, command_hash) = approval_request(&turn_id, request_id, request, tool_name, &input);
+                    let (request, command_hash) = approval_request(turn_id, request_id, request, tool_name, &input);
                     let asked = ProviderEvent::ApprovalRequested { request: Box::new(request), command_hash };
                     super::runtime::emit(events, owner, super::runtime::Payload::Event(asked)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     continue;
@@ -784,7 +1037,7 @@ async fn run_turn(
                         }
                     }
                 }
-                if finished { return Ok((client, choice)); }
+                if finished { return Ok(()); }
             }
         }
     }
@@ -944,6 +1197,16 @@ mod tests {
     }
 
     #[test]
+    fn the_folder_claude_reads_by_itself_is_not_named_to_it() {
+        use std::path::Path;
+        let home = Path::new("/home/me");
+        assert!(super::is_own_root(Path::new("/home/me/.claude"), Some(home), false));
+        assert!(!super::is_own_root(Path::new("/home/me/.claude-work"), Some(home), false), "another account");
+        assert!(!super::is_own_root(Path::new("/home/me/.claude"), Some(home), true), "named where this service runs");
+        assert!(!super::is_own_root(Path::new("/home/me/.claude"), None, false));
+    }
+
+    #[test]
     fn bounds_tool_output_and_preserves_error_state() {
         let frame = json!({
             "type": "user",
@@ -979,6 +1242,9 @@ mod tests {
         assert!(
             parse_output_frame(r#"{"type":"result","session_id":"","is_error":false}"#).is_err()
         );
-        assert!(parse_output_frame(r#"{"type":"unknown_future_event"}"#).is_err());
+        assert_eq!(
+            parse_output_frame(r#"{"type":"unknown_future_event"}"#).unwrap(),
+            OutputFrame::Unknown { kind: "unknown_future_event".into() }
+        );
     }
 }

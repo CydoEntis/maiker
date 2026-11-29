@@ -3,7 +3,7 @@
 //!
 //! Agents run over ACP run here. Codex and Claude do not yet: each still has its own loop
 //! (`runtime.rs`, `claude.rs`), which holds what this one has not learned (Codex's handshake
-//! and version checks, Claude's process started ahead of the next message).
+//! and version checks, Claude's one process per chat and the turns Claude Code starts itself).
 
 use super::runtime::{Command, Owner, Payload, Rpc, emit};
 use super::transport::RpcError;

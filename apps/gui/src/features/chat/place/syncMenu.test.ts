@@ -31,6 +31,13 @@ describe('the sync menu', () => {
     expect(syncFace(uncounted)).not.toMatch(/\d/)
   })
 
+  it('never calls a branch with no upstream level, and offers the push that gives it one', () => {
+    const alone: SyncStanding = { ...BASE, upstream: null, counts: { ahead: 0, behind: 0 } }
+    expect(syncFace(alone)).not.toBe(syncFace({ ...alone, upstream: 'origin/red-kite' }))
+    expect(item(alone, 'push')?.disabled).toBe(false)
+    expect(item(alone, 'pull')?.disabled).toBe(true)
+  })
+
   it('offers nothing while a move runs, and the chip says which', () => {
     const pulling: SyncStanding = { ...BASE, running: 'pull' }
     expect(syncMenu(pulling).items.every((entry) => entry.disabled)).toBe(true)

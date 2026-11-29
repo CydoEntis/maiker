@@ -172,23 +172,26 @@ async fn startup_survives_an_unreadable_history_cache_and_keeps_its_files() {
 async fn structured_local_ipc_missing_exact_thread_never_creates_fallback() {
     let mut s = conversation_fixture("conversation").await;
     let outcome = AssertUnwindSafe(async {
-        let target = crate::conversation::StartTarget::Session {
-            settings: settings(&s),
-            thread_id: "missing-thread".into(),
-        };
-        let reply = exchange(
-            &mut s,
-            110,
-            crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationStart {
-                target,
-                branch: None,
-            }),
-            None,
-        )
-        .await;
-        assert!(matches!(reply, ServerMsg::Error(_)));
-        assert!(s.daemon.conversations.is_empty());
-        assert!(s.daemon.pending_starts.is_empty(), "a failed start is a draft and leaves no row");
+        // Asked for twice: a failed start must not block the next try.
+        for request in [110, 111] {
+            let target = crate::conversation::StartTarget::Session {
+                settings: settings(&s),
+                thread_id: "missing-thread".into(),
+            };
+            let reply = exchange(
+                &mut s,
+                request,
+                crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationStart {
+                    target,
+                    branch: None,
+                }),
+                None,
+            )
+            .await;
+            assert!(matches!(&reply, ServerMsg::Error(why) if !why.contains("Another chat")), "{reply:?}");
+            assert!(s.daemon.conversations.is_empty());
+            assert!(s.daemon.pending_starts.is_empty(), "a failed start is a draft and leaves no row");
+        }
     })
     .catch_unwind()
     .await;

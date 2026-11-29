@@ -16,6 +16,7 @@ pub(super) fn daemon() -> (Daemon, mpsc::Receiver<Ev>) {
     d.claude_folder = None;
     // Its own folder (made only if something is written to it), so tests never share check tails.
     d.check_dir = persist::scratch_dir_for_this_thread();
+    d.hook_drops_file = d.check_dir.join("test.hook-drops");
     (d, rx)
 }
 
@@ -820,6 +821,36 @@ fn enter_is_pressed_again_only_when_a_hooked_agent_never_reported_the_message() 
     close(&mut d, &[t]);
 }
 
+/// `maiker send` (and the MCP tools) type the text, then Enter: an agent still settling after a
+/// resume can take that Enter as a new line, and the message sat in its box unsent.
+#[test]
+fn a_one_shot_clients_message_gets_the_enter_rescue_and_its_command_does_not() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    {
+        let p = d.terms.get_mut(&t).unwrap();
+        (p.agent, p.hooked, p.status) = (Some("claude".into()), true, Status::Done);
+    }
+    let (tx, _seen) = mpsc::channel(64);
+    let cli = 77;
+    d.handle(Ev::Connected(cli, tx, false, crate::protocol::Surface::Terminal, false));
+    let typed = |d: &mut Daemon, data: &[u8]| d.handle(Ev::Msg(cli, ClientMsg::Input { term: t, data: data.to_vec() }));
+    typed(&mut d, b"what did you say?");
+    typed(&mut d, b"\r");
+    assert!(d.terms[&t].enter_sent.is_some(), "its Enter is watched");
+    d.terms.get_mut(&t).unwrap().enter_sent = None;
+    typed(&mut d, b"/model");
+    typed(&mut d, b"\r");
+    assert!(d.terms[&t].enter_sent.is_none(), "a second Enter would answer the command's menu");
+    // A window's keys are the person typing: nothing is pressed for them.
+    let mut window = viewer(&mut d);
+    d.handle(Ev::Msg(40, ClientMsg::Input { term: t, data: b"hi".to_vec() }));
+    d.handle(Ev::Msg(40, ClientMsg::Input { term: t, data: b"\r".to_vec() }));
+    assert!(d.terms[&t].enter_sent.is_none());
+    let _ = heard(&mut window);
+    close(&mut d, &[t]);
+}
+
 #[test]
 fn a_queued_message_of_several_lines_goes_in_as_one_paste() {
     use super::status::queued_as_typed;
@@ -889,6 +920,39 @@ fn a_pane_started_as_an_agent_keeps_its_name_while_the_agent_starts() {
         Instant::now() - super::AGENT_SHOWS_WITHIN - Duration::from_secs(1);
     d.handle(Ev::Scan(vec![nothing_yet(t)]));
     assert_eq!(d.terms[&t].agent, None);
+    close(&mut d, &[t]);
+}
+
+/// An agent whose process is gone while it was working crashed or was killed: the pane becomes a
+/// shell, and every window is told, so the agent is not lost without a word.
+#[test]
+fn an_agent_gone_mid_turn_is_reported_not_silently_turned_into_a_shell() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let mut seen = viewer(&mut d);
+    {
+        let p = d.terms.get_mut(&t).unwrap();
+        p.agent = Some("claude".into());
+        p.born = Instant::now() - super::AGENT_SHOWS_WITHIN - Duration::from_secs(1);
+    }
+    d.set_status(t, Status::Working, "test");
+    // One scan can miss a process for a moment; only several in a row say it is gone.
+    for _ in 0..super::AGENT_MISSING_SCANS {
+        d.handle(Ev::Scan(vec![scan::Found {
+            term: t,
+            process: "bash".into(),
+            agent: None,
+            cwd: None,
+            agent_cwd: None,
+            agent_pid: None,
+            claude_dir: None,
+            mem: 0,
+            cpu: 0.0,
+            remote: None,
+        }]));
+    }
+    assert_eq!(d.terms[&t].agent, None);
+    assert_eq!(noticed(&heard(&mut seen), "exited while it was working"), 1);
     close(&mut d, &[t]);
 }
 
@@ -1526,6 +1590,55 @@ fn explicit_idle_screen_evidence_recovers_missed_turn_ends_across_agents() {
     }
 }
 
+/// Codex turns a spinner in its title while it starts up, before anyone asked it anything.
+#[test]
+fn an_agent_that_only_spun_its_title_while_starting_ends_idle_not_done() {
+    for typed_a_prompt in [false, true] {
+        let (mut d, _rx) = daemon();
+        let t = pane(&mut d);
+        let mut seen = viewer(&mut d);
+        {
+            let p = d.terms.get_mut(&t).unwrap();
+            p.agent = Some("codex".into());
+            if typed_a_prompt {
+                p.input(b"fix the build\r");
+            }
+            p.parser.process("\x1b]0;\u{2807} project\x07".as_bytes());
+            p.last_output = Instant::now();
+        }
+        d.update_statuses();
+        assert_eq!(d.terms[&t].status, Status::Working, "typed: {typed_a_prompt}: its spinner turns");
+        rests_at_its_idle_prompt(&mut d, t, "project");
+        if typed_a_prompt {
+            assert_eq!(d.terms[&t].status, Status::Done, "a turn it was given ends done");
+        } else {
+            assert_eq!(d.terms[&t].status, Status::Idle, "starting up is no turn to finish");
+            assert!(!told_done(&mut seen), "and no finish rings");
+        }
+        close(&mut d, &[t]);
+    }
+}
+
+/// Codex can leave its startup spinner in the title while it waits at its prompt.
+#[test]
+fn a_title_spinner_that_stopped_turning_is_not_working() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    {
+        let p = d.terms.get_mut(&t).unwrap();
+        p.agent = Some("codex".into());
+        p.parser.process("\x1b]0;\u{2807} project\x07".as_bytes());
+        p.last_output = Instant::now() - Duration::from_secs(30);
+    }
+    d.update_statuses();
+    assert_eq!(d.terms[&t].status, Status::Working, "a spinner just set still says working");
+    let still = Instant::now() - super::term::TITLE_SPINNER_STILL - Duration::from_secs(1);
+    d.terms.get_mut(&t).unwrap().parser.callbacks_mut().title_set_at = Some(still);
+    d.update_statuses();
+    assert_eq!(d.terms[&t].status, Status::Idle, "one that stopped turning does not");
+    close(&mut d, &[t]);
+}
+
 /// Claude's screen while its turn-end hooks run: the title already says idle and the
 /// spinner reads "(running Stop hooks…", which its working rule doesn't know.
 const CLAUDE_RUNNING_STOP_HOOKS: &str = "\x1b]0;\u{2733} project\x07\x1b[2J\x1b[H\
@@ -1613,6 +1726,49 @@ fn a_permission_ask_settled_without_you_stops_needing_you() {
     assert_eq!(d.terms[&t].status, Status::Working, "nothing asked on screen, the turn goes on");
     d.apply_hook(report(t, &secret, 0, HookStatus::Done, "Stop"), None, Vec::new());
     assert_eq!(d.terms[&t].status, Status::Done, "the agent's own finish");
+    close(&mut d, &[t]);
+}
+
+/// Claude's PermissionRequest hook comes only as it shows its dialog. A dialog whose words the
+/// screen rules no longer know (Claude rewords them) still needs you until a hook says otherwise.
+#[test]
+fn a_claude_dialog_its_hook_reported_keeps_needing_you_until_a_hook_says_it_was_answered() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let secret = d.terms[&t].token.clone();
+    d.apply_hook(report(t, &secret, 0, HookStatus::Working, "UserPromptSubmit"), None, Vec::new());
+    d.apply_hook(report(t, &secret, 0, HookStatus::Blocked, "PermissionRequest"), None, Vec::new());
+    assert_eq!(d.terms[&t].status, Status::Blocked);
+    let pane = d.terms.get_mut(&t).unwrap();
+    pane.parser.process(b"\x1b[2J\x1b[H Allow this edit to note.txt?\r\n > Allow  Deny\r\n");
+    pane.blocked_at = Some(Instant::now() - super::status::UNASKED_QUESTION_GONE_AFTER - Duration::from_secs(1));
+    pane.last_output = Instant::now() - Duration::from_secs(30);
+    d.update_statuses();
+    assert_eq!(d.terms[&t].status, Status::Blocked, "words the rules don't know are no answer");
+    d.apply_hook(report(t, &secret, 0, HookStatus::Working, "PostToolUse"), None, Vec::new());
+    assert_eq!(d.terms[&t].status, Status::Working, "its next hook says it was answered");
+    close(&mut d, &[t]);
+}
+
+/// A hook that cannot hand its report over (a busy or restarting server) used to lose it
+/// without a trace: the pane now says its status is unconfirmed until the next report.
+#[test]
+fn a_lost_hook_report_leaves_the_pane_unconfirmed_until_the_next_one() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let secret = d.terms[&t].token.clone();
+    d.apply_hook(report(t, &secret, 0, HookStatus::Working, "UserPromptSubmit"), None, Vec::new());
+    std::fs::create_dir_all(&d.check_dir).unwrap();
+    crate::hook_drops::record(&d.hook_drops_file, t).unwrap();
+    d.lost_reports_read = Instant::now() - Duration::from_secs(60);
+    d.note_lost_reports();
+    assert_eq!(d.terms[&t].status_why, format!("hook: UserPromptSubmit{}", super::hook_repair::UNCONFIRMED));
+    d.lost_reports_read = Instant::now() - Duration::from_secs(60);
+    d.note_lost_reports();
+    assert!(d.terms[&t].status_why.matches("unconfirmed").count() == 1, "said once");
+    // Its next report, even one that leaves the status as it was, confirms it again.
+    d.apply_hook(report(t, &secret, 0, HookStatus::Working, "PreToolUse"), None, Vec::new());
+    assert!(!d.terms[&t].status_why.contains("unconfirmed"), "{}", d.terms[&t].status_why);
     close(&mut d, &[t]);
 }
 
@@ -1922,6 +2078,7 @@ fn a_chats_helper_finds_its_chat_again_after_a_restart_and_one_whose_chat_is_gon
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     assert!(restored, "the saved conversation is valid");
     let [helper, orphan] = [0, 1].map(|i| d.workspaces[i].tabs[0].focus);
@@ -2240,6 +2397,7 @@ fn helpers_and_tabs_come_back_from_a_restart_under_their_session() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let [helper, orphan, starter] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
     assert!(starter != 70, "the starter has this run's id");
@@ -2372,6 +2530,7 @@ fn restore_gives_panes_new_ids_and_keeps_their_layout() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     };
     d.restore(saved);
     assert_eq!(d.workspaces.len(), 1);
@@ -2704,7 +2863,7 @@ fn an_agent_stopped_by_a_limit_is_told_to_continue_when_it_resets() {
     let (mut d, _rx) = daemon();
     let t = pane(&mut d);
     let now = term::unix_now();
-    d.limits.insert(
+    d.usage_store.limits.insert(
         "claude".into(),
         vec![
             Limit {
@@ -2767,6 +2926,25 @@ fn an_agent_stopped_by_a_limit_is_told_to_continue_when_it_resets() {
     d.auto_continue();
     assert!(d.terms[&t].resume_at.is_none());
     close(&mut d, &[t]);
+}
+
+#[test]
+fn a_plan_limit_that_started_over_is_no_longer_shown() {
+    let (mut d, _rx) = daemon();
+    let now = term::unix_now();
+    let limit = |name: &str, used: f32, resets_at: u64| Limit { name: name.into(), used, resets_at };
+    d.report_limits("claude", vec![limit("5h", 30.0, now + 100), limit("week", 75.0, now + 100)]);
+    // Its window ends while the daemon runs.
+    d.usage_store.limits.get_mut("claude").unwrap()[1].resets_at = now;
+    d.dirty = false;
+    d.drop_ended_limits();
+    assert!(d.dirty, "the windows are told");
+    assert_eq!(d.snapshot().limits, vec![("claude".into(), vec![limit("5h", 30.0, now + 100)])]);
+    // An idle status line repeating the old figure does not bring it back; a new report does.
+    d.report_limits("claude", vec![limit("week", 75.0, now)]);
+    assert_eq!(d.usage_store.limits["claude"].len(), 1);
+    d.report_limits("claude", vec![limit("week", 1.0, now + 900)]);
+    assert_eq!(d.usage_store.limits["claude"], vec![limit("5h", 30.0, now + 100), limit("week", 1.0, now + 900)]);
 }
 
 #[test]
@@ -4275,6 +4453,27 @@ fn a_late_codex_notify_does_not_end_the_next_turn() {
     close(&mut d, &[id]);
 }
 
+/// A Claude pane restored done and unseen comes back Done, without ringing again: the
+/// finish was announced before the restart, and a pane nobody opens is saved unseen each time.
+#[test]
+fn a_restored_unseen_finish_is_shown_done_but_not_announced_again() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    d.terms.get_mut(&t).unwrap().agent = Some("claude".into());
+    d.terms.get_mut(&t).unwrap().restore_unseen = true;
+    let mut say = claude_reports(&mut d, t);
+    let mut seen = viewer(&mut d);
+    say(&mut d, HookStatus::Idle, "SessionStart", &[]);
+    assert_eq!(d.terms[&t].status, Status::Done);
+    assert!(!announced(&heard(&mut seen), Status::Done), "no finished sound on restart");
+    assert!(d.terms[&t].alert_due.is_none(), "no desktop notification queued");
+    // Its next real finish still rings.
+    say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
+    say(&mut d, HookStatus::Done, "Stop", &[]);
+    assert!(announced(&heard(&mut seen), Status::Done));
+    close(&mut d, &[t]);
+}
+
 /// A Codex pane restored done and unseen: Esc on its next turn is a quiet stop, not a finish.
 #[test]
 fn a_restored_codex_panes_esc_is_not_a_finish() {
@@ -4783,6 +4982,7 @@ fn check_results_survive_a_restart_with_their_output() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let t = d.workspaces[0].tabs[0].focus;
     let restored = &d.terms[&t];
@@ -7810,6 +8010,27 @@ fn the_activity_a_newer_app_reads_counts_working_and_waiting_sessions() {
 }
 
 #[test]
+fn a_turn_the_pane_host_keeps_running_is_not_counted_as_cut_by_a_restart() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let host = crate::pane_host::tests::host();
+    let (link, _, _seen) = crate::pane_host::tests::attach(&host);
+    let local = pane(&mut d);
+    d.pane_host = Some(std::sync::Arc::new(link));
+    let hosted = pane(&mut d);
+    assert!(d.terms[&hosted].hosted() && !d.terms[&local].hosted());
+    for term in [local, hosted] {
+        d.terms.get_mut(&term).unwrap().status = Status::Working;
+    }
+    d.cfg.restore.keep_running = true;
+    assert_eq!((d.activity().sessions, d.activity().busy()), (2, 1), "only the pane in this daemon is cut");
+    // Turned off since: the next daemon opens no host and takes nothing up.
+    d.cfg.restore.keep_running = false;
+    assert_eq!(d.activity().busy(), 2);
+    close(&mut d, &[local, hosted]);
+}
+
+#[test]
 fn a_resume_keeps_bypass_only_for_an_agent_that_started_with_it_and_while_its_switch_is_on() {
     let (mut d, _rx) = daemon();
     let t = pane(&mut d);
@@ -8282,6 +8503,7 @@ fn restored_claude_pane(d: &mut Daemon) -> TermId {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     d.workspaces[0].tabs[0].focus
 }
@@ -8326,6 +8548,7 @@ fn restore_gives_no_shell_to_a_layout_slot_whose_pane_was_not_saved() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let panes = d.terms.len();
     let leaves = d.workspaces[0].tabs[0].layout.leaves().len();
@@ -8485,6 +8708,32 @@ fn a_restore_notes_only_the_conversations_that_were_running() {
         vec![(ConversationId(1), before + 1), (ConversationId(4), before + 1)],
         "a stopped one, or one already needing recovery, is not resumed by the restart"
     );
+}
+
+#[test]
+fn a_chat_nobody_opens_stays_asleep_through_any_number_of_restarts() {
+    use crate::conversation::{ConversationId, RecoveryState};
+    let record = |id: u64| {
+        let mut record = crate::test_support::conversation();
+        record.id = ConversationId(id);
+        record.state = RecoveryState::Running;
+        record.binding.session_id = format!("thread-{id}");
+        record
+    };
+    let mut saved = persist::Saved {
+        conversations: vec![record(1), record(2)],
+        turns_in_flight: vec![ConversationId(2)],
+        ..Default::default()
+    };
+    let before = crate::test_support::conversation().generation;
+    for restart in 1..=3 {
+        let (mut d, _rx) = daemon();
+        assert!(d.restore(saved));
+        assert!(d.is_asleep(ConversationId(1)), "restart {restart}");
+        assert!(d.waits_after_cut(ConversationId(2)), "restart {restart}: cut, not finished");
+        assert_eq!(d.resumable_conversations[0].1, before + 1, "fenced once: nothing ran since");
+        saved = d.saved();
+    }
 }
 
 #[test]
@@ -8835,6 +9084,7 @@ fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
         conversation_operations: Vec::new(),
         turn_continues: Default::default(),
         turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
     });
     let [interrupted, finished, in_terminal] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
 
@@ -10245,8 +10495,7 @@ fn a_new_ship_joins_its_fleet_in_the_fleets_folder_or_a_given_one() {
         },
     )
     .unwrap();
-    let elsewhere = std::env::temp_dir().join("maitty-ship-folder");
-    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = maitty_test_support::TempFolder::new("ship-folder").until_test_ends();
     d.command(
         0,
         Command::NewShip {
@@ -10282,7 +10531,6 @@ fn a_new_ship_joins_its_fleet_in_the_fleets_folder_or_a_given_one() {
         )
         .is_err());
     close(&mut d, &ships);
-    let _ = std::fs::remove_dir(&elsewhere);
 }
 
 #[test]
@@ -10721,4 +10969,53 @@ fn a_helpers_record_is_read_only_for_a_helper_the_panes_agent_reported_and_only_
     ask(&mut d, 8, "a1b2");
     assert!(matches!(agent.try_recv(), Ok(ServerMsg::Error(_))), "another pane's agent may not read it");
     close(&mut d, &[t, asking]);
+}
+
+/// A background part that panics is turned off and reported once; the daemon, and every session
+/// it owns, carries on.
+#[test]
+fn a_background_part_that_panics_is_turned_off_not_the_daemon() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let mut seen = viewer(&mut d);
+    d.guarded("Test part", |_| panic!("a bug in a background part"));
+    let mut ran_again = false;
+    d.guarded("Test part", |_| ran_again = true);
+    assert!(!ran_again, "a broken part stays off");
+    assert_eq!(noticed(&heard(&mut seen), "Test part stopped after an internal error"), 1);
+    let mut other_ran = false;
+    d.guarded("Another part", |_| other_ran = true);
+    assert!(other_ran, "other parts still run");
+    assert!(d.terms.contains_key(&t));
+    close(&mut d, &[t]);
+}
+
+#[test]
+fn a_conversation_number_is_never_given_twice() {
+    const NOW: u64 = 218_000_000;
+    let (mut d, _rx) = daemon();
+    d.conversation_clock = || NOW;
+    let first = d.unused_conversation_id().unwrap();
+    assert_eq!(first.0, NOW, "a new chat's number says when it was made");
+    // The chat is gone and the clock went back: its number stays its own.
+    d.conversation_clock = || NOW - 1;
+    assert_eq!(d.unused_conversation_id().unwrap().0, NOW + 1);
+    // The next daemon starts later, so it starts past every number this one gave.
+    let (mut next, _rx) = daemon();
+    next.conversation_clock = || NOW + 2;
+    assert_eq!(next.unused_conversation_id().unwrap().0, NOW + 2);
+}
+
+/// The desktop app keeps a chat under its number and its machine's in one, and names its folder by
+/// it: a number too large for that is a chat the app cannot open.
+#[test]
+fn a_conversation_number_is_one_a_client_can_write() {
+    let (mut d, _rx) = daemon();
+    d.conversation_clock = super::term::seconds_since_2020;
+    let id = d.unused_conversation_id().unwrap();
+    assert!(crate::protocol::chat_folder(id).is_some(), "{id:?}");
+    // A chat that already has too large a number does not make the next one's too large.
+    d.last_conversation_id = 1_795_000_000_000_000;
+    let next = d.unused_conversation_id().unwrap();
+    assert!(crate::protocol::chat_folder(next).is_some(), "{next:?}");
 }

@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import '../dock.css'
 import { parseAttachmentMessage, type SentAttachment } from '../attachmentMessage'
-import { AGENT_LABEL } from '../modelName'
-import type { ChatAgent } from '@/features/workspace/model/chatView'
+import { agentLabel } from '@/features/workspace/model/session'
 import type { QueuedItem } from '../useChatComposer'
 import { SentAttachments } from './Attachments'
 import { ChevronGlyph, ClockGlyph, EditGlyph, MoveUpGlyph, RemoveGlyph, SendNowGlyph } from './DockIcons'
 
 type Props = {
-  agent: ChatAgent
+  agent: string
   /** Oldest first: the one that is sent next leads. */
   queue: readonly QueuedItem[]
   /** Two or more queued messages show as the open numbered list instead of the stack. */
@@ -52,7 +51,7 @@ function messageOf(item: QueuedItem): Message {
 type ActionsProps = {
   id: number
   canMoveUp: boolean
-  agent: ChatAgent
+  agent: string
   onRemove: (id: number) => void
   onEdit: (id: number) => void
   onSendNow: ((id: number) => void) | undefined
@@ -67,7 +66,7 @@ function Actions({ id, canMoveUp, agent, onRemove, onEdit, onSendNow, steers, on
     <div className="mx-qd-actions">
       <button type="button" className="mx-dock-action" title="Take it back into the message box to change it" onClick={() => { onEdit(id) }}><EditGlyph />Edit</button>
       {onSendNow !== undefined && (
-        <button type="button" className="mx-dock-action" disabled={sending} title={steers ? `Send it to ${AGENT_LABEL[agent]} now, into the turn it is running` : `Send it to ${AGENT_LABEL[agent]} now, interrupting the step it is on`} onClick={() => { onSendNow(id) }}><SendNowGlyph />Send now</button>
+        <button type="button" className="mx-dock-action" disabled={sending} title={steers ? `Send it to ${agentLabel(agent)} now, into the turn it is running` : `Send it to ${agentLabel(agent)} now, interrupting the step it is on`} onClick={() => { onSendNow(id) }}><SendNowGlyph />Send now</button>
       )}
       {canMoveUp && onMoveUp !== undefined && <button type="button" className="mx-dock-action" onClick={() => { onMoveUp(id) }}><MoveUpGlyph />Move up</button>}
       <span className="mx-spacer" />
@@ -89,7 +88,7 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
   if (first === undefined) return null
   const many = messages.length > 1
   // The agent's daemon holds every one of them, so they go in whether or not this window stays open.
-  const sentWhen = `Sent when ${AGENT_LABEL[agent]} finishes this turn, even if you close the window`
+  const sentWhen = `Sent when ${agentLabel(agent)} finishes this turn, even if you close the window`
   const listOpen = many && open
   // A message that left the queue, or the stack folded, leaves nothing open to read.
   if (reading !== null && (!messages.some((message) => message.id === reading) || (many && !open) || helpersOpen)) setReading(null)
@@ -107,7 +106,7 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
   return (
     <div className="mx-dock-queue" role="region" aria-label="Queued messages">
       {!many && (
-        <div className="mx-qd-card" data-fold="1">
+        <div className="mx-qd-card">
           <button type="button" className="mx-qd-single" aria-expanded={reading === first.id} title={reading === first.id ? 'Fold' : 'Read the whole message'} onClick={() => { read(first.id) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />Queued</span>
             <span className={`mx-qd-text${reading === first.id ? ' is-read' : ''}`}>{first.label}</span>
@@ -123,9 +122,9 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
       )}
       {many && !listOpen && (
         <div className="mx-qd-stack">
-          <span className="mx-qd-paper is-far" aria-hidden="true" data-fold="1" />
-          <span className="mx-qd-paper is-near" aria-hidden="true" data-fold="1" />
-          <button type="button" className="mx-qd-top" data-fold="1" aria-expanded="false" title="Show all queued messages" onClick={() => { onOpenChange(true) }}>
+          <span className="mx-qd-paper is-far" aria-hidden="true" />
+          <span className="mx-qd-paper is-near" aria-hidden="true" />
+          <button type="button" className="mx-qd-top" aria-expanded="false" title="Show all queued messages" onClick={() => { onOpenChange(true) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />{messages.length} queued</span>
             <span className="mx-qd-first">{first.label}</span>
             <span className="mx-qd-more">+{messages.length - 1}</span>
@@ -134,10 +133,10 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
         </div>
       )}
       {listOpen && (
-        <div className="mx-qd-card" data-fold="1">
+        <div className="mx-qd-card">
           <button type="button" className="mx-qd-head" aria-expanded="true" title="Fold the queue" onClick={() => { onOpenChange(false) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />{messages.length} queued</span>
-            <span className="mx-qd-hint">Sent one at a time, in this order, when {AGENT_LABEL[agent]} finishes</span>
+            <span className="mx-qd-hint">Sent one at a time, in this order, when {agentLabel(agent)} finishes</span>
             <span className="mx-qd-chevron"><ChevronGlyph /></span>
           </button>
           <ol className="mx-qd-list" aria-label="Queue, in the order they are sent">

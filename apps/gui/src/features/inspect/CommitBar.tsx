@@ -40,16 +40,16 @@ function commitLabel(ticked: number, files: number, everything: boolean): string
 
 /**
  * The Changes view's commit area (layout 2h), across the panel under the files and the diff: the message, **Commit N
- * files** (Ctrl Enter in the message) and **Create PR**. Nothing runs until a button is pressed, and each runs where the
+ * files** (Ctrl Enter in the message) and **Commit and open PR**, which is **Create PR** while there is nothing to commit. Nothing runs until a button is pressed, and each runs where the
  * checkout is: on this computer, or on the session's machine with that machine's git and GitHub sign-in.
  */
 export function CommitBar({ folder, machine, term, suggested, files, chosen, everything, onChanged, onNotice }: Props) {
   const [message, setMessage] = useState(suggested)
-  const [busy, setBusy] = useState<'commit' | 'pr' | null>(null)
+  const [busy, setBusy] = useState<'commit' | 'both' | 'pr' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [pullRequest, setPullRequest] = useState<string | null>(null)
 
-  const run = (what: 'commit' | 'pr', work: () => Promise<void>) => {
+  const run = (what: 'commit' | 'both' | 'pr', work: () => Promise<void>) => {
     setBusy(what)
     setFailure(null)
     work()
@@ -58,22 +58,27 @@ export function CommitBar({ folder, machine, term, suggested, files, chosen, eve
   }
   const count = everything ? files : chosen.length
   const canCommit = busy === null && message.trim() !== '' && chosen.length > 0
-  const commit = () => {
-    run('commit', async () => {
-      const hash = await commitAll(folder, message, machine, everything ? undefined : chosen.map((file) => file.path), term)
-      onNotice(`Committed ${String(count)} ${count === 1 ? 'file' : 'files'} as ${hash}`)
-      setMessage('')
-      onChanged()
+  const doCommit = async () => {
+    const hash = await commitAll(folder, message, machine, everything ? undefined : chosen.map((file) => file.path), term)
+    onNotice(`Committed ${String(count)} ${count === 1 ? 'file' : 'files'} as ${hash}`)
+    setMessage('')
+    onChanged()
+  }
+  const doOpen = async () => {
+    const url = await createPullRequest(folder, machine, term)
+    setPullRequest(url)
+    onNotice('Pull request opened')
+    pullRequestOpened()
+  }
+  const commit = () => { run('commit', doCommit) }
+  // Each step stands on its own: a pull request that could not be opened leaves the commit, and the button then opens it alone.
+  const both = () => {
+    run('both', async () => {
+      await doCommit()
+      await doOpen().catch((error: unknown) => { throw new Error(`Committed, but the pull request was not opened: ${messageOf(error)}`) })
     })
   }
-  const openPullRequest = () => {
-    run('pr', async () => {
-      const url = await createPullRequest(folder, machine, term)
-      setPullRequest(url)
-      onNotice('Pull request opened')
-      pullRequestOpened()
-    })
-  }
+  const openPullRequest = () => { run('pr', doOpen) }
   const number = pullRequest === null ? null : pullNumber(pullRequest)
 
   return (
@@ -103,9 +108,15 @@ export function CommitBar({ folder, machine, term, suggested, files, chosen, eve
             {chosen.length > 0 && busy !== 'commit' && <kbd aria-hidden="true">Ctrl ⏎</kbd>}
           </button>
         )}
-        <button type="button" className="mx-commit-soft" disabled={busy !== null} title="Pushes this branch and opens a pull request for it with GitHub's gh" onClick={openPullRequest}>
-          {busy === 'pr' ? 'Opening…' : pullRequest !== null && number !== null ? `PR #${number} opened` : 'Create PR'}
-        </button>
+        {canCommit || busy === 'both' ? (
+          <button type="button" className="mx-commit-soft" disabled={busy !== null} title="Commits, pushes this branch and opens a pull request for it with GitHub's gh, named and described by its commits" onClick={both}>
+            {busy === 'both' ? 'Opening…' : 'Commit and open PR'}
+          </button>
+        ) : (
+          <button type="button" className="mx-commit-soft" disabled={busy !== null} title="Pushes this branch and opens a pull request for it with GitHub's gh, named and described by its commits" onClick={openPullRequest}>
+            {busy === 'pr' ? 'Opening…' : pullRequest !== null && number !== null ? `PR #${number} opened` : 'Create PR'}
+          </button>
+        )}
         <span className="mx-spacer" />
         {files > 0 && <button type="button" className="mx-commit-text" disabled={busy !== null || chosen.length === 0} title="Writes a first message from the files that will be committed" onClick={() => { setMessage(commitTextFor(chosen)) }}>Suggest a message</button>}
       </div>

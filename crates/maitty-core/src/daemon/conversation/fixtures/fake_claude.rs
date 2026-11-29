@@ -84,13 +84,28 @@ fn main() {
     .unwrap();
     output.flush().unwrap();
 
-    line.clear();
-    input.read_line(&mut line).unwrap();
-    // A process started ahead for a message that never came is closed like Claude Code: input ends.
-    if line.is_empty() {
-        log(&format!("eof {}", std::process::id()));
-        return;
+    // One process takes every message of the chat, as Claude Code's stream-json input does, until
+    // its input ends: that is how a Claude process is told to stop, and it exits on its own.
+    loop {
+        line.clear();
+        input.read_line(&mut line).unwrap();
+        if line.is_empty() {
+            log(&format!("eof {}", std::process::id()));
+            return;
+        }
+        turn(&scenario, &session_id, &arguments, &mut line, &mut input, &mut output);
     }
+}
+
+/// One message and its turn, as the scenario has it. `line` holds the message.
+fn turn(
+    scenario: &str,
+    session_id: &str,
+    arguments: &[String],
+    line: &mut String,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) {
     log(&format!("message {}", std::process::id()));
     // Lets a test see which arguments the last message was started with.
     if let Ok(executable) = std::env::current_exe() {
@@ -149,7 +164,7 @@ fn main() {
             writeln!(output, r#"{{"isReplay":true,"message":{{"content":[{{"text":"{text}","type":"text"}}]}},"type":"user"}}"#).unwrap();
             output.flush().unwrap();
             line.clear();
-            input.read_line(&mut line).unwrap();
+            input.read_line(line).unwrap();
             let request_id = line
                 .split(r#""request_id":""#)
                 .nth(1)
@@ -174,7 +189,7 @@ fn main() {
         output.flush().unwrap();
         // Holds the turn open until the daemon closes its input.
         line.clear();
-        let _ = input.read_line(&mut line);
+        let _ = input.read_line(line);
         return;
     }
 
@@ -189,8 +204,8 @@ fn main() {
         output.flush().unwrap();
 
         line.clear();
-        input.read_line(&mut line).unwrap();
-        let expected_response = match scenario.as_str() {
+        input.read_line(line).unwrap();
+        let expected_response = match scenario {
             "approval" => {
                 r#"{"response":{"request_id":"tool-request","response":{"behavior":"allow","updatedInput":{"command":"echo hello"}},"subtype":"success"},"type":"control_response"}"#
             }
@@ -221,7 +236,7 @@ fn main() {
         output.flush().unwrap();
 
         line.clear();
-        input.read_line(&mut line).unwrap();
+        input.read_line(line).unwrap();
         assert_eq!(
             line.trim_end(),
             r#"{"response":{"request_id":"edit-request","response":{"behavior":"allow","updatedInput":{"file_path":"src/a.rs","new_string":"new","old_string":"old"}},"subtype":"success"},"type":"control_response"}"#
@@ -255,7 +270,7 @@ fn main() {
         output.flush().unwrap();
 
         line.clear();
-        input.read_line(&mut line).unwrap();
+        input.read_line(line).unwrap();
         assert!(
             line.contains("hunter2hunter2"),
             "the agent gets its own input back unchanged: {line}"
@@ -283,12 +298,57 @@ fn main() {
         return;
     }
 
-    if scenario == "interrupt" {
+    // A newer Claude Code: an output frame and a control request this adapter has never seen.
+    // The frame is skipped, the request is refused with an error, and the turn goes on.
+    if scenario == "newer-release" {
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#,
+            r#"{"type":"future_status_frame","detail":"something new"}"#,
+            r#"{"request_id":"future-request","request":{"subtype":"future_request_kind"},"type":"control_request"}"#,
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        assert!(line.contains(r#""request_id":"future-request""#) && line.contains(r#""subtype":"error""#), "{line}");
+    }
+
+    // A helper started in the background, as Claude Code 2.1.332 streams it: the turn ends while
+    // the helper runs, then the helper's end and the turn Claude starts by itself to read it.
+    // Input closing before the helper ends would end it, as it does in Claude Code.
+    if scenario == "background-helper" {
+        let task = r#"{"task_id":"a-helper","task_type":"local_agent","description":"Find call sites"}"#;
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            format!(r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{task}]}}"#),
+            format!(r#"{{"is_error":false,"result":"launched","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        log(&format!("helper done {}", std::process::id()));
+        for frame in [
+            r#"{"type":"system","subtype":"task_notification","task_id":"a-helper","status":"completed","summary":"Found 3 call sites","summary_is_report":true}"#.to_owned(),
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#.to_owned(),
+            format!(r#"{{"type":"system","subtype":"init","session_id":"{session_id}"}}"#),
+            r#"{"event":{"message":{"id":"news-message","model":"fake-model"},"type":"message_start"},"type":"stream_event"}"#.to_owned(),
+            r#"{"event":{"delta":{"text":"The helper found 3.","type":"text_delta"},"index":0,"type":"content_block_delta"},"type":"stream_event"}"#.to_owned(),
+            format!(r#"{{"is_error":false,"result":"The helper found 3.","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        return;
+    }
+
+    if scenario == "interrupt" || scenario == "interrupt-late-task" {
         writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
         output.flush().unwrap();
 
         line.clear();
-        input.read_line(&mut line).unwrap();
+        input.read_line(line).unwrap();
         assert_eq!(
             line.trim_end(),
             r#"{"request":{"subtype":"interrupt"},"request_id":"interrupt-4","type":"control_request"}"#
@@ -296,6 +356,10 @@ fn main() {
         // Claude Code 2.1.327's answer to an interrupt and the result that ends the stopped turn.
         writeln!(output, "{}", r#"{"response":{"request_id":"interrupt-4","response":{"still_queued":[]},"subtype":"success"},"type":"control_response"}"#).unwrap();
         writeln!(output, r#"{{"is_error":true,"session_id":"{session_id}","subtype":"error_during_execution","type":"result"}}"#).unwrap();
+        // The end of the command the turn was waiting on, told after the turn: no turn follows it.
+        if scenario == "interrupt-late-task" {
+            writeln!(output, "{}", r#"{"type":"system","subtype":"task_notification","task_id":"foreground","status":"stopped"}"#).unwrap();
+        }
         output.flush().unwrap();
         return;
     }

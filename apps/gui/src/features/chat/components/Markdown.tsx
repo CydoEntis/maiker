@@ -64,7 +64,9 @@ function Inlines({ nodes }: { nodes: readonly Inline[] }): ReactNode {
       case 'strong':
         return <strong key={index} className="font-semibold text-fg"><Inlines nodes={node.children} /></strong>
       case 'em':
-        return <em key={index}><Inlines nodes={node.children} /></em>
+        return <em key={index} className="mx-md-em"><Inlines nodes={node.children} /></em>
+      case 'struck':
+        return <del key={index}><Inlines nodes={node.children} /></del>
       case 'link':
         return <LinkButton key={index} href={node.href}><Inlines nodes={node.children} /></LinkButton>
     }
@@ -269,7 +271,7 @@ const BlockView = memo(function BlockView({ block, replying }: { block: Block; r
       const [first, ...rest] = block.inlines
       const lead = first?.kind === 'strong' ? first : null
       return (
-        <div data-fold="" className="mx-md-quote">
+        <div className="mx-md-quote">
           {lead !== null && <span className="mx-md-quote-lead"><Inlines nodes={lead.children} /></span>}
           <span className="mx-md-quote-text"><Inlines nodes={lead === null ? block.inlines : rest} /></span>
         </div>

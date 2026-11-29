@@ -26,24 +26,6 @@ export const MODE_FACTS: Readonly<Record<string, { readonly what: string; readon
   codexFullAccess: { what: 'Changes any file and runs any command without asking. Use only in a container or VM.', tag: 'no sandbox' },
 }
 
-/**
- * The permission mode a Claude screen is showing, from the line under its prompt ("auto mode on (shift+tab to cycle)"); `default` when it
- * shows none, and null when the screen is empty. Used to show the new mode at once after Shift+Tab, before the agent's file says it.
- */
-export function modeFromScreen(screen: string): string | null {
-  const text = screen.trimEnd()
-  if (text === '') return null
-  const tail = text.split('\n').slice(-MODE_LINES).join('\n').toLowerCase()
-  if (tail.includes('bypass permissions on')) return 'bypassPermissions'
-  if (tail.includes('accept edits on')) return 'acceptEdits'
-  if (tail.includes('plan mode on')) return 'plan'
-  if (tail.includes('auto mode on')) return 'auto'
-  return 'default'
-}
-
-/** How many of a screen's last lines can hold the mode line. */
-const MODE_LINES = 8
-
 /** The modes Claude cycles through with Shift+Tab, in the order the dropdown lists them. Bypass is there only when Claude was started allowing it. */
 export const PICKABLE_MODES: readonly string[] = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']
 
@@ -78,19 +60,6 @@ export const CHAT_PERMISSION_MODES: Readonly<Record<'claude' | 'codex', readonly
 
 /** The mode each agent starts a new chat in until another is picked: the one that puts nothing on its launch line. */
 export const START_MODE: Readonly<Record<'claude' | 'codex' | 'gemini', string>> = { claude: 'default', codex: 'codexAuto', gemini: 'default' }
-
-/**
- * What moves a running Codex to each mode: its own `/permissions` command with one of its built-in profiles and when it asks.
- * Auto is the profile Codex calls Default (works in the folder, asks for the rest).
- */
-export const CODEX_MODE_COMMAND: Readonly<Record<string, string>> = {
-  codexReadOnly: '/permissions :read-only --approval-policy=on-request',
-  codexAuto: '/permissions :workspace --approval-policy=on-request',
-  [CODEX_FULL_MODE]: '/permissions :danger-full-access --approval-policy=never',
-}
-
-/** What Codex prints when it did not take a `/permissions` command. */
-export const CODEX_MODE_REFUSED = /Unknown permission profile|Usage: \/permissions|Failed to set (?:permission profile|approval policy)/
 
 /**
  * Claude Code's own question after `/model` mid-conversation ("Switch model? … 1 Yes, switch to Opus 5.5"). Picking the

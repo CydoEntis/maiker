@@ -12,11 +12,13 @@ import { ChatSession } from './ChatSession'
 const fake = vi.hoisted(() => ({
   current: null as null | { read: (cursor: never) => Promise<unknown> },
   submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string) => Promise<unknown>>(),
+  resumeChat: vi.fn<(conversation: { id: string; generation: number }) => Promise<{ id: number; generation: number }>>(),
 }))
 
 vi.mock('@/api/daemon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/daemon')>()),
   submitMessage: fake.submitMessage,
+  resumeChat: fake.resumeChat,
   readConversationPage: (_id: number, cursor: unknown) => {
     if (fake.current === null) throw new Error('no fake daemon')
     return fake.current.read(cursor as never)
@@ -44,14 +46,14 @@ async function settle(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
 
-async function open(setup: (daemon: FakeDaemonHistory) => void, reduced = false) {
+async function open(setup: (daemon: FakeDaemonHistory) => void, reduced = false, stopped = false) {
   const daemon = new FakeDaemonHistory()
   setup(daemon)
   fake.current = daemon
   const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) })
   render(
     <ReducedMotionContext.Provider value={reduced}>
-      <ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1 }} agent="claude" online />
+      <ChatSession link={{ conversation: FAKE_CONVERSATION, generation: 1, ...(stopped ? { stopped } : {}) }} agent="claude" online />
     </ReducedMotionContext.Provider>,
   )
   await settle()
@@ -60,6 +62,29 @@ async function open(setup: (daemon: FakeDaemonHistory) => void, reduced = false)
 }
 
 const asking = (daemon: FakeDaemonHistory) => { daemon.upsert(daemon.message('t1', 'a1', 'Assistant', ASKED)) }
+
+describe('a message to a chat whose agent is stopped', () => {
+  it('starts the agent again, then goes to its new run', async () => {
+    fake.resumeChat.mockResolvedValueOnce({ id: FAKE_CONVERSATION, generation: 2 })
+    const { user, box } = await open(() => undefined, false, true)
+    await user.type(box, 'hello{Enter}')
+    await settle()
+
+    expect(fake.resumeChat).toHaveBeenCalledWith({ id: String(FAKE_CONVERSATION), generation: 1 })
+    expect(fake.submitMessage.mock.calls[0]?.[0]).toEqual({ id: String(FAKE_CONVERSATION), generation: 2 })
+  })
+
+  it('gives the message back when the agent cannot start', async () => {
+    fake.resumeChat.mockRejectedValueOnce(new Error('claude was not found'))
+    const { user, box } = await open(() => undefined, false, true)
+    await user.type(box, 'hello{Enter}')
+    await settle()
+
+    expect(fake.submitMessage).not.toHaveBeenCalled()
+    expect(box).toHaveValue('hello')
+    expect(screen.getByText(/claude was not found/)).toBeInTheDocument()
+  })
+})
 
 describe('replying to questions asked in plain text', () => {
   it('offers a Reply on each question and one line for the whole message, and none on the person\'s own words', async () => {

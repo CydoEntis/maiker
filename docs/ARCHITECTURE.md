@@ -142,7 +142,9 @@ src/
   cli/machine_update.rs (`machine update <name>`: probe, decide, send, swap, ask the daemon; with `machine_update/binary.rs` for this computer's own build or a fetched, verified release; its ssh line runs through `maitty-machines`' `ssh_run`)
   secret_files.rs  a secret handed to an agent as a private file, and clearing the stale ones
   login_path.rs  the daemon host's login-shell PATH, resolved once at start and applied to panes, providers and lookups
-  shim.rs        the per-agent launchers on a shell pane's PATH, and the PATH code `maiker agent-launch` shares
+  shim.rs        the per-agent launchers on a pane's PATH, and the PATH code `maiker agent-launch` shares
+  hook_drops.rs  the status reports a pane's hook could not hand over, noted beside the socket for the daemon to log and show
+  pane_host/     the pane host (ADR 0022): `host.rs` the process that holds hosted panes' terminals, `link.rs` the daemon's end, `wire.rs` the frozen contract between them
 docs/            these docs, the roadmap, design briefs
 config.example.toml
 ```
@@ -274,8 +276,8 @@ implements: the `ProviderDialect` trait, a state machine with no I/O, and the co
 and events it exchanges with the daemon. It also holds what every adapter needs to make
 provider text safe to show: secret masking (`redact.rs`) and tool-input cleaning
 (`tool_input.rs`). `CodexDialect` (`maitty-provider-codex/src/dialect.rs`) implements the
-contract from the open connection on, and `ClaudeDialect` (`maitty-provider-claude/src/dialect.rs`)
-implements it whole. `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
+contract from the open connection on; Claude has no dialect and runs in the daemon's own loop
+(`conversation/claude.rs`). `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
 adapter of its own ([stack/acp.md](stack/acp.md)). Every provider's events reach one place in the daemon
 (`conversation_reported`, `conversation_asked`), so a turn's status and history are decided the
 same way for every provider.
@@ -287,8 +289,8 @@ field and never compares a `Provider`; a new agent is a new entry. The daemon's 
 provider (`runtime::Rpc`) are in no provider's words. `conversation/dialect_runtime.rs` runs any
 `ProviderDialect`: it owns the process and pipes and carries out the dialect's steps. Codex and
 Claude still run in their own loops (`runtime.rs`, `claude.rs`), which hold what the generic
-runner has not learned: Codex's handshake and version checks, and Claude's process started ahead
-of the next message. Agents run over ACP run on the generic runner. The decision is
+runner has not learned: Codex's handshake and version checks, and Claude's one process per chat
+with the turns Claude Code starts by itself. Agents run over ACP run on the generic runner. The decision is
 [ADR 0018](adr/0018-one-provider-contract-with-no-io.md).
 JSONC configuration editing remains in
 the terminal client; live process transports and session ownership are in core.
@@ -354,6 +356,13 @@ docs/                             architecture, roadmap and design specs
 
 ## Project-specific: patterns and conventions
 
+**A bug in one daemon feature never ends the daemon.** The daemon owns every session, so its
+death kills every agent. Each background part on the event loop's tick (PR polling, usage, git
+status, secret expiry, phone alerts, …) runs through `Daemon::guarded`: a panic is logged, that
+part is off until the daemon restarts, and every window is told once. Event handling goes through
+`handle_guarded`, which drops the one event that panicked. A new poller on the tick is wrapped the
+same way; the core steps (closes, status, saving) are not, because the daemon cannot run without them.
+
 **The app's names** live in `apps/tui/Cargo.toml` and nowhere else in the code (ADR 0008, 0012): the
 package name is the command, `[package.metadata.brand]` holds the name people see, the daemon's
 name (`maikerd`), the environment prefix (`AGENT`, brand-free) and the names each had before.
@@ -397,7 +406,12 @@ agent first on its `PATH` (`shim.rs`, written to `<data>/shell/bin/`; only files
 replaced or removed): `claude` there runs `maiker agent-dir claude â€¦`, goes to the folder it
 prints, and execs the next `claude` on `PATH` with the launcher folder taken off (a `.cmd`
 calling `maiker agent-launch` on Windows). The agents are the built-in four plus the programs the quick
-agents run (the first word of a plain-named `command`, so an agent named `work` that runs `claude` adds nothing), and only when `worktree.per_agent` is on. `daemon/term.rs` also defines a shell
+agents run (the first word of a plain-named `command`, so an agent named `work` that runs `claude` adds nothing), and only when `worktree.per_agent` is on.
+A launcher can also put a flag first so the agent reports from its own pane (`OWN_PANE_FLAGS`:
+Codex's `--no-daemon`, see [codex-app-server](stack/codex-app-server.md#project-specific-codex-in-a-terminal-pane)).
+Those agents get a launcher whatever `worktree.per_agent` says, and a pane started with a command
+(an agent the app starts or resumes) has the launchers too, with `AGENT_DIR_DONE` set so they
+never ask for a worktree. `daemon/term.rs` also defines a shell
 function per agent (bash `--rcfile`, zsh `ZDOTDIR`, fish `-C`, PowerShell's startup script) and
 keeps the launcher folder first on `PATH` before each prompt or command, since a manager like
 mise puts its own shims in front. The function sets `AGENT_DIR_DONE` for the one command
@@ -414,6 +428,9 @@ offers to replace a running server of another version (`main.rs` calls it; the r
 `vendor/herdr-detection/` using agent-owned screen regions, OSC fields, priorities
 and nested gates. It performs no I/O. `daemon/status.rs` arbitrates that evidence
 against trusted lifecycle reports; custom screen regex overrides remain supported.
+Whatever decides it, a pane's status is written only by `Term::write_status` (through
+`Daemon::set_status` when a turn starts or ends) and a chat's only by `State::set_status`, so
+each change is logged with its reason; the test `status_writers` fails on any other write.
 Source provenance and redistribution terms are in the vendor NOTICE and LICENSE.
 
 `cli/integrations.rs` installs Pi/OMP extensions, OpenCode server/TUI bridges,
@@ -453,8 +470,7 @@ outside Maiker, which shows them (0010).
 
 ## Project-specific: planned structured conversations
 
-[Phases 32â€“35](ROADMAP.md#32--shared-conversations-and-codex-handoff--active)
-add daemon-owned structured agent runtimes and an optional chat GUI.
+Daemon-owned structured agent runtimes back the optional chat GUI.
 [The spec](features/chat-gui/spec.md) owns the target conversation/history/handoff
 contract. Structured Codex CLI admission is implemented; the current terminal path remains supported.
 Codex is first, Claude follows before release. Desktop framework selection and
@@ -474,9 +490,9 @@ current GUI release scope beyond Codex and Claude.
 See [stack/claude-code-cli.md](stack/claude-code-cli.md) for the Claude CLI
 adapter's authentication, lifecycle and platform rules. The Claude adapter
 (`claude.rs`) runs inside the conversation's runtime actor, one `claude` process
-per message; once a turn ends it starts the next message's process ahead and
-hands it the message only if its arguments and the session's transcript are
-unchanged ([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18)).
+per chat: the process that ran a turn takes the next message when its arguments
+and the session's transcript are unchanged, and a new one is started otherwise
+([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)).
 
 The Codex transport foundation lives in
 `crates/maitty-core/src/daemon/conversation/`: `codex.rs` checks

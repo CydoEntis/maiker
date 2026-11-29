@@ -33,6 +33,14 @@ pub enum LinkEvent {
     },
 }
 
+impl LinkEvent {
+    fn machine(&self) -> MachineId {
+        match self {
+            LinkEvent::Line(machine, _) | LinkEvent::State { machine, .. } => *machine,
+        }
+    }
+}
+
 /// What the window tells a supervisor.
 #[derive(Debug)]
 pub(super) enum Command {
@@ -218,14 +226,18 @@ impl Links {
             .unwrap_or(false)
     }
 
-    /// The next event. Waits for ever with no supervisor.
+    /// The next event of a machine still supervised. Waits for ever with no supervisor.
     pub async fn next(&mut self) -> LinkEvent {
         if !self.any() {
             return std::future::pending().await;
         }
-        match self.events.recv().await {
-            Some(event) => event,
-            None => std::future::pending().await,
+        loop {
+            match self.events.recv().await {
+                // Raised before its supervisor was stopped: a removed machine does not come back.
+                Some(event) if !self.control.supervises(event.machine()) => {}
+                Some(event) => return event,
+                None => std::future::pending().await,
+            }
         }
     }
 }
@@ -346,6 +358,32 @@ mod tests {
             assert_eq!(control.id_of("gpu"), None);
             let again = control.start(nowhere("gpu")).unwrap();
             assert_eq!(again, MachineId(3), "an id is never given twice in a run");
+        });
+    }
+
+    #[test]
+    fn what_a_machine_said_before_it_was_removed_is_not_handed_on() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let machines = vec![(MachineId(1), nowhere("gone")), (MachineId(2), nowhere("kept"))];
+            let mut links = Links::start(machines, Timing::DEFAULT, dial);
+            let control = links.control();
+            let events = control.shared.as_ref().unwrap().events.clone();
+            let said = |machine, name: &str| LinkEvent::State {
+                machine,
+                name: name.into(),
+                state: ConnectionState::Connected,
+            };
+            // The supervisors have not run yet, so these are first in the queue.
+            events.send(said(MachineId(1), "gone")).unwrap();
+            events.send(said(MachineId(2), "kept")).unwrap();
+
+            assert!(control.stop(MachineId(1)));
+
+            assert_eq!(links.next().await.machine(), MachineId(2));
         });
     }
 

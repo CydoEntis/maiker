@@ -54,8 +54,9 @@ reaches them only from a shell's "Start a chat here".
   saved conversation can still be resumed as either, from the view that is on.
 - The structured start has to carry what the New session draft offers: a first message, a
   model, an effort, a permission mode, a name, a branch or worktree, and another machine.
-- Showing a terminal agent as a chat from its hooks stays only for sessions started in the
-  Terminal view or outside the app; whether that stays at all is a later decision.
+- An agent started in a terminal, in the Terminal view or outside the app, is always shown as its
+  terminal, also while the app is in the Chat view. It was shown as a chat read from its hooks,
+  which could not show what the agent drew only there and sent the person back to the terminal.
 - Gemini gets a chat only over ACP, so it starts from the Chat view only where it is installed
   from the registry (0021) or the config has an ACP entry for it.
 - `docs/UI.md` changes with each ticket that lands: it still describes a session with a chat and

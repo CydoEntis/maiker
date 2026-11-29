@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type ComponentProps } from 'react'
 import type { OpenWorktreeDialog } from './components/OpenWorktreeDialog'
 import type { ProjectActions } from './components/projectMenu'
-import { sameProject, type OpenedProject } from './model/openedProjects'
+import { sameProject, sessionsPlacedIn, type OpenedProject } from './model/openedProjects'
 import { switchTargetsOf, worktreeSourceOf } from './model/projectActions'
 import type { ChatAgent } from './model/chatView'
 import type { SessionView } from './model/session'
@@ -87,9 +87,13 @@ async function parkOpenSet(project: OpenedProject, name: string, sessions: reado
  * overlay sidebar of a narrow window gets out of the way.
  */
 export function useProjectActions(): (afterPick: () => void) => ProjectActions {
-  const { setProjectWorktreeFrom, setOpenWorktreeFor, setWorkspaceFor, openedProjects, chatView, newTerminal, confirm, copyText, showFilesOf, endSessions } = useWorkspace()
+  const { setProjectWorktreeFrom, setOpenWorktreeFor, setWorkspaceFor, openedProjects, chatView, newTerminal, confirm, copyText, showFilesOf, endSessions, hiddenShells } = useWorkspace()
   const draftIn = useDraftIn()
-  const { close, closeOnceEmpty, select, machines } = openedProjects
+  const { close, closeOnceEmpty, select, machines, opened } = openedProjects
+  // What a close stops: the project's listed sessions, and the shells the Chat view does not list.
+  const sessionsOf = useCallback((project: OpenedProject) => (
+    [...sessionsOfProject(machines, project), ...sessionsPlacedIn(project, hiddenShells, opened)]
+  ), [machines, hiddenShells, opened])
   const switchTargets = useMemo(() => switchTargetsOf(machines), [machines])
   return useCallback((afterPick: () => void): ProjectActions => {
     // One question for the whole project, Close project's: its running sessions are named in it and stop with it.
@@ -122,7 +126,7 @@ export function useProjectActions(): (afterPick: () => void) => ProjectActions {
       // what comes back is what the person ticks there.
       onSwitch: (project, name, to) => {
         afterPick()
-        const listed = sessionsOfProject(machines, project)
+        const listed = sessionsOf(project)
         askToClose(name, listed, () => {
           void parkOpenSet(project, name, listed).then((parked) => {
             if (!parked) return
@@ -133,14 +137,14 @@ export function useProjectActions(): (afterPick: () => void) => ProjectActions {
         })
       },
       onClose: (project, name) => {
-        const listed = sessionsOfProject(machines, project)
+        const listed = sessionsOf(project)
         askToClose(name, listed, () => {
           saveOpenSet(project, name, listed)
           endAndClose(project, listed)
         })
       },
     }
-  }, [draftIn, setProjectWorktreeFrom, setOpenWorktreeFor, setWorkspaceFor, close, closeOnceEmpty, select, machines, switchTargets, endSessions, confirm, chatView, newTerminal, copyText, showFilesOf])
+  }, [draftIn, setProjectWorktreeFrom, setOpenWorktreeFor, setWorkspaceFor, close, closeOnceEmpty, select, sessionsOf, switchTargets, endSessions, confirm, chatView, newTerminal, copyText, showFilesOf])
 }
 
 /**

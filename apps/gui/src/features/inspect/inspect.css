@@ -58,12 +58,6 @@
 .mx-sp-term > :first-child { flex: 1; min-width: 0; min-height: 0; }
 .mx-sp-term .terminal-view { display: flex; flex-direction: column; height: 100%; gap: 0; padding: 0; }
 .mx-sp-term .terminal-screen, .mx-sp-term .terminal-screen:focus-within { flex: 1; min-height: 0; margin: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
-/* Files or Changes for a session with no pane to read its folder through: what is missing, and the one button that adds it. */
-.mx-sp-needs { max-width: 300px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 14px; font-size: 12.5px; line-height: 1.5; color: var(--dim); text-align: center; }
-.mx-sp-needs strong { font-size: 13px; font-weight: 600; color: var(--fg); }
-.mx-sp-needs-go { margin-top: 4px; height: 28px; padding: 0 12px; border-radius: var(--r-control); font-size: 12.5px; font-weight: 500; color: var(--fg); background: var(--m-raise); border: 1px solid var(--line2); }
-.mx-sp-needs-go:hover:not(:disabled) { background: var(--m-hover); }
-.mx-sp-needs-go:disabled { opacity: .5; cursor: default; }
 /* The design's drawer motion: it grows from nothing as it slides, so the chat beside it narrows with it instead of jumping. */
 @keyframes mx-inspect-in { from { opacity: 0; transform: translateX(28px); width: 0; min-width: 0; margin-left: 0; } }
 @keyframes mx-inspect-in-left { from { opacity: 0; transform: translateX(-28px); width: 0; min-width: 0; margin-right: 0; } }
@@ -235,6 +229,15 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-src-line.is-remove [class^="tok-"] { opacity: .75; }
 .mx-src-line.is-meta { color: var(--dim); }
 .mx-src-gap { display: block; height: 0; margin: 7px 0; border-top: 1px dashed var(--pane-line); overflow: hidden; }
+/* Old beside new: two columns whose long lines wrap, so the two stay level. */
+.mx-src.is-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; }
+.mx-src-half { min-width: 0; display: grid; }
+.mx-src-half + .mx-src-half { border-left: 1px solid var(--pane-line); }
+.mx-src-half[data-empty] { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.mx-src.is-split .mx-src-line { min-inline-size: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 64px; text-indent: -64px; }
+/* The hanging indent is the line's own: its number and its mark keep their places. */
+.mx-src.is-split .mx-src-no, .mx-src.is-split .mx-src-text::before { text-indent: 0; }
+.mx-src.is-split :is(.mx-src-gap, .mx-src-under, .mx-src-note) { grid-column: 1 / -1; }
 .mx-src-line.is-commentable { cursor: pointer; }
 .mx-src-line.is-commentable:hover { background: var(--m-hover); }
 .mx-src-line.is-commentable:focus-visible { box-shadow: var(--focus-edge); outline: none; }

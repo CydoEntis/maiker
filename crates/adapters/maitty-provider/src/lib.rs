@@ -17,6 +17,18 @@ use maitty_shared::conversation::{
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
+/// What a provider says a chat's session has used. A figure it left out is not known, never zero.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionUsage {
+    /// How much of the context window the conversation fills.
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+    /// The session's totals so far.
+    pub cost: Option<f64>,
+    pub tokens_in: Option<u64>,
+    pub tokens_out: Option<u64>,
+}
+
 /// A provider process to start: what to run it with and what to tell it first.
 ///
 /// Two plans that compare equal start interchangeable processes. The daemon relies on that to use

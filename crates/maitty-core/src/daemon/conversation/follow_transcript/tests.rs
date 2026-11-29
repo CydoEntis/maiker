@@ -13,16 +13,81 @@ fn history_of(format: Format, lines: &[String]) -> History {
     let mut history = History::new(id);
     let mut offset = 0u64;
     for line in lines {
-        for note in transcript.feed(offset, line) {
-            if let Some(update) =
-                history_provider::notification(id, SESSION, note.method, &note.params).unwrap()
-            {
-                history.apply(update).unwrap();
-            }
-        }
+        take(&mut history, transcript.feed(offset, line));
         offset += line.len() as u64 + 1;
     }
     history
+}
+
+fn take(history: &mut History, notes: Vec<Note>) {
+    for note in notes {
+        if let Some(update) =
+            history_provider::notification(ConversationId(7), SESSION, note.method, &note.params).unwrap()
+        {
+            history.apply(update).unwrap();
+        }
+    }
+}
+
+/// A line of a Claude chat's file, which says how each reply ended and marks no end of a turn.
+fn claude_chat(kind: &str, uuid: &str, second: u32, stop: Option<&str>, content: serde_json::Value) -> String {
+    line(json!({
+        "type": kind, "uuid": uuid, "isSidechain": false,
+        "timestamp": format!("2026-11-04T09:{:02}:{:02}.000Z", second / 60, second % 60),
+        "message": { "role": kind, "stop_reason": stop, "content": content },
+    }))
+}
+
+#[test]
+fn a_chats_turn_ends_with_its_reply_and_not_when_the_person_writes_again() {
+    let text = |words: &str| json!([{ "type": "text", "text": words }]);
+    let tool = json!([{ "type": "tool_use", "id": "t1", "name": "Read", "input": {} }]);
+    let lines = [
+        claude_chat("user", "u1", 0, None, text("one")),
+        claude_chat("assistant", "a1", 5, Some("end_turn"), text("done")),
+        // Ten minutes later, a turn cut off in its tool call.
+        claude_chat("user", "u2", 600, None, text("two")),
+        claude_chat("assistant", "a2", 605, Some("tool_use"), tool),
+        // What resuming the session writes into it.
+        claude_chat("user", "r2", 1200, None, json!([{ "type": "tool_result", "tool_use_id": "t1", "is_error": true, "content": "cut" }])),
+        line(json!({
+            "type": "assistant", "uuid": "s2", "isSidechain": false, "timestamp": "2026-11-04T09:20:00.000Z",
+            "message": { "role": "assistant", "model": "<synthetic>", "stop_reason": "stop_sequence", "content": text("No response requested.") },
+        })),
+        claude_chat("user", "u3", 1200, None, text("three")),
+        claude_chat("assistant", "a3", 1203, Some("end_turn"), text("last")),
+    ];
+    let mut transcript = Transcript::new(Format::Claude, SESSION);
+    let mut history = History::new(ConversationId(7));
+    for (offset, line) in lines.iter().enumerate() {
+        take(&mut history, transcript.feed(offset as u64, line));
+    }
+    take(&mut history, transcript.finish());
+
+    let ended: Vec<_> = turns(&history)
+        .iter()
+        .map(|turn| (turn.state.clone(), turn.completed_at_ms.zip(turn.started_at_ms).map(|(end, start)| (end - start) / 1000)))
+        .collect();
+    assert_eq!(
+        ended,
+        [(ItemState::Completed, Some(5)), (ItemState::Interrupted, None), (ItemState::Completed, Some(3))]
+    );
+    assert!(
+        !items(&history).iter().any(|e| matches!(&e.content, Content::Message { text, .. } if text.contains("No response"))),
+        "nobody reads what resuming writes"
+    );
+}
+
+#[test]
+fn a_message_queued_while_claude_worked_does_not_stop_the_turn_before_it() {
+    let mut queued: serde_json::Value = serde_json::from_str(&claude_chat("user", "u2", 10, None, json!("and this"))).unwrap();
+    queued["promptSource"] = json!("queued");
+    let history = history_of(Format::Claude, &[
+        claude_chat("user", "u1", 0, None, json!("one")),
+        claude_chat("assistant", "a1", 5, Some("tool_use"), json!([{ "type": "tool_use", "id": "t1", "name": "Read", "input": {} }])),
+        queued.to_string(),
+    ]);
+    assert_eq!(turns(&history)[0].state, ItemState::Completed);
 }
 
 fn line(value: serde_json::Value) -> String {
@@ -152,6 +217,20 @@ fn claude_lines_that_are_not_the_conversation_are_left_out() {
         .map(|e| message(e).1.to_string())
         .collect();
     assert_eq!(said, ["/clear", "real prompt"]);
+}
+
+#[test]
+fn naming_a_claude_session_is_not_a_row() {
+    let history = history_of(
+        Format::Claude,
+        &[
+            claude_user("u1", "real prompt"),
+            claude_user("c", "<command-name>/rename</command-name>\n<command-args>Fork of Login</command-args>"),
+            claude_local_command("o", "<local-command-stdout>Session renamed to: Fork of Login</local-command-stdout>"),
+        ],
+    );
+    let said: Vec<_> = items(&history).into_iter().map(|e| message(e).1.to_string()).collect();
+    assert_eq!(said, ["real prompt"]);
 }
 
 const SLASH_COMMAND: &str = "<command-name>/plugin</command-name>\n            <command-message>plugin</command-message>\n            <command-args>marketplace add acme/factory</command-args>";

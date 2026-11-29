@@ -814,7 +814,7 @@ pub struct TerminalStream {
 impl TerminalStream {
     /// The next message, or `None` when the daemon closed the connection.
     pub async fn next(&mut self) -> Result<Option<maitty_shared::protocol::ServerMsg>> {
-        ipc::receive_server(&mut self.reader).await
+        ipc::receive_pushed(&mut self.reader).await
     }
 }
 
@@ -1210,12 +1210,21 @@ pub async fn repo_query(term: u32, question: maitty_shared::repo::RepoRequest, d
     });
     let reply = match daemon.into() {
         Daemon::Local(_) if repo_question_needs_version(&message) => ask_running_daemon_if_it_reads(&message).await?,
-        daemon => request(message, daemon).await?,
+        daemon => request(message, daemon).await.map_err(|error| said_of_a_chat(term, error))?,
     };
     match reply {
         Reply::Repo { reply, .. } => Ok(serde_json::to_value(reply)?),
         _ => bail!("The Maiker service gave an answer this app does not understand (repository). Restart the service in Settings, or update the app so both are the same version."),
     }
+}
+
+/// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
+/// not have; its answer says what to do about it instead.
+fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {
+    if maitty_shared::protocol::chat_in(place).is_some() && format!("{error:#}").contains("no pane") {
+        return anyhow::anyhow!("the Maiker service there is older than this app and cannot read a chat's folder yet: update Maiker on that machine");
+    }
+    error
 }
 
 /// Which commit name and email git uses on a daemon's machine, and its folder rules, as a
@@ -2430,6 +2439,40 @@ async fn start_conversation(target: StartTarget, branch: Option<String>, daemon:
             Ok(json!({"id": id, "generation": generation}))
         }
         _ => bail!("The Maiker service gave an answer this app does not understand (conversation start). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// How long copying a conversation may take: the daemon's own limit, with a margin for the start after it.
+const FORK_TIMEOUT: Duration = Duration::from_secs(80);
+
+/// Start a chat on a copy of Claude conversation `id` that ends before the message `said`. Refused in words
+/// when this computer's daemon is older than the command.
+pub async fn fork_conversation(id: u64, said: String, same_after: u32, title: String, permissions: Permissions, daemon: impl Into<Daemon>) -> Result<Value> {
+    let (sandbox, approval_policy) = permissions.launch_policy();
+    let message = ClientMsg::Command(Command::ConversationFork {
+        id: maitty_shared::conversation::ConversationId(id),
+        said,
+        same_after,
+        title,
+        permissions: maitty_shared::conversation::Permissions { approval_policy, sandbox },
+    });
+    let reply = match daemon.into() {
+        // This computer's daemon may be older than the app; another machine's is on this version or not used (`dial`).
+        Daemon::Local(_) => {
+            answered_within(FORK_TIMEOUT, async {
+                let (mut connection, version) = ipc::open_for_user_knowing_version()
+                    .await
+                    .context("Could not reach the Maiker service")?;
+                refuse_unless_daemon_reads(&message, version)?;
+                ask(&mut connection, &message).await
+            })
+            .await?
+        }
+        remote => request_within(message, remote, FORK_TIMEOUT).await?,
+    };
+    match reply {
+        Reply::ConversationStarted { id, generation } => Ok(json!({"id": id, "generation": generation})),
+        _ => bail!("The Maiker service gave an answer this app does not understand (fork). Restart the service in Settings, or update the app so both are the same version."),
     }
 }
 

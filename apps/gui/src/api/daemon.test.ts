@@ -92,7 +92,7 @@ describe('daemon protocol recovery', () => {
 
 describe('the chat of a pane whose conversation the daemon lists with more than this window knows', () => {
   const pane = { id: 9, agent: 'gemini', process: 'gemini', status: 'Idle', cwd: '/srv', summary: '', name: 'n', label: '', pinned: false, archived: false, branch: null, root: null, conversation_id: null, popup: false, remote: null, hooked: true }
-  const summary = { id: 6, generation: 1, execution: 'Native', provider: 'Gemini', cwd: '/srv', worktree: null, state: 'Running', status: 'Idle', native_term: 9, checks: [] }
+  const summary = { id: 6, generation: 1, execution: 'Native', provider: 'NewerThanThisWindow', cwd: '/srv', worktree: null, state: 'Running', status: 'Idle', native_term: 9, checks: [] }
 
   beforeEach(() => { vi.mocked(isTauri).mockReturnValue(true) })
 
@@ -272,6 +272,11 @@ describe('terminal sessions shown beside chats', () => {
     popup: false,
     remote: null,
     ...overrides,
+  })
+
+  it('shows a status a newer service sent that this app does not know as not known, never as one it knows', () => {
+    const [shown] = conversationsFromSnapshot({ conversations: [], workspaces: [], terms: { '5': term({ status: 'Unknown' }) } })
+    expect(shown?.status).toBe('unknown')
   })
 
   it('remembers the revision and the sessions the daemon said left, until it lists one again', () => {

@@ -9,6 +9,7 @@ export const SESSION_ROW_ATTRIBUTE = 'data-session-id'
 
 const CHAT_BOX = 'textarea.mx-box-text:not(:disabled)'
 const MODEL_PICKER = 'button.mx-model-button'
+const MODE_PICKER = 'button.mx-mode-button:not([aria-disabled="true"])'
 const PANE = '.mx-pane'
 const SIDEBAR = '.mx-sidebar'
 /** A tab kept mounted behind the one in front, or a page under a dialog, is not on screen. */
@@ -44,6 +45,16 @@ export function openModelPicker(root: HTMLElement | null): boolean {
   if (button === null) return false
   button.focus({ preventScroll: true })
   button.click()
+  return true
+}
+
+/** Opens the permission mode menu of the chat box in front; false when there is none, or its mode is not changed here. */
+export function openModePicker(root: HTMLElement | null): boolean {
+  const button = root === null ? null : inFront(root, MODE_PICKER)
+  if (button === null) return false
+  button.focus({ preventScroll: true })
+  // The menu opens on a press of the mouse or on this key; a click alone does nothing.
+  button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
   return true
 }
 

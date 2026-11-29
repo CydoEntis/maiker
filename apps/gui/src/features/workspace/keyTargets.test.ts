@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { focusChatBox, focusSidebar, SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from './keyTargets'
+import { focusChatBox, focusSidebar, openModePicker, SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from './keyTargets'
 
 /** A window with a sidebar of `rows` and one pane per entry of `panes`, each with a chat box. */
 function draw(rows: readonly string[], panes: readonly { focused?: boolean; kept?: boolean }[]): HTMLElement {
@@ -39,6 +39,21 @@ describe('what the go-to keys find on screen', () => {
   it('says so when no chat box is on screen', () => {
     expect(focusChatBox(draw([], [{ kept: true }]))).toBe(false)
     expect(focusChatBox(null)).toBe(false)
+  })
+
+  it('presses the mode button in front, and no button whose mode is not changed here', () => {
+    const root = draw([], [{ focused: true }])
+    const button = document.createElement('button')
+    button.className = 'mx-mode-button'
+    button.setAttribute('aria-disabled', 'true')
+    root.querySelector('.mx-pane')?.append(button)
+    const keys: string[] = []
+    button.addEventListener('keydown', (event) => { keys.push(event.key) })
+    expect(openModePicker(root)).toBe(false)
+    button.removeAttribute('aria-disabled')
+    expect(openModePicker(root)).toBe(true)
+    expect(keys).toEqual(['ArrowDown'])
+    expect(button).toHaveFocus()
   })
 
   it('reads the sessions in the order the sidebar draws them, and none while it draws no row', () => {

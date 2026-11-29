@@ -161,7 +161,7 @@ impl Daemon {
         let state = self.conversation_states.entry(id).or_default();
         state.history_ready = is_complete && history.completeness == Completeness::Complete;
         if !state.history_ready {
-            state.status = Status::Blocked;
+            state.set_status(id, Status::Blocked, "its history is incomplete");
             // A reason already kept (why a saved history could not be read) is the real one.
             state.error.get_or_insert_with(|| if recorded {
                 "No history was kept for this conversation, so it cannot be continued; chat resume is disabled".into()
@@ -193,6 +193,20 @@ impl Daemon {
             }
         }
         Ok(())
+    }
+
+    /// Whether a start of `id` is under way: its agent being launched, opened or identified, or
+    /// its past being read back in for that start.
+    pub(in crate::daemon) fn conversation_starting(&self, id: ConversationId) -> bool {
+        self.saved_reads.contains(&id)
+            || self.conversation_requests.values().any(|pending| match pending {
+                Pending::Validating { id: starting, .. }
+                | Pending::Opening { id: starting, .. }
+                | Pending::Identity { id: starting, .. }
+                | Pending::Hydration { id: starting, started: Some(_), .. } => *starting == id,
+                Pending::Launch { launch, .. } => launch.id() == id,
+                _ => false,
+            })
     }
 
     /// Whether the conversation's saved history is the transcript file its agent writes.
@@ -269,7 +283,7 @@ impl Daemon {
                 // so Reconnect starts it again and a later read can retry the wake.
                 self.abandon_structured(id);
                 let state = self.conversation_states.entry(id).or_default();
-                state.status = Status::Blocked;
+                state.set_status(id, Status::Blocked, "its agent is up but the chat cannot use it");
                 state.error = Some(error.clone());
                 state.history_ready = false;
                 if client == DAEMON_REQUESTER && self.wake_retried.insert(id) {
@@ -285,9 +299,9 @@ impl Daemon {
         if !self.cfg.restore.enabled || !self.cfg.restore.output {
             bail!("Opening a saved conversation as a chat needs `restore.output` on, so its history is kept");
         }
-        if self.cut_conversations.remove(&id) {
-            stop_open_turn(&mut history)?;
-        }
+        self.cut_conversations.remove(&id);
+        // Its agent has only just been started, so a turn its file left open is not running.
+        stop_open_turn(&mut history)?;
         let state = self.conversation_states.entry(id).or_default();
         state.history_revision = state
             .history_revision
@@ -301,7 +315,7 @@ impl Daemon {
         // The whole past is read and nothing runs yet: neither working nor waiting on the person,
         // whatever an earlier refusal or a stopped agent left.
         if matches!(state.status, Status::Working | Status::Blocked) {
-            state.status = Status::Idle;
+            state.set_status(id, Status::Idle, "its history is read and nothing runs");
         }
         self.conversation_histories.insert(id, history);
         self.cache_conversation(id);
@@ -323,7 +337,7 @@ impl Daemon {
         state.blocked = false;
         state.clear_errors();
         if state.status == Status::Working {
-            state.status = Status::Idle;
+            state.set_status(id, Status::Idle, "its history is read");
         }
         if self.cfg.restore.enabled && self.cfg.restore.output {
             self.conversation_histories.insert(id, history);
@@ -349,7 +363,7 @@ impl Daemon {
         read
     }
 
-    fn read_conversation_history(
+    pub(in crate::daemon) fn read_conversation_history(
         &mut self,
         client: ClientId,
         id: ConversationId,
@@ -420,8 +434,11 @@ impl Daemon {
         }
         // A chat a restart left asleep has no runtime to read from until this read starts it
         // (`conversation_read`), and a refusal would show as a failure: it reads as still loading,
-        // and the start's own read of its past follows.
-        if self.is_asleep(id) {
+        // and the start's own read of its past follows. So does a chat whose start is under way
+        // (woken, reconnected): read before its start had read its past back, a Codex chat was
+        // refused ("runtime is not ready") and a Claude chat was failed for good with an empty
+        // history, so a window open across an update broke every chat it showed.
+        if self.is_asleep(id) || self.conversation_starting(id) {
             let mut history = History::new(id);
             history.set_completeness(Completeness::Loading)?;
             self.conversation_history.hydrate_cached(client, history)?;

@@ -263,6 +263,50 @@ async fn saved_conversations_are_listed_for_a_person_only_and_off_the_loop() {
 }
 
 #[tokio::test]
+async fn a_fork_is_for_a_person_and_a_claude_conversation_that_was_saved() {
+    let mut session = conversation_fixture("conversation-fork").await;
+    let outcome = AssertUnwindSafe(async {
+        use crate::protocol::Command;
+        let codex = session.fixture.record.clone();
+        let mut unsaved = codex.clone();
+        unsaved.id = crate::conversation::ConversationId(codex.id.0 + 1);
+        unsaved.binding.provider = crate::conversation::Provider::Claude;
+        unsaved.binding.session_id = "0df0e0cb-1a2b-4c3d-8e9f-0123456789ab".into();
+        session.daemon.conversations.push(codex.clone());
+        session.daemon.conversations.push(unsaved.clone());
+        let fork = |id, said: &str| {
+            crate::protocol::ClientMsg::Command(Command::ConversationFork {
+                id,
+                said: said.into(),
+                same_after: 0,
+                title: "Fork".into(),
+                permissions: crate::conversation::Permissions {
+                    approval_policy: crate::conversation::ApprovalPolicy::OnRequest,
+                    sandbox: crate::conversation::Sandbox::WorkspaceWrite,
+                },
+            })
+        };
+        let says = |message: &ServerMsg, words: &str| matches!(message, ServerMsg::Error(text) if text.contains(words));
+
+        let from = authenticated_pane(&mut session);
+        let agent = exchange(&mut session, 460, fork(codex.id, "hi"), Some(from)).await;
+        assert!(says(&agent, "Only a human"), "{agent:?}");
+        let missing = exchange(&mut session, 461, fork(crate::conversation::ConversationId(9_999), "hi"), None).await;
+        assert!(says(&missing, "No such conversation"), "{missing:?}");
+        let other_agent = exchange(&mut session, 462, fork(codex.id, "hi"), None).await;
+        assert!(says(&other_agent, "Only a Claude Code chat"), "{other_agent:?}");
+        let long = exchange(&mut session, 463, fork(unsaved.id, &"a".repeat(crate::protocol::FORK_MESSAGE_MAX_BYTES + 1)), None).await;
+        assert!(says(&long, "too long"), "{long:?}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[tokio::test]
 async fn a_side_answer_is_for_a_person_and_a_claude_conversation_the_daemon_knows() {
     let mut session = conversation_fixture("conversation-side-answer").await;
     let outcome = AssertUnwindSafe(async {
@@ -370,12 +414,28 @@ async fn only_a_person_can_clone_or_ask_about_github_and_an_oversized_clone_is_a
         let discard = Query::DiscardFile { term: from.0, path: "a.txt".into(), tag: 9 };
         let refused = exchange(&mut session, 454, crate::protocol::ClientMsg::Query(discard), Some(from)).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("Only a human")), "{refused:?}");
-        let nowhere = Query::DiscardFile { term: u32::MAX, path: "a.txt".into(), tag: 9 };
+        let nowhere = Query::DiscardFile { term: u32::MAX >> 1, path: "a.txt".into(), tag: 9 };
         let refused = exchange(&mut session, 455, crate::protocol::ClientMsg::Query(nowhere), None).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no pane")), "{refused:?}");
-        let nowhere = Query::Git { term: u32::MAX, request: crate::protocol::GitRequest::Fetch, tag: 9 };
+        let nowhere = Query::Git { term: u32::MAX >> 1, request: crate::protocol::GitRequest::Fetch, tag: 9 };
         let refused = exchange(&mut session, 451, crate::protocol::ClientMsg::Query(nowhere), None).await;
         assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no pane")), "{refused:?}");
+
+        // A chat's folder stands where a pane would (`chat_folder`); one that is not here is said so.
+        let chat = session.fixture.record.id;
+        session.daemon.conversations.push(session.fixture.record.clone());
+        let place = crate::protocol::chat_folder(chat).unwrap();
+        assert_eq!(crate::protocol::chat_in(place), Some(chat));
+        let tree = |term| Query::Repo { term, tag: 9, request: crate::repo::RepoRequest::Tree { path: None } };
+        let listed = exchange(&mut session, 456, crate::protocol::ClientMsg::Query(tree(place)), None).await;
+        assert!(matches!(listed, ServerMsg::Reply(crate::protocol::Reply::Repo { tag: 9, reply: crate::repo::RepoReply::Tree(_) })), "{listed:?}");
+        let gone = crate::protocol::chat_folder(crate::conversation::ConversationId(4242)).unwrap();
+        let refused = exchange(&mut session, 457, crate::protocol::ClientMsg::Query(tree(gone)), None).await;
+        assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("no chat 4242")), "{refused:?}");
+        let from = authenticated_pane(&mut session);
+        let refused = exchange(&mut session, 458, crate::protocol::ClientMsg::Query(tree(place)), Some(from)).await;
+        assert!(matches!(refused, ServerMsg::Error(ref message) if message.contains("Only a human")), "{refused:?}");
+        session.daemon.conversations.retain(|c| c.id != chat);
 
         let long = format!("https://example.invalid/{}", "a".repeat(4096));
         let answered = exchange(&mut session, 441, clone(long), None).await;

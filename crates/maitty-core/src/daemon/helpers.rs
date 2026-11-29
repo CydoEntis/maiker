@@ -425,11 +425,11 @@ mod tests {
         let dir = super::super::persist::scratch_dir();
         let file = dir.path().join(FILE_NAME);
         assert_eq!(Projects::load(&file).unwrap(), Projects::default());
-        remember(&file, Path::new("/code/App")).unwrap();
-        remember(&file, Path::new("/code/app/")).unwrap();
+        remember(&file, Path::new("C:/code/App")).unwrap();
+        remember(&file, Path::new("c:\\code\\app\\")).unwrap();
         let back = Projects::load(&file).unwrap();
         assert_eq!(back.always.len(), 1, "the same place once");
-        assert!(back.allows(Path::new("/code/app")) && !back.allows(Path::new("/code/lib")));
+        assert!(back.allows(Path::new("c:/code/app")) && !back.allows(Path::new("c:/code/lib")));
         std::fs::write(&file, "not json").unwrap();
         assert!(
             remember(&file, Path::new("/x")).is_err()

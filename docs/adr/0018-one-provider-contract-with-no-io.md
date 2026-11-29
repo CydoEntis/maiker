@@ -49,7 +49,7 @@ Adapters are crates built with the daemon. Each depends on the contract and on
   no process.
 - `conversation/dialect_runtime.rs` runs any dialect. Codex and Claude still run in their own
   loops, which hold what it has not learned: Codex's handshake and version checks, and Claude's
-  process started ahead of the next message. Until they move there are three process loops to
+  one process per chat with the turns Claude Code starts by itself. Until they move there are three process loops to
   keep alike in cleanup and limits.
 - The daemon still reads a command's answer in Codex's JSON shape; the generic runner writes that
   shape for other dialects. Typing those answers is the remaining step.

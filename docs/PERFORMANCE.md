@@ -302,8 +302,7 @@ but one sample cannot show that. If it appears in the app, compare `webProcessCp
 ## Input latency: v0.65.0 runs one step behind (2026-11-05)
 
 The v0.65.0 desktop app is withdrawn (the update manifest on the release names v0.64.0 and the
-release page warns against its desktop installers) until this is fixed. Ticket 35 in
-[TICKETS-TO-FILE](TICKETS-TO-FILE.md) holds the bug; this section holds how it is to be found.
+release page warns against its desktop installers) until this is fixed. This section holds how it is to be found.
 
 ### What was seen
 
@@ -652,7 +651,6 @@ What was changed, and how sure we are that it matters:
 | Change | Where | Basis |
 | --- | --- | --- |
 | Hover lives outside React state: `HoverController` (`model/hoverController.ts`) holds the card, the delay timer (`HOVER_CARD_DELAY_MS`) and the warm window; `RowHoverHost` is the only component that follows it. A hover no longer draws the sidebar's rows. | `Sidebar.tsx`, `RowHoverHost.tsx`, `useHoverController.ts` | Read in code: the old state sat in `Expanded`, so each show and hide re-ran every row and `useFlip`'s layout reads. Cost not measured. |
-| `useFlip` measures only when `layoutKey` changes (what can move a row: sessions, status, helpers, grouping, sort, folds), not on every draw. | `useFlip.ts`, `orderPlacement` in `model/sidebarTree.ts` | Read in code. |
 | The card is placed from the row's box alone (`placeHoverCard`: `top` for a row in the upper half, `bottom` for the lower half, `max-height: calc(100vh - 16px)`), once, in the timer callback. It no longer renders hidden, measures itself and moves. | `hoverCard.ts`, `RowHoverCard.tsx` | Read in code. |
 | One card stays mounted while warm: leaving a row hides it (`data-open="false"`), and entering another within `HOVER_CARD_WARM_MS` (250ms) shows it there at once, no wait and no fade. The first card still waits `HOVER_CARD_DELAY_MS`. This is a small behaviour change. | `hoverController.ts` | By design. |
 | The card fades in by opacity only (`mx-hover-in`, 120ms) and has a 1px ring (`--pop-sh-flat`) in place of the blurred shadow, so its clip-path bleed is 4px instead of 48px (`--float-bleed`). Tips take the same ring. | `sidebar.css`, `material.css` | Shadow and clip costs are in the 2026-11-03 tables above; the card's share is a guess. |
@@ -678,27 +676,33 @@ removed blurred shadow. Not done, and why:
 - The sidebar's width transition is kept (the look is the same); only the terminal's fits are throttled.
 - The `:is()` lists and the universal `border-radius: 0 !important` in `material.css` are unchanged.
 
-## A Claude chat's next message (2026-11-18)
+## A Claude chat's next message (2026-11-18, one process per chat since 2026-11-27)
 
-A structured Claude chat runs one `claude -p --input-format stream-json …` process per message, so
-every message waited on Claude Code's whole start-up (node, settings, MCP servers, the resumed
-transcript) before the model was even asked. Now, once a turn has ended and its process has exited,
-the daemon starts the next message's process ahead (`claude.rs`, `Warm`): the same arguments with
-`--resume=<session>` and the last message's model and effort, asked to initialize and then left
-waiting on its input. The next message is handed to it. It is not used, and a fresh one is started
-as before, when:
+A structured Claude chat used to run one `claude -p --input-format stream-json …` process per
+message, so every message waited on Claude Code's whole start-up (node, settings, MCP servers, the
+resumed transcript) before the model was even asked. A process started ahead for the next message
+took that wait off the message; now the chat keeps the process that ran its last turn (`claude.rs`,
+`Kept`) and writes the next message to it, as Claude Code's stream-json input takes any number of
+messages (checked against 2.1.332: a second message on the same input got its own `init`, replay
+and result, and the transcript was complete at each `result`). Only a chat's first message, or one
+the kept process cannot take, pays the start-up. A new process is started for a message when:
 
 - the message needs other arguments (another model or effort; permission changes restart the runtime);
-- it exited, or did not answer its initialization;
-- the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) grew since it
-  started: Claude Code reads it once at start-up (checked against 2.1.327: a turn added by another
-  process while one waited was not seen), and while it waits it only touches the file's time;
-- no transcript is found to check, so none is started;
-- it has waited `WARM_IDLE_LIMIT` (10 minutes), so idle chats do not each keep a Claude Code process.
+- the process exited, or the message could not be written to it (nothing was sent, so the message
+  goes to the new one instead of failing);
+- the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) is not the
+  length it had when the process ended its last turn: Claude Code reads it once at start-up
+  (checked against 2.1.327: a turn added by another process was not seen), so the session was
+  resumed elsewhere;
+- no transcript is found to check.
 
-Its output is read only after a message is handed to it, so a waiting or discarded process never
-reaches status (ADR 0003). One that will not be used is stopped like any other Claude process:
-its input is closed, then its tree is ended. Stopping the conversation stops it too.
+The process is closed after `IDLE_LIMIT` (1 hour) with no turn, so idle chats do not each hold a
+Claude Code process for good; one still running background tasks waits `BACKGROUND_TIME_LIMIT`
+(2 hours), see the stack doc's *Background tasks outlive their turn*. Between turns only Claude
+Code's own frames are read: a task's end, the turn it starts to read it, nothing from the person, so
+it changes status only through those turns (ADR 0003). A process that goes is stopped like any
+other Claude process: its input is closed, then its tree is ended. Stopping the conversation stops
+it too.
 
 Closing a process's input used to do nothing: shutting down a child's stdin through tokio is a no-op
 on Unix, so a finished turn's `claude` kept waiting for input until `PROCESS_EXIT_TIMEOUT` (2 s) ran
@@ -710,12 +714,13 @@ unverified version), `--model haiku`, a small project with no MCP servers, one r
 
 | Second message | Spawn to init answered | Message to first token | Total |
 | --- | --- | --- | --- |
-| Started on send (before) | 0.71 s | 1.29 s | 2.0 s |
-| Started ahead (after) | (already done) | 1.05 s | 1.05 s |
+| Started on send | 0.71 s | 1.29 s | 2.0 s |
+| Process already running | (already done) | 1.05 s | 1.05 s |
 
 About 0.95 s saved per message here; more with MCP servers, plugins or a slow disk, since that is
-the start-up being skipped. To re-measure, time from writing the user message to the first
-`text_delta` with and without a process started a few seconds earlier.
+the start-up being skipped. The running process was one started ahead when this was measured; the
+kept process skips the same start-up. To re-measure, time from writing the user message to the
+first `text_delta` on a new process and on one that already answered a message.
 
 ## Switching between chats (2026-11-18)
 

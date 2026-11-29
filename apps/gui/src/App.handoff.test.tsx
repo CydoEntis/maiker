@@ -295,7 +295,7 @@ describe('desktop terminal multiplexer', () => {
     await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(`${HOME}/code`) })
   })
 
-  it('lists the project opened last first, each with all its sessions, the most urgent first, each named by its folder', async () => {
+  it('lists the project opened last first, each with all its sessions in the order they were made, each named by its folder', async () => {
     daemon.loadConversations.mockResolvedValue([
       term(9, `${HOME}/Downloads`),
       inRepo(3, `${HOME}/code/maiker`, `${HOME}/code/maiker/crates/maitty-core`, { agent: 'codex', status: 'working' }),
@@ -307,7 +307,7 @@ describe('desktop terminal multiplexer', () => {
     const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
     await within(sidebar).findByRole('button', { name: 'maiker, shell, idle' })
     const rows = within(sidebar).getAllByRole('button', { name: /, (shell|codex), / }).map((row) => row.getAttribute('aria-label'))
-    expect(rows).toEqual(['Downloads, shell, idle', 'docs, shell, needs you', 'maiker, codex, working', 'maiker, shell, idle'])
+    expect(rows).toEqual(['Downloads, shell, idle', 'docs, shell, needs you', 'maiker, shell, idle', 'maiker, codex, working'])
     expect(within(sidebar).getAllByRole('list').map((list) => list.getAttribute('aria-label'))).toEqual(['Downloads', 'docs', 'maiker'])
     expect(sidebar).not.toHaveTextContent(`${DAEMON_NAME} ·`)
   })
@@ -692,7 +692,6 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     expect(within(pane).getByRole('img', { name: /^Permissions/ })).toBeInTheDocument()
     // The header's three buttons are every button in the pane: none is drawn from what the CLI shows.
     expect(within(pane).getAllByRole('button')).toHaveLength(3)
-    expect(within(pane).queryByRole('button', { name: 'More pane actions' })).not.toBeInTheDocument()
   })
 
   it('keeps every session as it was after one lost read, and reads again', async () => {
@@ -1155,8 +1154,6 @@ describe('desktop overlays and pane tools', () => {
     fireEvent.pointerUp(pane, { clientX: 300, clientY: 200 })
 
     expect(await screen.findByRole('region', { name: 'Shell in ~/b' })).toBeInTheDocument()
-    // The pane showing it is the news; no toast repeats it.
-    expect(screen.queryByText('Session moved into this pane')).toBeNull()
     expect(daemon.archiveConversationOnDaemon).not.toHaveBeenCalled()
   })
 
@@ -1386,10 +1383,20 @@ describe('the Chat view, agent starts and the terminal under a chat', () => {
     expect(daemon.startShellSession).not.toHaveBeenCalled()
   })
 
+  it('keeps an agent started in a terminal a terminal in the Chat view', async () => {
+    setSettings({ openSessionsIn: 'chat' })
+    daemon.loadConversations.mockResolvedValue([claude(3, `${HOME}/b`)])
+    renderDesktopApp()
+
+    const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })
+    expect(within(pane).getByRole('region', { name: 'Shell in ~/b' })).toBeInTheDocument()
+    expect(within(pane).queryByRole('region', { name: 'Chat' })).not.toBeInTheDocument()
+  })
+
   it('gives a chat pane a header with only its close button, and Rename and Close session on a right-click of it', async () => {
     setSettings({ openSessionsIn: 'chat' })
     const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([claude(3, `${HOME}/b`)])
+    daemon.loadConversations.mockResolvedValue([startedChat(3, `${HOME}/b`)])
     renderDesktopApp()
 
     const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })

@@ -285,6 +285,34 @@ describe('the side panel’s Files and Changes', () => {
     cleanup()
   })
 
+  it('commits and opens the pull request in one step, and keeps the commit when the second half fails', async () => {
+    const asked: string[] = []
+    let opens = 0
+    vi.mocked(invoke).mockReset().mockImplementation((command) => {
+      asked.push(command)
+      if (command === 'git_commit_all') return Promise.resolve('abc1234')
+      if (command === 'git_create_pull_request') {
+        opens += 1
+        return opens === 1 ? Promise.reject(new Error('gh is not signed in')) : Promise.resolve('https://github.com/o/r/pull/7')
+      }
+      return Promise.resolve({ Diff: { files: [{ path: 'a.txt', additions: 1, deletions: 0, binary: false, patch: '@@ -0,0 +1 @@\n+new\n' }], additions: 1, deletions: 0, total_files: 1, truncated: false } })
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <RepoSurface term={5} kind="changes" files={fileActions()} changeActions={{ folder: '/home/me/app', machine: 0, suggested: 'Add refunds' }} onNotice={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Commit and open PR' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Committed, but the pull request was not opened: gh is not signed in')
+    // The message was used, so what is left to do is opening it.
+    fireEvent.click(screen.getByRole('button', { name: 'Create PR' }))
+    expect(await screen.findByText('https://github.com/o/r/pull/7')).toBeTruthy()
+    expect(asked.filter((command) => command === 'git_commit_all')).toHaveLength(1)
+    cleanup()
+  })
+
   it('says what git said when a commit fails, and offers neither button without a checkout on this computer', async () => {
     vi.mocked(invoke).mockReset().mockImplementation((command) => {
       if (command === 'git_commit_all') return Promise.reject(new Error('nothing to commit'))

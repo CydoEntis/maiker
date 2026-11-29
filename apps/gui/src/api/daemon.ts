@@ -11,12 +11,12 @@ import { previewConversations, type Conversation, type SessionStatus } from '@/d
 /** One question of an agent's prompt; `multi` when it takes any number of its choices. */
 const AskQuestionSchema = z.object({ question: z.string(), choices: z.array(z.string()), multi: z.boolean().default(false) })
 
-const StatusSchema = z.enum(['None', 'Idle', 'Working', 'Blocked', 'Done'])
+const StatusSchema = z.enum(['None', 'Idle', 'Working', 'Blocked', 'Done', 'Unknown'])
 // A subagent as the daemon reports it (`SubagentActivity`); times are unix seconds.
 const SubagentActivitySchema = z.object({
   id: z.string(),
   name: z.string(),
-  state: z.enum(['Starting', 'Working', 'WaitingForInput', 'AwaitingApproval', 'Completed', 'Failed', 'Cancelled', 'ConnectionLost']),
+  state: z.enum(['Starting', 'Working', 'WaitingForInput', 'AwaitingApproval', 'Completed', 'Failed', 'Cancelled', 'ConnectionLost', 'Unknown']),
   task: z.string().nullable().default(null),
   started_at: z.number().int().nonnegative().nullable().default(null),
   updated_at: z.number().int().nonnegative().default(0),
@@ -37,12 +37,12 @@ const ConversationSummarySchema = z.object({
   id: z.number().int().nonnegative(),
   generation: z.number().int().nonnegative(),
   execution: z.enum(['Native', 'Structured']),
-  provider: z.enum(['Codex', 'Claude', 'Acp']),
+  provider: z.enum(['Codex', 'Claude', 'Gemini', 'Acp']),
   // The `[[agents]]` name of an agent run over ACP; absent for the others and from an older daemon.
   agent: z.string().nullable().default(null),
   cwd: z.string(),
   worktree: z.string().nullable(),
-  state: z.enum(['Stopped', 'Running', 'Transferring', 'RecoveryRequired']),
+  state: z.enum(['Stopped', 'Running', 'Transferring', 'RecoveryRequired', 'Unknown']),
   status: StatusSchema,
   native_term: z.number().int().nonnegative().nullable(),
   checks: z.array(z.unknown()),
@@ -62,6 +62,12 @@ const ConversationSummarySchema = z.object({
   interrupted: z.boolean().default(false),
   // The agent's own conversation id, which its resume takes, for a chat session; absent for a pane's and from an older daemon.
   session: z.string().nullable().default(null).catch(null),
+  // What a chat session has used, as its agent reports it; absent from an older daemon.
+  usage: z.object({
+    context: z.number().nullable().default(null),
+    cost: z.number().nullable().default(null),
+    tokens: z.number().nullable().default(null),
+  }).nullable().default(null).catch(null),
 })
 // What links a terminal pane to its chat: nothing else in a summary may take the chat away (a field this window does
 // not know yet, another agent's name). The full summary below is only for the list.
@@ -151,7 +157,7 @@ const TerminalSessionSchema = z.object({
   exit: z.object({ code: z.number().int().nullable().default(null), at: z.number().default(0) }).nullable().default(null),
   timeline: z.array(z.object({
     at: z.number().int().nonnegative(),
-    kind: z.enum(['Working', 'NeedsYou', 'Done', 'Idle', 'Prompt', 'CommandStarted', 'CommandFinished']),
+    kind: z.enum(['Working', 'NeedsYou', 'Done', 'Idle', 'Prompt', 'CommandStarted', 'CommandFinished', 'Unknown']),
     detail: z.string().default(''),
   })).default([]),
   usage: z.object({
@@ -927,6 +933,18 @@ export async function resumeChatSession(folder: string, agent: 'claude' | 'codex
   })
 }
 
+/** A message the person sent, as a fork names it: its words, and how many of their later messages say exactly the same. */
+export type ForkPoint = { readonly text: string; readonly sameAfter: number }
+
+/**
+ * Starts a chat on a copy of a Claude conversation that ends before the message `at`; the conversation itself is not
+ * changed. `permissions` is for one that has none of its own (an agent in a terminal).
+ */
+export async function forkConversation(conversation: number, at: ForkPoint, title: string, permissions: SessionPermissions): Promise<{ id: number; generation: number }> {
+  const { id } = splitConversationKey(conversation)
+  return invokeParsed('fork_conversation', CreatedConversationSchema, { id, ...machineArgOfKey(conversation), said: at.text, sameAfter: at.sameAfter, title, permissions })
+}
+
 /**
  * Starts a chat with `agent` over ACP in `folder`, on this computer (ADR 0020). Only the agent's name is sent: the
  * daemon picks the program from its own config, and the agent's own settings decide its model and what it may do.
@@ -1191,7 +1209,10 @@ function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSumm
       ? 'working'
       : term.status === 'Done'
         ? 'done'
-        : 'idle'
+        // A status a newer service sent that this app does not know: never shown as one it knows.
+        : term.status === 'Unknown'
+          ? 'unknown'
+          : 'idle'
   return {
     id: terminalSessionId(term.id, machine?.name ?? null),
     generation: 0,
@@ -1277,7 +1298,8 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
   const cwd = summary.worktree ?? summary.cwd
   const workspace = workspaces.find((candidate) => candidate.cwd === cwd || candidate.cwd === summary.cwd)
   // A chat a service restart left asleep is listed idle by its daemon: it starts when opened, and nothing is wrong with it.
-  const status: SessionStatus = summary.state === 'RecoveryRequired' && summary.status !== 'Idle'
+  // One still starting for the first time is not yet running either, and its daemon says it works.
+  const status: SessionStatus = summary.state === 'RecoveryRequired' && summary.status !== 'Idle' && summary.status !== 'Working'
     ? 'recovery'
     : summary.status === 'Blocked'
       ? 'needs-you'
@@ -1285,7 +1307,9 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
         ? 'working'
         : summary.status === 'Done'
           ? 'done'
-          : 'idle'
+          : summary.status === 'Unknown'
+            ? 'unknown'
+            : 'idle'
   const project = cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? 'Project'
   // A chat session is a conversation the daemon started itself: it has no terminal, and the window writes to it
   // (ADR 0003). A followed pane's conversation is read-only and belongs to that pane, so it is not one.
@@ -1293,10 +1317,10 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
   // Asleep since a restart (listed idle while it needs recovery), or an existing chat starting again on its own session.
   const waking = !summary.interrupted && ((summary.state === 'RecoveryRequired' && summary.status === 'Idle') || (summary.state === 'Stopped' && summary.status === 'Working'))
   const root = summary.root
-  // A chat over ACP is named by its agent (ADR 0020); the others by their provider.
+  // A chat over ACP is named by its agent (ADR 0020); the others by their provider. Its work is drawn as Claude's or Codex's, whoever it is.
   const acp = summary.provider === 'Acp'
   const agent = acp ? (summary.agent ?? 'agent') : summary.provider.toLowerCase()
-  const provider: Conversation['provider'] = summary.provider === 'Acp' ? (agent === 'claude' ? 'Claude' : 'Codex') : summary.provider
+  const provider: Conversation['provider'] = agent === 'claude' ? 'Claude' : 'Codex'
   const label = acp ? agent.charAt(0).toUpperCase() + agent.slice(1) : summary.provider
 
   return {
@@ -1327,9 +1351,21 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
           repo: root === null ? null : (root.split(/[\\/]/).filter(Boolean).at(-1) ?? null),
           agent,
           process: agent,
-          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
-          details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, timeline: [], usage: { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
+          chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.state !== 'Running' && !waking && summary.status !== 'Working' ? { stopped: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
+          details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, timeline: [], usage: summary.usage ?? { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
         }
       : {}),
   }
 }
+
+/** The shapes checked against what Rust writes (`wireShapes.test.ts`). */
+export const CHECKED_SHAPES = {
+  Snapshot: DaemonSnapshotSchema,
+  TermInfo: TerminalSessionSchema,
+  ConversationSummary: ConversationSummarySchema,
+  ReadResult: ChatPageSchema,
+  Receipt: ConversationReceiptSchema,
+  QueuedReceipt: QueuedReceiptSchema,
+  // The window's host adds whether the folder is still there.
+  ClosedSession: ClosedSessionSchema.omit({ folder_present: true }),
+} as const

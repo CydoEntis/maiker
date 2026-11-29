@@ -12,10 +12,20 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 const MAX_PENDING_MARKS: usize = 64;
+/// How long a spinner in an agent's title may stand still before it no longer says the agent
+/// works: a turning one changes many times a second.
+pub(super) const TITLE_SPINNER_STILL: Duration = Duration::from_secs(10);
+
+/// The glyphs agents turn in their titles while they work: braille dots, and Claude Code's half
+/// circles (2.1.228+).
+fn is_spinner(glyph: char) -> bool {
+    matches!(glyph, '\u{2800}'..='\u{28FF}' | '\u{25D0}'..='\u{25D3}')
+}
 /// How much of the ring a desktop pane is replayed: it keeps about ten thousand lines of scrollback.
 const DESKTOP_REPLAY_BYTES: usize = 1 << 20;
 pub(super) const TIMELINE_KEPT: usize = 60;
@@ -24,6 +34,9 @@ pub(super) const TIMELINE_KEPT: usize = 60;
 pub struct Callbacks {
     pub title: String,
     pub title_changed: bool,
+    /// When the title last changed to a different text: a spinner in it that has stopped
+    /// turning is not a turn under way (`Term::live_title`).
+    pub title_set_at: Option<Instant>,
     /// Text the program copied (OSC 52), waiting to go to the user's clipboard.
     pub copied: Option<String>,
     /// The program rang the bell.
@@ -59,7 +72,11 @@ impl vt100::Callbacks for Callbacks {
         }
     }
     fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
-        self.title = String::from_utf8_lossy(title).trim().to_string();
+        let title = String::from_utf8_lossy(title).trim().to_string();
+        if title != self.title {
+            self.title_set_at = Some(Instant::now());
+        }
+        self.title = title;
         self.title_changed = true;
     }
 
@@ -109,10 +126,9 @@ fn base64_decode(s: &[u8]) -> Option<Vec<u8>> {
 pub struct Term {
     pub id: TermId,
     pub conversation_id: Option<crate::conversation::ConversationId>,
-    master: Box<dyn MasterPty + Send>,
+    pty: Pty,
     /// To the pane's input thread (see `input_thread`).
     writer: std::sync::mpsc::SyncSender<InputChunk>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
     pub pid: Option<u32>,
     pub process_exited: bool,
     /// The daemon stopped its process on purpose (`kill_tree`), so a failed exit is no crash.
@@ -240,6 +256,10 @@ pub struct Term {
     pub last_working_hook: Option<Instant>,
     /// The last turn-end hook (or pane start), compared to input without wall-clock rounding.
     pub last_turn_end: Instant,
+    /// When Enter was last typed outside a question: what starts a turn in an agent with no
+    /// hooks. A working read off its title alone with none since the last turn end was the agent
+    /// starting up, and ends idle, not done.
+    pub turn_seen_at: Option<Instant>,
     /// This turn's end has been acted on (its check started or declined); the screen and the
     /// hook can both report one turn ending. A new working turn clears it.
     pub turn_end_handled: bool,
@@ -343,8 +363,40 @@ pub struct Term {
     pub model: String,
 }
 
+/// Where a pane's terminal is: in this daemon, or in the pane host, which keeps it running
+/// while the daemon restarts (ADR 0022).
+enum Pty {
+    Local {
+        master: Box<dyn MasterPty + Send>,
+        killer: Box<dyn ChildKiller + Send + Sync>,
+    },
+    Hosted(Arc<crate::pane_host::Link>),
+}
+
+/// A hosted pane's input, written through the host.
+struct HostInput {
+    link: Arc<crate::pane_host::Link>,
+    id: TermId,
+}
+
+impl Write for HostInput {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if !self.link.alive() {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        self.link.send(crate::pane_host::ToHost::Write { id: self.id, data: data.to_vec() });
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub struct SpawnSpec<'a> {
     pub id: TermId,
+    /// The pane host to start it in; none starts it in this daemon.
+    pub host: Option<&'a Arc<crate::pane_host::Link>>,
     pub cmd: Option<&'a str>,
     pub direct: Option<DirectCommand>,
     pub cwd: &'a Path,
@@ -815,14 +867,12 @@ impl Term {
 
     pub fn spawn(cfg: &Config, spec: SpawnSpec, tx: mpsc::Sender<Ev>) -> Result<Term> {
         let token = new_secret()?;
-        let pty = native_pty_system();
         let size = PtySize {
             rows: spec.rows.max(2),
             cols: spec.cols.max(2),
             pixel_width: 0,
             pixel_height: 0,
         };
-        let pair = pty.openpty(size).context("opening pty")?;
 
         let shell_args = spec
             .direct
@@ -919,57 +969,33 @@ impl Term {
                 cmd.env(key, value);
             }
         }
-        // A plain shell finds the agents' launchers first, whatever shell it is.
-        if spec.direct.is_none() && spec.cmd.is_none_or(|c| c.trim().is_empty()) && !spec.once {
-            match crate::shim::install(&agents, &own_exe()) {
+        // A shell finds the agents' launchers first, whatever shell it is. One started with a
+        // command (an agent the app starts or resumes) finds them too, for the flags some
+        // agents need to report from their own pane, but never asks for a worktree: it was
+        // started where it should run.
+        if spec.direct.is_none() && !spec.once {
+            let plain = spec.cmd.is_none_or(|c| c.trim().is_empty());
+            let mut launched = agents.clone();
+            for agent in crate::shim::always_launched() {
+                if !launched.iter().any(|name| name == agent) {
+                    launched.push(agent.to_string());
+                }
+            }
+            match crate::shim::install(&launched, &own_exe()) {
                 Ok(Some(dir)) => {
                     let path = crate::shim::path_with(&dir, cmd.get_env("PATH"));
                     cmd.env("PATH", path);
+                    if !plain {
+                        cmd.env(crate::shim::DONE_VAR, "1");
+                    }
                 }
                 Ok(None) => {}
                 Err(e) => tracing::warn!("agent launchers not set up: {e}"),
             }
         }
 
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|error| spawn_failed(direct_label.as_deref(), shell_args.as_deref().unwrap_or_default(), &error))?;
-        drop(pair.slave);
-        let pid = child.process_id();
-        let killer = child.clone_killer();
-        let mut reader = pair.master.try_clone_reader()?;
-        let writer = input_thread(pair.master.take_writer()?);
         let id = spec.id;
-
-        let out_tx = tx.clone();
-        std::thread::Builder::new()
-            .name(format!("pty-read-{id}"))
-            .spawn(move || {
-                let mut buf = vec![0u8; 64 * 1024];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            if out_tx
-                                .blocking_send(Ev::Output(id, buf[..n].to_vec()))
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    }
-                }
-                let _ = out_tx.blocking_send(Ev::Exited(id));
-            })?;
-        // ConPTY keeps the output pipe open after the child exits, so wait on the child too.
-        std::thread::Builder::new()
-            .name(format!("pty-wait-{id}"))
-            .spawn(move || {
-                let failed = child.wait().is_ok_and(|status| !status.success());
-                let _ = tx.blocking_send(Ev::ProcessExited(id, failed));
-            })?;
-
+        let ring_cap = cfg.replay_bytes.max(64 * 1024);
         let process_executable = spec
             .direct
             .as_ref()
@@ -979,12 +1005,107 @@ impl Term {
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let (pty, pid, writer) = if let Some(link) = spec.host {
+            let keep = crate::pane_host::Keep { token: token.clone(), process: process.clone() };
+            let pid = link
+                .spawn(id, &cmd, size.rows, size.cols, ring_cap, &keep)
+                .map_err(|error| spawn_failed(direct_label.as_deref(), shell_args.as_deref().unwrap_or_default(), &error))?;
+            let writer = input_thread(Box::new(HostInput { link: link.clone(), id }));
+            (Pty::Hosted(link.clone()), pid, writer)
+        } else {
+            let pair = native_pty_system().openpty(size).context("opening pty")?;
+            let mut child = pair
+                .slave
+                .spawn_command(cmd)
+                .map_err(|error| spawn_failed(direct_label.as_deref(), shell_args.as_deref().unwrap_or_default(), &error))?;
+            drop(pair.slave);
+            let pid = child.process_id();
+            let killer = child.clone_killer();
+            let mut reader = pair.master.try_clone_reader()?;
+            let writer = input_thread(pair.master.take_writer()?);
+            let out_tx = tx.clone();
+            std::thread::Builder::new()
+                .name(format!("pty-read-{id}"))
+                .spawn(move || {
+                    let mut buf = vec![0u8; 64 * 1024];
+                    loop {
+                        match reader.read(&mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                if out_tx
+                                    .blocking_send(Ev::Output(id, buf[..n].to_vec()))
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let _ = out_tx.blocking_send(Ev::Exited(id));
+                })?;
+            // ConPTY keeps the output pipe open after the child exits, so wait on the child too.
+            std::thread::Builder::new()
+                .name(format!("pty-wait-{id}"))
+                .spawn(move || {
+                    let failed = child.wait().is_ok_and(|status| !status.success());
+                    let _ = tx.blocking_send(Ev::ProcessExited(id, failed));
+                })?;
+            (Pty::Local { master: pair.master, killer }, pid, writer)
+        };
+        let mut t = Term::with(cfg, id, pty, writer, pid, size, process, token, spec.cwd);
+        t.cmd = spec
+            .cmd
+            .filter(|c| !c.trim().is_empty())
+            .map(str::to_string)
+            .or(direct_label);
+        Ok(t)
+    }
+
+    /// A pane the pane host kept running while the daemon restarted (ADR 0022), its screen
+    /// rebuilt from the output the host kept. Its id and secret are the ones it was started
+    /// with: the program in it still has them.
+    pub fn adopt(
+        cfg: &Config,
+        link: &Arc<crate::pane_host::Link>,
+        hosted: crate::pane_host::HostedPane,
+        cwd: &Path,
+    ) -> Result<Term> {
+        let keep: crate::pane_host::Keep =
+            rmp_serde::from_slice(&hosted.keep).context("reading what the pane host kept")?;
+        let size = PtySize { rows: hosted.rows.max(2), cols: hosted.cols.max(2), pixel_width: 0, pixel_height: 0 };
+        let id = hosted.id;
+        let writer = input_thread(Box::new(HostInput { link: link.clone(), id }));
+        let mut t = Term::with(cfg, id, Pty::Hosted(link.clone()), writer, hosted.pid, size, keep.process, keep.token, cwd);
+        t.replay_kept(&hosted.output);
+        Ok(t)
+    }
+
+    /// Feed output that was already answered (a hosted pane's, kept while no daemon ran) to the
+    /// screen and the ring, answering none of its queries: their answers went long ago.
+    fn replay_kept(&mut self, data: &[u8]) {
+        self.parser.process(data);
+        self.ring.extend(data);
+        let excess = self.ring.len().saturating_sub(self.ring_cap);
+        self.ring.drain(..excess);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with(
+        cfg: &Config,
+        id: TermId,
+        pty: Pty,
+        writer: std::sync::mpsc::SyncSender<InputChunk>,
+        pid: Option<u32>,
+        size: PtySize,
+        process: String,
+        token: String,
+        cwd: &Path,
+    ) -> Term {
         let now = Instant::now();
-        Ok(Term {
+        Term {
             id,
-            master: pair.master,
+            pty,
             writer,
-            killer,
             pid,
             process_exited: false,
             killed: false,
@@ -1028,19 +1149,15 @@ impl Term {
             last_output: now,
             last_input: now,
             began_as_agent: false,
-            cmd: spec
-                .cmd
-                .filter(|c| !c.trim().is_empty())
-                .map(str::to_string)
-                .or(direct_label),
+            cmd: None,
             session: None,
             effort: None,
             runs_with: crate::conversation::TurnChoice::default(),
-            cwd: spec.cwd.to_path_buf(),
+            cwd: cwd.to_path_buf(),
             summary: String::new(),
             said: String::new(),
             last_lines: String::new(),
-            head: crate::gitfs::head(spec.cwd),
+            head: crate::gitfs::head(cwd),
             subagents: Vec::new(),
             subagent_hooks_seen: false,
             subagent_activity: Vec::new(),
@@ -1063,6 +1180,7 @@ impl Term {
             progress_off: None,
             last_working_hook: None,
             last_turn_end: now,
+            turn_seen_at: None,
             turn_end_handled: false,
             after_snapshot_due: true,
             ended_activity: None,
@@ -1106,7 +1224,7 @@ impl Term {
             snoozed_until: None,
             model: String::new(),
             colors: crate::theme::Theme::named(&cfg.theme).terminal_foreground_background_rgb(),
-        })
+        }
     }
 
     /// Returns true when the reported working directory changed.
@@ -1231,6 +1349,25 @@ impl Term {
         }
     }
 
+    /// The one place a pane's status changes, with when and why: each change is logged, so a
+    /// wrong status or alert can be traced. `Daemon::set_status` wraps it with a turn's
+    /// bookkeeping (alerts, snapshots, counts); a reset that starts or ends no turn (an agent
+    /// starting or leaving, a held start) calls it alone. A test in `status_writers` keeps every
+    /// other write out.
+    pub(super) fn write_status(&mut self, new: Status, why: &str) {
+        if self.status != new {
+            tracing::info!(
+                "pane {} ({}): {:?} -> {new:?}: {why}",
+                self.id,
+                self.agent.as_deref().unwrap_or("no agent"),
+                self.status
+            );
+        }
+        self.status = new;
+        self.status_why = why.to_string();
+        self.status_since = unix_now();
+    }
+
     /// Put an event on the timeline. The same kind twice in a row (a hook repeating itself) is
     /// one event, and only the latest `TIMELINE_KEPT` are kept.
     pub fn note(&mut self, kind: TurnKind, detail: &str) {
@@ -1340,6 +1477,10 @@ impl Term {
 
     pub fn input(&mut self, data: &[u8]) {
         self.last_input = Instant::now();
+        // An answer to a question is not a new turn.
+        if self.status != Status::Blocked && data.contains(&b'\r') {
+            self.turn_seen_at = Some(self.last_input);
+        }
         // A pane asking something reads each key as one choice. Keys sent a beat apart can still
         // reach this daemon together (a link that holds small packets back, such as SSH from
         // Windows), and an agent that reads them in one go takes them as typed text: a form's
@@ -1358,12 +1499,17 @@ impl Term {
         }
         self.cols = cols;
         self.rows = rows;
-        let _ = self.master.resize(PtySize {
-            rows,
-            cols,
-            pixel_width: 0,
-            pixel_height: 0,
-        });
+        match &self.pty {
+            Pty::Local { master, .. } => {
+                let _ = master.resize(PtySize {
+                    rows,
+                    cols,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                });
+            }
+            Pty::Hosted(link) => link.send(crate::pane_host::ToHost::Resize { id: self.id, rows, cols }),
+        }
         self.parser.screen_mut().set_size(rows, cols);
     }
 
@@ -1387,56 +1533,36 @@ impl Term {
     /// on its own thread so nothing waits on it.
     pub fn kill_tree(&mut self) {
         self.killed = true;
-        let mut killer = self.killer.clone_killer();
+        let mut killer = match &self.pty {
+            Pty::Local { killer, .. } => killer.clone_killer(),
+            Pty::Hosted(link) => {
+                link.send(crate::pane_host::ToHost::Kill { id: self.id });
+                return;
+            }
+        };
         let pid = self.pid;
         std::thread::spawn(move || {
-            let result: Result<(), String> = if let Some(pid) = pid {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    match std::process::Command::new("taskkill")
-                        .args(["/PID", &pid.to_string(), "/T", "/F"])
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .creation_flags(crate::proc::CREATE_NO_WINDOW)
-                        .status()
-                    {
-                        Ok(status) if status.success() => Ok(()),
-                        Ok(status) => Err(format!("taskkill exited with {status}")),
-                        Err(error) => Err(format!("could not run taskkill: {error}")),
-                    }
-                }
-                #[cfg(not(windows))]
-                {
-                    // The pane's shell leads its own process group. Not `kill -KILL -<pid>`:
-                    // util-linux's kill reads the bare negative pid as an option and signals
-                    // every process the user owns (pid -1).
-                    match libc::pid_t::try_from(pid) {
-                        Ok(group) if group > 1 => {
-                            // SAFETY: signals only the process group the pane's shell leads.
-                            let result = unsafe { libc::kill(-group, libc::SIGKILL) };
-                            if result == 0 {
-                                Ok(())
-                            } else {
-                                let error = std::io::Error::last_os_error();
-                                if error.raw_os_error() == Some(libc::ESRCH) {
-                                    Ok(())
-                                } else {
-                                    Err(format!("could not stop pane process group: {error}"))
-                                }
-                            }
-                        }
-                        _ => Err("pane process has no valid process group".into()),
-                    }
-                }
-            } else {
-                Err("pane process ID is unavailable".into())
-            };
+            let result = crate::pane_host::kill_tree(pid);
             // The tree kill's own result has no reader: the pane is going either way, so the
             // shell's handle is killed too.
             drop(result);
             let _ = killer.kill();
         });
+    }
+
+    /// Whether the pane host holds its terminal, so it outlives this daemon.
+    pub fn hosted(&self) -> bool {
+        matches!(self.pty, Pty::Hosted(_))
+    }
+
+    /// Let the pane go for good: a hosted one is ended and forgotten by the host; a local one
+    /// ends as its terminal closes. Closing a terminal can block on Windows until its programs
+    /// let go, so it is dropped on a thread of its own.
+    pub fn close(self) {
+        if let Pty::Hosted(link) = &self.pty {
+            link.send(crate::pane_host::ToHost::Forget { id: self.id });
+        }
+        std::thread::spawn(move || drop(self));
     }
 
     pub fn title(&self) -> &str {
@@ -1446,6 +1572,21 @@ impl Term {
     /// What the agent last said, as its screen shows it: the lines above its input line.
     pub fn screen_last_lines(&self) -> String {
         super::last_lines::of_screen(&self.tail_text(super::last_lines::ROWS))
+    }
+
+    /// The title as evidence of the agent's state: a spinner leading it that has not turned for
+    /// `TITLE_SPINNER_STILL` is dropped. Codex can leave its startup spinner in the title while it
+    /// sits at its prompt, which read as a turn that never ends.
+    pub fn live_title(&self, now: Instant) -> &str {
+        let callbacks = self.parser.callbacks();
+        let title = callbacks.title.as_str();
+        let still = callbacks
+            .title_set_at
+            .is_none_or(|at| now.duration_since(at) >= TITLE_SPINNER_STILL);
+        match title.chars().next() {
+            Some(glyph) if still && is_spinner(glyph) => title[glyph.len_utf8()..].trim_start(),
+            _ => title,
+        }
     }
 
     /// The bottom `n` rows for status patterns, joining soft wraps but keeping hard newlines.
@@ -1470,6 +1611,15 @@ pub fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// The start of 2020, in seconds since 1970.
+const YEAR_2020: u64 = 1_577_836_800;
+
+/// Seconds since 2020: below 2^31, the most a chat's number may be for a client to write it beside
+/// a machine's or as a folder's place (`chat_folder`), until the year 2088.
+pub fn seconds_since_2020() -> u64 {
+    unix_now().saturating_sub(YEAR_2020)
 }
 
 /// Writes waiting for a pane's input. A pane that stops reading loses what doesn't fit,

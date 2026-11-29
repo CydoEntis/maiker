@@ -278,6 +278,16 @@ impl Launch {
     /// whether the schema declares `turn/steer`.
     async fn preflight(&self) -> Result<Preflight, StartupFailure> {
         let directory = PreflightDirectory::create().await?;
+        // Removed here on every outcome, a failed check too: `Drop` is only the fallback for a
+        // cancelled one, and its background removal may never run once the runtime stops.
+        let checked = self.preflight_in(&directory).await;
+        let removed = directory.remove().await;
+        let passed = checked?;
+        removed?;
+        Ok(passed)
+    }
+
+    async fn preflight_in(&self, directory: &PreflightDirectory) -> Result<Preflight, StartupFailure> {
         let home = directory.0.join("home");
         let schema = directory.0.join("schema");
         let mut version = self.command(&home);
@@ -292,7 +302,6 @@ impl Launch {
         // is a different key and is checked in full.
         let key = (self.paths().1.to_path_buf(), version.to_owned());
         if let Some(passed) = preflight_already_passed(&key) {
-            directory.remove().await?;
             return Ok(passed);
         }
         let mut generate = self.command(&home);
@@ -318,7 +327,6 @@ impl Launch {
             maitty_provider_codex::CodexTag::Untested(version) => Some(version),
         };
         let passed = Preflight { turn_steer: maitty_provider_codex::supports_turn_steer(&inventory), untested };
-        directory.remove().await?;
         remember_preflight_passed(key, passed.clone());
         Ok(passed)
     }
@@ -409,15 +417,14 @@ impl PreflightDirectory {
 }
 impl Drop for PreflightDirectory {
     fn drop(&mut self) {
-        let path = self.0.clone();
-        // Cancellation must not leak isolated generated files or block a daemon loop.
-        tokio::task::spawn_blocking(move || {
-            if let Err(error) = std::fs::remove_dir_all(path)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!(%error, "Cannot clean Codex preflight folder");
-            }
-        });
+        // Only a cancelled check gets here with the folder still there. Removed at once: a
+        // removal handed to the runtime never runs once the runtime stops, which left the
+        // folder behind. It holds a few small files, so this is quick.
+        if let Err(error) = std::fs::remove_dir_all(&self.0)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "Cannot clean Codex preflight folder");
+        }
     }
 }
 

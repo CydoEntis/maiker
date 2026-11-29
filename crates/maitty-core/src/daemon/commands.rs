@@ -21,6 +21,10 @@ impl Daemon {
                 }
                 return Ok(false);
             }
+            Command::ConversationFork { id, said, same_after, title, permissions } => {
+                self.conversation_fork(client, id, permissions, conversation::fork::ForkAsk { said, same_after, title })?;
+                return Ok(false);
+            }
             Command::ConversationSend {
                 id,
                 generation,
@@ -859,16 +863,13 @@ impl Daemon {
                 return Ok(false);
             }
             Command::RestoreSnapshot { term, tag, commit } => {
-                let pane = self
-                    .terms
-                    .get(&term)
-                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))?;
+                let dir = self.folder_of(term)?;
                 // Its agent would keep writing into files being rolled back, even after you confirmed.
+                // A chat's own agent is one of the `working` below.
                 anyhow::ensure!(
-                    pane.status != Status::Working,
+                    self.terms.get(&term).is_none_or(|pane| pane.status != Status::Working),
                     "Its agent is working; wait for it to finish before restoring"
                 );
-                let dir = pane.cwd.clone();
                 // A chat's agent works through its conversation, which its terminal's status does not show.
                 let working: Vec<_> = self
                     .conversations
@@ -898,12 +899,7 @@ impl Daemon {
                 path,
                 contents,
             } => {
-                let dir = self
-                    .terms
-                    .get(&term)
-                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))?
-                    .cwd
-                    .clone();
+                let dir = self.folder_of(term)?;
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
                     let result = repo::write_file(&dir, &path, &contents).map_err(|e| format!("{e:#}"));
@@ -922,12 +918,7 @@ impl Daemon {
                 contents,
                 version,
             } => {
-                let dir = self
-                    .terms
-                    .get(&term)
-                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))?
-                    .cwd
-                    .clone();
+                let dir = self.folder_of(term)?;
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
                     let result = repo::save_file(&dir, &path, &contents, version.as_deref()).map_err(|e| format!("{e:#}"));
@@ -1259,8 +1250,13 @@ impl Daemon {
                 self.usage_store.save_now(term::unix_now());
                 self.closed_sessions.save_now();
                 self.saved_workspaces.save_now();
-                for t in self.terms.values_mut() {
+                // The pane host keeps its panes for the next daemon (ADR 0022); --forget ends
+                // them with it.
+                for t in self.terms.values_mut().filter(|t| forget || !t.hosted()) {
                     t.kill_tree();
+                }
+                if forget && let Some(link) = &self.pane_host {
+                    link.send(crate::pane_host::ToHost::Shutdown);
                 }
                 // The process ends below without dropping the daemon, so a provider's process
                 // tree is stopped here, on purpose, and waited for.

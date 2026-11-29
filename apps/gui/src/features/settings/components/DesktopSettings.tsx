@@ -52,6 +52,8 @@ export type MachinesInfo = {
    * back. Settles when the update ended and has already told the person how it went.
    */
   onUpdate: (name: string, action: UpdateAction, whenIdle: boolean) => Promise<void>
+  /** Asks, in the window's own update question, before installing or updating the app on a machine (the sidebar's Update). */
+  onAskUpdate: (name: string, action: UpdateAction) => void
   /**
    * How many sessions are open on a machine and how many are busy; null when it cannot say (its
    * app is too old, or it cannot be reached). The update question uses it to say what it will interrupt.
@@ -633,7 +635,7 @@ function SessionViewCard({ preferences, onSwitchView }: { preferences: SettingsP
   }
   return (
     <Card title="Session view">
-      <Row label="Open sessions in" detail="Chat shows a conversation; Terminal shows the agent’s own CLI. Gemini has no chat view, so it always opens in Terminal.">
+      <Row label="Open sessions in" detail="What a new session is: a chat, or the agent’s own CLI in a terminal. Sessions already open stay as they are.">
         <ViewSwitch view={preferences.openSessionsIn} onChange={pickView} />
         <ConfirmHost pending={switchTo === null ? null : { ask: confirmAsk('switch-view', switchTo), answer: (confirmed, dontAskAgain) => { setSwitchTo(null); if (confirmed) onSwitchView(switchTo, dontAskAgain) } }} />
       </Row>

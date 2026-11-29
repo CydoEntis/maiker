@@ -1,12 +1,13 @@
-import { memo, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { Quote as QuoteIcon } from 'lucide-react'
 import { Icon } from '@/features/workspace/components/glyphs'
-import type { ChatAgent } from '@/features/workspace/model/chatView'
 import type { TurnSpan } from '@/features/inspect/turnRange'
-import { paragraphsOf, splitLead, streamingParagraphs, type ChatRow } from '../chatRows'
+import { ECHO_ROW_KEY, paragraphsOf, splitLead, streamingParagraphs, WORKING_ROW_KEY, type ChatRow } from '../chatRows'
+import { describeWork } from '../workPhase'
 import type { ItemStatus } from '../chatEvents'
 import { KnownRowsContext } from '../knownRows'
 import { isWaitingStep } from '../stepInfo'
+import { TypingRowsContext } from '../typingRows'
 import { useTypedText } from '../useTypedText'
 import { LiveBox } from './LiveBox'
 import { ReducedMotionContext } from '@/features/workspace/components/motion'
@@ -29,7 +30,7 @@ import { ThoughtRow } from './ThoughtRow'
 import { TurnFooter } from './TurnFooter'
 import { WorkCard } from './WorkCard'
 import { MessageMenu } from './MessageMenu'
-import { stripRestoreNote, type EditFromHere } from '../editFromHere'
+import { stripRestoreNote, type MessageActions } from '../editFromHere'
 
 /**
  * The rows of the chat (v18 C.1). Every fact the daemon's history carries is shown, and one it does
@@ -46,7 +47,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 /** What the rows need from the window besides the row itself. */
 export type ChatItemContext = {
-  agent: ChatAgent
+  agent: string
   workingSince: number | null
   /** The session's folder, so file names are shown relative to it. */
   root: string | null
@@ -58,8 +59,8 @@ export type ChatItemContext = {
   goToStep: ((key: string) => void) | null
   /** The id of the tool step a pending request is about, so that step says it is waiting. */
   waitingStep: string | null
-  /** Edit from here on a message the person sent; absent where the chat offers none. */
-  editFromHere?: EditFromHere | null
+  /** Edit and fork from a message the person sent; absent where the chat offers neither. */
+  messageActions?: MessageActions | null
 }
 
 type RowProps = { row: ChatRow } & ChatItemContext
@@ -103,7 +104,7 @@ function sameRow(a: ChatRow, b: ChatRow): boolean {
 }
 
 function sameProps(a: RowProps, b: RowProps): boolean {
-  return a.agent === b.agent && a.workingSince === b.workingSince && a.root === b.root && a.openDiff === b.openDiff && a.goToStep === b.goToStep && a.waitingStep === b.waitingStep && a.editFromHere === b.editFromHere && sameRow(a.row, b.row)
+  return a.agent === b.agent && a.workingSince === b.workingSince && a.root === b.root && a.openDiff === b.openDiff && a.goToStep === b.goToStep && a.waitingStep === b.waitingStep && a.messageActions === b.messageActions && sameRow(a.row, b.row)
 }
 
 /**
@@ -112,7 +113,7 @@ function sameProps(a: RowProps, b: RowProps): boolean {
  * shows is read in its finished form (`streamingParagraphs`), so a half-written mark or table does not flash; each block is
  * parsed and drawn again only when its own text changed (`Markdown`).
  */
-function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; paragraphs: readonly string[]; status: ItemStatus; agent: ChatAgent }) {
+function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; paragraphs: readonly string[]; status: ItemStatus; agent: string }) {
   const actions = useContext(ChatActionsContext)
   const reduced = useContext(ReducedMotionContext)
   const known = useContext(KnownRowsContext)
@@ -120,6 +121,9 @@ function AgentMessage({ rowKey, paragraphs, status, agent }: { rowKey: string; p
   const finished = running ? streamingParagraphs(paragraphs) : paragraphs
   const target = finished.join('\n\n')
   const typed = useTypedText(target, !reduced, known !== null && !known.has(rowKey))
+  const typingRows = useContext(TypingRowsContext)
+  const typing = typed !== target
+  useLayoutEffect(() => (typing ? typingRows.begin(rowKey) : undefined), [typing, typingRows, rowKey])
   // Typed once: drawn again, this row shows whole.
   useEffect(() => { known?.add(rowKey) }, [known, rowKey])
   const shown = typed === target ? finished : streamingParagraphs(paragraphsOf(typed))
@@ -210,7 +214,7 @@ function SaidText({ text: sent, rowKey }: { text: string; rowKey: string }) {
 }
 
 /** One row of the list. Memoised: a streamed update re-renders only the rows whose events changed. */
-export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root, openDiff, goToStep, waitingStep, editFromHere = null }: RowProps) {
+export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root, openDiff, goToStep, waitingStep, messageActions = null }: RowProps) {
   const canQuote = useContext(ChatActionsContext) !== null
   switch (row.kind) {
     case 'user': {
@@ -220,11 +224,11 @@ export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root,
         <Frame>
           <div className="mx-msg-user">
             <SaidText text={row.event.text} rowKey={row.key} />
-            {(sentAt !== null || editFromHere !== null || canQuote) && (
+            {(sentAt !== null || messageActions !== null || canQuote) && (
               <div className="mx-msg-meta">
                 {sentAt !== null && <time className="mx-msg-time" dateTime={new Date(sentAt).toISOString()}>{clock(sentAt)}</time>}
                 {canQuote && <QuoteOwn text={row.event.text} />}
-                {editFromHere !== null && <MessageMenu message={row.event} editFromHere={editFromHere} />}
+                {messageActions !== null && <MessageMenu message={row.event} actions={messageActions} />}
               </div>
             )}
           </div>
@@ -296,5 +300,20 @@ function CompactedLine({ compaction, text }: { compaction: Compaction; text: str
       <span className="mx-compacted-pill"><Icon name="collapse" />Conversation compacted{hooks !== null && <span className="mx-compacted-hooks">· {hooks}</span>}</span>
       <span className="mx-divider-line" />
     </div>
+  )
+}
+
+/**
+ * The message just sent and the working line under it, drawn exactly as the chat draws them before its history has the
+ * message (`buildRows` with an echo and no events). The New session page shows them while the chat starts, so the swap
+ * to the chat moves nothing.
+ */
+export function SendingRows({ text, agent }: { text: string; agent: string }) {
+  const context: ChatItemContext = { agent, workingSince: null, root: null, openDiff: null, goToStep: null, waitingStep: null }
+  return (
+    <>
+      <ChatItem row={{ kind: 'echo', key: ECHO_ROW_KEY, text }} {...context} />
+      <ChatItem row={{ kind: 'working', key: WORKING_ROW_KEY, phrase: describeWork([], null), placeholder: true }} {...context} />
+    </>
   )
 }

@@ -28,7 +28,7 @@ export function AgentsCard({ agents, rowKey }: AgentsCardProps) {
   if (rowKey !== undefined && live?.key === rowKey) return <HelpersMarker count={agents.length} onOpen={live.open} />
   const open = chosen ?? (counts.working > 0 || counts.failed > 0)
   return (
-    <section className="mx-agents-record" data-fold="1" role="group" aria-label={agentsSummary(agents)}>
+    <section className="mx-agents-record" role="group" aria-label={agentsSummary(agents)}>
       <button type="button" className={`mx-agents-head${open ? ' is-open' : ''}`} aria-expanded={open} aria-controls={list} onClick={() => { setChosen(!open) }}>
         <span className="mx-agents-title">{helpers.length} {helpers.length === 1 ? 'helper' : 'helpers'}</span>
         <HelperCounts helpers={helpers} />

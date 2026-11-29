@@ -27,7 +27,7 @@ const cardVariants = cva(
 )
 
 function Card({ className, tone, interactive, ...props }: React.ComponentProps<"div"> & VariantProps<typeof cardVariants>) {
-  return <div data-slot="card" data-fold className={cn(cardVariants({ tone, interactive }), className)} {...props} />
+  return <div data-slot="card" className={cn(cardVariants({ tone, interactive }), className)} {...props} />
 }
 
 /** The head strip: a mark and title at the left, its buttons at the right. */

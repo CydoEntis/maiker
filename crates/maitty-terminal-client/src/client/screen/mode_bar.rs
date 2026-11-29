@@ -454,6 +454,11 @@ fn keys_holder(app: &App) -> Option<Holder> {
             &[("↑↓", "move"), ("Enter", "go to it"), ("c", "clear")],
             ("Esc", "close"),
         ),
+        Mode::Machines(v) if v.machine_sel.is_some() => holder(
+            "MACHINES",
+            &[("↑↓", "move"), ("r", "reconnect"), ("i", "details")],
+            ("Esc", "close"),
+        ),
         Mode::Machines(_) => holder(
             "ADD MACHINE",
             &[("Tab", "complete"), ("Enter", "connect")],

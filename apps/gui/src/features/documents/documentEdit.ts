@@ -67,8 +67,8 @@ export function modeAskedBy(source: FileSource): FileMode | null {
   return source === 'changes' ? 'changes' : null
 }
 
-/** The width from which the edit mode shows its drawn preview beside the text. */
-export const PREVIEW_BESIDE_MIN_PX = 640
+/** The width from which two columns fit: the drawn preview beside the text, and old beside new in a diff. */
+export const BESIDE_MIN_PX = 640
 
 export type SaveStep =
   | { readonly kind: 'idle' }

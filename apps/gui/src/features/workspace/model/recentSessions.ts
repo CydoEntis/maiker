@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { closedSessions, readyClosedFolder, reopenClosedSession, type ClosedSession } from '@/api/daemon'
+import { closedSessions, readyClosedFolder, reopenClosedSession, savedConversations, type ClosedSession } from '@/api/daemon'
 import { errorMessage } from '@/lib/error-message'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { DEFAULT_PICK } from '@/features/chat/agentChoice'
 import type { NewChatRequest } from '../components/NewChatPage'
 import { resumeWords } from './moveToWorktree'
+import { BYPASS_FLAG, savedName } from './newChatHost'
 import type { SessionView } from './session'
 
 /** A saved conversation's resume start: in its folder as it is, with no branch made, named as its agent named it and aged from when it was last used. */
@@ -146,6 +147,39 @@ export function endedResume(session: Pick<SessionView, 'process' | 'machine' | '
   const id = session.agentSession ?? null
   if (id === null || resumeWords(agent, id) === null) return { kind: 'refused', why: 'No conversation was saved to resume' }
   return { kind: 'request', request: { folder: session.cwd, agent, model: DEFAULT_PICK, reasoning: DEFAULT_PICK, mode: 'default', message: '', branch: null, machine: LOCAL_MACHINE, machineName: 'This computer', resume: id } }
+}
+
+/**
+ * The chat that takes up the conversation of a terminal agent a restart cut, from the command its daemon offers
+ * (`claude --resume <id>`, `codex resume <id>`), with the bypass that command names. Null when only the terminal can
+ * run it: another machine's session, another agent, or a command that names no conversation (`codex resume --last`).
+ */
+export function interruptedStart(session: Pick<SessionView, 'machine' | 'cwd' | 'interrupted'>): NewChatRequest | null {
+  if (session.machine !== LOCAL_MACHINE || session.interrupted === null) return null
+  const agent = resumableAgent(session.interrupted.agent)
+  if (agent === null) return null
+  const words = session.interrupted.resume.trim().split(/\s+/)
+  const at = words.indexOf(agent === 'claude' ? '--resume' : 'resume')
+  const id = at < 0 ? undefined : words[at + 1]
+  if (id === undefined || resumeWords(agent, id) === null) return null
+  return { ...savedStart(session.cwd, agent, id), bypass: words.includes(BYPASS_FLAG[agent]) }
+}
+
+/**
+ * `request` named as its chat is to be listed: the name a person gave the session, else what the agent's own saved
+ * list calls the conversation. Without either it starts unnamed, since a name never holds up a resume.
+ */
+export async function namedForResume(request: NewChatRequest, given: string | null): Promise<NewChatRequest> {
+  if (given !== null) return { ...request, name: given }
+  const agent = resumableAgent(request.agent)
+  if (agent === null) return request
+  try {
+    const saved = (await savedConversations(agent, request.folder))?.find((candidate) => candidate.id === request.resume)
+    return saved === undefined ? request : { ...request, name: savedName(saved), lastActive: saved.last_active }
+  } catch (error) {
+    console.warn('Could not read what the resumed conversation is called', error)
+    return request
+  }
 }
 
 /** This computer's closed sessions, read off the UI thread when the list opens; `retry` asks again. */

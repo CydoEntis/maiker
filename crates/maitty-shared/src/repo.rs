@@ -13,6 +13,17 @@ pub const FIND_FILES_MAX_RESULTS: usize = 80;
 /// The longest branch name taken from a client, in bytes.
 pub const BRANCH_NAME_MAX_BYTES: usize = 200;
 
+/// Why no pull request is opened from `branch`, when it is the one pull requests go into: opening
+/// one pushes the branch first, which here would put the commits straight on it. `origin_head` is
+/// what `refs/remotes/origin/HEAD` names (`origin/main`), when the checkout knows it.
+pub fn no_pull_request_from(branch: &str, origin_head: Option<&str>) -> Option<String> {
+    let main = match origin_head.and_then(|head| head.trim().strip_prefix("origin/")) {
+        Some(main) => branch == main,
+        None => ["main", "master"].contains(&branch),
+    };
+    main.then(|| format!("{branch} is the branch pull requests go into: make a branch for this work first"))
+}
+
 /// Whether `name` is a branch name safe to put on git's command line: plain ref characters, and
 /// nothing git would read as an option or a revision expression.
 pub fn is_branch_name(name: &str) -> bool {
@@ -161,6 +172,14 @@ pub struct RepoReference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pull_request_is_not_opened_from_the_branch_they_go_into() {
+        assert!(no_pull_request_from("main", None).is_some());
+        assert!(no_pull_request_from("topic", None).is_none());
+        assert!(no_pull_request_from("trunk", Some("origin/trunk\n")).is_some());
+        assert!(no_pull_request_from("main", Some("origin/trunk")).is_none());
+    }
 
     #[test]
     fn a_branch_name_is_plain_ref_characters_and_never_an_option() {

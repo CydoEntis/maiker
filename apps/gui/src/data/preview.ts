@@ -2,7 +2,8 @@ import type { Check } from '@/features/inspect/checks'
 import type { PullRequest } from '@/features/workspace/model/pullRequest'
 export type SessionStatus = 'working' | 'needs-you' | 'done' | 'idle' | 'recovery' | 'unknown'
 
-export type TurnKind = 'Working' | 'NeedsYou' | 'Done' | 'Idle' | 'Prompt' | 'CommandStarted' | 'CommandFinished'
+/** `Unknown` is a value a newer service sent that this app does not know. */
+export type TurnKind = 'Working' | 'NeedsYou' | 'Done' | 'Idle' | 'Prompt' | 'CommandStarted' | 'CommandFinished' | 'Unknown'
 
 /** The question a permission prompt asks, from the agent's own hook. */
 export type PermissionAsk = { tool: string; detail: string; answerable: boolean; choices?: readonly string[]; /** A prompt that asks several questions at once, each with one answer, in the order the agent shows them. */ questions?: readonly AskedQuestion[]; /** A prompt with a question that takes several answers: every question it asks, in order. */ form?: readonly AskedQuestion[] }
@@ -66,7 +67,8 @@ export type TerminalDetails = {
 }
 
 /** The runtime's states for a subagent (`SubagentState` in the protocol). */
-export type SubagentState = 'Starting' | 'Working' | 'WaitingForInput' | 'AwaitingApproval' | 'Completed' | 'Failed' | 'Cancelled' | 'ConnectionLost'
+/** `Unknown` is a state a newer service sent that this app does not know. */
+export type SubagentState = 'Starting' | 'Working' | 'WaitingForInput' | 'AwaitingApproval' | 'Completed' | 'Failed' | 'Cancelled' | 'ConnectionLost' | 'Unknown'
 
 /** One subagent of a session, as the daemon reports it. Times are unix seconds. */
 export type SubagentActivity = {
@@ -137,7 +139,7 @@ export type Conversation = {
    * one (a conversation whose native terminal is this pane). The chat view reads and writes
    * through it; without it the session has no chat.
    */
-  chat?: { conversation: number; generation: number; /** The agent runs over ACP (ADR 0020): its model and permissions are its own settings. */ acp?: boolean; /** Follows an agent the user started in the terminal (ADR 0003): the chat reads, it does not write. */ readOnly?: boolean; /** The daemon says the agent takes a message into a running turn; absent when it did not say. */ steers?: boolean; /** Its agent is not up yet: a service restart left it asleep until it is opened, or it is starting again on its own session. */ waking?: boolean; /** The agent's own conversation id, which its resume takes; absent until its daemon says (`ConversationSummary.session`). */ session?: string }
+  chat?: { conversation: number; generation: number; /** The agent runs over ACP (ADR 0020): its model and permissions are its own settings. */ acp?: boolean; /** Follows an agent the user started in the terminal (ADR 0003): the chat reads, it does not write. */ readOnly?: boolean; /** The daemon says the agent takes a message into a running turn; absent when it did not say. */ steers?: boolean; /** Its agent is not up yet: a service restart left it asleep until it is opened, or it is starting again on its own session. */ waking?: boolean; /** Its agent is not running and nothing will start it by itself: a message starts it again first. */ stopped?: boolean; /** The agent's own conversation id, which its resume takes; absent until its daemon says (`ConversationSummary.session`). */ session?: string }
 }
 
 export type Message = {

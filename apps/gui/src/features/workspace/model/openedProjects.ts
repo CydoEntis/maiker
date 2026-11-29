@@ -32,18 +32,21 @@ export type CloseResult =
 
 /** A drive (`C:\`, `c:/`) or a share (`\\server`): such a path is compared the way Windows compares it. */
 const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/
+/** A folder of macOS's own layout: its usual volumes keep a name's case and ignore it when they look one up. */
+const MACOS_PATH = /^\/(?:Users|Volumes)(?:\/|$)/
 const WINDOWS_SEPARATOR = '\\'
 const POSIX_SEPARATOR = '/'
 const BARE_DRIVE = /^[A-Za-z]:$/
 
 /**
- * One spelling per folder for comparing, never for showing. Windows takes either slash and ignores case, and git writes a
- * main checkout as `C:/dev/x` while a shell reports `C:\dev\x`.
+ * One spelling per folder for comparing, never for showing. macOS ignores case, read from the path itself because a
+ * remote folder comes with no system. Windows takes either slash and ignores case, and git writes a main checkout as
+ * `C:/dev/x` while a shell reports `C:\dev\x`.
  */
 function pathKey(folder: string): string {
   const windows = WINDOWS_PATH.test(folder)
   const separator = windows ? WINDOWS_SEPARATOR : POSIX_SEPARATOR
-  const spelled = windows ? folder.replaceAll(POSIX_SEPARATOR, WINDOWS_SEPARATOR).toLowerCase() : folder
+  const spelled = windows ? folder.replaceAll(POSIX_SEPARATOR, WINDOWS_SEPARATOR).toLowerCase() : MACOS_PATH.test(folder) ? folder.toLowerCase() : folder
   const trimmed = spelled.replace(/[\\/]+$/, '')
   // A root keeps its separator, so `/` and `C:\` still contain what is under them.
   if (trimmed === '' || BARE_DRIVE.test(trimmed)) return `${trimmed}${separator}`
@@ -151,12 +154,17 @@ function byMachine(a: MachineProjects, b: MachineProjects): number {
   return a.machineName.localeCompare(b.machineName, undefined, { sensitivity: 'base' })
 }
 
+/** The sessions of `sessions` that belong to `project`, by the rule `groupByProject` places them with. */
+export function sessionsPlacedIn(project: OpenedProject, sessions: readonly SessionView[], opened: readonly OpenedProject[]): readonly SessionView[] {
+  return sessions.filter((session) => sameProject(placeOf(session, opened), project))
+}
+
 /**
  * `opened` without `project`. Refused while a session that has not ended is in it: closing the project must not hide a
  * running session, and the session would open it again. A project that is not open closes as a no-op.
  */
 export function closeProject(opened: readonly OpenedProject[], project: OpenedProject, sessions: readonly SessionView[]): CloseResult {
-  const running = sessions.filter((session) => !session.ended && sameProject(placeOf(session, opened), project))
+  const running = sessionsPlacedIn(project, sessions, opened).filter((session) => !session.ended)
   if (running.length > 0) return { ok: false, error: { code: 'sessions-running', running: inCreationOrder(running) } }
   return { ok: true, value: opened.filter((candidate) => !sameProject(candidate, project)) }
 }

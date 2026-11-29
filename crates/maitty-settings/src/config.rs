@@ -410,6 +410,10 @@ pub struct Restore {
     /// Keep each pane's recent output on disk so it is there after a restart. It can hold
     /// secrets that were on screen; off deletes what is saved.
     pub output: bool,
+    /// Keep panes running while the server restarts (an update, a crash): a small pane host
+    /// holds their terminals and the next server takes them up again (ADR 0022). Off, a restart
+    /// ends every pane and brings it back from what was saved.
+    pub keep_running: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -491,6 +495,7 @@ impl Default for Restore {
             continue_turn: false,
             commands: true,
             output: true,
+            keep_running: false,
         }
     }
 }
@@ -556,15 +561,30 @@ impl Default for CheckDef {
     }
 }
 
-/// Whether two paths name the same place, ignoring separator style, a trailing separator and case.
+/// Whether two paths name the same place, ignoring a trailing separator and, where the system
+/// does, case and separator style. On Windows a short 8.3 spelling (`RUNNER~1`) is the same
+/// place as the long one, for a folder that exists.
 pub fn same_path(a: &Path, b: &Path) -> bool {
-    let n = |p: &Path| {
-        p.to_string_lossy()
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_lowercase()
-    };
-    n(a) == n(b)
+    if spelled(a) == spelled(b) {
+        return true;
+    }
+    let short = |p: &Path| p.to_string_lossy().contains('~');
+    cfg!(windows)
+        && (short(a) || short(b))
+        && matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if spelled(&a) == spelled(&b))
+}
+
+/// A path as it is compared. One with a drive or a UNC host is a Windows path wherever this
+/// runs: it can be another machine's.
+fn spelled(p: &Path) -> String {
+    let text = p.to_string_lossy();
+    let windows = cfg!(windows) || text.starts_with("\\\\") || text.as_bytes().get(1) == Some(&b':');
+    if windows {
+        return text.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    }
+    let text = text.trim_end_matches('/');
+    // macOS volumes ignore case unless made otherwise.
+    if cfg!(target_os = "macos") { text.to_lowercase() } else { text.to_owned() }
 }
 
 /// Refuse a `[[check]]` that could never run, or two of one name in a project, so a typo shows
@@ -1068,6 +1088,8 @@ impl Default for Ui {
 
 #[cfg(test)]
 mod tests {
+    use super::same_path;
+    use std::path::Path;
     use super::{
         AgentDef, HELPERS_AT_ONCE, HELPERS_AT_ONCE_DEFAULT, HELPERS_MAY, Mcp, NEW_AGENTS, NEW_WHERE,
         Preset, Restore, Rounding, Sessions, Ui, size_cells, validate_cursor, validate_sessions,
@@ -1211,6 +1233,44 @@ mod tests {
         let mcp = Mcp::default();
         assert_eq!(mcp.approve, "never");
         assert_eq!(mcp.scope, "project");
+    }
+
+    #[test]
+    fn windows_paths_are_the_same_place_in_any_case_or_separator() {
+        assert!(same_path(Path::new("C:\\Dev\\App"), Path::new("c:/dev/app/")));
+        assert!(!same_path(Path::new("C:\\dev\\app"), Path::new("D:\\dev\\app")));
+    }
+
+    /// An approval or a worktree recorded for one must not count for the other.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn folders_that_differ_in_case_are_two_places_on_linux() {
+        assert!(same_path(Path::new("/dev/app/"), Path::new("/dev/app")));
+        assert!(!same_path(Path::new("/dev/App"), Path::new("/dev/app")));
+        assert!(!same_path(Path::new("/dev\\app"), Path::new("/dev/app")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_short_spelling_is_the_same_place_as_the_long_one() {
+        let long = std::env::temp_dir().canonicalize().unwrap().join("maitty-settings-long-folder-name");
+        std::fs::create_dir_all(&long).unwrap();
+        let wide = |p: &Path| -> Vec<u16> {
+            std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()).chain([0]).collect()
+        };
+        let mut short = [0u16; 512];
+        unsafe extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, size: u32) -> u32;
+        }
+        // SAFETY: both buffers live across the call and their sizes are the ones given.
+        let n = unsafe { GetShortPathNameW(wide(&long).as_ptr(), short.as_mut_ptr(), short.len() as u32) };
+        let short = std::path::PathBuf::from(String::from_utf16_lossy(&short[..n as usize]));
+        // A volume can have short names turned off; then there is no second spelling to compare.
+        if short.to_string_lossy().contains('~') {
+            assert!(same_path(&short, &long));
+            assert!(!same_path(&short, &long.join("inside")));
+        }
+        std::fs::remove_dir_all(&long).unwrap();
     }
 
     #[test]

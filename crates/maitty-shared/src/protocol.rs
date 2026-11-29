@@ -8,10 +8,19 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// Bump when a message shape changes incompatibly (docs/API_PATTERNS.md, *Project-specific: API
-/// style*). A client and a daemon on different versions talk only inside the window
-/// `COMPATIBLE_SINCE` opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 130;
+/// Bump with every change to a message: it is what a peer checks before it uses something new
+/// (`ServerMsg::introduced_in`, the `*_SINCE` constants). Changes are additive, so most bumps
+/// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
+/// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
+/// opens; outside it they refuse, and so do hooks.
+pub const PROTOCOL_VERSION: u32 = 133;
+
+/// The first version that reads a value it does not know in `Status`, `SubagentState`,
+/// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
+/// A new value in one of them leaves `COMPATIBLE_SINCE` alone once `COMPATIBLE_SINCE` is at or
+/// after this; until then it moves `COMPATIBLE_SINCE` here, and no further. Any other enum an
+/// older peer is sent gets an `Unknown` of its own first, so its next value is free too.
+pub const UNKNOWN_VALUES_READ_SINCE: u32 = 131;
 
 /// The longest side question, in characters.
 pub const SIDE_QUESTION_MAX_CHARS: usize = 4000;
@@ -454,11 +463,12 @@ pub struct AllowedCommand {
 }
 
 /// The oldest `PROTOCOL_VERSION` this build still talks to, in either role. It stays behind
-/// `PROTOCOL_VERSION` only across changes an older peer can live with: a new message it is never
-/// sent (`ServerMsg::introduced_in`), or a field it does not need. Set it to the current version
+/// `PROTOCOL_VERSION` across every change an older peer can live with: a new message it is never
+/// sent (`ServerMsg::introduced_in`), a field it does not need (`#[serde(default)]`), or a new
+/// value it reads as `Unknown` (`UNKNOWN_VALUES_READ_SINCE`). Set it to the current version only
 /// in the change that removes, renames or retypes anything an older peer reads or writes, or
-/// that adds a value inside a message it is still sent (a new `Status`, say): such a peer would
-/// misread, and that is refused. 121 added a provider (`Provider::Acp`, ADR 0019): a peer before
+/// that adds a value to an enum without `Unknown` inside a message it is still sent: such a peer
+/// would misread, and that is refused. 121 added a provider (`Provider::Acp`, ADR 0019): a peer before
 /// it cannot read a list of conversations that holds one. 122 added a start a daemon before it
 /// cannot read (`StartTarget::Agent`), so a client would wait on a chat that never starts.
 pub const COMPATIBLE_SINCE: u32 = 122;
@@ -515,6 +525,23 @@ impl std::fmt::Debug for StructuredIdentity {
 }
 
 pub type TermId = u32;
+
+/// The bit that makes a `TermId` name a chat's folder instead of a pane. Panes count up from 1 and
+/// never reach it, so an older daemon finds no pane by it and does nothing.
+const CHAT_FOLDER: TermId = 1 << 31;
+
+/// What stands for the folder chat `id` works in where a request about a checkout names a pane
+/// (`Query::Repo`, `Git` and `DiscardFile`; `Command::SaveFile`, `WriteFile` and
+/// `RestoreSnapshot`): a chat has no pane of its own. `None` for an id too large to be written
+/// this way. Read since `CHAT_FOLDER_SINCE`.
+pub fn chat_folder(id: crate::conversation::ConversationId) -> Option<TermId> {
+    TermId::try_from(id.0).ok().filter(|id| id & CHAT_FOLDER == 0).map(|id| id | CHAT_FOLDER)
+}
+
+/// The chat whose folder `place` stands for, or `None` when it is a pane.
+pub fn chat_in(place: TermId) -> Option<crate::conversation::ConversationId> {
+    (place & CHAT_FOLDER != 0).then(|| crate::conversation::ConversationId(u64::from(place & !CHAT_FOLDER)))
+}
 pub type WsId = u32;
 pub type TabId = u32;
 
@@ -582,6 +609,10 @@ pub struct ConversationSummary {
     /// in a project's saved open set (`Command::SaveWorkspace`). Absent from an older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What a chat session has used, as its agent reports it. A pane's conversation leaves it
+    /// empty, since its pane says it (`TermInfo.usage`). Empty from an older daemon.
+    #[serde(default)]
+    pub usage: Usage,
 }
 
 impl ConversationSummary {
@@ -858,6 +889,18 @@ pub enum Command {
         id: crate::conversation::ConversationId,
         at: u64,
     },
+    /// Starts a chat on a copy of Claude conversation `id` that ends before the message `said` (human
+    /// clients only): the copy is the agent's own (`--fork-session`) and `id` is not changed.
+    /// `same_after` counts the person's later messages that say exactly the same. `permissions` is
+    /// for a chat that has none of its own (an agent in a terminal); any other keeps the chat's.
+    /// Answered with `Reply::ConversationStarted`.
+    ConversationFork {
+        id: crate::conversation::ConversationId,
+        said: String,
+        same_after: u32,
+        title: String,
+        permissions: crate::conversation::Permissions,
+    },
     /// Type into a terminal pane (human clients only).
     TerminalInput {
         term: TermId,
@@ -1008,8 +1051,6 @@ pub enum Command {
         dir: Dir,
         delta: f32,
     },
-    /// Trade the places of two panes of one tab; each takes the other's size. An error when
-    /// they are in different tabs.
     /// Put the checkout `term` is in back as it was in a snapshot the daemon took (one that
     /// `RepoRequest::Snapshots` listed), after saving what is there now. Only you can, and not
     /// while the pane's agent works. The answer is `Reply::Repo { tag, Restored }`.
@@ -1018,6 +1059,8 @@ pub enum Command {
         tag: u64,
         commit: String,
     },
+    /// Trade the places of two panes of one tab; each takes the other's size. An error when
+    /// they are in different tabs.
     SwapPanes {
         a: TermId,
         b: TermId,
@@ -1637,6 +1680,9 @@ pub enum SubagentState {
     Failed,
     Cancelled,
     ConnectionLost,
+    /// A value a newer peer sent that this build does not know (`UNKNOWN_VALUES_READ_SINCE`).
+    #[serde(other)]
+    Unknown,
 }
 
 impl SubagentState {
@@ -2118,6 +2164,10 @@ pub enum Status {
     Blocked,
     /// Finished a turn and nobody has looked yet.
     Done,
+    /// A status a newer peer sent that this build does not know. Shown as not known, never read
+    /// as any of the others (`UNKNOWN_VALUES_READ_SINCE`).
+    #[serde(other)]
+    Unknown,
 }
 
 impl Status {
@@ -2128,16 +2178,19 @@ impl Status {
             Status::Working => "working",
             Status::Blocked => "blocked",
             Status::Done => "done",
+            Status::Unknown => "unknown",
         }
     }
-    /// Sort order for "what needs me": blocked first, then done, working, idle.
+    /// Sort order for "what needs me": blocked first, then done, working, idle. A status this
+    /// build does not know may be one that needs you, so it sorts ahead of idle.
     pub fn urgency(self) -> u8 {
         match self {
             Status::Blocked => 0,
             Status::Done => 1,
             Status::Working => 2,
-            Status::Idle => 3,
-            Status::None => 4,
+            Status::Unknown => 3,
+            Status::Idle => 4,
+            Status::None => 5,
         }
     }
 }
@@ -2629,6 +2682,9 @@ pub enum TurnKind {
     CommandStarted,
     /// A command finished (OSC 133 D); `detail` is its exit code when it reported one.
     CommandFinished,
+    /// A value a newer peer sent that this build does not know (`UNKNOWN_VALUES_READ_SINCE`).
+    #[serde(other)]
+    Unknown,
 }
 
 pub fn one_or_many_checks<'de, D: serde::Deserializer<'de>>(
@@ -2884,6 +2940,10 @@ impl ClientMsg {
     pub fn introduced_in(&self) -> u32 {
         use crate::settings_view::SettingKey;
         match self {
+            ClientMsg::Query(Query::Repo { term, .. } | Query::Git { term, .. } | Query::DiscardFile { term, .. } | Query::Specialists { term })
+            | ClientMsg::Command(
+                Command::SaveFile { term, .. } | Command::WriteFile { term, .. } | Command::RestoreSnapshot { term, .. },
+            ) if chat_in(*term).is_some() => CHAT_FOLDER_SINCE,
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
@@ -2895,6 +2955,7 @@ impl ClientMsg {
                 ..
             }) => ACP_SESSION_SINCE,
             ClientMsg::Command(Command::ConversationActiveAt { .. }) => CHAT_ACTIVE_AT_SINCE,
+            ClientMsg::Command(Command::ConversationFork { .. }) => CONVERSATION_FORK_SINCE,
             ClientMsg::Command(
                 Command::ConversationMarkSeen { .. }
                 | Command::ConversationSetPermissions { .. }
@@ -2942,6 +3003,16 @@ pub const READY_CLOSED_FOLDER_SINCE: u32 = 129;
 /// older daemon cannot decode the start and never answers it, so a client refuses in words instead
 /// of sending it, and starts a new conversation with the agent.
 pub const ACP_SESSION_SINCE: u32 = 130;
+
+/// The first version whose daemon answers about a chat's folder (`chat_folder`).
+pub const CHAT_FOLDER_SINCE: u32 = 132;
+
+/// The first version whose daemon reads `Command::ConversationFork`. An older one passes it over and
+/// never answers, so a client refuses in words instead of sending it.
+pub const CONVERSATION_FORK_SINCE: u32 = 133;
+
+/// The longest message `Command::ConversationFork` names its place by, in bytes.
+pub const FORK_MESSAGE_MAX_BYTES: usize = 256 * 1024;
 
 /// The first version whose daemon reads `Query::DiscardFile`. A daemon before it passes the
 /// request over and never answers, so a client refuses in words instead of asking it.
@@ -3300,6 +3371,16 @@ mod tests {
             }),
             ClientMsg::Command(Command::ConversationMarkSeen { id }),
             ClientMsg::Command(Command::ConversationActiveAt { id, at: 1_780_000_000 }),
+            ClientMsg::Command(Command::ConversationFork {
+                id,
+                said: "Fix it".into(),
+                same_after: 1,
+                title: "Fork of Login".into(),
+                permissions: crate::conversation::Permissions {
+                    approval_policy: crate::conversation::ApprovalPolicy::OnRequest,
+                    sandbox: crate::conversation::Sandbox::WorkspaceWrite,
+                },
+            }),
             ClientMsg::Command(Command::ConversationSetPermissions {
                 id,
                 generation: 2,
@@ -3616,6 +3697,34 @@ mod tests {
         }
     }
 
+    /// Its flattened fields are not part of the shape serde gives; `usage_report.rs` round-trips it.
+    const WRITTEN_BY_HAND: &[&str] = &["Reply::UsageReport"];
+
+    /// Each variant filled from its own shape, so one added later is covered with no row for it.
+    #[test]
+    fn every_variant_round_trips_with_every_field_filled() {
+        use crate::sample::{Picks, sample, variant_names};
+        fn each<T: Serialize + for<'a> Deserialize<'a>>(of: &'static str, wrapped: &[(&'static str, usize)]) {
+            let names = variant_names::<T>();
+            assert!(!names.is_empty(), "{of}: no names read");
+            for (at, name) in names.iter().enumerate() {
+                let picks: Picks = wrapped.iter().copied().chain([(of, at)]).collect();
+                if WRITTEN_BY_HAND.contains(&format!("{of}::{name}").as_str()) {
+                    continue;
+                }
+                let message: T = sample(&picks).unwrap_or_else(|e| panic!("{of}::{name}: {e}"));
+                let bytes = encode(&message).unwrap();
+                let back: T = decode(&bytes).unwrap_or_else(|e| panic!("{of}::{name}: {e}"));
+                assert_eq!(encode(&back).unwrap(), bytes, "{of}::{name}");
+            }
+        }
+        each::<ClientMsg>("ClientMsg", &[]);
+        each::<Command>("Command", &[]);
+        each::<Query>("Query", &[]);
+        each::<ServerMsg>("ServerMsg", &[]);
+        each::<Reply>("Reply", &[]);
+    }
+
     /// 122 moved the window, so a message is as old as it unless it was added since and has an
     /// arm of its own: a client asks a daemon only what that daemon reads, and a daemon sends a
     /// client only what that client reads.
@@ -3636,6 +3745,7 @@ mod tests {
                     | Command::BranchWorktree { base: Some(_), .. },
                 ) => CHAT_CONTROLS_SINCE,
                 ClientMsg::Command(Command::ConversationActiveAt { .. }) => CHAT_ACTIVE_AT_SINCE,
+                ClientMsg::Command(Command::ConversationFork { .. }) => CONVERSATION_FORK_SINCE,
                 ClientMsg::Query(Query::Workspace { .. })
                 | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
                 ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3734,6 +3844,31 @@ mod tests {
         unreadable_before::<Command125, _>(&active);
         round_trips(&active);
         assert_eq!(ClientMsg::Command(active).introduced_in(), CHAT_ACTIVE_AT_SINCE);
+    }
+
+    /// 133 added `Command::ConversationFork`. A peer at 132 still talks to this build, cannot read the
+    /// command, and is never sent it.
+    #[test]
+    fn a_peer_from_before_forks_still_talks_and_is_never_sent_one() {
+        #[derive(Serialize, Deserialize)]
+        enum Command132 {
+            ConversationActiveAt { id: crate::conversation::ConversationId, at: u64 },
+        }
+        const { assert!(CONVERSATION_FORK_SINCE > COMPATIBLE_SINCE && CONVERSATION_FORK_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(CONVERSATION_FORK_SINCE - 1, 0));
+        let fork = Command::ConversationFork {
+            id: crate::conversation::ConversationId(3),
+            said: "Fix it".into(),
+            same_after: 0,
+            title: "Fork".into(),
+            permissions: crate::conversation::Permissions {
+                approval_policy: crate::conversation::ApprovalPolicy::OnRequest,
+                sandbox: crate::conversation::Sandbox::WorkspaceWrite,
+            },
+        };
+        unreadable_before::<Command132, _>(&fork);
+        round_trips(&fork);
+        assert_eq!(ClientMsg::Command(fork).introduced_in(), CONVERSATION_FORK_SINCE);
     }
 
     /// 127 added a project's saved open set as a command, a question and an answer of their own. A
@@ -4115,6 +4250,11 @@ mod tests {
         let discard = ClientMsg::Query(Query::DiscardFile { term: 3, path: "src/a file.rs".into(), tag: 5 });
         assert_eq!(discard.introduced_in(), DISCARD_FILE_SINCE);
         assert!(speaks_with(DISCARD_FILE_SINCE - 1, 0), "a daemon from before it is still talked to");
+        let chat = chat_folder(crate::conversation::ConversationId(7)).unwrap();
+        let in_a_chat = ClientMsg::Query(Query::DiscardFile { term: chat, path: "a.txt".into(), tag: 5 });
+        assert_eq!(in_a_chat.introduced_in(), CHAT_FOLDER_SINCE, "a chat's folder is newer than the request");
+        assert_eq!(chat_in(chat), Some(crate::conversation::ConversationId(7)));
+        assert_eq!((chat_in(7), chat_folder(crate::conversation::ConversationId(1 << 31))), (None, None));
         round_trips(&discard);
 
         // What a peer on 122 writes, in its own declarations.
@@ -4177,6 +4317,7 @@ mod tests {
         assert!(summary.helper_ask.is_empty(), "an older daemon's chat asks for no helpers");
         assert_eq!(summary.capabilities, None, "an older daemon reports no capabilities");
         assert_eq!(summary.status_since, None, "an older daemon says no status time");
+        assert_eq!(summary.usage, Usage::default(), "an older daemon says nothing of a chat's usage");
         assert!(!summary.interrupted, "an older daemon says no chat was cut by a restart");
         assert_eq!(summary.session, None, "an older daemon says no agent conversation id");
 
@@ -4557,6 +4698,30 @@ mod tests {
             reasons,
             BTreeMap::from([(3, RemovalReason::Exited), (4, RemovalReason::Unknown)])
         );
+    }
+
+    /// A value a newer peer added to one of these enums must not cost the message it is in, and
+    /// must never be read as one of the values this build knows (non-negotiable 5).
+    #[test]
+    fn a_value_from_a_newer_peer_reads_as_unknown_never_as_a_known_one() {
+        fn read<T: serde::de::DeserializeOwned>(value: &str) -> T {
+            decode(&rmp_serde::to_vec_named(value).unwrap()).expect("a new value is not an error")
+        }
+        assert_eq!(read::<Status>("Teleporting"), Status::Unknown);
+        assert_eq!(read::<SubagentState>("Teleporting"), SubagentState::Unknown);
+        assert_eq!(read::<TurnKind>("Teleporting"), TurnKind::Unknown);
+        assert_eq!(read::<crate::conversation::RecoveryState>("Teleporting"), crate::conversation::RecoveryState::Unknown);
+        assert_eq!(read::<Status>("Working"), Status::Working, "known values still read as themselves");
+        assert_eq!(Status::Unknown.label(), "unknown");
+        assert!(Status::Unknown.urgency() < Status::Idle.urgency(), "it may need you, so it sorts ahead of idle");
+        const { assert!(UNKNOWN_VALUES_READ_SINCE <= PROTOCOL_VERSION) };
+    }
+
+    /// The same, inside a pane's info: the rest of it still arrives.
+    #[test]
+    fn a_pane_with_a_status_from_a_newer_daemon_still_arrives() {
+        let read = pane_from(serde_json::json!({ "status": "Teleporting" }));
+        assert_eq!((read.id, read.status), (3, Status::Unknown));
     }
 
     #[test]

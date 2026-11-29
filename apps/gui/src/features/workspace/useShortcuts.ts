@@ -19,10 +19,12 @@ import { jumpToast, nextNeedsYou, NOTHING_NEEDS_YOU } from '@/features/needs-you
 import { type PanelTabs, type RepoSurfaceKind, showTab } from '@/features/inspect/panelTabs'
 import { confirmAsk } from '@/features/confirm/confirm'
 import type { Confirm } from '@/features/confirm/useConfirm'
-import { focusChatBox, focusSidebar, openModelPicker, sidebarRowOrder } from './keyTargets'
+import { focusChatBox, focusSidebar, openModelPicker, openModePicker, sidebarRowOrder } from './keyTargets'
 
 /** Said when the chat box's key is pressed where no chat box is: a terminal pane, or nothing open. */
 const NO_CHAT_BOX = 'No chat box here.'
+/** The chat box has no mode of its own to pick: a chat that follows a terminal, or no chat at all. */
+const NO_MODE_HERE = 'The permission mode cannot be changed from here.'
 
 /** Runs an action of the table. `digit` is which of 1 to 9 was pressed, for the key that stands for all nine. */
 export type RunShortcut = (action: ShortcutAction, digit?: number) => void
@@ -190,6 +192,9 @@ export function useShortcutRunner({ openProject, newSession, focusedMachineNumbe
         return
       case 'model-picker':
         if (!openModelPicker(root)) flash(NO_CHAT_BOX)
+        return
+      case 'mode-picker':
+        if (!openModePicker(root)) flash(NO_MODE_HERE)
         return
       case 'focus-sidebar':
         if (sidebarHidden) toggleSidebar()

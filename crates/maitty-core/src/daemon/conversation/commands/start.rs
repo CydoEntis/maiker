@@ -41,7 +41,7 @@ impl Daemon {
             StartTarget::Create(settings) => {
                 validate_settings(&settings)
                     .map_err(|_| anyhow::anyhow!("Invalid structured launch settings"))?;
-                let id = self.next_conversation_id()?;
+                let id = self.unused_conversation_id()?;
                 let pending = PendingStart {
                     id,
                     generation: 1,
@@ -68,23 +68,23 @@ impl Daemon {
                 {
                     bail!("Claude Code has no saved conversation `{thread_id}` for this folder");
                 }
-                if self.conversations.iter().any(|c| {
+                if let Some(held) = self.conversations.iter().find(|c| {
                     c.binding.provider == settings.provider
                         && c.binding.session_id == thread_id
                         && c.binding.config_root == settings.config_root
-                }) || self.pending_starts.iter().any(|p| {
+                }) {
+                    let title = held.title.as_deref().map_or_else(String::new, |title| format!(" \"{title}\""));
+                    bail!("Another chat already has this conversation:{title} (chat {}). Open that one instead", held.id.0);
+                }
+                if self.pending_starts.iter().any(|p| {
                     p.settings.provider == settings.provider
                         && p.thread_id.as_ref() == Some(&thread_id)
                         && p.settings.config_root == settings.config_root
                 }) {
-                    bail!(concat!(
-                        "Exact thread is already owned by ",
-                        env!("APP_COMMAND"),
-                        "; use --conversation"
-                    ));
+                    bail!("Another chat is already starting with this conversation");
                 }
                 let pending = PendingStart {
-                    id: self.next_conversation_id()?,
+                    id: self.unused_conversation_id()?,
                     generation: 1,
                     settings,
                     thread_id: Some(thread_id),
@@ -184,7 +184,7 @@ impl Daemon {
         };
         let id = launch.id();
         let state = self.conversation_states.entry(id).or_default();
-        state.status = Status::Working;
+        state.set_status(id, Status::Working, "it started");
         state.started_by = by.or(state.started_by);
         state.started_at = Some(std::time::Instant::now());
         let token = self.conversation_token(Pending::Validating { client, id })?;
@@ -320,21 +320,6 @@ impl Daemon {
             arguments: agent.args.iter().map(Into::into).collect(),
             environment: agent.env.iter().map(|(key, value)| (key.into(), value.into())).collect(),
         })
-    }
-
-    pub(super) fn next_conversation_id(&self) -> Result<ConversationId> {
-        let last = self
-            .conversations
-            .iter()
-            .map(|c| c.id.0)
-            .chain(self.pending_starts.iter().map(|p| p.id.0))
-            .chain(self.followed.iter().map(|f| f.id.0))
-            .chain(std::iter::once(self.followed_high_water))
-            .max()
-            .unwrap_or(0);
-        last.checked_add(1)
-            .map(ConversationId)
-            .ok_or_else(|| anyhow::anyhow!("Conversation identity exhausted"))
     }
 
     pub(in crate::daemon) fn conversation_validated(

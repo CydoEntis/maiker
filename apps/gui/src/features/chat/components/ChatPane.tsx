@@ -1,10 +1,7 @@
-import { MessageSquare } from 'lucide-react'
-import { noChatReason, type ChatAvailability } from '@/features/workspace/model/chatView'
+import type { ChatLink } from '@/features/workspace/model/chatView'
 import type { OpenFile } from '../openFile'
 import type { ChatItemContext } from './ChatItems'
-import type { PermissionAsk } from '@/data/preview'
 import type { SecretAsk, SessionStatus } from '@/features/workspace/model/session'
-import type { PaneQueue } from '../useChatComposer'
 import type { SubagentView } from '@/features/workspace/model/subagents'
 import { ChatSession, type WindowActions } from './ChatSession'
 import type { HelperAsk } from './QuestionTray'
@@ -12,26 +9,19 @@ import type { SessionPlace } from './SessionBar'
 import type { EndedActions } from './Composer'
 import type { SessionUsage } from '../usageStrip'
 import type { ChatProblem } from '../problem'
-import { StartingChat } from './StartingChat'
-import type { RewindPlace } from '../editFromHere'
+import type { ForkPlace, RewindPlace } from '../editFromHere'
 import type { FileSearchPlace } from '../fileMention'
 
 export type ChatPaneProps = {
-  availability: ChatAvailability
+  /** The agent as the daemon names it; over ACP it may be any agent. */
+  agent: string
+  link: ChatLink
   /** The session's folder, so file names read relative to it. */
   root?: string | null
   /** Shows a file's diff, or a turn's, in the Changes panel. */
   onOpenDiff?: ChatItemContext['openDiff']
   /** Opens a file a reply names, at its line when it gave one. */
   onOpenFile?: OpenFile | null
-  /** Types into the terminal the agent runs in, so a chat that follows it can talk to it (ADR 0003). */
-  typeInto?: ((text: string) => Promise<void>) | undefined
-  /** What the pane's daemon holds for its working agent, and the ways to add to it and take one back. */
-  paneQueue?: PaneQueue | undefined
-  /** What the daemon read off the screen of a pane that is stopped on a question: the text and its choices. */
-  asking?: string
-  /** The permission prompt the agent's hook says the pane is stopped on. */
-  ask?: PermissionAsk | null
   /** The helpers the session waits on the person to allow (`ChatSession`). */
   helperAsk?: HelperAsk | undefined
   /** The secrets the session's agent asked for, and the machine it is on (`ChatSession`). */
@@ -41,15 +31,9 @@ export type ChatPaneProps = {
   sessionId?: string
   /** The pane's live status, from the sidebar's source. */
   paneStatus?: SessionStatus
-  /** Whether the agent's hooks have reported in, so a chat that never starts can say whether it is the hooks or something after them. */
-  hooked?: boolean
-  /** Why the agent's hooks never report, with the settings file involved. */
-  hookProblem?: { file: string; why: string; repaired: boolean } | null
   /** Helpers keeping the session working after the agent's own turn ended (`Session.helpersOnly`). */
   helpersOnly?: number
-  /** What runs in the pane: the agent, or the shell's own name. */
-  process: string
-  /** The computer is connected to the daemon; starting an agent types into the shell. */
+  /** The computer is connected to the daemon. */
   online: boolean
   /** What the session's agent reported using (context, plan limits), for the strip under the message box. */
   usage?: SessionUsage | undefined
@@ -64,6 +48,8 @@ export type ChatPaneProps = {
   effort?: string | null | undefined
   /** Where a sent message's Edit from here restores the files from. */
   rewind?: RewindPlace | undefined
+  /** Where its messages fork and rewind the agent's conversation. */
+  fork?: ForkPlace | undefined
   /** Where an `@` in the message box looks for files. */
   fileSearch?: FileSearchPlace | undefined
   /** Leaves out runs of reads and searches that succeeded (the desktop setting). */
@@ -78,70 +64,39 @@ export type ChatPaneProps = {
   ended?: EndedActions | undefined
 }
 
-/**
- * The chat card of a pane. It covers the pane's terminal, which stays mounted underneath, so
- * opening and closing it never touches the session (v18 B.3).
- */
+/** The chat card of a pane. */
 export function ChatPane(props: ChatPaneProps) {
-  const { availability } = props
   return (
     <section className="mx-chat-layer" aria-label="Chat">
-      {availability.kind === 'ready'
-        ? (
-          <ChatSession
-            key={availability.link.conversation}
-            link={availability.link}
-            agent={availability.agent}
-            online={props.online}
-            paused={props.paused ?? false}
-            root={props.root ?? null}
-            onOpenDiff={props.onOpenDiff ?? null}
-            onOpenFile={props.onOpenFile ?? null}
-            typeInto={props.typeInto}
-            paneQueue={props.paneQueue}
-            ask={props.ask ?? null}
-            asking={props.asking ?? ''}
-            helperAsk={props.helperAsk}
-            {...(props.secretAsks === undefined ? {} : { secretAsks: props.secretAsks })}
-            {...(props.machine === undefined ? {} : { machine: props.machine })}
-            subagent={props.subagent ?? null}
-            {...(props.subagents === undefined ? {} : { subagents: props.subagents })}
-            {...(props.usage === undefined ? {} : { usage: props.usage })}
-            {...(props.onBackToMain === undefined ? {} : { onBackToMain: props.onBackToMain })}
-            problem={props.problem ?? null}
-            place={props.place}
-            ended={props.ended}
-            effort={props.effort ?? null}
-            hideSuccessfulTools={props.hideSuccessfulTools ?? false}
-            {...(props.rewind === undefined ? {} : { rewind: props.rewind })}
-            {...(props.fileSearch === undefined ? {} : { fileSearch: props.fileSearch })}
-            {...(props.sessionId === undefined ? {} : { sessionId: props.sessionId })}
-            {...(props.paneStatus === undefined ? {} : { paneStatus: props.paneStatus })}
-            {...(props.helpersOnly === undefined ? {} : { helpersOnly: props.helpersOnly })}
-            {...(props.windowActions === undefined ? {} : { windowActions: props.windowActions })}
-          />
-        )
-        : availability.kind === 'no-events' && props.sessionId !== undefined
-          ? <StartingChat agent={availability.agent} sessionId={props.sessionId} {...(props.hooked === undefined ? {} : { hooked: props.hooked })} hookProblem={props.hookProblem ?? null} {...(props.paneStatus === undefined ? {} : { paneStatus: props.paneStatus })} {...(props.asking === undefined ? {} : { asking: props.asking })} {...(props.typeInto === undefined ? {} : { typeInto: props.typeInto })} />
-          : <NoChat {...props} availability={availability} />}
+      <ChatSession
+        key={props.link.conversation}
+        link={props.link}
+        agent={props.agent}
+        online={props.online}
+        paused={props.paused ?? false}
+        root={props.root ?? null}
+        onOpenDiff={props.onOpenDiff ?? null}
+        onOpenFile={props.onOpenFile ?? null}
+        helperAsk={props.helperAsk}
+        {...(props.secretAsks === undefined ? {} : { secretAsks: props.secretAsks })}
+        {...(props.machine === undefined ? {} : { machine: props.machine })}
+        subagent={props.subagent ?? null}
+        {...(props.subagents === undefined ? {} : { subagents: props.subagents })}
+        {...(props.usage === undefined ? {} : { usage: props.usage })}
+        {...(props.onBackToMain === undefined ? {} : { onBackToMain: props.onBackToMain })}
+        problem={props.problem ?? null}
+        place={props.place}
+        ended={props.ended}
+        effort={props.effort ?? null}
+        hideSuccessfulTools={props.hideSuccessfulTools ?? false}
+        {...(props.rewind === undefined ? {} : { rewind: props.rewind })}
+        {...(props.fork === undefined ? {} : { fork: props.fork })}
+        {...(props.fileSearch === undefined ? {} : { fileSearch: props.fileSearch })}
+        {...(props.sessionId === undefined ? {} : { sessionId: props.sessionId })}
+        {...(props.paneStatus === undefined ? {} : { paneStatus: props.paneStatus })}
+        {...(props.helpersOnly === undefined ? {} : { helpersOnly: props.helpersOnly })}
+        {...(props.windowActions === undefined ? {} : { windowActions: props.windowActions })}
+      />
     </section>
-  )
-}
-
-type NoChatProps = ChatPaneProps & { availability: Exclude<ChatAvailability, { kind: 'ready' }> }
-
-/** A session that has no chat: why, and what runs here. It is a terminal, shown in the Terminal view (ADR 0020). */
-function NoChat({ availability, process }: NoChatProps) {
-  return (
-    <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-      <div className="flex w-full max-w-[420px] flex-col items-center gap-3 text-center">
-        <span className="flex size-10 items-center justify-center rounded-xl border border-line2 bg-raise text-dim" aria-hidden="true">
-          <MessageSquare className="size-5" />
-        </span>
-        <h2 className="m-0 text-[15px] font-semibold text-fg">Chat view is for agent sessions</h2>
-        <p className="m-0 text-[13px] leading-relaxed text-fg2">{noChatReason(availability)}</p>
-        <p className="m-0 font-mono text-[12px] text-dim">Running here: {process}</p>
-      </div>
-    </div>
   )
 }

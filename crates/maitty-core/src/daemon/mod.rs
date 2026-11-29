@@ -19,6 +19,7 @@ mod clone;
 mod commit;
 mod commands;
 mod contain;
+pub(crate) use contain::children_die_with_us as contain_children;
 mod conversation;
 mod discard;
 mod extensions;
@@ -210,6 +211,12 @@ pub enum Ev {
         /// The repo's setup (its on_create hook) has run.
         set_up: bool,
         result: Result<(PathBuf, String), String>,
+    },
+    /// The copy a fork starts on is made: its session id, or why not.
+    ConversationForkMade {
+        client: ClientId,
+        settings: crate::conversation::LaunchSettings,
+        result: Result<String, String>,
     },
     WorktreeRemoved {
         client: ClientId,
@@ -445,6 +452,20 @@ struct Client {
     behind: std::cell::Cell<bool>,
 }
 
+/// A one-shot client (`send`, the MCP tools) types a message as its text, then Enter. An agent
+/// still settling (one just resumed) can read that Enter as a new line, and the message sits in
+/// its box: the Enter is watched as the app's own queued messages are (`Term::enter_again_due`),
+/// unless the text was an agent command, whose menu a second Enter would answer.
+fn watch_typed_enter(t: &mut term::Term, data: &[u8]) {
+    if data == b"\r" {
+        if !std::mem::take(&mut t.enter_after_command) {
+            t.enter_sent = Some(t.last_input);
+        }
+    } else {
+        t.enter_after_command = data.starts_with(b"/");
+    }
+}
+
 /// Messages waiting for one client before it counts as too far behind.
 const CLIENT_QUEUE: usize = 8192;
 
@@ -463,6 +484,11 @@ struct Daemon {
     /// that a saved session has a conversation.
     claude_folder: Option<PathBuf>,
     terms: HashMap<TermId, Term>,
+    /// The pane host new panes start in, with `restore.keep_running` on (ADR 0022).
+    pane_host: Option<Arc<crate::pane_host::Link>>,
+    /// Panes the host kept running from before this daemon started, until the restore takes
+    /// them up; what is left after it is ended.
+    hosted: HashMap<TermId, crate::pane_host::HostedPane>,
     workspaces: Vec<WorkspaceInfo>,
     active_ws: Option<WsId>,
     next_id: u32,
@@ -577,8 +603,11 @@ struct Daemon {
     /// conversation's single receipt cannot do this once a message is sent out of turn.
     conversation_recent:
         BTreeMap<crate::conversation::ConversationId, std::collections::VecDeque<crate::conversation::Operation>>,
-    /// The highest id given to a followed pane, so an id is not reused while the daemon lives.
-    followed_high_water: u64,
+    /// The last conversation id given, so an id is not reused while the daemon lives.
+    last_conversation_id: u64,
+    /// The least a new conversation id may be: the time, so an id is not reused after this daemon
+    /// either. Tests count from 1.
+    conversation_clock: fn() -> u64,
     /// Tests read transcripts from a scratch "home" instead of the real one.
     #[cfg(test)]
     followed_home: Option<PathBuf>,
@@ -594,8 +623,6 @@ struct Daemon {
     saves_in_flight: u32,
     conversation_runtimes: conversation::Registry,
     conversation_history: conversation::history::Attachments,
-    /// Plan limits by agent, as last reported.
-    limits: BTreeMap<String, Vec<Limit>>,
     /// What sessions cost, as it was reported (when, US dollars), over the last day.
     /// Costs reported over the last day: (when, cost, agent, folder).
     spent: Vec<(u64, f64, String, String)>,
@@ -631,12 +658,18 @@ struct Daemon {
     /// An agent a window asked for ahead of its first message (`Command::Prewarm`).
     warm: Option<warm::Warm>,
     last_vanished_check: Instant,
+    /// Where this server's panes' hooks note the reports they could not hand over, and when it
+    /// last read them (`Daemon::note_lost_reports`).
+    hook_drops_file: PathBuf,
+    lost_reports_read: Instant,
     /// The git repositories found on this machine, for a window's folder picker.
     repo_index: repo_index::Index,
     /// The last automatic workspace move, for undo.
     auto_undo: Option<AutoUndo>,
     /// When a pane's process or a pane's agent last ended on its own (see `LOSS_HOLD`).
     last_loss: Option<Instant>,
+    /// Background parts that panicked and are off until the daemon restarts (`Daemon::guarded`).
+    broken_parts: BTreeSet<&'static str>,
 }
 
 /// The daemon's environment is every session's, and it keeps it across its own restarts. Started
@@ -721,7 +754,21 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             tracing::warn!("config: {e}");
         }
         machine_updates::start_after_update(&cfg, &crate::config::data_dir());
+        // Before the daemon ties its children to itself (`Daemon::new`), so a host it starts
+        // is not one of them.
+        let pane_host = if cfg.restore.keep_running {
+            let tx = tx.clone();
+            tokio::task::spawn_blocking(move || open_pane_host(tx)).await.unwrap_or_else(|e| {
+                tracing::warn!("opening the pane host: {e}");
+                None
+            })
+        } else {
+            None
+        };
         let mut d = Daemon::new(cfg, tx, on_start);
+        if let Some((link, panes)) = pane_host {
+            d.take_up_host(link, panes);
+        }
         match approvals::Approvals::load(&d.approvals_file) {
             Ok(a) => d.approvals = a,
             Err(e) => tracing::warn!("check approvals: {e:#}; every repo check asks again"),
@@ -740,11 +787,49 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         {
             d.restore_startup(saved);
         }
+        d.end_unclaimed_hosted();
         d.initialize_conversation_cache().await?;
         d.resume_conversations();
         d.run(rx).await;
         Ok(())
     })
+}
+
+/// Reach the pane host, starting it if none runs. Without it panes start in the daemon, as
+/// with `restore.keep_running` off.
+fn open_pane_host(tx: mpsc::Sender<Ev>) -> Option<(crate::pane_host::Link, Vec<crate::pane_host::HostedPane>)> {
+    use crate::pane_host::Event;
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            tracing::warn!("no pane host, panes end with the server: {error}");
+            return None;
+        }
+    };
+    let opened = crate::pane_host::Link::open(&exe, move |event| {
+        let ev = match event {
+            Event::Output(id, data) => Ev::Output(id, data),
+            Event::OutputEnded(id) => Ev::Exited(id),
+            Event::Exited(id, failed) => Ev::ProcessExited(id, failed),
+        };
+        let _ = tx.blocking_send(ev);
+    });
+    match opened {
+        Ok(opened) => Some(opened),
+        Err(error) => {
+            tracing::warn!("no pane host, panes end with the server: {error:#}");
+            None
+        }
+    }
+}
+
+/// What a caught panic said, for the log.
+fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".into())
 }
 
 fn init_logging() {
@@ -766,6 +851,13 @@ fn init_logging() {
             )
             .try_init();
     }
+    // The daemon runs detached, so a panic's own report to stderr goes nowhere: the log keeps
+    // where it happened, which `Daemon::guarded` cannot see once it has caught it.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        tracing::error!("panic: {info}");
+        default_hook(info);
+    }));
 }
 
 async fn serve(
@@ -1011,6 +1103,7 @@ impl Daemon {
             && matches!(
                 cmd,
                 Command::ConversationStart { .. }
+                    | Command::ConversationFork { .. }
                     | Command::NewTab { .. }
                     | Command::NewFleet { .. }
                     | Command::NewShip { .. }
@@ -1377,6 +1470,8 @@ impl Daemon {
             agents,
             claude_folder: hook_repair::default_claude_folder(),
             terms: HashMap::new(),
+            pane_host: None,
+            hosted: HashMap::new(),
             workspaces: Vec::new(),
             active_ws: None,
             next_id: 1,
@@ -1444,7 +1539,8 @@ impl Daemon {
             terminal_sends: terminal_sends::TerminalSends::default(),
             conversation_queues: BTreeMap::new(),
             conversation_recent: BTreeMap::new(),
-            followed_high_water: 0,
+            last_conversation_id: 0,
+            conversation_clock: if cfg!(test) { || 0 } else { term::seconds_since_2020 },
             #[cfg(test)]
             followed_home: None,
             #[cfg(test)]
@@ -1461,7 +1557,6 @@ impl Daemon {
             saves_in_flight: 0,
             conversation_runtimes: conversation::Registry::default(),
             conversation_history: conversation::history::Attachments::default(),
-            limits: BTreeMap::new(),
             spent: Vec::new(),
             turns: Vec::new(),
             usage_store: if cfg!(test) {
@@ -1498,9 +1593,42 @@ impl Daemon {
             adopt: None,
             adopted: None,
             last_vanished_check: crate::clock::ago(VANISHED_CHECK_EVERY - VANISHED_CHECK_FIRST),
+            hook_drops_file: crate::hook_drops::file(),
+            lost_reports_read: Instant::now(),
             repo_index: repo_index::Index::default(),
             last_loss: None,
             auto_undo: None,
+            broken_parts: BTreeSet::new(),
+        }
+    }
+
+    /// Run one background part of the daemon so that a bug in it cannot end the daemon, and with
+    /// it every session it owns. A part that panics is turned off until the daemon restarts (it
+    /// would only panic again each tick), and every window is told once.
+    fn guarded(&mut self, part: &'static str, work: impl FnOnce(&mut Self)) {
+        if self.broken_parts.contains(part) {
+            return;
+        }
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(self)));
+        if let Err(panic) = outcome {
+            tracing::error!("{part} panicked and is off until the service restarts: {}", panic_text(&*panic));
+            self.broken_parts.insert(part);
+            self.broadcast(
+                |_| true,
+                ServerMsg::Notice(format!(
+                    "{part} stopped after an internal error; your sessions are not affected. Restart the service to turn it back on."
+                )),
+            );
+        }
+    }
+
+    /// Handle one event, so that a bug in handling it cannot end the daemon. Unlike a background
+    /// part, event handling is never turned off: the next event may well be handled fine.
+    fn handle_guarded(&mut self, ev: Ev) {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.handle(ev)));
+        if let Err(panic) = outcome {
+            tracing::error!("handling an event panicked; the event was dropped: {}", panic_text(&*panic));
+            self.dirty = true;
         }
     }
 
@@ -1509,10 +1637,10 @@ impl Daemon {
         loop {
             tokio::select! {
                 Some(ev) = rx.recv() => {
-                    self.handle(ev);
+                    self.handle_guarded(ev);
                     // Drain whatever else is queued before broadcasting state once.
                     while let Ok(ev) = rx.try_recv() {
-                        self.handle(ev);
+                        self.handle_guarded(ev);
                     }
                 }
                 _ = tick.tick() => {
@@ -1520,27 +1648,29 @@ impl Daemon {
                     self.finish_closes();
                     self.finish_chat_closes();
                     self.close_ended_agents();
-                    self.start_waiting_helpers();
+                    self.guarded("Starting waiting helpers", Self::start_waiting_helpers);
                     self.expire_warm();
-                    self.wake_snoozed(term::unix_now());
+                    self.guarded("Waking snoozed sessions", |d| d.wake_snoozed(term::unix_now()));
                     self.update_statuses();
                     self.settled_alerts();
-                    self.phone_alerts();
-                    self.auto_continue();
-                    self.poll_codex();
-                    self.poll_effort();
-                    self.follow_tick();
-                    self.hook_watch_tick();
+                    self.guarded("Phone alerts", Self::phone_alerts);
+                    self.guarded("Auto-continue", Self::auto_continue);
+                    self.guarded("Plan limits", Self::drop_ended_limits);
+                    self.guarded("Codex session reading", Self::poll_codex);
+                    self.guarded("Effort reading", Self::poll_effort);
+                    self.guarded("Following terminal agents' chats", Self::follow_tick);
+                    self.guarded("Hook watching", Self::hook_watch_tick);
+                    self.guarded("Lost hook reports", Self::note_lost_reports);
                     self.deliver_queued();
-                    self.usage_store.save_if_due(term::unix_now());
-                    self.poll_git();
-                    self.sweep_secrets();
-                    self.poll_prs();
+                    self.guarded("Usage saving", |d| d.usage_store.save_if_due(term::unix_now()));
+                    self.guarded("Git status", Self::poll_git);
+                    self.guarded("Secret expiry", Self::sweep_secrets);
+                    self.guarded("Pull request polling", Self::poll_prs);
                     if self.last_vanished_check.elapsed() >= VANISHED_CHECK_EVERY {
                         self.last_vanished_check = Instant::now();
-                        self.forget_vanished_worktrees();
+                        self.guarded("Worktree clean-up", Self::forget_vanished_worktrees);
                     }
-                    self.publish_activity();
+                    self.guarded("Activity publishing", Self::publish_activity);
                     if self.last_save.elapsed() > SAVE_EVERY {
                         self.last_save = Instant::now();
                         self.persist(false);
@@ -1589,6 +1719,13 @@ impl Daemon {
                 .values()
                 .filter(|t| !t.spare && t.closing.is_none())
         };
+        // A pane the host keeps running goes on mid-turn while the next daemon starts, as long
+        // as that one will take it up (`restore.keep_running` still on).
+        let cut = |status: Status| {
+            live()
+                .filter(|t| t.status == status && !(self.cfg.restore.keep_running && t.hosted()))
+                .count()
+        };
         let structured: Vec<_> = self
             .conversation_summaries()
             .into_iter()
@@ -1598,12 +1735,12 @@ impl Daemon {
             pid: std::process::id(),
             version: env!("APP_VERSION").into(),
             sessions: live().count() + structured.len(),
-            working: live().filter(|t| t.status == Status::Working).count()
+            working: cut(Status::Working)
                 + structured
                     .iter()
                     .filter(|c| c.status == Status::Working)
                     .count(),
-            waiting: live().filter(|t| t.status == Status::Blocked).count()
+            waiting: cut(Status::Blocked)
                 + structured
                     .iter()
                     .filter(|c| c.status == Status::Blocked)
@@ -2178,6 +2315,7 @@ impl Daemon {
             }
             Ev::Scan(found) => {
                 let mut started = Vec::new();
+                let mut ended_mid_turn = Vec::new();
                 for f in found {
                     let Some(t) = self.terms.get_mut(&f.term) else {
                         continue;
@@ -2296,18 +2434,25 @@ impl Daemon {
                             }
                             started.push(f.term);
                         }
-                        t.status = if f.agent.is_some() {
+                        // An agent gone from its process tree mid-turn crashed or was killed:
+                        // say so, or the pane quietly turns into a shell and nobody is told.
+                        if f.agent.is_none()
+                            && matches!(t.status, Status::Working | Status::Blocked)
+                            && let Some(agent) = t.agent.clone()
+                        {
+                            ended_mid_turn.push((t.id, agent, t.status));
+                        }
+                        let new = if f.agent.is_some() {
                             Status::Idle
                         } else {
                             Status::None
                         };
-                        t.status_since = term::unix_now();
+                        // Written while the pane still names the agent that went, and once it
+                        // names the one that started, so the log says which.
+                        if f.agent.is_none() {
+                            t.write_status(new, "");
+                        }
                         t.last_turn_end = Instant::now();
-                        t.status_why = if f.agent.is_some() {
-                            "process: an agent started".into()
-                        } else {
-                            String::new()
-                        };
                         if f.agent.is_none() {
                             t.session = None;
                             t.summary.clear();
@@ -2333,9 +2478,22 @@ impl Daemon {
                             t.queue_sent = None;
                         }
                         t.agent = f.agent;
+                        if t.agent.is_some() {
+                            t.write_status(new, "process: an agent started");
+                        }
                         t.hooked = false;
                         self.dirty = true;
                     }
+                }
+                for (term, agent, was) in ended_mid_turn {
+                    let doing = if was == Status::Blocked { "waiting for you" } else { "working" };
+                    tracing::warn!("pane {term}: {agent} exited while it was {doing}");
+                    self.broadcast(
+                        |_| true,
+                        ServerMsg::Notice(format!(
+                            "{agent} in pane {term} exited while it was {doing}: it may have crashed"
+                        )),
+                    );
                 }
                 if self.cfg.auto_workspace {
                     for term in started {
@@ -2473,6 +2631,7 @@ impl Daemon {
                 set_up,
                 result,
             } => self.chat_worktree_created(client, settings, branch, set_up, result),
+            Ev::ConversationForkMade { client, settings, result } => self.conversation_fork_made(client, settings, result),
             Ev::BranchWorktreeMade {
                 client,
                 set_up,
@@ -2889,8 +3048,14 @@ impl Daemon {
                     {
                         t.pending_input = Some((data, Instant::now() + Duration::from_secs(8)));
                     }
-                } else if let Some(t) = self.terms.get_mut(&term) {
-                    t.input(&data);
+                } else {
+                    let one_shot = self.clients.get(&client).is_some_and(|c| !c.attach);
+                    if let Some(t) = self.terms.get_mut(&term) {
+                        t.input(&data);
+                        if one_shot {
+                            watch_typed_enter(t, &data);
+                        }
+                    }
                 }
             }
             ClientMsg::Resize { term, cols, rows } => {
@@ -3290,15 +3455,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can list specialist agents".into())
                     }
                     Query::Specialists { term } => {
-                        let cwd = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Read, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let cwd = self.folder_for(client, term, Grant::Read);
                         match cwd {
                             Ok(cwd) => {
                                 let tx = self.tx.clone();
@@ -3634,15 +3791,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can change a checkout this way".into())
                     }
                     Query::Git { term, request, tag } => {
-                        let folder = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Write, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let folder = self.folder_for(client, term, Grant::Write);
                         let folder = match folder {
                             Ok(folder) => folder,
                             Err(error) => {
@@ -3666,15 +3815,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can discard a file's changes".into())
                     }
                     Query::DiscardFile { term, path, tag } => {
-                        let folder = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Write, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let folder = self.folder_for(client, term, Grant::Write);
                         let folder = match folder {
                             Ok(folder) => folder,
                             Err(error) => {
@@ -3700,15 +3841,7 @@ impl Daemon {
                         )
                     }
                     Query::Repo { term, tag, request } => {
-                        let root = self
-                            .may_use_terminal(client, term)
-                            .and_then(|()| self.may(client, Grant::Read, Some(term)))
-                            .and_then(|()| {
-                                self.terms
-                                    .get(&term)
-                                    .map(|t| t.cwd.clone())
-                                    .ok_or_else(|| anyhow::anyhow!("no pane {term}"))
-                            });
+                        let root = self.folder_for(client, term, Grant::Read);
                         let root = match root {
                             Ok(root) => root,
                             Err(error) => {
@@ -3999,6 +4132,7 @@ impl Daemon {
             questions: self.questions.iter().map(|(q, ..)| q.clone()).collect(),
             secret_requests: self.secrets.requests(),
             limits: self
+                .usage_store
                 .limits
                 .iter()
                 .map(|(a, l)| (a.clone(), l.clone()))
@@ -4268,6 +4402,7 @@ impl Daemon {
             &self.cfg,
             SpawnSpec {
                 id,
+                host: self.pane_host.as_ref().filter(|link| link.alive()),
                 cmd,
                 direct: None,
                 cwd,
@@ -4453,9 +4588,8 @@ impl Daemon {
     /// Drop a terminal and prune the tree: empty tabs and workspaces disappear.
     fn remove_term(&mut self, term: TermId, reason: RemovalReason) {
         self.note_ended(term, reason);
-        // Closing a terminal can block on Windows until its programs let go; never here.
         if let Some(t) = self.terms.remove(&term) {
-            std::thread::spawn(move || drop(t));
+            t.close();
         }
         self.detach(term);
         if self.terms.is_empty() {
@@ -4532,6 +4666,8 @@ mod branch_agent_tests;
 mod helper_queue_tests;
 #[cfg(test)]
 mod logic_tests;
+#[cfg(test)]
+mod status_writers;
 #[cfg(test)]
 mod wire_size_tests;
 

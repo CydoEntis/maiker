@@ -10,7 +10,7 @@ describe('abilitiesOf', () => {
   it('gives Claude its own commands, Shift+Tab modes, a structured chat, moves, verified keys, live model chips, `!` lines, saved conversations, model discovery and hooked asks', () => {
     expect(abilitiesOf('claude')).toEqual({
       slashCommands: { list: 'agent', skillsAfterDollar: false, enterAfterPause: true },
-      permissionModes: { modes: PICKABLE_MODES, switchBy: 'shift-tab' },
+      permissionModes: PICKABLE_MODES,
       structuredChat: true,
       moveToWorktree: true,
       answerKeys: { approve: '1', deny: '\x1b' },
@@ -20,7 +20,7 @@ describe('abilitiesOf', () => {
       sidebarNeedsAnswerable: false,
       changeAgent: true,
       bangToTerminal: true,
-      resumeSaved: true,
+      resumeSaved: true, forks: true,
       discoversModels: true,
       hookedAsks: true,
       midTurnCommands: ['btw'],
@@ -34,7 +34,7 @@ describe('abilitiesOf', () => {
   it('gives Codex the window\'s commands with $ skills, command-switched modes, a structured chat, moves, saved conversations and model discovery, and its verified answer keys, but no `!` lines or hooked asks', () => {
     expect(abilitiesOf('codex')).toEqual({
       slashCommands: { list: 'window', skillsAfterDollar: true, enterAfterPause: true },
-      permissionModes: { modes: CODEX_START_MODES, switchBy: 'command' },
+      permissionModes: CODEX_START_MODES,
       structuredChat: true,
       moveToWorktree: true,
       answerKeys: CODEX_ANSWER_KEYS,
@@ -42,7 +42,7 @@ describe('abilitiesOf', () => {
       sidebarNeedsAnswerable: true,
       changeAgent: false,
       bangToTerminal: false,
-      resumeSaved: true,
+      resumeSaved: true, forks: false,
       discoversModels: true,
       hookedAsks: false,
       midTurnCommands: [],
@@ -64,7 +64,7 @@ describe('abilitiesOf', () => {
       sidebarNeedsAnswerable: false,
       changeAgent: false,
       bangToTerminal: true,
-      resumeSaved: false,
+      resumeSaved: false, forks: false,
       discoversModels: false,
       hookedAsks: false,
       midTurnCommands: [],

@@ -322,7 +322,12 @@ pub fn agent_launch(cmd: &[String]) -> i32 {
         );
         return NOT_FOUND;
     };
-    let mut run = std::process::Command::new(real);
+    let mut run = std::process::Command::new(&real);
+    if let Some(flag) = crate::shim::own_pane_flag(agent, &cmd[1..])
+        && knows_flag(&real, flag)
+    {
+        run.arg(flag);
+    }
     run.args(&cmd[1..])
         .env("PATH", crate::shim::path_without(&shim, &path));
     for name in crate::shim::done_vars() {
@@ -352,6 +357,16 @@ pub fn agent_launch(cmd: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// Whether `program --help` lists `flag`: an older release refuses a flag it does not know.
+fn knows_flag(program: &std::path::Path, flag: &str) -> bool {
+    std::process::Command::new(program)
+        .arg("--help")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(flag))
 }
 
 /// Take Ctrl+C and Ctrl+Break as handled in this process only. A handler of our own, unlike
@@ -587,7 +602,8 @@ fn turn_over(
 ) -> Option<Waited> {
     let ended = match status {
         Status::Blocked | Status::Done | Status::Idle => seen_working || quiet,
-        Status::None => quiet,
+        // A status this build does not know ends a wait only as a quiet pane would.
+        Status::None | Status::Unknown => quiet,
         Status::Working => false,
     };
     if !ended
@@ -1179,6 +1195,11 @@ pub fn kill_server(t: &Target, forget: bool) -> Result<()> {
     if !remote && !server_running() {
         if forget {
             maitty_core::forget_session();
+            // Panes a pane host kept for a server that never came back (ADR 0022).
+            if maitty_core::pane_host::end_running_host() {
+                println!("ended the panes kept running for the next server");
+                return Ok(());
+            }
         }
         println!(concat!(
             "no ",
@@ -1515,6 +1536,32 @@ fn codex_status_hooks_installed(text: &str, windows: bool) -> bool {
     })
 }
 
+/// The pane host that runs (ADR 0022), in one line: its release and what it holds.
+fn host_line(host: &maitty_core::pane_host::RunningHost) -> String {
+    match host.running {
+        Some(running) => format!("running ({}), holding {running} {}", host.build, if running == 1 { "pane" } else { "panes" }),
+        None => format!("running ({})", host.build),
+    }
+}
+
+/// Say what a `kill-server` on this computer left running in the pane host.
+pub(crate) fn say_left_in_host() {
+    if let Some(left) = left_in_host(maitty_core::pane_host::running_host().as_ref()) {
+        println!("{left}");
+    }
+}
+
+/// What the pane host still runs, and how to end it; `None` when that is nothing.
+fn left_in_host(host: Option<&maitty_core::pane_host::RunningHost>) -> Option<String> {
+    let host = host.filter(|host| host.running != Some(0))?;
+    let panes = match host.running {
+        Some(1) => "1 pane keeps".to_owned(),
+        Some(running) => format!("{running} panes keep"),
+        None => "its panes keep".to_owned(),
+    };
+    Some(format!("{panes} running for the next server; `{APP_COMMAND} kill-server --forget` ends them"))
+}
+
 /// `<app> doctor`: each thing the app relies on, ✓ or what to do about it.
 pub fn doctor() -> Result<()> {
     let mut bad = 0;
@@ -1620,6 +1667,16 @@ pub fn doctor() -> Result<()> {
             "server",
             concat!("not running (it starts with `", env!("APP_COMMAND"), "`)").into(),
         ),
+    }
+
+    match maitty_core::pane_host::running_host() {
+        Some(host) => line(Some(true), "pane host", host_line(&host)),
+        None if cfg.restore.keep_running => line(
+            None,
+            "pane host",
+            "not running (the server starts it when it starts)".into(),
+        ),
+        None => {}
     }
 
     // Tools
@@ -2137,6 +2194,15 @@ pub fn hook(agent: &str, status: Option<&str>, payload: Option<&str>) -> Result<
     else {
         return Ok(());
     };
+    let reported = report_hook(term, agent, status, payload);
+    if reported.is_err() {
+        // The hook stays quiet in the agent's turn; the server says the pane lost a report.
+        let _ = maitty_core::hook_drops::record(&maitty_core::hook_drops::file(), term);
+    }
+    reported
+}
+
+fn report_hook(term: TermId, agent: &str, status: Option<&str>, payload: Option<&str>) -> Result<()> {
     let mut payload_json = payload
         .and_then(|raw| serde_json::from_str(raw).ok())
         .unwrap_or(Value::Null);
@@ -2147,8 +2213,12 @@ pub fn hook(agent: &str, status: Option<&str>, payload: Option<&str>) -> Result<
                 Some(p) => serde_json::from_str(p).unwrap_or(Value::Null),
                 None => read_hook_payload(std::io::stdin().lock(), HOOK_PAYLOAD_MAX)?,
             };
+            if payload_json.is_null() && payload.is_some_and(|p| !p.trim().is_empty()) {
+                bail!("the hook's payload could not be read");
+            }
             match status_from_hook(&payload_json) {
                 Some(s) => s,
+                // An event that says nothing about status.
                 None => return Ok(()),
             }
         }
@@ -3914,6 +3984,20 @@ mod bundled_daemon_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kill_server_and_doctor_say_what_the_pane_host_holds() {
+        let host = |running| maitty_core::pane_host::RunningHost { build: "0.88.0".into(), running };
+        assert_eq!(left_in_host(None), None);
+        assert_eq!(left_in_host(Some(&host(Some(0)))), None, "a host that holds nothing is not mentioned");
+        for (running, says) in [(Some(1), "1 pane keeps running"), (Some(3), "3 panes keep running"), (None, "its panes keep running")] {
+            let left = left_in_host(Some(&host(running))).unwrap();
+            assert!(left.starts_with(says) && left.contains("kill-server --forget"), "{left}");
+        }
+        assert_eq!(host_line(&host(Some(1))), "running (0.88.0), holding 1 pane");
+        assert_eq!(host_line(&host(Some(2))), "running (0.88.0), holding 2 panes");
+        assert_eq!(host_line(&host(None)), "running (0.88.0)", "a host of the first release does not say");
+    }
+
     fn check(state: CheckState) -> CheckInfo {
         CheckInfo {
             command: "npm test".into(),

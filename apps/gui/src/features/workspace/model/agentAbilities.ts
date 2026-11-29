@@ -13,18 +13,13 @@ export type SlashCommands = {
   readonly enterAfterPause: boolean
 }
 
-export type PermissionModes = {
-  readonly modes: readonly string[]
-  /** How a running agent's mode is changed from the chat: Shift+Tab until its screen shows it, or its own command. */
-  readonly switchBy: 'shift-tab' | 'command'
-}
-
 /** A letter the sidebar's answer buttons send. */
 export type SidebarAnswer = 'y' | 'a' | 'n'
 
 export type AgentAbilities = {
   readonly slashCommands: SlashCommands | null
-  readonly permissionModes: PermissionModes | null
+  /** The permission modes the agent can be started in; null where it has none. */
+  readonly permissionModes: readonly string[] | null
   /** The daemon can run the agent as a chat with no terminal; otherwise its chat is a terminal session shown as one. */
   readonly structuredChat: boolean
   readonly moveToWorktree: boolean
@@ -44,6 +39,8 @@ export type AgentAbilities = {
   readonly bangToTerminal: boolean
   /** This computer's daemon lists the agent's saved conversations, and one can be resumed from the New chat page. */
   readonly resumeSaved: boolean
+  /** The agent can copy its session up to an earlier message, so a chat forks and rewinds there. */
+  readonly forks: boolean
   /** The host can ask the agent which models it offers; otherwise the fixed list stands. */
   readonly discoversModels: boolean
   /** The agent reports what it asks through its own hooks, so its screen is never read for the question. */
@@ -73,6 +70,7 @@ const NONE: AgentAbilities = {
   changeAgent: false,
   bangToTerminal: false,
   resumeSaved: false,
+  forks: false,
   discoversModels: false,
   hookedAsks: false,
   midTurnCommands: [],
@@ -85,7 +83,7 @@ const NONE: AgentAbilities = {
 const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
   claude: {
     slashCommands: { list: 'agent', skillsAfterDollar: false, enterAfterPause: true },
-    permissionModes: { modes: PICKABLE_MODES, switchBy: 'shift-tab' },
+    permissionModes: PICKABLE_MODES,
     structuredChat: true,
     moveToWorktree: true,
     answerKeys: ANSWER_KEYS,
@@ -94,6 +92,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     changeAgent: true,
     bangToTerminal: true,
     resumeSaved: true,
+    forks: true,
     discoversModels: true,
     hookedAsks: true,
     midTurnCommands: ['btw'],
@@ -104,7 +103,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
   },
   codex: {
     slashCommands: { list: 'window', skillsAfterDollar: true, enterAfterPause: true },
-    permissionModes: { modes: CODEX_START_MODES, switchBy: 'command' },
+    permissionModes: CODEX_START_MODES,
     structuredChat: true,
     moveToWorktree: true,
     answerKeys: CODEX_ANSWER_KEYS,
@@ -114,6 +113,7 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     changeAgent: false,
     bangToTerminal: false,
     resumeSaved: true,
+    forks: false,
     discoversModels: true,
     hookedAsks: false,
     midTurnCommands: [],
@@ -141,7 +141,7 @@ export function abilitiesOf(agent: string | null | undefined): AgentAbilities {
 export type StructuredAbility = 'structuredChat' | 'resumeSaved' | 'discoversModels'
 
 /** Whether the agent has the ability, narrowing it to a `StructuredAgent` for the daemon call behind it. */
-export function hasAbility(agent: ChatAgent, ability: StructuredAbility): agent is StructuredAgent {
+export function hasAbility(agent: string, ability: StructuredAbility): agent is StructuredAgent {
   return abilitiesOf(agent)[ability]
 }
 

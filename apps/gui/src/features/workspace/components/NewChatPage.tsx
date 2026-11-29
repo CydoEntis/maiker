@@ -3,11 +3,11 @@ import { useWarmAgent, type WarmAgent, type WarmSpec } from '../useWarmAgent'
 import { buildAttachmentMessage } from '@/features/chat/attachmentMessage'
 import { updateComposer, useComposerState } from '@/features/chat/composerStore'
 import { revokePreviews, useAttachmentIntake } from '@/features/chat/useAttachmentIntake'
-import { WorkingMark } from '@/features/chat/components/WorkingMark'
+import { SendingRows } from '@/features/chat/components/ChatItems'
 import { explainError, explainStartFailure, PICK_ANOTHER_BRANCH, type ExplainedError } from '@/lib/error-message'
 import { DEFAULT_PICK, START_REASONING, type AgentChoice } from '@/features/chat/agentChoice'
 import { AGENT_LABEL } from '@/features/chat/modelName'
-import { BYPASS_MODE, CODEX_FULL_MODE, DANGER_MODES, modeLabel, START_MODE } from '@/features/chat/chatMeta'
+import { BYPASS_MODE, CHAT_PERMISSION_MODES, CODEX_FULL_MODE, DANGER_MODES, modeLabel, START_MODE } from '@/features/chat/chatMeta'
 import { Composer, type ComposerFacts } from '@/features/chat/components/Composer'
 import { FolderChip } from '@/features/chat/place/FolderChip'
 import { MachineChip } from '@/features/chat/place/MachineChip'
@@ -17,7 +17,7 @@ import type { PlacePicking } from '@/features/chat/place/picking'
 import { openAgentDocs, pullFolder } from '@/api/daemon'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { chatAgentOf, type ChatAgent } from '../model/chatView'
-import { abilitiesOf } from '../model/agentAbilities'
+import { abilitiesOf, hasAbility } from '../model/agentAbilities'
 import { useFolderBranches, useFolderSync, useInstalledAgents } from '../model/newChatHost'
 import type { BusyBranches, NewSessionProject } from '../model/newSession'
 import { nameForTask, slugFromTask, suggestBranchName } from '../model/worktreeName'
@@ -198,8 +198,9 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   // A draft left by switching away comes back with its text; a seed (a summary to continue from) replaces it.
   const [message, setMessage] = useState(() => seed?.message ?? parkedDraft())
   useEffect(() => { parkDraft(message) }, [message])
-  // What was sent while the start runs, so the Starting card shows it where the box was.
-  const [sent, setSent] = useState<string | null>(null)
+  // What was sent while the start runs (the message as the chat gets it, and the words typed), so the Starting card shows
+  // it where the box was and the branch keeps the name those words gave it.
+  const [sent, setSent] = useState<{ readonly message: string; readonly task: string } | null>(null)
   const [branchPick, setBranchPick] = useState<{ folder: string; pick: BranchChoice } | null>(null)
   const [workIn, setWorkIn] = useState<WorkIn>(seed?.worktree === true ? 'tree' : 'auto')
   const [starting, setStarting] = useState(false)
@@ -255,7 +256,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   // In a worktree of its own with no branch chosen, the session gets a new branch named for the task in the message
   // (`fix-login-redirect`), or while there is none a two-word name, rolled once per list of names in use.
   const rolled = useMemo(() => (treeMode && (remote || branches !== null) ? suggestBranchName(takenBranches) : null), [treeMode, remote, branches, takenBranches])
-  const suggested = rolled !== null && slugFromTask(message) !== '' ? nameForTask(message, takenBranches) : rolled
+  const naming = sent?.task ?? message
+  const suggested = rolled !== null && slugFromTask(naming) !== '' ? nameForTask(naming, takenBranches) : rolled
   const branch = useMemo<BranchChoice | null>(() => {
     // A worktree of a picked branch is a copy of it on a new branch, so the branch itself stays free for its checkout.
     if (explicit !== null && treeMode && !explicit.create && suggested !== null) return { name: suggested, create: true, worktree: true, base: explicit.name }
@@ -290,7 +292,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
     // Whether it skips permission prompts is the agent's own setting too.
     setMode(modeAtStart(next, loose))
   }
-  const modes = abilitiesOf(agent).permissionModes?.modes ?? []
+  // A chat with no terminal (the Chat view, `otherAgents`) starts only in the modes the daemon has permissions for.
+  const modes = otherAgents && hasAbility(agent, 'structuredChat') ? CHAT_PERMISSION_MODES[agent].map((each) => each.mode) : abilitiesOf(agent).permissionModes ?? []
   const bypass = DANGER_MODES.includes(mode)
   // Bypass Permissions already starts Codex with full access, and its flag cannot be combined with a mode's.
   const forcedFull = abilitiesOf(agent).yoloExcludesMode && bypass
@@ -320,9 +323,13 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const start = (task: string = message) => {
     if (off) return
     setStarting(true)
-    setSent(task.trim())
-    setError(null)
     const request = requestFor(task)
+    // The message leaves the box the moment it is sent and shows above it, as the chat will show it; a failed start puts it back.
+    setSent({ message: request.message, task })
+    const sentAttachments = attachments
+    setMessage('')
+    updateComposer(NEW_CHAT_DRAFT, (state) => ({ ...state, attachments: [] }))
+    setError(null)
     remember()
     // The draft is being sent: it is no longer one to come back to, unless the start fails.
     discardDraft()
@@ -330,6 +337,9 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
       // Another machine's branches are not read again, so the name it took is kept here and the next start gets another.
       .then(() => { const made = request.branch; if (remote && made !== null) setTakenNames((now) => new Set([...now, made.name])) })
       .catch((failure: unknown) => {
+        // The box is locked while the session starts, so nothing was typed since: the message and its files go back as they were.
+        setMessage(task)
+        updateComposer(NEW_CHAT_DRAFT, (state) => ({ ...state, attachments: sentAttachments }))
         parkDraft(task)
         const explained = explainStartFailure(failure, 'Could not start the session', request.branch)
         // A branch whose worktree folder is in the way is not offered again as the next suggestion.
@@ -457,7 +467,7 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   }
   const branchLabel = branch?.create === true && branch.base === undefined ? branch.name : onBranch ?? 'detached'
   const busyLine = busyWith !== undefined && workIn !== 'folder' && onBranch !== null
-    ? `${busyWith} is already working on ${onBranch} here, so this session gets its own worktree. Your checkout stays untouched.`
+    ? `${busyWith} is already on ${onBranch} here, so this session gets its own worktree. Your checkout stays untouched.`
     : null
   const treeLine = busyLine ?? (treeMode && branch !== null ? `A copy of ${branch.base ?? 'the repository'} on its own branch, ${branch.name}. Your checkout stays untouched.` : null)
   // The checkout is judged only when the session would edit it, on the branch it is on: another branch is switched to, a new one is made from here.
@@ -526,10 +536,9 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const place: SessionPlace = {
     machine: null, project: folderName, branch: branches !== null && !remote && folder !== '' ? branchLabel : null, worktree: treeMode, folder, machineId: machine, worktreeName: null, picking,
   }
-  const abilities = abilitiesOf(agent)
   const facts: ComposerFacts = {
     mode: modeLabel(mode), modeDanger: bypass, modeKey: mode, model: null,
-    modes: abilities.permissionModes?.modes ?? GEMINI_MODES, modeAgent: agent, onPickMode: setMode, bypassAllowed: true,
+    modes: modes.length > 0 ? modes : GEMINI_MODES, modeAgent: agent, onPickMode: setMode, bypassAllowed: true,
     agentChips: {
       locked: null, start: choice, remote, onChange: changeChoice, onAgent: pickAgent, installed: remote ? null : installed,
       ...(otherAgents && !remote ? { others: { list: railOthers, current: acp?.id ?? null, onPick: (id: string | null) => { setOther(id === null ? null : railOthers.find((candidate) => candidate.id === id) ?? null) } } } : {}),
@@ -592,9 +601,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
             </div>
           ) : (
             // The same rows the session's chat draws until its agent reports in, so the swap to the real pane changes nothing the eye sees.
-            <div className="mx-chat-scroller min-h-0 flex-1 overflow-y-auto" role="status">
-              <div className="mx-chat-row"><div className="mx-msg-user is-echo" aria-label="Sending"><p>{sent}</p></div></div>
-              <div className="mx-chat-row"><div className="mx-working"><WorkingMark agent={agent} /><span>Working…</span></div></div>
+            <div className="mx-chat-scroller min-h-0 flex-1 overflow-y-auto">
+              <SendingRows text={sent.message} agent={agent} />
             </div>
           )}
           <Composer agent={agent} composer={composer} facts={facts} place={place} problem={notes} hint="Describe the task, or type / for commands" commandsFrom={commandsFrom} />

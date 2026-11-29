@@ -28,7 +28,7 @@ const FOLLOW_EVERY_ACTIVE: Duration = Duration::from_millis(250);
 fn follow_gap(status: Status) -> Duration {
     match status {
         Status::Working | Status::Blocked => FOLLOW_EVERY_ACTIVE,
-        Status::None | Status::Idle | Status::Done => FOLLOW_EVERY,
+        Status::None | Status::Idle | Status::Done | Status::Unknown => FOLLOW_EVERY,
     }
 }
 /// The most one poll reads.
@@ -294,7 +294,7 @@ impl Daemon {
                     }
                 }
                 None => {
-                    let Ok(id) = self.next_followed_id() else {
+                    let Ok(id) = self.unused_conversation_id() else {
                         tracing::warn!("no conversation id left for a followed pane");
                         continue;
                     };
@@ -310,21 +310,26 @@ impl Daemon {
         self.follow_reads();
     }
 
-    fn next_followed_id(&mut self) -> anyhow::Result<ConversationId> {
+    /// A number no conversation of this or any other daemon has had: the moment it is given, or
+    /// one past the highest in use when the clock is behind that. The desktop app keeps drafts,
+    /// permissions and model picks under it, so a number used twice would hand one chat another's.
+    pub(in crate::daemon) fn unused_conversation_id(&mut self) -> anyhow::Result<ConversationId> {
         let used = self
             .conversations
             .iter()
             .map(|c| c.id.0)
             .chain(self.pending_starts.iter().map(|p| p.id.0))
             .chain(self.followed.iter().map(|f| f.id.0))
-            .chain(std::iter::once(self.followed_high_water))
+            .chain(std::iter::once(self.last_conversation_id))
+            // One a build of November 2026 gave is too large for a client to write; it is not counted on from.
+            .filter(|id| crate::protocol::chat_folder(ConversationId(*id)).is_some())
             .max()
             .unwrap_or(0);
         let next = used
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("Conversation identity exhausted"))?;
-        // Never handed out again while the daemon lives, even after the pane closes.
-        self.followed_high_water = next;
+            .ok_or_else(|| anyhow::anyhow!("Conversation identity exhausted"))?
+            .max((self.conversation_clock)());
+        self.last_conversation_id = next;
         Ok(ConversationId(next))
     }
 
@@ -700,11 +705,12 @@ pub(in crate::daemon) fn saved_history(
         let chunk = read_new(provider, session, Some(path), offset, parser, home)?;
         let ended = offset == Some(chunk.offset);
         apply_notes(id, session, &mut history, chunk.notes, chunk.start_missing);
-        if ended {
-            return Ok(history);
-        }
         offset = Some(chunk.offset);
         parser = chunk.parser;
+        if ended {
+            apply_notes(id, session, &mut history, parser.finish(), false);
+            return Ok(history);
+        }
     }
 }
 

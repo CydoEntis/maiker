@@ -1,15 +1,41 @@
 import type { TurnSpan } from '@/features/inspect/turnRange'
 import { parseAttachmentMessage } from './attachmentMessage'
-import type { ChatEvent, TurnEvent } from './chatEvents'
+import type { ForkPoint } from '@/api/daemon'
+import type { ChatEvent, MessageEvent, TurnEvent } from './chatEvents'
 import { agentLabel } from '@/features/workspace/model/session'
 
 /** Where a chat's files can be restored from: the pane whose checkout holds them, or why they cannot be. */
 export type RewindPlace = { readonly term: number } | { readonly refusal: string }
 
-/** A sent message's Edit from here: `disabled` says why it cannot be used now, or is null when it can. */
-export type EditFromHere = {
+/** One action on a sent message: `disabled` says why it cannot be used now, or is null when it can. */
+export type MessageOffer = {
   readonly disabled: string | null
-  readonly pick: (message: { readonly text: string; readonly turnId: string }) => void
+  readonly pick: (message: Pick<MessageEvent, 'id' | 'text' | 'turnId'>) => void
+}
+
+/** What a sent message's menu offers; null where the chat does not have it. */
+export type MessageActions = { readonly edit: MessageOffer | null; readonly fork: MessageOffer | null }
+
+/**
+ * Where a chat's agent can copy its conversation up to a message, and what a copy opens as: `fork` a chat beside this
+ * one, `rewind` one in its place (null where the agent's conversation stays as it is).
+ */
+export type ForkPlace = {
+  readonly fork: (conversation: number, at: ForkPoint) => Promise<void>
+  readonly rewind: ((conversation: number, at: ForkPoint) => Promise<void>) | null
+}
+
+/** A sent message as the agent's own record finds it: its words, told from later ones that are the same by their count. */
+export function forkPointOf(events: readonly ChatEvent[], message: Pick<MessageEvent, 'id' | 'text'>): ForkPoint {
+  const said = events.filter((event): event is MessageEvent => event.kind === 'message' && event.role === 'user')
+  const at = said.findIndex((event) => event.id === message.id)
+  return { text: message.text, sameAfter: said.slice(at + 1).filter((event) => event.text.trim() === message.text.trim()).length }
+}
+
+/** How many messages the person sent from this one on, itself included. */
+export function saidFrom(events: readonly ChatEvent[], messageId: string): number {
+  const said = events.filter((event) => event.kind === 'message' && event.role === 'user')
+  return said.length - said.findIndex((event) => event.id === messageId)
 }
 
 const SNIPPET_MAX = 80
@@ -51,12 +77,16 @@ export function turnSpanOf(events: readonly ChatEvent[], turnId: string): TurnSp
   return turn?.timed === true ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs } : null
 }
 
-/** The confirm's words: how many files change, that what is there now is kept, and what happens to the box. */
-export function confirmBody(count: number, agent: string, hasDraft: boolean): string {
-  const files = count === 1 ? '1 file' : `${String(count)} files`
+/** The confirm's words (`rewound`: how many of the person's messages a rewound conversation loses): how many files change, that what is there now is kept, and what happens to the box. */
+export function confirmBody(count: number, agent: string, hasDraft: boolean, rewound: number | null = null): string {
+  const files = count === 1 ? '1 file changes' : `${String(count)} files change`
   const change = count === 0
     ? 'No files change: they already match how they were before this message.'
-    : `${files} change back to how they were before this message. What is there now is kept as a "before a restore" snapshot.`
+    : `${files} back to how ${count === 1 ? 'it was' : 'they were'} before this message. What is there now is kept as a "before a restore" snapshot.`
   const box = hasDraft ? ' The message goes in the box above what you have typed.' : ' The message goes back in the box.'
+  if (rewound !== null) {
+    const dropped = rewound === 1 ? 'this message and its reply leave' : `${String(rewound)} messages and their replies leave`
+    return `${change}${box} ${agentLabel(agent)}'s conversation goes back too: ${dropped} this chat. The chat as it is now stays in Recent sessions.`
+  }
   return `${change}${box} ${agentLabel(agent)}'s conversation is not rewound; your next message tells it the files were restored.`
 }

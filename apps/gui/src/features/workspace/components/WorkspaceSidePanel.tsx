@@ -3,7 +3,7 @@ import { modeAskedBy } from '@/features/documents/documentEdit'
 import { repoTree } from '@/features/inspect/api'
 import type { FileActions } from '@/features/inspect/fileMenu'
 import { fullPathOf } from '@/features/inspect/format'
-import { closeOtherTabs, closeTab, openTab, showTab, SURFACE_KINDS, tabOf, type PanelTab, type RepoSurfaceKind, type SurfaceKind } from '@/features/inspect/panelTabs'
+import { closeOtherTabs, closeTab, openTab, showTab, SURFACE_KINDS, tabOf, type PanelTab, type SurfaceKind } from '@/features/inspect/panelTabs'
 import { RepoSurface } from '@/features/inspect/RepoSurface'
 import { SidePanel } from '@/features/inspect/SidePanel'
 import { SURFACES } from '@/features/inspect/surfaces'
@@ -13,7 +13,6 @@ import { usePresence } from '@/lib/usePresence'
 import { useReducedMotion } from './motion'
 import { suggestedCommitMessage } from '../model/agentMessage'
 import { openFileOf, panelPlacement, PICKING_A_FILE_HIDES_THE_PANEL } from '../model/filePane'
-import type { SessionView } from '../model/session'
 import { terminalName } from '../model/terminalTabs'
 import { useDiscardFile } from '../useDiscardFile'
 import { useWorkspace } from '../workspaceContext'
@@ -26,25 +25,11 @@ const loadTopFolder = (term: number) => repoTree(term, null)
 const PANEL_EXIT_MS = 220
 
 /**
- * Files or Changes with no pane to read the folder through: a chat has no terminal of its own, so the session's first
- * terminal is what the daemon is asked about. It is offered here, and opens behind the surface that asked for it.
- */
-function NeedsTerminal({ kind, session, canStart, onStart }: { kind: RepoSurfaceKind; session: SessionView; canStart: boolean; onStart: () => void }) {
-  return (
-    <div className="mx-sp-needs" role="status">
-      <strong>{SURFACES[kind].label} needs a terminal in this folder</strong>
-      <span>Maiker reads {session.cwdLabel} through one of this session’s terminals, and it has none yet.</span>
-      <button type="button" className="mx-sp-needs-go" disabled={!canStart} onClick={onStart}>Open a terminal</button>
-    </div>
-  )
-}
-
-/**
  * The side panel for the focused session: the session's own tabs of surfaces. A card beside the main pane, or, while
  * a file is open in the file pane, a float over that pane's right.
  */
 export function WorkspaceSidePanel() {
-  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, ownsTerminals, canStart, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root } = useWorkspace()
+  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, ownsTerminals, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root } = useWorkspace()
   const presence = usePresence(inspectOpen, PANEL_EXIT_MS, useReducedMotion())
   const discardFile = useDiscardFile()
   // Files reads this computer's checkouts, so nothing is read ahead for a session of another machine.
@@ -100,8 +85,7 @@ export function WorkspaceSidePanel() {
       case 'files':
       case 'changes':
         // With the service away nothing can be asked, and no terminal started either.
-        if (inspectTerm === null && !ownsTerminals(session)) return <p className="mx-inspect-note" role="status">{SURFACES[tab.kind].label} can’t be read while the Maiker service is not connected.</p>
-        if (inspectTerm === null) return <NeedsTerminal kind={tab.kind} session={session} canStart={canStart} onStart={() => { addAgentTerminal(session.id, 'behind') }} />
+        if (inspectTerm === null) return <p className="mx-inspect-note" role="status">{SURFACES[tab.kind].label} can’t be read while the Maiker service is not connected.</p>
         return (
           <RepoSurface
             kind={tab.kind}
