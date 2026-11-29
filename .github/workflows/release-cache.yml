@@ -1,0 +1,53 @@
+# Keeps the Windows desktop build's compiled dependencies for the next release, whose longest job is
+# that build. A tag's run reads the caches of the default branch and its own, so a cache saved by
+# CI on dev or by an earlier release is out of its reach, and CI's are debug builds besides. A
+# release moves main, which runs this beside it: what it keeps is for the release after.
+name: release-cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same as release.yml: the cache's key is made from it.
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: release-cache
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: keep the Windows dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/gui/pnpm-lock.yaml
+
+      - name: Install GUI dependencies
+        working-directory: apps/gui
+        run: pnpm install --frozen-lockfile
+
+      - name: Build as a release does, without the installers
+        working-directory: apps/gui
+        run: pnpm desktop:build --no-bundle

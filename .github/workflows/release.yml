@@ -147,6 +147,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The compiled dependencies release-cache.yml kept. Read only: what a tag's run saves, no
+      # other tag can read.
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+          save-if: false
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1

@@ -38,6 +38,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # As a release reads it (release.yml).
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+          save-if: false
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
