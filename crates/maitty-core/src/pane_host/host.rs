@@ -5,6 +5,7 @@
 
 use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame};
 use anyhow::{Context, Result};
+use interprocess::ConnectWaitMode;
 use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use interprocess::local_socket::prelude::*;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -142,6 +143,10 @@ fn peer_pid(stream: &interprocess::local_socket::Stream) -> Option<u32> {
     Some(pid)
 }
 
+/// How long the daemon's socket may take to let the host in. Windows makes a caller wait until the
+/// daemon has taken the one before it.
+const DAEMON_ANSWERS_WITHIN: Duration = Duration::from_secs(10);
+
 /// Whether `peer` may give this order: the daemon may give any, and it is the process that listens
 /// on the daemon's socket. A pane's program is not, so it can't reach another pane through the
 /// host, however it was started; a daemon started from inside a hosted pane is. While no daemon
@@ -149,7 +154,11 @@ fn peer_pid(stream: &interprocess::local_socket::Stream) -> Option<u32> {
 /// turning the daemon away would leave its panes running with nobody to show them.
 pub(super) fn may_order(order: &ToHost, peer: Option<u32>, daemon: &Name<'_>) -> bool {
     let Some(peer) = peer else { return true };
-    match ConnectOptions::new().name(daemon.borrow()).connect_sync() {
+    let asked = ConnectOptions::new()
+        .name(daemon.borrow())
+        .wait_mode(ConnectWaitMode::Timeout(DAEMON_ANSWERS_WITHIN))
+        .connect_sync();
+    match asked {
         Ok(stream) => peer_pid(&stream) == Some(peer),
         Err(_) => matches!(order, ToHost::Shutdown),
     }

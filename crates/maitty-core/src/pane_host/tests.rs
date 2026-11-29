@@ -17,9 +17,14 @@ pub(crate) type Seen = Arc<Mutex<Vec<Event>>>;
 pub(crate) struct Host {
     id: String,
     name: Name<'static>,
-    /// This process is the daemon: it listens on the daemon's socket.
-    _daemon: interprocess::local_socket::Listener,
     _dir: maitty_test_support::TempFolder,
+}
+
+/// This process is the daemon: it listens on the daemon's socket and keeps whoever connects, as the
+/// daemon does. Windows keeps a caller waiting until the one before it is taken.
+fn listen_as_the_daemon(name: Name<'static>) {
+    let listener = ListenerOptions::new().name(name).create_sync().unwrap();
+    std::thread::spawn(move || listener.incoming().collect::<Vec<_>>());
 }
 
 pub(crate) fn host() -> Host {
@@ -29,9 +34,9 @@ pub(crate) fn host() -> Host {
     let id = format!("{}-panes-test-{}-{n}", env!("APP_COMMAND"), std::process::id());
     let name = maitty_ipc_transport::socket_name(&id, Some(dir.path())).unwrap();
     let daemon = maitty_ipc_transport::socket_name(&format!("{id}-daemon"), Some(dir.path())).unwrap();
-    let listener = ListenerOptions::new().name(daemon.clone()).create_sync().unwrap();
+    listen_as_the_daemon(daemon.clone());
     serve_for_test(name.clone(), daemon).unwrap();
-    Host { id, name, _daemon: listener, _dir: dir }
+    Host { id, name, _dir: dir }
 }
 
 pub(crate) fn attach(host: &Host) -> (Link, Vec<super::HostedPane>, Seen) {
@@ -221,7 +226,7 @@ fn only_the_daemon_gives_orders_and_anyone_may_end_a_host_no_daemon_runs() {
     let write = ToHost::Write { id: 1, data: Vec::new() };
     let may = |order: &ToHost, peer| super::host::may_order(order, peer, &name);
     assert!(!may(&write, Some(me)) && may(&ToHost::Shutdown, Some(other)), "no daemon runs");
-    let _daemon = ListenerOptions::new().name(name.clone()).create_sync().unwrap();
+    listen_as_the_daemon(name.clone());
     if cfg!(target_os = "macos") {
         return;
     }
