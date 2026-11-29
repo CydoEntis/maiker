@@ -14,6 +14,8 @@ pub struct Activity {
     pub pid: u32,
     pub version: String,
     pub sessions: usize,
+    /// Sessions mid-turn that a restart would cut: one whose terminal the pane host keeps
+    /// running (ADR 0022) is not counted, here or in `waiting`.
     pub working: usize,
     /// Sessions stopped on a question for you.
     pub waiting: usize,

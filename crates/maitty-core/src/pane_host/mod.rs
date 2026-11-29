@@ -7,10 +7,10 @@ mod link;
 mod wire;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use host::run;
-pub use link::{Event, Keep, Link, end_running_host};
+pub use link::{Event, Keep, Link, RunningHost, end_running_host, running_host};
 pub use wire::{HostedPane, ToHost};
 
 /// End a pane's program and everything it started. Its shell leads its own process group on

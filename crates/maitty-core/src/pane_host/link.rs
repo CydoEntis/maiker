@@ -185,6 +185,22 @@ pub fn end_running_host() -> bool {
         .is_ok()
 }
 
+/// A pane host that answers on this socket.
+#[derive(Debug, PartialEq)]
+pub struct RunningHost {
+    /// The release it was built as.
+    pub build: String,
+    /// How many of its panes still run; `None` from a host that does not say.
+    pub running: Option<u32>,
+}
+
+/// The host that runs, if one does. It asks for no list, which would take the daemon's output
+/// stream from it.
+pub fn running_host() -> Option<RunningHost> {
+    let (_, _, host) = hello(connect().ok()?).ok()?;
+    Some(host)
+}
+
 /// A host's answer to the first exchange, with the connection's two halves.
 struct Greeted {
     input: interprocess::local_socket::RecvHalf,
@@ -193,9 +209,8 @@ struct Greeted {
     panes: Vec<HostedPane>,
 }
 
-/// Say hello and ask for the panes: from the answer on, the host sends this connection each
-/// pane's output and exit.
-fn greet(stream: interprocess::local_socket::Stream) -> Result<Greeted> {
+/// Say hello, and hear which release answers and what it runs.
+fn hello(stream: interprocess::local_socket::Stream) -> Result<(interprocess::local_socket::RecvHalf, interprocess::local_socket::SendHalf, RunningHost)> {
     let (mut input, mut output) = stream.split();
     write_frame(&mut output, &ToHost::Hello { version: HOST_VERSION })?;
     let (first, rest) = mpsc::channel();
@@ -205,14 +220,20 @@ fn greet(stream: interprocess::local_socket::Stream) -> Result<Greeted> {
         let welcome = read_frame::<FromHost>(&mut input);
         let _ = first.send((welcome, input));
     });
-    let (welcome, mut input) = rest.recv_timeout(HELLO_WITHIN).context("the pane host did not answer")?;
-    let build = match welcome? {
-        Some(FromHost::Welcome { version, build }) => {
+    let (welcome, input) = rest.recv_timeout(HELLO_WITHIN).context("the pane host did not answer")?;
+    match welcome? {
+        Some(FromHost::Welcome { version, build, running }) => {
             tracing::info!("pane host answered (version {version}, release {build})");
-            build
+            Ok((input, output, RunningHost { build, running }))
         }
         other => bail!("the pane host answered {:?}", other.as_ref().map(FromHost::kind)),
-    };
+    }
+}
+
+/// Say hello and ask for the panes: from the answer on, the host sends this connection each
+/// pane's output and exit.
+fn greet(stream: interprocess::local_socket::Stream) -> Result<Greeted> {
+    let (mut input, mut output, RunningHost { build, .. }) = hello(stream)?;
     write_frame(&mut output, &ToHost::List)?;
     let panes = match read_frame::<FromHost>(&mut input)? {
         Some(FromHost::Panes { panes }) => panes,

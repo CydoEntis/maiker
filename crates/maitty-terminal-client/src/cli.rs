@@ -1536,6 +1536,32 @@ fn codex_status_hooks_installed(text: &str, windows: bool) -> bool {
     })
 }
 
+/// The pane host that runs (ADR 0022), in one line: its release and what it holds.
+fn host_line(host: &maitty_core::pane_host::RunningHost) -> String {
+    match host.running {
+        Some(running) => format!("running ({}), holding {running} {}", host.build, if running == 1 { "pane" } else { "panes" }),
+        None => format!("running ({})", host.build),
+    }
+}
+
+/// Say what a `kill-server` on this computer left running in the pane host.
+pub(crate) fn say_left_in_host() {
+    if let Some(left) = left_in_host(maitty_core::pane_host::running_host().as_ref()) {
+        println!("{left}");
+    }
+}
+
+/// What the pane host still runs, and how to end it; `None` when that is nothing.
+fn left_in_host(host: Option<&maitty_core::pane_host::RunningHost>) -> Option<String> {
+    let host = host.filter(|host| host.running != Some(0))?;
+    let panes = match host.running {
+        Some(1) => "1 pane keeps".to_owned(),
+        Some(running) => format!("{running} panes keep"),
+        None => "its panes keep".to_owned(),
+    };
+    Some(format!("{panes} running for the next server; `{APP_COMMAND} kill-server --forget` ends them"))
+}
+
 /// `<app> doctor`: each thing the app relies on, ✓ or what to do about it.
 pub fn doctor() -> Result<()> {
     let mut bad = 0;
@@ -1641,6 +1667,16 @@ pub fn doctor() -> Result<()> {
             "server",
             concat!("not running (it starts with `", env!("APP_COMMAND"), "`)").into(),
         ),
+    }
+
+    match maitty_core::pane_host::running_host() {
+        Some(host) => line(Some(true), "pane host", host_line(&host)),
+        None if cfg.restore.keep_running => line(
+            None,
+            "pane host",
+            "not running (the server starts it when it starts)".into(),
+        ),
+        None => {}
     }
 
     // Tools
@@ -3948,6 +3984,20 @@ mod bundled_daemon_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn kill_server_and_doctor_say_what_the_pane_host_holds() {
+        let host = |running| maitty_core::pane_host::RunningHost { build: "0.88.0".into(), running };
+        assert_eq!(left_in_host(None), None);
+        assert_eq!(left_in_host(Some(&host(Some(0)))), None, "a host that holds nothing is not mentioned");
+        for (running, says) in [(Some(1), "1 pane keeps running"), (Some(3), "3 panes keep running"), (None, "its panes keep running")] {
+            let left = left_in_host(Some(&host(running))).unwrap();
+            assert!(left.starts_with(says) && left.contains("kill-server --forget"), "{left}");
+        }
+        assert_eq!(host_line(&host(Some(1))), "running (0.88.0), holding 1 pane");
+        assert_eq!(host_line(&host(Some(2))), "running (0.88.0), holding 2 panes");
+        assert_eq!(host_line(&host(None)), "running (0.88.0)", "a host of the first release does not say");
+    }
+
     fn check(state: CheckState) -> CheckInfo {
         CheckInfo {
             command: "npm test".into(),

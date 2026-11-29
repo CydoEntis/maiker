@@ -91,7 +91,10 @@ fn a_panes_shell_is_the_same_process_after_the_server_restarts() {
     let ask = if cfg!(windows) { "echo \"before-$PID\"" } else { "echo before-$$" };
     let before = ask_pid(&sandbox, &pane, ask, "before-");
 
-    maiker(&sandbox, &["kill-server"]);
+    let doctor = maiker(&sandbox, &["doctor"]);
+    assert!(doctor.contains("holding 1 pane"), "doctor names the host:\n{doctor}");
+    let stopped = maiker(&sandbox, &["kill-server"]);
+    assert!(stopped.contains("1 pane keeps running"), "kill-server says what it left:\n{stopped}");
     sandbox.start_daemon();
 
     let ask = if cfg!(windows) { "echo \"after-$PID\"" } else { "echo after-$$" };

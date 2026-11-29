@@ -188,7 +188,7 @@ async fn structured_local_ipc_missing_exact_thread_never_creates_fallback() {
                 None,
             )
             .await;
-            assert!(matches!(&reply, ServerMsg::Error(why) if !why.contains("already owned")), "{reply:?}");
+            assert!(matches!(&reply, ServerMsg::Error(why) if !why.contains("Another chat")), "{reply:?}");
             assert!(s.daemon.conversations.is_empty());
             assert!(s.daemon.pending_starts.is_empty(), "a failed start is a draft and leaves no row");
         }

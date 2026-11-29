@@ -8010,6 +8010,27 @@ fn the_activity_a_newer_app_reads_counts_working_and_waiting_sessions() {
 }
 
 #[test]
+fn a_turn_the_pane_host_keeps_running_is_not_counted_as_cut_by_a_restart() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let host = crate::pane_host::tests::host();
+    let (link, _, _seen) = crate::pane_host::tests::attach(&host);
+    let local = pane(&mut d);
+    d.pane_host = Some(std::sync::Arc::new(link));
+    let hosted = pane(&mut d);
+    assert!(d.terms[&hosted].hosted() && !d.terms[&local].hosted());
+    for term in [local, hosted] {
+        d.terms.get_mut(&term).unwrap().status = Status::Working;
+    }
+    d.cfg.restore.keep_running = true;
+    assert_eq!((d.activity().sessions, d.activity().busy()), (2, 1), "only the pane in this daemon is cut");
+    // Turned off since: the next daemon opens no host and takes nothing up.
+    d.cfg.restore.keep_running = false;
+    assert_eq!(d.activity().busy(), 2);
+    close(&mut d, &[local, hosted]);
+}
+
+#[test]
 fn a_resume_keeps_bypass_only_for_an_agent_that_started_with_it_and_while_its_switch_is_on() {
     let (mut d, _rx) = daemon();
     let t = pane(&mut d);
