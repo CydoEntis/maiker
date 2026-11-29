@@ -170,7 +170,8 @@ fn socket_id_for(app: &str) -> String {
 /// Windows: a named pipe (its default security lets only this user and admins write).
 /// Unix: a socket file in a folder only this user can open, so no other local user can
 /// reach the daemon (an abstract socket would have no permissions at all).
-fn name() -> Result<Name<'static>> {
+/// The socket this user's daemon listens on.
+pub(crate) fn name() -> Result<Name<'static>> {
     name_for(APP_COMMAND)
 }
 

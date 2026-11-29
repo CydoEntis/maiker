@@ -3,8 +3,9 @@
 
 use super::host::serve_for_test;
 use super::link::{Event, Keep, Link};
-use super::wire::ToHost;
-use interprocess::local_socket::ConnectOptions;
+use super::wire::{ToHost, write_frame};
+use interprocess::local_socket::prelude::*;
+use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,10 @@ const WITHIN: Duration = Duration::from_secs(60);
 pub(crate) type Seen = Arc<Mutex<Vec<Event>>>;
 
 pub(crate) struct Host {
-    name: interprocess::local_socket::Name<'static>,
+    id: String,
+    name: Name<'static>,
+    /// This process is the daemon: it listens on the daemon's socket.
+    _daemon: interprocess::local_socket::Listener,
     _dir: maitty_test_support::TempFolder,
 }
 
@@ -24,8 +28,10 @@ pub(crate) fn host() -> Host {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let id = format!("{}-panes-test-{}-{n}", env!("APP_COMMAND"), std::process::id());
     let name = maitty_ipc_transport::socket_name(&id, Some(dir.path())).unwrap();
-    serve_for_test(name.clone()).unwrap();
-    Host { name, _dir: dir }
+    let daemon = maitty_ipc_transport::socket_name(&format!("{id}-daemon"), Some(dir.path())).unwrap();
+    let listener = ListenerOptions::new().name(daemon.clone()).create_sync().unwrap();
+    serve_for_test(name.clone(), daemon).unwrap();
+    Host { id, name, _daemon: listener, _dir: dir }
 }
 
 pub(crate) fn attach(host: &Host) -> (Link, Vec<super::HostedPane>, Seen) {
@@ -150,4 +156,76 @@ fn a_pane_id_already_running_is_refused() {
     wait_for_output(&link, &seen, 9, "first");
     assert!(link.spawn(9, &echo_back(), 24, 80, 1024, &keep()).is_err());
     link.send(ToHost::Forget { id: 9 });
+}
+
+/// What the pane's program of the test below is given.
+const INTRUDER_ID: &str = "PANE_HOST_TEST_INTRUDER_ID";
+const INTRUDER_DIR: &str = "PANE_HOST_TEST_INTRUDER_DIR";
+/// The other pane, which the intruder writes to.
+const VICTIM: u32 = 11;
+const INTRUDER: u32 = 12;
+
+/// Not a test of its own: run in a pane by the test below, where it plays a program that connects
+/// to the host and writes to another pane. It says whether the host kept the connection.
+#[test]
+fn a_program_in_a_pane_writing_to_another_pane() {
+    let (Ok(id), Ok(dir)) = (std::env::var(INTRUDER_ID), std::env::var(INTRUDER_DIR)) else { return };
+    let name = maitty_ipc_transport::socket_name(&id, Some(std::path::Path::new(&dir))).unwrap();
+    let stream = ConnectOptions::new().name(name).connect_sync().unwrap();
+    let (mut input, mut output) = stream.split();
+    write_frame(&mut output, &ToHost::Hello { version: super::wire::HOST_VERSION }).unwrap();
+    super::wire::read_frame::<super::wire::FromHost>(&mut input).unwrap().expect("anyone may say hello");
+    // The host may already have closed the connection when the next ones are written.
+    let _ = write_frame(&mut output, &ToHost::Write { id: VICTIM, data: b"intruder\r".to_vec() });
+    let _ = write_frame(&mut output, &ToHost::List);
+    match super::wire::read_frame::<super::wire::FromHost>(&mut input) {
+        Ok(Some(_)) => println!("host-obeyed"),
+        Ok(None) | Err(_) => println!("host-refused"),
+    }
+}
+
+#[test]
+fn a_program_in_a_pane_cannot_write_to_another_pane_through_the_host() {
+    let host = host();
+    let (link, _, seen) = attach(&host);
+    link.spawn(VICTIM, &echo_back(), 24, 80, 64 * 1024, &keep()).unwrap();
+    wait_for_output(&link, &seen, VICTIM, "first");
+    let exe = std::env::current_exe().unwrap().into_os_string();
+    let mut intruder = portable_pty::CommandBuilder::from_argv(vec![
+        exe,
+        "--exact".into(),
+        "pane_host::tests::a_program_in_a_pane_writing_to_another_pane".into(),
+        "--nocapture".into(),
+    ]);
+    intruder.env(INTRUDER_ID, &host.id);
+    intruder.env(INTRUDER_DIR, host._dir.path());
+    link.spawn(INTRUDER, &intruder, 24, 80, 64 * 1024, &keep()).unwrap();
+    // macOS does not say which process is at the other end, so the host can't tell there.
+    let answer = if cfg!(target_os = "macos") { "host-obeyed" } else { "host-refused" };
+    wait_for_output(&link, &seen, INTRUDER, answer);
+    if cfg!(target_os = "macos") {
+        link.send(ToHost::Forget { id: VICTIM });
+        return;
+    }
+    // The daemon's own writing still arrives, and is the first the pane reads.
+    link.send(ToHost::Write { id: VICTIM, data: b"daemon\r".to_vec() });
+    wait_for_output(&link, &seen, VICTIM, "got-daemon");
+    assert!(!output_of(&seen, VICTIM).contains("intruder"));
+}
+
+#[test]
+fn only_the_daemon_gives_orders_and_anyone_may_end_a_host_no_daemon_runs() {
+    let dir = maitty_test_support::TempFolder::new("pane-host-orders");
+    let name = maitty_ipc_transport::socket_name(&format!("{}-orders-{}", env!("APP_COMMAND"), std::process::id()), Some(dir.path())).unwrap();
+    let (me, other) = (std::process::id(), std::process::id() + 1);
+    let write = ToHost::Write { id: 1, data: Vec::new() };
+    let may = |order: &ToHost, peer| super::host::may_order(order, peer, &name);
+    assert!(!may(&write, Some(me)) && may(&ToHost::Shutdown, Some(other)), "no daemon runs");
+    let _daemon = ListenerOptions::new().name(name.clone()).create_sync().unwrap();
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    assert!(may(&write, Some(me)) && may(&ToHost::Shutdown, Some(me)), "the daemon may");
+    assert!(!may(&write, Some(other)) && !may(&ToHost::Shutdown, Some(other)) && !may(&ToHost::List, Some(other)));
+    assert!(may(&write, None), "a peer the system does not name is let in");
 }

@@ -60,6 +60,27 @@ pub enum ToHost {
     Shutdown,
 }
 
+impl ToHost {
+    /// Whether it does more than ask who answers.
+    pub fn is_order(&self) -> bool {
+        !matches!(self, ToHost::Hello { .. })
+    }
+
+    /// Its name alone, for a log: input and environments stay out of it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ToHost::Hello { .. } => "Hello",
+            ToHost::Spawn { .. } => "Spawn",
+            ToHost::Write { .. } => "Write",
+            ToHost::Resize { .. } => "Resize",
+            ToHost::Kill { .. } => "Kill",
+            ToHost::Forget { .. } => "Forget",
+            ToHost::List => "List",
+            ToHost::Shutdown => "Shutdown",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FromHost {
     Welcome {
