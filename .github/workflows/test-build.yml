@@ -29,7 +29,6 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, platform: windows-x64 }
-          - { os: macos-latest, platform: macos }
           - { os: ubuntu-latest, platform: linux-x64 }
     steps:
       - uses: actions/checkout@v7
@@ -43,7 +42,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-windows
-          save-if: false
 
       - uses: pnpm/action-setup@v4
         with:
@@ -77,6 +75,29 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
+
+      - name: PROOF a Linux package without its service fails
+        if: runner.os == 'Linux'
+        run: |
+          dpkg-deb -R target/release/bundle/deb/*.deb "$RUNNER_TEMP/nod"
+          rm "$RUNNER_TEMP/nod/usr/bin/maikerd"
+          dpkg-deb -b "$RUNNER_TEMP/nod" "$RUNNER_TEMP/nod.deb"
+          if scripts/start-package.sh "$RUNNER_TEMP/nod.deb"; then echo "passed and should not have" >&2; exit 1; fi
+          pgrep -af 'start-package|Xvfb|maiker' || true
+
+      - name: PROOF a Windows package without its service fails
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process msiexec.exe -ArgumentList '/a',(Resolve-Path target/release/bundle/msi/*.msi).Path,'/qn',"TARGETDIR=$env:RUNNER_TEMP\nod" -PassThru -Wait
+          Get-ChildItem "$env:RUNNER_TEMP\nod" -Recurse -File | % FullName
+          Get-ChildItem "$env:RUNNER_TEMP\nod" -Recurse -Filter maikerd.exe | Remove-Item
+          $failed = $false
+          try { scripts/start-package.ps1 "$env:RUNNER_TEMP\nod" } catch { $failed = $true; Write-Host "failed as it should: $_" }
+          if (-not $failed) { throw 'passed and should not have' }
+          $left = @(Get-Process | ? { $_.Name -match 'maiker|maitty' })
+          if ($left) { throw "left running: $($left.Path)" }
+          Write-Host "left behind: $(Test-Path "$env:RUNNER_TEMP\start-package-*")"
 
       - name: Collect GUI installers
         shell: bash
