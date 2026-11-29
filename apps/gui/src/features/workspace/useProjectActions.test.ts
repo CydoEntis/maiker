@@ -31,7 +31,8 @@ function windowWith(open: OpenWorktreeFor | null, sessions: readonly SessionView
   const parts = {
     openWorktreeFor: open,
     sessions,
-    openedProjects: { machines: groupByProject(sessions, [SHOP]).machines, close: vi.fn() },
+    hiddenShells: [] as readonly SessionView[],
+    openedProjects: { opened: [SHOP], machines: groupByProject(sessions, [SHOP]).machines, close: vi.fn() },
     setOpenWorktreeFor: vi.fn(),
     setProjectWorktreeFrom: vi.fn(),
     openDraft: vi.fn(),
@@ -90,7 +91,7 @@ describe('a project heading\'s starts in the window', () => {
   it('asks before an empty project closes, by its name, and closes it only on the answer', () => {
     const confirm = vi.fn()
     const close = vi.fn()
-    workspace.current = { ...windowWith(null, []), confirm, openedProjects: { machines: [], close, closeOnceEmpty: vi.fn() } }
+    workspace.current = { ...windowWith(null, []), confirm, openedProjects: { opened: [SHOP], machines: [], close, closeOnceEmpty: vi.fn() } }
     renderHook(() => useProjectActions()).result.current(vi.fn()).onClose(SHOP, 'shop')
     expect(close).not.toHaveBeenCalled()
     const [ask, run] = confirm.mock.calls[0] as [{ kind: string; title: string; confirmLabel: string }, () => void]
@@ -105,7 +106,7 @@ describe('a project heading\'s starts in the window', () => {
     const closeOnceEmpty = vi.fn()
     const running = onMain()
     const gone = { ...onMain({ id: 't9', nativePane: 9 }), ended: true }
-    workspace.current = { ...windowWith(null, []), confirm, endSessions, openedProjects: { machines: [{ machineName: null, projects: [{ project: SHOP, sessions: [running, gone] }] }], close: vi.fn(), closeOnceEmpty } }
+    workspace.current = { ...windowWith(null, []), confirm, endSessions, openedProjects: { opened: [SHOP], machines: [{ machineName: null, projects: [{ project: SHOP, sessions: [running, gone] }] }], close: vi.fn(), closeOnceEmpty } }
     renderHook(() => useProjectActions()).result.current(vi.fn()).onClose(SHOP, 'shop')
     const [ask, run] = confirm.mock.calls[0] as [{ body: string }, () => void]
     expect(ask.body).toContain('stops')
@@ -113,6 +114,19 @@ describe('a project heading\'s starts in the window', () => {
     run()
     expect(endSessions).toHaveBeenCalledWith([running.id, gone.id])
     expect(closeOnceEmpty).toHaveBeenCalledWith(SHOP)
+  })
+
+  it('names and stops a shell of the project the Chat view leaves out of the sidebar, and none of another project', () => {
+    const confirm = vi.fn()
+    const endSessions = vi.fn()
+    const shell = onMain({ id: 't5', nativePane: 5, title: 'Dev server', kind: 'terminal', agent: null })
+    const elsewhere = onMain({ id: 't6', nativePane: 6, folder: '/home/me/notes', cwd: '/home/me/notes' })
+    workspace.current = { ...windowWith(null, []), confirm, endSessions, hiddenShells: [shell, elsewhere], openedProjects: { opened: [SHOP], machines: [], close: vi.fn(), closeOnceEmpty: vi.fn() } }
+    renderHook(() => useProjectActions()).result.current(vi.fn()).onClose(SHOP, 'shop')
+    const [ask, run] = confirm.mock.calls[0] as [{ body: string }, () => void]
+    expect(ask.body).toContain('Dev server')
+    run()
+    expect(endSessions).toHaveBeenCalledWith(['t5'])
   })
 })
 
@@ -132,7 +146,7 @@ describe('closing a project keeps what was open in it', () => {
   /** Close project on `sessions` of the shop, answered yes; the window's parts, each a spy. */
   function closeShop(sessions: readonly SessionView[]) {
     const parts = { confirm: vi.fn((_ask: unknown, run: () => void) => { run() }), endSessions: vi.fn(), closeOnceEmpty: vi.fn() }
-    workspace.current = { ...windowWith(null, []), ...parts, openedProjects: { machines: [{ machineName: null, projects: [{ project: SHOP, sessions }] }], close: vi.fn(), closeOnceEmpty: parts.closeOnceEmpty } }
+    workspace.current = { ...windowWith(null, []), ...parts, openedProjects: { opened: [SHOP], machines: [{ machineName: null, projects: [{ project: SHOP, sessions }] }], close: vi.fn(), closeOnceEmpty: parts.closeOnceEmpty } }
     vi.spyOn(Date, 'now').mockReturnValue(NOW)
     renderHook(() => useProjectActions()).result.current(vi.fn()).onClose(SHOP, 'shop')
     return parts
@@ -183,7 +197,7 @@ describe('switching from one project to another', () => {
     const confirm = vi.fn((_ask: unknown, run: () => void) => { run() })
     const parts = { confirm, endSessions: vi.fn(), setWorkspaceFor: vi.fn(), close: vi.fn(), closeOnceEmpty: vi.fn(), select: vi.fn() }
     const projects = [{ project: SHOP, sessions }, { project: NOTES, sessions: [] }]
-    workspace.current = { ...windowWith(null, []), ...parts, openedProjects: { machines: [{ machineName: null, projects }], close: parts.close, closeOnceEmpty: parts.closeOnceEmpty, select: parts.select } }
+    workspace.current = { ...windowWith(null, []), ...parts, openedProjects: { opened: [SHOP], machines: [{ machineName: null, projects }], close: parts.close, closeOnceEmpty: parts.closeOnceEmpty, select: parts.select } }
     const actions = renderHook(() => useProjectActions()).result.current(vi.fn())
     expect(actions.switchTargets).toEqual([{ project: SHOP, name: sessions[0]?.repoName ?? 'shop' }, TO_NOTES])
     actions.onSwitch(SHOP, 'shop', TO_NOTES)

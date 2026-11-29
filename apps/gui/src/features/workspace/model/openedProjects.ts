@@ -151,12 +151,17 @@ function byMachine(a: MachineProjects, b: MachineProjects): number {
   return a.machineName.localeCompare(b.machineName, undefined, { sensitivity: 'base' })
 }
 
+/** The sessions of `sessions` that belong to `project`, by the rule `groupByProject` places them with. */
+export function sessionsPlacedIn(project: OpenedProject, sessions: readonly SessionView[], opened: readonly OpenedProject[]): readonly SessionView[] {
+  return sessions.filter((session) => sameProject(placeOf(session, opened), project))
+}
+
 /**
  * `opened` without `project`. Refused while a session that has not ended is in it: closing the project must not hide a
  * running session, and the session would open it again. A project that is not open closes as a no-op.
  */
 export function closeProject(opened: readonly OpenedProject[], project: OpenedProject, sessions: readonly SessionView[]): CloseResult {
-  const running = sessions.filter((session) => !session.ended && sameProject(placeOf(session, opened), project))
+  const running = sessionsPlacedIn(project, sessions, opened).filter((session) => !session.ended)
   if (running.length > 0) return { ok: false, error: { code: 'sessions-running', running: inCreationOrder(running) } }
   return { ok: true, value: opened.filter((candidate) => !sameProject(candidate, project)) }
 }
