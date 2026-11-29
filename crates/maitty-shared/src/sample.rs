@@ -3,6 +3,7 @@
 
 use serde::de::value::Error;
 use serde::de::{DeserializeSeed, Deserializer, EnumAccess, IntoDeserializer, MapAccess, SeqAccess, VariantAccess, Visitor};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 /// Deep enough for every message; a type that holds itself stops here.
@@ -12,9 +13,38 @@ const DEEPEST: usize = 8;
 pub type Picks = BTreeMap<&'static str, usize>;
 
 pub fn sample<T: for<'a> serde::Deserialize<'a>>(picks: &Picks) -> Result<T, Error> {
+    Ok(sample_and_enums(picks)?.0)
+}
+
+/// The sample, and how many variants each enum it met has.
+fn sample_and_enums<T: for<'a> serde::Deserialize<'a>>(picks: &Picks) -> Result<(T, BTreeMap<&'static str, usize>), Error> {
+    let seen = RefCell::default();
+    let of = |unsaid_is_text| Sample { picks, seen: &seen, depth: 0, within: None, unsaid_is_text };
     // An untagged enum does not say what it wants: ours read a list or text.
-    T::deserialize(Sample { picks, depth: 0, unsaid_is_text: false })
-        .or_else(|_| T::deserialize(Sample { picks, depth: 0, unsaid_is_text: true }))
+    let value = T::deserialize(of(false)).or_else(|_| T::deserialize(of(true)))?;
+    Ok((value, seen.into_inner()))
+}
+
+/// One value of `T` as JSON for each variant of each enum in it, so every shape it can take is there.
+pub fn every_shape<T: serde::Serialize + for<'a> serde::Deserialize<'a>>() -> Result<Vec<serde_json::Value>, Error> {
+    let mut made = Vec::new();
+    let mut known: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut waiting = std::collections::VecDeque::from([Picks::new()]);
+    while let Some(picks) = waiting.pop_front() {
+        let (value, seen) = sample_and_enums::<T>(&picks)?;
+        made.push(serde_json::to_value(value).map_err(serde::de::Error::custom)?);
+        for (name, variants) in seen {
+            if known.insert(name, variants).is_some() {
+                continue;
+            }
+            for at in 1..variants {
+                let mut next = picks.clone();
+                next.insert(name, at);
+                waiting.push_back(next);
+            }
+        }
+    }
+    Ok(made)
 }
 
 /// The variant names of an enum, as serde hands them to whatever reads it.
@@ -27,7 +57,10 @@ pub fn variant_names<T: for<'a> serde::Deserialize<'a>>() -> &'static [&'static 
 #[derive(Clone, Copy)]
 struct Sample<'p> {
     picks: &'p Picks,
+    seen: &'p RefCell<BTreeMap<&'static str, usize>>,
     depth: usize,
+    /// The enum this is directly inside: one that holds itself is its first variant there.
+    within: Option<&'static str>,
     unsaid_is_text: bool,
 }
 
@@ -190,8 +223,10 @@ impl<'de> Deserializer<'de> for Sample<'_> {
     }
 
     fn deserialize_enum<V: Visitor<'de>>(self, name: &'static str, variants: &'static [&'static str], visitor: V) -> Result<V::Value, Error> {
-        let at = self.picks.get(name).copied().unwrap_or(0);
-        visitor.visit_enum(Pick { of: self.deeper(), name: variants[at] })
+        self.seen.borrow_mut().insert(name, variants.len());
+        let picked = if self.within == Some(name) || self.ends() { None } else { self.picks.get(name) };
+        let at = picked.copied().unwrap_or(0);
+        visitor.visit_enum(Pick { of: Sample { within: Some(name), ..self.deeper() }, name: variants[at.min(variants.len() - 1)] })
     }
 
     serde::forward_to_deserialize_any! { identifier ignored_any }
@@ -215,4 +250,56 @@ impl<'de> Deserializer<'de> for Names<'_> {
         bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string bytes byte_buf option unit
         unit_struct newtype_struct seq tuple tuple_struct map struct identifier ignored_any
     }
+}
+
+/// The desktop app reads the daemon's JSON with shapes of its own (zod). These samples are what it
+/// is checked against (`apps/gui/src/api/wireShapes.test.ts`), so a field or a value added here and
+/// not there fails a test instead of losing a chat. Write them anew with `AGENT_WRITE_SAMPLES=1`.
+#[test]
+fn the_desktop_apps_samples_are_the_shapes_of_today() {
+    use crate::conversation::{AnsweredApproval, ApprovalRequest, QueuedReceipt, ReadResult, Receipt, history};
+    use crate::extensions::{ExtError, ExtReply};
+    use crate::protocol::{CheckInfo, ClosedSession, ConversationSummary, Snapshot, TermInfo};
+
+    fn one<T: serde::Serialize + for<'a> serde::Deserialize<'a>>(name: &str) -> (String, serde_json::Value) {
+        let (name, shapes) = of::<T>(name);
+        (name, shapes.as_array().map(|all| all[..1].into()).unwrap_or_default())
+    }
+    fn of<T: serde::Serialize + for<'a> serde::Deserialize<'a>>(name: &str) -> (String, serde_json::Value) {
+        let shapes = every_shape::<T>().unwrap_or_else(|e| panic!("{name}: {e}"));
+        (name.into(), serde_json::Value::Array(shapes))
+    }
+    let samples: serde_json::Map<String, serde_json::Value> = [
+        // What is in it is read one by one, and is below.
+        one::<Snapshot>("Snapshot"),
+        of::<TermInfo>("TermInfo"),
+        of::<ConversationSummary>("ConversationSummary"),
+        of::<CheckInfo>("CheckInfo"),
+        of::<ClosedSession>("ClosedSession"),
+        of::<ReadResult>("ReadResult"),
+        of::<history::Entry>("HistoryEntry"),
+        of::<ApprovalRequest>("ApprovalRequest"),
+        of::<AnsweredApproval>("AnsweredApproval"),
+        of::<Receipt>("Receipt"),
+        of::<QueuedReceipt>("QueuedReceipt"),
+        of::<ExtReply>("ExtReply"),
+        of::<ExtError>("ExtError"),
+    ]
+    .into_iter()
+    .collect();
+    // One shape a line, so a change reads as one in a diff.
+    let lists: Vec<String> = samples
+        .iter()
+        .map(|(name, shapes)| {
+            let lines: Vec<String> = shapes.as_array().into_iter().flatten().map(|shape| format!("    {shape}")).collect();
+            format!("  \"{name}\": [\n{}\n  ]", lines.join(",\n"))
+        })
+        .collect();
+    let text = format!("{{\n{}\n}}\n", lists.join(",\n"));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/gui/src/api/wire-samples.json");
+    if crate::brand::env_var("WRITE_SAMPLES").is_ok() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(kept == text, "{} is not today's shapes: run this test with AGENT_WRITE_SAMPLES=1", path.display());
 }

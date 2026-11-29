@@ -37,7 +37,7 @@ const ConversationSummarySchema = z.object({
   id: z.number().int().nonnegative(),
   generation: z.number().int().nonnegative(),
   execution: z.enum(['Native', 'Structured']),
-  provider: z.enum(['Codex', 'Claude', 'Acp']),
+  provider: z.enum(['Codex', 'Claude', 'Gemini', 'Acp']),
   // The `[[agents]]` name of an agent run over ACP; absent for the others and from an older daemon.
   agent: z.string().nullable().default(null),
   cwd: z.string(),
@@ -1304,10 +1304,10 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
   // Asleep since a restart (listed idle while it needs recovery), or an existing chat starting again on its own session.
   const waking = !summary.interrupted && ((summary.state === 'RecoveryRequired' && summary.status === 'Idle') || (summary.state === 'Stopped' && summary.status === 'Working'))
   const root = summary.root
-  // A chat over ACP is named by its agent (ADR 0020); the others by their provider.
+  // A chat over ACP is named by its agent (ADR 0020); the others by their provider. Its work is drawn as Claude's or Codex's, whoever it is.
   const acp = summary.provider === 'Acp'
   const agent = acp ? (summary.agent ?? 'agent') : summary.provider.toLowerCase()
-  const provider: Conversation['provider'] = summary.provider === 'Acp' ? (agent === 'claude' ? 'Claude' : 'Codex') : summary.provider
+  const provider: Conversation['provider'] = agent === 'claude' ? 'Claude' : 'Codex'
   const label = acp ? agent.charAt(0).toUpperCase() + agent.slice(1) : summary.provider
 
   return {
@@ -1344,3 +1344,15 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
       : {}),
   }
 }
+
+/** The shapes checked against what Rust writes (`wireShapes.test.ts`). */
+export const CHECKED_SHAPES = {
+  Snapshot: DaemonSnapshotSchema,
+  TermInfo: TerminalSessionSchema,
+  ConversationSummary: ConversationSummarySchema,
+  ReadResult: ChatPageSchema,
+  Receipt: ConversationReceiptSchema,
+  QueuedReceipt: QueuedReceiptSchema,
+  // The window's host adds whether the folder is still there.
+  ClosedSession: ClosedSessionSchema.omit({ folder_present: true }),
+} as const

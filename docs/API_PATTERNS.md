@@ -403,6 +403,13 @@ incompatible and deciding `COMPATIBLE_SINCE` with it (see *API style*); handling
 `keys.rs`, a `Mode` and `draw_*` / `on_*_key` pair in `client/`, and a CLI
 subcommand in `cli.rs` when scripts should reach it.
 
+The desktop app reads the daemon's JSON with its own zod shapes. The types listed in
+`maitty-shared`'s `sample.rs` are written out in every form they take to
+`apps/gui/src/api/wire-samples.json`, and `wireShapes.test.ts` reads each one, so a changed type
+fails a test until both sides agree. Write the samples anew with
+`AGENT_WRITE_SAMPLES=1 cargo test -p maitty-shared sample`. A type the app starts to read is added
+to both lists.
+
 ## Project-specific: agent turns and background shells
 
 A `Hook` report's `call` is a fingerprint of the tool call that is starting: 16 hex characters, the
