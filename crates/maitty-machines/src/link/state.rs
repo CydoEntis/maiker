@@ -153,21 +153,29 @@ impl ConnectionState {
 pub struct Backoff {
     pub first: Duration,
     pub most: Duration,
+    /// `most` for a machine refusing connections: sshd's penalties and fail2ban last for minutes,
+    /// and dials meanwhile can make them last longer.
+    pub most_refused: Duration,
 }
 
 impl Backoff {
     pub const DEFAULT: Backoff = Backoff {
         first: Duration::from_millis(250),
         most: Duration::from_secs(30),
+        most_refused: Duration::from_secs(5 * 60),
     };
 
-    pub fn delay(&self, failures: u32) -> Duration {
+    /// The wait after `failures`, the last of which left the line down for `failure`.
+    pub fn delay(&self, failures: u32, failure: Option<&FailureClass>) -> Duration {
         let Some(doublings) = failures.checked_sub(1) else {
             return Duration::ZERO;
         };
         self.first
             .saturating_mul(1u32.checked_shl(doublings).unwrap_or(u32::MAX))
-            .min(self.most)
+            .min(match failure {
+                Some(FailureClass::RefusingConnections) => self.most_refused,
+                _ => self.most,
+            })
     }
 }
 
@@ -433,7 +441,7 @@ mod tests {
     #[test]
     fn the_backoff_doubles_from_250_ms_to_30_s_and_stays() {
         let waits: Vec<u128> = (0..12)
-            .map(|failures| Backoff::DEFAULT.delay(failures).as_millis())
+            .map(|failures| Backoff::DEFAULT.delay(failures, None).as_millis())
             .collect();
         assert_eq!(
             waits,
@@ -441,7 +449,17 @@ mod tests {
                 0, 250, 500, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000
             ]
         );
-        assert_eq!(Backoff::DEFAULT.delay(u32::MAX).as_millis(), 30000);
+        assert_eq!(Backoff::DEFAULT.delay(u32::MAX, None).as_millis(), 30000);
+        let unreachable = unreachable("no answer");
+        assert_eq!(Backoff::DEFAULT.delay(u32::MAX, Some(&unreachable)).as_millis(), 30000);
+    }
+
+    #[test]
+    fn a_machine_refusing_connections_is_dialled_less_and_less_to_every_five_minutes() {
+        let wait = |failures| Backoff::DEFAULT.delay(failures, Some(&FailureClass::RefusingConnections));
+        let waits: Vec<u64> = (8..14).map(|failures| wait(failures).as_secs()).collect();
+        assert_eq!(waits, [32, 64, 128, 256, 300, 300]);
+        assert_eq!(wait(1), Duration::from_millis(250), "the first redials are quick: it may be a blip");
     }
 
     #[test]
