@@ -439,28 +439,20 @@ fn run_remote_sh(own: &Own, args: &[String]) -> i32 {
         })
 }
 
-/// Runs `maiker proxy` with this process's stdio and returns its exit code.
+/// Runs `maiker proxy` on this process's stdio and returns its exit code.
 fn run_proxy(own: &Own) -> i32 {
-    let maiker = own
-        .maiker
-        .as_ref()
-        .expect("the FAKE_SSH_MAITTY variable or --maiker names the maiker to run");
-    let mut child = proxy_command(own, maiker)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("run maiker proxy");
-    record_call(own, child.id());
-    child
-        .wait()
-        .ok()
-        .and_then(|status| status.code())
-        .unwrap_or(1)
+    relay_proxy(own, &[])
 }
 
 /// Runs `maiker proxy` as one from before the marker would: its stdout without the marker.
 fn run_old_proxy(own: &Own) -> i32 {
+    relay_proxy(own, runtime::ipc::STREAM_MARKER)
+}
+
+/// Runs `maiker proxy`, passing on its stdout after the bytes of `dropped`. Nothing it says is
+/// passed on before the call is recorded, so a test that sees the connection up finds it in the
+/// calls file.
+fn relay_proxy(own: &Own, dropped: &[u8]) -> i32 {
     let maiker = own
         .maiker
         .as_ref()
@@ -473,13 +465,9 @@ fn run_old_proxy(own: &Own) -> i32 {
         .expect("run maiker proxy");
     record_call(own, child.id());
     let mut from_proxy = child.stdout.take().expect("the proxy's stdout");
-    let mut marker = vec![0u8; runtime::ipc::STREAM_MARKER.len()];
-    from_proxy.read_exact(&mut marker).expect("read the marker");
-    assert_eq!(
-        marker,
-        runtime::ipc::STREAM_MARKER,
-        "the proxy opens with the marker"
-    );
+    let mut first = vec![0u8; dropped.len()];
+    from_proxy.read_exact(&mut first).expect("read the marker");
+    assert_eq!(first, dropped, "the proxy opens with the marker");
     let mut buf = [0u8; 8192];
     loop {
         match from_proxy.read(&mut buf) {
