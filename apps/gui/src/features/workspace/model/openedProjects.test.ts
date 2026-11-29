@@ -90,6 +90,12 @@ describe('grouping sessions by opened project', () => {
     expect(shape(grouping)).toEqual({ here: { '/home/me/notes': ['t2'], '/home/me/notes/2026': ['t1'], '/home/me/notes-archive': ['t3'] } })
   })
 
+  it('compares macOS folders whatever their case, and Linux folders with it', () => {
+    expect(sameProject(here('/Users/cody/Dev/app'), here('/Users/cody/dev/App/'))).toBe(true)
+    expect(sameProject(here('/Volumes/Work/app'), here('/Volumes/work/app'))).toBe(true)
+    expect(sameProject(here('/home/cody/Dev/app'), here('/home/cody/dev/app'))).toBe(false)
+  })
+
   it('compares Windows folders by drive and folder whatever their case and slashes', () => {
     const sessions = sessionsOf([
       { id: 1, cwd: 'C:\\Users\\me\\Notes\\week' },
