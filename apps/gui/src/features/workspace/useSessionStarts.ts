@@ -21,6 +21,7 @@ import type { WarmAgent } from './useWarmAgent'
 import { nameFromMessage } from './model/newSession'
 import type { ChatAgent } from './model/chatView'
 import { rememberShellStart } from './model/shellStarts'
+import { startChoiceFor } from './model/lastWho'
 import type { NewChatRequest, NewChatSeed, NewChatStartOptions } from './components/NewChatPage'
 import type { WireChoice } from '@/features/chat/agentChoice'
 import { rememberBypassSession } from '@/features/chat/bypassSessions'
@@ -412,21 +413,6 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       .finally(() => { endStart('alone') })
   }, [online, starting, beginStart, endStart, startChat])
 
-  // "Hand off to …": a new session of another agent in the same folder, starting with a text brief of this one's work.
-  const handoffSession = useCallback(async (from: SessionView, to: ChatAgent) => {
-    const refusal = remoteStartRefusal(from.machine !== LOCAL_MACHINE, from.machineName, 'A handoff')
-    if (refusal) {
-      toast.info(refusal)
-      return
-    }
-    if (!online || starting) return
-    try {
-      await startAgentSession(() => Promise.resolve(from.cwd), to, await handoffBrief(from))
-    } catch (error: unknown) {
-      toast.failed(`Could not hand off to ${to}`, error)
-    }
-  }, [online, starting, startAgentSession])
-
   // Starts a shell on another machine and opens it once the machine lists it; resolves to its id.
   const startOnMachine = useCallback(async (target: { machine: number; name: string }, folder: string, launch?: () => Promise<void>, open = true): Promise<string | null> => {
     const known = new Set((machinesRef.current.get(target.machine)?.conversations ?? []).map((item) => item.id))
@@ -506,6 +492,24 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       onPlaced?.(id)
     } })
   }, [online, setNewChatOpen, startAgentSession, startRemoteChat, bypassOff, chatView, startDirectChat, preferences.startFolder, home])
+
+  // "Hand off to …": a new session of another agent in the same folder, starting with a text brief of this one's work. In the
+  // Chat view it is a chat like every start there (ADR 0020).
+  const handoffSession = useCallback(async (from: SessionView, to: ChatAgent) => {
+    const refusal = remoteStartRefusal(from.machine !== LOCAL_MACHINE, from.machineName, 'A handoff')
+    if (refusal) {
+      toast.info(refusal)
+      return
+    }
+    if (!online || starting) return
+    try {
+      const brief = await handoffBrief(from)
+      if (chatView) await startNewChat({ agent: to, folder: from.cwd, ...startChoiceFor(to), mode: START_MODE[to], message: brief, branch: null, machine: LOCAL_MACHINE, machineName: '', resume: null })
+      else await startAgentSession(() => Promise.resolve(from.cwd), to, brief)
+    } catch (error: unknown) {
+      toast.failed(`Could not hand off to ${agentLabel(to)}`, error)
+    }
+  }, [online, starting, chatView, startNewChat, startAgentSession])
 
   // A shell in another machine's home folder, opened in the window when that machine lists it.
   const startRemoteShell = useCallback((machine: number) => startOnMachine({ machine, name: 'The machine' }, REMOTE_HOME), [startOnMachine])

@@ -3,7 +3,7 @@ import { recallStep, type Recalled } from '../promptRecall'
 import { toast } from '@/lib/toast'
 import { ProblemLine } from '@/components/ui/feedback'
 import { pasteFromHost, pickFromClipboard, unsupportedMessage } from '@/features/terminal/clipboardImage'
-import type { ChatAgent } from '@/features/workspace/model/chatView'
+import { chatAgentOf, type ChatAgent } from '@/features/workspace/model/chatView'
 import { abilitiesOf, runsMidTurn } from '@/features/workspace/model/agentAbilities'
 import { AppIcon, Icon } from '@/features/workspace/components/glyphs'
 import { registerComposerDrop } from '../composerDrop'
@@ -98,7 +98,7 @@ export type ComposerFacts = {
 }
 
 type Props = {
-  agent: ChatAgent
+  agent: string
   composer: ChatComposer
   /** The chat's conversation number; with it the composer offers the agent, model and reasoning picker. */
   conversation?: number
@@ -508,10 +508,11 @@ function EndedLine({ ended }: { ended: EndedActions }) {
  * The left of the chat box's row: the agent's mark with its model and reasoning level (it opens the picker), a hairline,
  * then the permission shield. The model and reasoning level lock while the agent works; `lockedWhileWorking` says why.
  */
-function AgentControls({ agent, conversation, facts, readOnly, lockedWhileWorking, onStartWith }: { agent: ChatAgent; conversation: number | undefined; facts: ComposerFacts; readOnly: boolean; lockedWhileWorking: string | null; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
+function AgentControls({ agent, conversation, facts, readOnly, lockedWhileWorking, onStartWith }: { agent: string; conversation: number | undefined; facts: ComposerFacts; readOnly: boolean; lockedWhileWorking: string | null; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
   const { agentChips } = facts
   const live = readOnly ? facts.onCommand : undefined
-  if (facts.ownSettings === true) {
+  const known = chatAgentOf(agent)
+  if (facts.ownSettings === true || known === null) {
     return (
       <span className="mx-row-button mx-model-button is-static" title={`${agentLabel(agent)} uses the model and permissions from its own settings.`}>
         <span className="mx-model-icon"><AppIcon process={agent} size={14} /></span>
@@ -523,11 +524,11 @@ function AgentControls({ agent, conversation, facts, readOnly, lockedWhileWorkin
     <>
       {agentChips !== undefined ? (
         conversation !== undefined
-          ? <ModelPicker remote={agentChips.remote === true} agent={agent} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={(agentChips.pickerLocked === undefined ? agentChips.locked : agentChips.pickerLocked) ?? lockedWhileWorking} onStartWith={onStartWith} />
-          : <AgentPicker fixedModels={agentChips.remote === true} agent={agent} choice={agentChips.start ?? defaultChoice()} onChange={agentChips.onChange ?? NO_CHANGE} {...(agentChips.onAgent === undefined ? {} : { onAgent: agentChips.onAgent })} installed={agentChips.installed ?? null} others={agentChips.others} locked={agentChips.locked ?? undefined} />
+          ? <ModelPicker remote={agentChips.remote === true} agent={known} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={(agentChips.pickerLocked === undefined ? agentChips.locked : agentChips.pickerLocked) ?? lockedWhileWorking} onStartWith={onStartWith} />
+          : <AgentPicker fixedModels={agentChips.remote === true} agent={known} choice={agentChips.start ?? defaultChoice()} onChange={agentChips.onChange ?? NO_CHANGE} {...(agentChips.onAgent === undefined ? {} : { onAgent: agentChips.onAgent })} installed={agentChips.installed ?? null} others={agentChips.others} locked={agentChips.locked ?? undefined} />
       ) : (
         <>
-          {conversation !== undefined && (!readOnly || facts.onCommand !== undefined) && <ModelPicker remote={false} agent={agent} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={lockedWhileWorking} onStartWith={onStartWith} />}
+          {conversation !== undefined && (!readOnly || facts.onCommand !== undefined) && <ModelPicker remote={false} agent={known} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={lockedWhileWorking} onStartWith={onStartWith} />}
           {readOnly && facts.onCommand === undefined && <ModelLabel agent={agent} model={facts.model} onOpenMenu={facts.onOpenModelMenu} locked={facts.modelMenuLocked ?? null} />}
         </>
       )}
@@ -546,7 +547,7 @@ function modeLockedWhy(facts: Pick<ComposerFacts, 'modeLocked' | 'agentChips'>):
  * from the start, a new chat reading 0%. The plan's limits are the status bar's, not the chat box's. A click opens
  * Usage & cost.
  */
-function ContextBar({ usage, agent, onOpen }: { usage: SessionUsage; agent: ChatAgent; onOpen: (() => void) | undefined }) {
+function ContextBar({ usage, agent, onOpen }: { usage: SessionUsage; agent: string; onOpen: (() => void) | undefined }) {
   const item = usageItems(usage, nowSeconds(), abilitiesOf(agent).structuredChat).find((entry) => entry.window === null)
   if (item === undefined) return null
   return (
@@ -556,7 +557,7 @@ function ContextBar({ usage, agent, onOpen }: { usage: SessionUsage; agent: Chat
   )
 }
 
-function ModeFace({ agent, facts }: { agent: ChatAgent; facts: ComposerFacts }) {
+function ModeFace({ agent, facts }: { agent: string; facts: ComposerFacts }) {
   // The words show only off the agent's usual mode (`permissionWords`); the name is always in the label and the tooltip.
   const words = permissionWords(agent, facts.modeKey, facts.mode)
   return (
@@ -572,7 +573,7 @@ function ModeFace({ agent, facts }: { agent: ChatAgent; facts: ComposerFacts }) 
  * The permission mode, as a shield in the chat box's row, with its name beside it only when it is not the agent's usual
  * mode: the shield turns red in a mode that asks about nothing. It opens the agent's modes when they can be picked from here.
  */
-function ModeControl({ agent, facts }: { agent: ChatAgent; facts: ComposerFacts }) {
+function ModeControl({ agent, facts }: { agent: string; facts: ComposerFacts }) {
   const name = facts.mode ?? 'not reported yet'
   const danger = facts.modeDanger ? ' is-danger' : ''
   if (facts.modeLocked !== undefined || (facts.agentChips !== undefined && (facts.agentChips.locked !== null || facts.onPickMode === undefined))) {
@@ -611,7 +612,7 @@ function ModeControl({ agent, facts }: { agent: ChatAgent; facts: ComposerFacts 
  * that menu in the chat; otherwise it is only said, and changed in the terminal. Drawn from the start, with just the agent's
  * name until the agent says its model, so it is never added later.
  */
-function ModelLabel({ agent, model, onOpenMenu, locked }: { agent: ChatAgent; model: string | null; onOpenMenu: (() => void) | undefined; locked: string | null }) {
+function ModelLabel({ agent, model, onOpenMenu, locked }: { agent: string; model: string | null; onOpenMenu: (() => void) | undefined; locked: string | null }) {
   const name = modelName(agent, undefined, model)
   const face = (
     <>

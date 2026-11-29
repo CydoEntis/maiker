@@ -63,12 +63,13 @@ export function everywhereModel(agent: ChatAgent, model: string): string {
   return KNOWN_MODELS[agent].some((known) => known.id === model) ? model : DEFAULT_PICK
 }
 
+const NO_MODELS: readonly ModelOption[] = []
 const modelListeners = new Set<() => void>()
-let discovered: Partial<Record<ChatAgent, readonly ModelOption[]>> = {}
+let discovered: Readonly<Record<string, readonly ModelOption[] | undefined>> = {}
 
-/** The models to offer for an agent: the ones its own list gave, else the fixed list above. */
-export function modelsFor(agent: ChatAgent): readonly ModelOption[] {
-  return discovered[agent] ?? KNOWN_MODELS[agent]
+/** The models to offer for an agent: the ones its own list gave, else the fixed list above; none for an agent over ACP, which picks its own. */
+export function modelsFor(agent: string): readonly ModelOption[] {
+  return discovered[agent] ?? (Object.hasOwn(KNOWN_MODELS, agent) ? KNOWN_MODELS[agent as ChatAgent] : NO_MODELS)
 }
 
 /**
@@ -131,7 +132,7 @@ export function choiceFor(model: ModelOption): string {
  * Whether a model takes a reasoning level: what the agent listed for the model, where it did. Where it did
  * not, every level is offered except Max for Codex, which only some of its models take.
  */
-export function effortAllowed(agent: ChatAgent, model: ModelOption | undefined, level: Reasoning): boolean {
+export function effortAllowed(agent: string, model: ModelOption | undefined, level: Reasoning): boolean {
   if (model?.efforts != null) return model.efforts.includes(level)
   return !(abilitiesOf(agent).maxEffortNeedsListing && level === 'max')
 }
@@ -146,7 +147,7 @@ export function forgetDiscoveredModels(): void {
   discovered = {}
 }
 
-export function useAgentModels(agent: ChatAgent): readonly ModelOption[] {
+export function useAgentModels(agent: string): readonly ModelOption[] {
   return useSyncExternalStore(
     (listener) => { modelListeners.add(listener); return () => { modelListeners.delete(listener) } },
     () => modelsFor(agent),
@@ -156,7 +157,7 @@ export function useAgentModels(agent: ChatAgent): readonly ModelOption[] {
 const asked = new Set<ChatAgent>()
 
 /** Asks the host once per agent for the models it really offers; a failure leaves the fixed list. */
-export function useDiscoveredModels(agent: ChatAgent) {
+export function useDiscoveredModels(agent: string) {
   useEffect(() => {
     // Gemini CLI has no way to list its models; the fixed aliases stand.
     if (!hasAbility(agent, 'discoversModels') || asked.has(agent)) return
@@ -194,7 +195,7 @@ export type EffortInUse = {
  * The effort a chat runs at, in order of what is known: the level picked here, else what the agent's own files say (so `/effort medium`
  * typed in the chat shows at once), else the model's default level, so the slider always has one stop lit and says it is the default.
  */
-export function effortInUse(agent: ChatAgent, model: ModelOption | undefined, picked: ReasoningPick, said: string | null | undefined): EffortInUse {
+export function effortInUse(agent: string, model: ModelOption | undefined, picked: ReasoningPick, said: string | null | undefined): EffortInUse {
   if (!abilitiesOf(agent).takesEffort) return { level: null, word: null, assumed: false }
   const known = picked === DEFAULT_PICK ? said : picked
   const word = effortWord(known)
@@ -234,7 +235,7 @@ function table(): Stored {
  * The choice stored for a chat, with the agent's defaults where nothing was chosen or the stored model is unknown. Until
  * the agent's own list has come, a stored model is kept: it was picked from that list, and the fixed one lacks it.
  */
-export function readChoice(conversation: number, agent: ChatAgent): AgentChoice {
+export function readChoice(conversation: number, agent: string): AgentChoice {
   const fallback = defaultChoice()
   const saved = table()[String(conversation)]
   const listed = discovered[agent] !== undefined || !hasAbility(agent, 'discoversModels')
@@ -247,7 +248,7 @@ export function readChoice(conversation: number, agent: ChatAgent): AgentChoice 
 /** What the daemon is told with the next message: only what was picked, or `null` when nothing was. */
 export type WireChoice = { readonly model?: string; readonly effort?: string }
 
-export function wireChoice(conversation: number, agent: ChatAgent): WireChoice | null {
+export function wireChoice(conversation: number, agent: string): WireChoice | null {
   const { model, reasoning } = readChoice(conversation, agent)
   const wire: WireChoice = {
     ...(model === DEFAULT_PICK ? {} : { model }),
@@ -298,7 +299,7 @@ const subscribe = (listener: () => void) => {
 }
 
 /** A chat's agent choice, kept per conversation in this window's storage, and the way to change it. */
-export function useAgentChoice(conversation: number, agent: ChatAgent): [AgentChoice, (change: Partial<AgentChoice>) => void] {
+export function useAgentChoice(conversation: number, agent: string): [AgentChoice, (change: Partial<AgentChoice>) => void] {
   const model = useSyncExternalStore(subscribe, () => readChoice(conversation, agent).model)
   const reasoning = useSyncExternalStore(subscribe, () => readChoice(conversation, agent).reasoning)
   return [{ model, reasoning }, (change) => { writeChoice(conversation, change) }]

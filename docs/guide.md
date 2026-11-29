@@ -998,9 +998,9 @@ itself, so an update still waits for (or asks about) one that is mid-reply.
 
 ## The desktop chat
 
-In the desktop app an agent has a chat view as well as its terminal. For an agent that runs in a
-terminal it is the same session: switching between the Chat and Terminal tabs in its pane's header never restarts the agent. (A chat that
-Maiker's background service runs, see [Worktrees](#worktrees), has no terminal.) This part is about working in the chat and
+In the desktop app a session is a chat or a terminal for its whole life. A chat is a conversation
+Maiker's background service runs, with no terminal. A terminal is the agent's own program, and stays a
+terminal in either view. This part is about working in the chat and
 checking what the agent did. What the status marks mean is in [What a session's status
 means](#what-a-sessions-status-means).
 
@@ -1010,7 +1010,8 @@ means](#what-a-sessions-status-means).
 on a Mac) opens the New session draft: a chat that has not been sent, in the main window, not a dialog. When nothing is
 running, the window is that draft; Esc discards it. It asks where (machine, project, branch), what ("What should we work on?"), and who (the agent
 and its model). It starts on your most recent project: write the task and press Enter. Settings › Chat › **Open
-sessions in** decides whether every session, the open ones too, shows as its chat or its terminal; it is one setting for the whole app, so there is no switch on a pane. A plain shell is **New terminal**.
+sessions in** decides whether a new session is a chat or a terminal; sessions already open stay what they were
+started as. It is one setting for the whole app, so there is no switch on a pane. A plain shell is **New terminal**.
 
 **Where the chat runs** is in the dialog's header, as it is on a running chat's pane:
 
@@ -1023,8 +1024,7 @@ sessions in** decides whether every session, the open ones too, shows as its cha
   there: then it gets a worktree of its own, on a new branch with a short two-word name (like
   `quiet-otter`), so the two never edit the same files, and the menu says why. Choose **This folder**
   or **New worktree** to decide yourself.
-- **Chat or Terminal**, at the right. Chat starts an agent; it opens as its chat or its terminal as Settings › Chat
-  says for that agent, and you can switch once it runs. Terminal opens a plain shell, with no agent in it, on this
+- **Chat or Terminal**, at the right. Chat starts an agent, as Settings › Chat says. Terminal opens a plain shell, with no agent in it, on this
   computer or a remote machine: go to any folder and run claude, codex or any command yourself.
 
 Branch and Work in are left out when the folder is not a git repository, and on another machine.

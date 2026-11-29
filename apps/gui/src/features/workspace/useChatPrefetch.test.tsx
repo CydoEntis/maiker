@@ -7,9 +7,9 @@ vi.mock('@/features/chat/useChatFeed', () => ({ warmChatFeed: warm }))
 
 import { PREFETCH_DELAY_MS, useChatPrefetch } from './useChatPrefetch'
 
-const chatty = { conversation: { agent: 'claude', chat: { conversation: 7, generation: 2 } } } as unknown as SessionView
+const chatty = { conversation: { execution: 'Structured', agent: 'claude', chat: { conversation: 7, generation: 2 } } } as unknown as SessionView
 const shell = { conversation: { agent: null, chat: undefined } } as unknown as SessionView
-const noEvents = { conversation: { agent: 'claude', chat: undefined } } as unknown as SessionView
+const noEvents = { conversation: { kind: 'terminal', execution: 'Native', agent: 'claude', chat: { conversation: 8, generation: 1, readOnly: true } } } as unknown as SessionView
 const sessions = new Map<string, SessionView>([['chat', chatty], ['shell', shell], ['quiet', noEvents]])
 const lookup = (id: string) => sessions.get(id)
 

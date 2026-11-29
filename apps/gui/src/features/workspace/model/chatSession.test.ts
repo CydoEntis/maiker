@@ -4,7 +4,7 @@ vi.mock('@/api/daemon', () => ({
   terminalOf: (id: string) => (id.startsWith('t') ? Number(id.slice(1)) : null),
 }))
 
-import { chatAvailability, chatSourceOf } from './chatView'
+import { shownAs } from './chatView'
 import { isChatSession, isListedChatSession } from './chatSession'
 import { folderNameOf, toSessionView } from './session'
 import type { Conversation } from '@/data/preview'
@@ -43,9 +43,9 @@ describe('a chat session in the window', () => {
     expect(view).toMatchObject({ process: 'claude', repoName: 'app', branch: 'agent/x', status: 'working' })
     expect(folderNameOf(view)).toBe('app')
     // Writable: the chat link has no read-only mark, so the composer is on.
-    const availability = chatAvailability(chatSourceOf(view))
-    expect(availability).toMatchObject({ kind: 'ready', agent: 'claude' })
-    expect(availability.kind === 'ready' && availability.link.readOnly).toBeFalsy()
+    const shown = shownAs(view)
+    expect(shown).toMatchObject({ view: 'chat', agent: 'claude' })
+    expect(shown.view === 'chat' && shown.link.readOnly).toBeFalsy()
   })
 
   it('needs you when the agent waits for an approval', () => {

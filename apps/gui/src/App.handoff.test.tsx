@@ -1383,10 +1383,20 @@ describe('the Chat view, agent starts and the terminal under a chat', () => {
     expect(daemon.startShellSession).not.toHaveBeenCalled()
   })
 
+  it('keeps an agent started in a terminal a terminal in the Chat view', async () => {
+    setSettings({ openSessionsIn: 'chat' })
+    daemon.loadConversations.mockResolvedValue([claude(3, `${HOME}/b`)])
+    renderDesktopApp()
+
+    const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })
+    expect(within(pane).getByRole('region', { name: 'Shell in ~/b' })).toBeInTheDocument()
+    expect(within(pane).queryByRole('region', { name: 'Chat' })).not.toBeInTheDocument()
+  })
+
   it('gives a chat pane a header with only its close button, and Rename and Close session on a right-click of it', async () => {
     setSettings({ openSessionsIn: 'chat' })
     const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([claude(3, `${HOME}/b`)])
+    daemon.loadConversations.mockResolvedValue([startedChat(3, `${HOME}/b`)])
     renderDesktopApp()
 
     const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })

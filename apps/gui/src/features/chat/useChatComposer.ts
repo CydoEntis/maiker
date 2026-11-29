@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cancelTurn, dequeueMessage, resumeChat, sendQueuedMessageNow, submitMessage } from '@/api/daemon'
 import { errorMessage } from '@/lib/error-message'
 import { useLatest } from '@/lib/useLatest'
-import type { ChatAgent, ChatLink } from '@/features/workspace/model/chatView'
+import type { ChatLink } from '@/features/workspace/model/chatView'
 import { abilitiesOf, runsMidTurn, steersIntoTurn } from '@/features/workspace/model/agentAbilities'
 import { hasPendingApproval, type ChatFeed } from './chatFeed'
 import { buildAttachmentMessage, parseAttachmentMessage } from './attachmentMessage'
@@ -124,7 +124,7 @@ export type QueuedItem = { readonly id: number; readonly text: string }
 type Input = {
   link: ChatLink
   /** The chat's agent: the model and reasoning picked for it go with each message. */
-  agent?: ChatAgent
+  agent?: string
   feed: ChatFeed
   /** The daemon is connected, so a message can be sent. */
   online: boolean

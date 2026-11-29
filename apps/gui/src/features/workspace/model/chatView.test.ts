@@ -1,49 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { chatAvailability, effectiveView, openViewFor } from './chatView'
+import { shownAs } from './chatView'
 
 const LINK = { conversation: 7, generation: 2 }
+const CHAT = { execution: 'Structured', agent: 'claude', chat: LINK } as const
 
-describe('chatAvailability', () => {
-  it('is ready for a Claude or Codex session the daemon holds a conversation for', () => {
-    expect(chatAvailability({ agent: 'claude', chat: LINK })).toEqual({ kind: 'ready', agent: 'claude', link: LINK })
-    expect(chatAvailability({ agent: 'Codex', chat: LINK })).toEqual({ kind: 'ready', agent: 'codex', link: LINK })
-  })
-
-  it('says there are no events for a supported agent without a conversation', () => {
-    expect(chatAvailability({ agent: 'claude', chat: null })).toEqual({ kind: 'no-events', agent: 'claude' })
-  })
-
-  it('leaves a plain shell and other agents terminal-only', () => {
-    expect(chatAvailability({ agent: null, chat: null })).toEqual({ kind: 'shell' })
-    expect(chatAvailability({ agent: 'opencode', chat: LINK })).toEqual({ kind: 'unsupported', agent: 'opencode' })
-  })
-
-  it('gives Gemini CLI the same chat as Claude and Codex, read from its transcript', () => {
-    expect(chatAvailability({ agent: 'gemini', chat: LINK })).toEqual({ kind: 'ready', agent: 'gemini', link: LINK })
-    expect(chatAvailability({ agent: 'Gemini', chat: null })).toEqual({ kind: 'no-events', agent: 'gemini' })
-  })
-
-  it('gives a session of another machine the chat its daemon holds, kept apart by the key', () => {
+describe('how a session is shown', () => {
+  it('is a chat when the daemon runs its conversation, on any machine', () => {
+    expect(shownAs({ conversation: CHAT })).toEqual({ view: 'chat', agent: 'claude', link: LINK })
     const remote = { conversation: 2 * 2 ** 32 + 7, generation: 2, machine: 'build' }
-    expect(chatAvailability({ agent: 'claude', chat: remote })).toEqual({ kind: 'ready', agent: 'claude', link: remote })
-    expect(chatAvailability({ agent: 'claude', chat: remote }).kind).toBe('ready')
-  })
-})
-
-describe('effectiveView', () => {
-  it('shows every agent session that has or will have a chat in the view the whole app is in', () => {
-    expect(effectiveView({ kind: 'ready', agent: 'claude', link: LINK }, 'chat')).toBe('chat')
-    expect(effectiveView({ kind: 'ready', agent: 'codex', link: LINK }, 'terminal')).toBe('terminal')
-    expect(effectiveView({ kind: 'no-events', agent: 'claude' }, 'chat')).toBe('chat')
+    expect(shownAs({ conversation: { ...CHAT, chat: remote } })).toEqual({ view: 'chat', agent: 'claude', link: remote })
   })
 
-  it('keeps Gemini in its terminal whatever the app is set to', () => {
-    expect(effectiveView({ kind: 'ready', agent: 'gemini', link: LINK }, 'chat')).toBe('terminal')
-    expect(openViewFor('gemini', 'chat')).toBe('terminal')
+  it('is a chat over ACP whatever the agent is', () => {
+    expect(shownAs({ conversation: { ...CHAT, agent: 'opencode', chat: { ...LINK, acp: true } } })).toMatchObject({ view: 'chat', agent: 'opencode' })
   })
 
-  it('keeps a shell and an agent the app does not read in the terminal', () => {
-    expect(effectiveView({ kind: 'shell' }, 'chat')).toBe('terminal')
-    expect(effectiveView({ kind: 'unsupported', agent: 'opencode' }, 'chat')).toBe('terminal')
+  it('is a terminal for an agent started in one, though the daemon follows its conversation', () => {
+    const followed = { kind: 'terminal', execution: 'Native', agent: 'claude', chat: { ...LINK, readOnly: true } } as const
+    expect(shownAs({ conversation: followed })).toEqual({ view: 'terminal' })
+    expect(shownAs({ conversation: { kind: 'terminal', execution: 'Native', agent: 'codex' } })).toEqual({ view: 'terminal' })
+  })
+
+  it('is a terminal for a plain shell', () => {
+    expect(shownAs({ conversation: { kind: 'terminal', execution: 'Native', agent: null } })).toEqual({ view: 'terminal' })
   })
 })

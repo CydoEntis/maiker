@@ -7,7 +7,6 @@ import { splitLead, paragraphsOf } from '../chatRows'
 import { InlineMarkdown, Markdown } from './Markdown'
 import { ChatItem } from './ChatItems'
 import { useHelperRecord } from '../useHelperRecord'
-import type { ChatAgent } from '@/features/workspace/model/chatView'
 import { agentLabel } from '@/features/workspace/model/session'
 
 const SECOND_MS = 1000
@@ -41,7 +40,7 @@ export function SubagentBar({ subagent, onBack }: { subagent: SubagentView; onBa
 
 type ChatProps = {
   subagent: SubagentView
-  agent: ChatAgent
+  agent: string
   /** The pane on this computer whose helper it is; null for one on another machine, whose record is not read. */
   term?: number | null
   /** The session's folder, so file names are shown relative to it. */

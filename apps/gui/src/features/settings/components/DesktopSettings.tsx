@@ -635,7 +635,7 @@ function SessionViewCard({ preferences, onSwitchView }: { preferences: SettingsP
   }
   return (
     <Card title="Session view">
-      <Row label="Open sessions in" detail="Chat shows a conversation; Terminal shows the agent’s own CLI. Gemini has no chat view, so it always opens in Terminal.">
+      <Row label="Open sessions in" detail="What a new session is: a chat, or the agent’s own CLI in a terminal. Sessions already open stay as they are.">
         <ViewSwitch view={preferences.openSessionsIn} onChange={pickView} />
         <ConfirmHost pending={switchTo === null ? null : { ask: confirmAsk('switch-view', switchTo), answer: (confirmed, dontAskAgain) => { setSwitchTo(null); if (confirmed) onSwitchView(switchTo, dontAskAgain) } }} />
       </Row>
