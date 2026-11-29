@@ -439,7 +439,7 @@ export function useWorkspaceState() {
       .then(() => queryClient.invalidateQueries({ queryKey: ['conversations'] }))
       .catch((error: unknown) => { console.warn('Could not mark the session seen', error) })
   }, [online, windowFocused, viewedId, viewedStatus, queryClient])
-  const { answerSession, sendTo, resumeInterrupted } = useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores })
+  const { answerSession, sendTo, resumeInterrupted } = useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores, startAsChat: chatView ? startNewChat : null })
   // Back after an outage: a toast, unless a restart cut replies, which the cut-off dialog asks about instead.
   const cutOffCount = cutOff.length
   const sayBack = useCallback(() => { sayBackOnline(cutOffCount) }, [cutOffCount])
