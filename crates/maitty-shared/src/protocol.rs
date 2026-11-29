@@ -3667,6 +3667,34 @@ mod tests {
         }
     }
 
+    /// Its flattened fields are not part of the shape serde gives; `usage_report.rs` round-trips it.
+    const WRITTEN_BY_HAND: &[&str] = &["Reply::UsageReport"];
+
+    /// Each variant filled from its own shape, so one added later is covered with no row for it.
+    #[test]
+    fn every_variant_round_trips_with_every_field_filled() {
+        use crate::sample::{Picks, sample, variant_names};
+        fn each<T: Serialize + for<'a> Deserialize<'a>>(of: &'static str, wrapped: &[(&'static str, usize)]) {
+            let names = variant_names::<T>();
+            assert!(!names.is_empty(), "{of}: no names read");
+            for (at, name) in names.iter().enumerate() {
+                let picks: Picks = wrapped.iter().copied().chain([(of, at)]).collect();
+                if WRITTEN_BY_HAND.contains(&format!("{of}::{name}").as_str()) {
+                    continue;
+                }
+                let message: T = sample(&picks).unwrap_or_else(|e| panic!("{of}::{name}: {e}"));
+                let bytes = encode(&message).unwrap();
+                let back: T = decode(&bytes).unwrap_or_else(|e| panic!("{of}::{name}: {e}"));
+                assert_eq!(encode(&back).unwrap(), bytes, "{of}::{name}");
+            }
+        }
+        each::<ClientMsg>("ClientMsg", &[]);
+        each::<Command>("Command", &[]);
+        each::<Query>("Query", &[]);
+        each::<ServerMsg>("ServerMsg", &[]);
+        each::<Reply>("Reply", &[]);
+    }
+
     /// 122 moved the window, so a message is as old as it unless it was added since and has an
     /// arm of its own: a client asks a daemon only what that daemon reads, and a daemon sends a
     /// client only what that client reads.

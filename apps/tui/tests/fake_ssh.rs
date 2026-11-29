@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use maitty_shared::brand::{env_name, remove_child_env};
-use maitty_test_support::{daemon_pids, end_leftover_daemons, fake_ssh, output_within, text};
+use maitty_test_support::{daemon_pids, end_leftover_daemons, write_private_history, fake_ssh, output_within, text};
 
 const MAITTY: &str = env!("CARGO_BIN_EXE_maiker");
 const WAIT: Duration = Duration::from_secs(60);
@@ -26,6 +26,7 @@ impl Sandbox {
         let socket = format!("fakessh-{}-{n}", std::process::id());
         let dir = std::env::temp_dir().join(&socket);
         std::fs::create_dir_all(dir.join("data")).expect("create the sandbox");
+        write_private_history(&dir);
         Sandbox { dir, socket }
     }
 
@@ -306,6 +307,32 @@ fn machine_update_with_hold_says_why_it_ended_and_waits_for_enter() {
     let prompt = said.find("Press Enter to close.").expect("it waits");
     assert!(reason < prompt, "the reason comes before the wait: {said}");
     assert_eq!(said.matches("unknown machine").count(), 1, "said once: {said}");
+}
+
+#[test]
+fn kill_server_on_another_machine_stops_nothing_without_yes() {
+    let sandbox = Sandbox::new();
+    let started = sandbox.remote("proxy", &["ls", "--json"]);
+    assert!(started.status.success(), "{}", text(&started.stderr));
+    let words = [
+        fake_ssh().display().to_string(),
+        "--mode=proxy".into(),
+        format!("--maiker={MAITTY}"),
+        format!("--env={}={}", env_name("SOCKET"), sandbox.socket),
+        format!("--env={}={}", env_name("DATA_DIR"), sandbox.data().display()),
+    ];
+    let via: Vec<String> = words.iter().map(|word| format!("'{word}'")).collect();
+    let machine = format!("[[machines]]\nname = 'build'\ntarget = 'build'\nvia = [{}]\n", via.join(", "));
+    std::fs::write(sandbox.dir.join("config.local.toml"), machine).unwrap();
+    let running = daemon_pids(&sandbox.data());
+    assert_eq!(running.len(), 1, "the call started the machine's daemon");
+
+    let refused = usage(&sandbox, &["--on", "build", "kill-server"]);
+    assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
+    assert!(text(&refused.stderr).contains("add --yes"), "{}", text(&refused.stderr));
+    let still = usage(&sandbox, &["--on", "build", "ls", "--json"]);
+    assert!(still.status.success(), "{}", text(&still.stderr));
+    assert_eq!(daemon_pids(&sandbox.data()), running, "the same daemon still answers");
 }
 
 #[test]

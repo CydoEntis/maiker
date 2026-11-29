@@ -13,6 +13,8 @@ pub mod layout;
 pub mod output_line;
 pub mod overlap;
 pub mod protocol;
+#[cfg(test)]
+mod sample;
 pub mod repo;
 pub mod repositories;
 pub mod settings_view;
