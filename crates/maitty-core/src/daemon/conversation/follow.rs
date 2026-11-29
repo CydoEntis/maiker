@@ -321,6 +321,8 @@ impl Daemon {
             .chain(self.pending_starts.iter().map(|p| p.id.0))
             .chain(self.followed.iter().map(|f| f.id.0))
             .chain(std::iter::once(self.last_conversation_id))
+            // One a build of November 2026 gave is too large for a client to write; it is not counted on from.
+            .filter(|id| crate::protocol::chat_folder(ConversationId(*id)).is_some())
             .max()
             .unwrap_or(0);
         let next = used

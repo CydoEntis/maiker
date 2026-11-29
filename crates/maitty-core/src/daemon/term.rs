@@ -1613,13 +1613,13 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Microseconds since 1970: below 2^53, so a web view reads it exactly, until the year 2255.
-pub fn unix_micros() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| u64::try_from(d.as_micros()).ok())
-        .unwrap_or(0)
+/// The start of 2020, in seconds since 1970.
+const YEAR_2020: u64 = 1_577_836_800;
+
+/// Seconds since 2020: below 2^31, the most a chat's number may be for a client to write it beside
+/// a machine's or as a folder's place (`chat_folder`), until the year 2088.
+pub fn seconds_since_2020() -> u64 {
+    unix_now().saturating_sub(YEAR_2020)
 }
 
 /// Writes waiting for a pane's input. A pane that stops reading loses what doesn't fit,

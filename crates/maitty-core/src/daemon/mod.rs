@@ -1533,7 +1533,7 @@ impl Daemon {
             conversation_queues: BTreeMap::new(),
             conversation_recent: BTreeMap::new(),
             last_conversation_id: 0,
-            conversation_clock: if cfg!(test) { || 0 } else { term::unix_micros },
+            conversation_clock: if cfg!(test) { || 0 } else { term::seconds_since_2020 },
             #[cfg(test)]
             followed_home: None,
             #[cfg(test)]
