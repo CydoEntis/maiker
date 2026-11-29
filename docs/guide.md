@@ -992,7 +992,9 @@ With `keep_running = true` (Settings › Sessions › Keep panes running) a rest
 pane host holds every pane's terminal while the server is down, so an agent mid-turn keeps working and
 a shell's running command goes on, and the next server picks each pane up where it is. It applies from
 the next server start. `maiker kill-server` leaves those panes running for the next server;
-`maiker kill-server --forget` ends them.
+`maiker kill-server --forget` ends them, and `maiker doctor` says how many the host holds. An update
+then asks nothing about agents in those panes. A chat in the desktop app's Chat view runs in the server
+itself, so an update still waits for (or asks about) one that is mid-reply.
 
 ## The desktop chat
 

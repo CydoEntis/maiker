@@ -710,7 +710,11 @@ pub(crate) fn run() {
                     machine: target.machine().name().into(),
                 });
             }
-            cli::kill_server(&target, forget)
+            cli::kill_server(&target, forget).map(|()| {
+                if !target.is_remote() && !forget {
+                    cli::say_left_in_host();
+                }
+            })
         }
         Some(Cmd::Mcp) => cli::mcp::run(),
         Some(Cmd::Doctor) => cli::doctor(),

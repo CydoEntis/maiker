@@ -1719,6 +1719,13 @@ impl Daemon {
                 .values()
                 .filter(|t| !t.spare && t.closing.is_none())
         };
+        // A pane the host keeps running goes on mid-turn while the next daemon starts, as long
+        // as that one will take it up (`restore.keep_running` still on).
+        let cut = |status: Status| {
+            live()
+                .filter(|t| t.status == status && !(self.cfg.restore.keep_running && t.hosted()))
+                .count()
+        };
         let structured: Vec<_> = self
             .conversation_summaries()
             .into_iter()
@@ -1728,12 +1735,12 @@ impl Daemon {
             pid: std::process::id(),
             version: env!("APP_VERSION").into(),
             sessions: live().count() + structured.len(),
-            working: live().filter(|t| t.status == Status::Working).count()
+            working: cut(Status::Working)
                 + structured
                     .iter()
                     .filter(|c| c.status == Status::Working)
                     .count(),
-            waiting: live().filter(|t| t.status == Status::Blocked).count()
+            waiting: cut(Status::Blocked)
                 + structured
                     .iter()
                     .filter(|c| c.status == Status::Blocked)

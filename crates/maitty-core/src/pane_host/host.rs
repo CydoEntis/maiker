@@ -180,9 +180,11 @@ fn handle(
 ) {
     match message {
         ToHost::Hello { .. } => {
+            let running = lock(state).panes.values().filter(|p| p.exited.is_none()).count();
             let _ = reply.send(FromHost::Welcome {
                 version: HOST_VERSION,
                 build: env!("APP_VERSION").into(),
+                running: u32::try_from(running).ok(),
             });
         }
         ToHost::List => {

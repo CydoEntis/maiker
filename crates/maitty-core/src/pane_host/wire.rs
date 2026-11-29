@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 
 /// Bumped with each addition, so either side can tell what the other knows.
-pub const HOST_VERSION: u32 = 1;
+pub const HOST_VERSION: u32 = 2;
 
 /// The largest frame either side reads: a pane's whole kept output is the biggest one.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -67,6 +67,9 @@ pub enum FromHost {
         /// The release it was built as, so a daemon of another one can replace an empty host.
         #[serde(default)]
         build: String,
+        /// How many of its panes still run (version 2); `None` from a host that does not say.
+        #[serde(default)]
+        running: Option<u32>,
     },
     Spawned {
         id: PaneId,
@@ -191,5 +194,30 @@ mod tests {
         assert_eq!(hello, [0x81, 0xa5, b'H', b'e', b'l', b'l', b'o', 0x81, 0xa7, b'v', b'e', b'r', b's', b'i', b'o', b'n', 0x01]);
         let kill = rmp_serde::to_vec_named(&ToHost::Kill { id: 3 }).unwrap();
         assert_eq!(kill, [0x81, 0xa4, b'K', b'i', b'l', b'l', 0x81, 0xa2, b'i', b'd', 0x03]);
+    }
+
+    #[test]
+    fn a_first_version_hosts_welcome_still_reads_and_says_no_count() {
+        #[derive(serde::Serialize)]
+        enum First {
+            Welcome { version: u32, build: String },
+        }
+        let old = rmp_serde::to_vec_named(&First::Welcome { version: 1, build: "0.87.0".into() }).unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<FromHost>(&old).unwrap(),
+            FromHost::Welcome { version: 1, build: "0.87.0".into(), running: None }
+        );
+    }
+
+    /// What a first-version daemon reads of this version's welcome: the part it knows.
+    #[test]
+    fn a_first_version_daemon_reads_this_versions_welcome() {
+        #[derive(serde::Deserialize)]
+        enum First {
+            Welcome { version: u32, build: String },
+        }
+        let new = rmp_serde::to_vec_named(&FromHost::Welcome { version: 2, build: "0.88.0".into(), running: Some(3) }).unwrap();
+        let First::Welcome { version, build } = rmp_serde::from_slice(&new).unwrap();
+        assert_eq!((version, build.as_str()), (2, "0.88.0"));
     }
 }

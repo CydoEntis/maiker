@@ -11,14 +11,14 @@ use std::time::{Duration, Instant};
 /// Long enough for a cold PowerShell under ConPTY on a busy CI runner.
 const WITHIN: Duration = Duration::from_secs(60);
 
-type Seen = Arc<Mutex<Vec<Event>>>;
+pub(crate) type Seen = Arc<Mutex<Vec<Event>>>;
 
-struct Host {
+pub(crate) struct Host {
     name: interprocess::local_socket::Name<'static>,
     _dir: maitty_test_support::TempFolder,
 }
 
-fn host() -> Host {
+pub(crate) fn host() -> Host {
     let dir = maitty_test_support::TempFolder::new("pane-host");
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -28,7 +28,7 @@ fn host() -> Host {
     Host { name, _dir: dir }
 }
 
-fn attach(host: &Host) -> (Link, Vec<super::HostedPane>, Seen) {
+pub(crate) fn attach(host: &Host) -> (Link, Vec<super::HostedPane>, Seen) {
     let stream = ConnectOptions::new()
         .name(host.name.clone())
         .connect_sync()
