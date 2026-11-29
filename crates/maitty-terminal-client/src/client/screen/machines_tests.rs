@@ -405,6 +405,32 @@ fn a_machine_that_failed_says_the_shared_sentence_under_it() {
     }
 }
 
+#[test]
+fn a_notice_the_chosen_row_already_says_is_not_said_twice() {
+    use crate::client::link::ConnectionState;
+    use crate::link_failure::{FailureClass, Subject, sentence_here};
+    for (w, h) in SIZES {
+        let mut app = app_with(&[("build", "dev@build.lan")]);
+        let failure = FailureClass::KeyRefused("dev@build.lan: Permission denied (publickey).".into());
+        let sentence = sentence_here(&failure, &Subject::of_def(&app.cfg.machines[0]));
+        app.on_link_state(MachineId(40), "build".into(), ConnectionState::NeedsLogin { failure });
+        app.notice = None;
+        let said = |app: &mut App, sel, text: &str| {
+            let v = MachinesView {
+                machine_sel: sel,
+                notice: Some(MachineNotice { text: text.into(), error: true }),
+                ..view(Some(hosts()))
+            };
+            let (text, r, _) = shown(app, v, w, h);
+            words(&text, r)
+        };
+        let sel = app.machine_listed_at("build");
+        assert_eq!(said(&mut app, sel, &sentence).matches("refused your key").count(), 1, "{w}x{h}");
+        assert!(said(&mut app, sel, "build was removed").contains("build was removed"), "another notice still shows");
+        assert!(said(&mut app, None, &sentence).contains("refused your key"), "no row says it");
+    }
+}
+
 /// Click the button named `label` on the row of `name`.
 fn click_button(app: &mut App, text: &str, name: &str, label: &str) {
     let (y, row) = text

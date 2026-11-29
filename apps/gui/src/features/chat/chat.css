@@ -97,6 +97,8 @@
 .mx-task-box[data-checked] { border-color: var(--ok); background: var(--ok); color: var(--main, var(--bg)); }
 .mx-task-box[data-checked] + .mx-md-item { color: var(--dim); }
 .mx-task-tick { width: 10px; height: 10px; }
+/* The text faces have no italic of their own, and the app draws none unless asked. */
+.mx-md-em { font-synthesis: style; }
 .mx-md-item { min-width: 0; color: var(--fg2); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A note (Heads up): a 2px hairline edge and no box; its lead in the text colour. Amber is kept for "needs you". */
 .mx-md-quote { display: flex; gap: 10px; padding: 8px 12px; border-radius: var(--r-control); background: var(--m-well); font-size: 13.5px; line-height: 1.55; }

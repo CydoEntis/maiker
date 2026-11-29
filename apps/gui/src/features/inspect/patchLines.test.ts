@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commentMessage, patchLines } from './patchLines'
+import { commentMessage, patchLines, splitRows } from './patchLines'
 
 const PATCH = [
   'diff --git a/src/a.ts b/src/a.ts',
@@ -44,5 +44,28 @@ describe('a comment on a line', () => {
     const removed = patchLines(PATCH)[5]
     if (!removed) throw new Error('no line')
     expect(commentMessage('src/a.ts', removed, 'keep this')).toContain('line 11 (removed)')
+  })
+})
+
+describe('a diff side by side', () => {
+  const rows = (...body: string[]) => {
+    const old = body.filter((line) => !line.startsWith('+')).length
+    const now = body.filter((line) => !line.startsWith('-')).length
+    return splitRows(patchLines(['@@ -1,' + String(old) + ' +1,' + String(now) + ' @@', ...body].join('\n')))
+      .map((row) => (row.kind === 'lines' ? [row.left?.line.text ?? null, row.right?.line.text ?? null] : row.kind))
+  }
+
+  it('puts each removed line beside the line that replaced it, and the rest alone', () => {
+    expect(rows(' a', '-b', '-c', '+B', ' d')).toEqual([[' a', ' a'], ['-b', '+B'], ['-c', null], [' d', ' d']])
+    expect(rows('-b', '+B', '+C')).toEqual([['-b', '+B'], [null, '+C']])
+  })
+
+  it('does not pair a removed line with an addition above it', () => {
+    expect(rows('+A', '-b', ' c')).toEqual([[null, '+A'], ['-b', null], [' c', ' c']])
+  })
+
+  it('marks the gap between two hunks and leaves git’s header lines out', () => {
+    const two = [PATCH.split('\n').slice(0, 3).join('\n'), '@@ -1 +1 @@', '-a', '+b', '@@ -9 +9 @@', ' z'].join('\n')
+    expect(splitRows(patchLines(two)).map((row) => row.kind)).toEqual(['lines', 'gap', 'lines'])
   })
 })

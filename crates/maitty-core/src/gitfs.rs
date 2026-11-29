@@ -189,10 +189,9 @@ mod tests {
         assert_eq!((h.branch.as_str(), h.linked), ("feat/x", true));
         assert_eq!(h.main_root, main);
         assert_eq!(main_branch(&h.main_root).as_deref(), Some("main"));
-        assert!(
-            head(&std::env::temp_dir().join(concat!(env!("APP_COMMAND"), "-nowhere-x"))).is_none()
-                || true
-        );
+        // A checkout whose own files are gone is no checkout, even inside a folder that has one.
+        std::fs::remove_dir_all(main.join(".git").join("worktrees")).unwrap();
+        assert!(head(&wt).is_none());
         let _ = std::fs::remove_dir_all(base);
     }
 }

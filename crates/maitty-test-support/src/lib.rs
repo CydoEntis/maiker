@@ -173,6 +173,13 @@ fn pwsh_on_path() -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("pwsh.exe").is_file()))
 }
 
+/// Keep the shells of the sandbox in `dir` off the person's own PowerShell history.
+pub fn write_private_history(dir: &std::path::Path) {
+    if let Some(text) = config_text(cfg!(windows), pwsh_on_path()) {
+        std::fs::write(dir.join("config.toml"), text).expect("write the sandbox config");
+    }
+}
+
 /// A private daemon's worth of environment for a test: its own socket, data folder and config,
 /// and the shim's calls log. The daemon is stopped and the folder removed when it drops.
 pub struct Sandbox {
@@ -189,9 +196,7 @@ impl Sandbox {
         let socket = format!("sandbox-{}-{n}", std::process::id());
         let dir = std::env::temp_dir().join(&socket);
         std::fs::create_dir_all(dir.join("data")).expect("create the sandbox");
-        if let Some(text) = config_text(cfg!(windows), pwsh_on_path()) {
-            std::fs::write(dir.join("config.toml"), text).expect("write the sandbox config");
-        }
+        write_private_history(&dir);
         Sandbox {
             dir,
             socket,

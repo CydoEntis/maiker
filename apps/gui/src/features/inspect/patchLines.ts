@@ -48,6 +48,52 @@ export function patchLines(patch: string): PatchLine[] {
   })
 }
 
+/** One line and its place in the diff. */
+type Placed = { index: number; line: PatchLine }
+
+/** A row of the side-by-side view: the old line and the new one, a gap between two hunks, or git's own note across both. */
+export type SplitRow =
+  | { kind: 'lines'; left: Placed | null; right: Placed | null }
+  | { kind: 'gap'; index: number }
+  | { kind: 'note'; index: number; line: PatchLine }
+
+/**
+ * A diff's lines as rows of two columns, from the one after its first hunk header. Each removed line of a run stands
+ * beside the added line in the same place of the run that replaced it; the longer run's rest stands alone.
+ */
+export function splitRows(lines: readonly PatchLine[]): SplitRow[] {
+  const rows: SplitRow[] = []
+  let removed: Placed[] = []
+  let added: Placed[] = []
+  const endRun = () => {
+    for (let at = 0; at < Math.max(removed.length, added.length); at += 1) {
+      rows.push({ kind: 'lines', left: removed[at] ?? null, right: added[at] ?? null })
+    }
+    removed = []
+    added = []
+  }
+  const first = lines.findIndex((line) => line.kind === 'hunk')
+  lines.forEach((line, index) => {
+    if (index <= first) return
+    if (line.kind === 'remove') {
+      // A removal after an addition starts another run: the two it follows are already a pair.
+      if (added.length > 0) endRun()
+      removed.push({ index, line })
+      return
+    }
+    if (line.kind === 'add') {
+      added.push({ index, line })
+      return
+    }
+    endRun()
+    if (line.kind === 'hunk') rows.push({ kind: 'gap', index })
+    else if (line.kind === 'context' && line.line !== null) rows.push({ kind: 'lines', left: { index, line }, right: { index, line } })
+    else if (line.text !== '') rows.push({ kind: 'note', index, line })
+  })
+  endRun()
+  return rows
+}
+
 /** What the agent is sent for a comment on a line: where it is, the line itself, then the comment. */
 export function commentMessage(path: string, line: PatchLine, comment: string): string {
   const where = line.line === null ? path : `${path}, line ${String(line.line)}${line.kind === 'remove' ? ' (removed)' : ''}`

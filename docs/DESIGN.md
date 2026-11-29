@@ -377,7 +377,8 @@ dialog adds its id there. The command palette offers an action only where it can
 **Side panel and files.**
 
 - The side panel docks beside the main pane, with no scrim, and floats over the file pane while a file is open. Files
-  shows still bars while it reads, never "Loading". Changes draws no diff itself; its remote button is disabled with a
+  shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
+  choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says
   it is **deleted for good**. A diff-line comment is not sent to an agent that is asking.
 - **Worktrees** (`WorktreeManager.tsx`): Create and Cancel stay on screen. Merge never fast-forwards and is refused with

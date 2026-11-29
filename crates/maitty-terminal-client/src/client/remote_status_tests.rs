@@ -26,6 +26,7 @@ impl Sandbox {
         let socket = format!("remote-status-{}-{n}", std::process::id());
         let dir = std::env::temp_dir().join(&socket);
         std::fs::create_dir_all(dir.join("data")).expect("create the sandbox");
+        maitty_test_support::write_private_history(&dir);
         let (maiker, shim) = built();
         Sandbox {
             dir,

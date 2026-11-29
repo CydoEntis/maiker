@@ -703,11 +703,12 @@ pub(in crate::daemon) fn saved_history(
         let chunk = read_new(provider, session, Some(path), offset, parser, home)?;
         let ended = offset == Some(chunk.offset);
         apply_notes(id, session, &mut history, chunk.notes, chunk.start_missing);
-        if ended {
-            return Ok(history);
-        }
         offset = Some(chunk.offset);
         parser = chunk.parser;
+        if ended {
+            apply_notes(id, session, &mut history, parser.finish(), false);
+            return Ok(history);
+        }
     }
 }
 

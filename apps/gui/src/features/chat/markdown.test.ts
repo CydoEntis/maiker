@@ -29,6 +29,8 @@ describe('inline markdown', () => {
     ['**bold** and *soft* and _under_', [{ kind: 'strong', children: [text('bold')] }, text(' and '), { kind: 'em', children: [text('soft')] }, text(' and '), { kind: 'em', children: [text('under')] }]],
     ['snake_case_name stays', [text('snake_case_name stays')]],
     ['mcp__maiker__maiker_list stays', [text('mcp__maiker__maiker_list stays')]],
+    ['an ~~old~~ word', [text('an '), { kind: 'struck', children: [text('old')] }, text(' word')]],
+    ['~5 and ~~ 6', [text('~5 and ~~ 6')]],
     ['2 * 3 * 4', [text('2 * 3 * 4')]],
     ['a \\*star\\*', [text('a *star*')]],
     ['unclosed **bold', [text('unclosed **bold')]],
@@ -208,6 +210,7 @@ describe('a reply that is still streaming', () => {
   it('drops a mark that has nothing after it yet, rather than showing it', () => {
     expect(streamingText('Use **')).toBe('Use ')
     expect(streamingText('Use mcp__maiker')).toBe('Use mcp__maiker')
+    expect(inlines('an ~~ol')).toMatchObject([{ kind: 'text' }, { kind: 'struck' }])
     expect(streamingText('Use `')).toBe('Use ')
     expect(streamingText('Use **bold*')).toBe('Use **bold**')
   })
@@ -320,6 +323,9 @@ describe('task lists', () => {
   it('numbers a nested ordered list within its own level', async () => {
     const { listBullets } = await import('./markdown')
     expect(listBullets(list('1. a\n  1. b\n  2. c\n2. d'))).toEqual(['1.', '1.', '2.', '2.'])
+    // A nested entry is drawn as it was written, not as the list around it is.
+    expect(listBullets(list('1. a\n   - b\n   - c\n2. d'))).toEqual(['1.', '\u2022', '\u2022', '2.'])
+    expect(listBullets(list('- a\n  1. b\n  2. c\n- d'))).toEqual(['\u2022', '1.', '2.', '\u2022'])
   })
 
   it('handles adversarial depth and width without throwing', () => {

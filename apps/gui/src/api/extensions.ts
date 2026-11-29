@@ -181,3 +181,6 @@ export function splitCommandLine(text: string): { command: string; args: string[
   const [command, ...args] = words
   return command === undefined || command === '' ? null : { command, args }
 }
+
+/** The shapes checked against what Rust writes (`wireShapes.test.ts`). */
+export const CHECKED_SHAPES = { ExtReply: ReplySchema, ExtError: ErrorSchema } as const
