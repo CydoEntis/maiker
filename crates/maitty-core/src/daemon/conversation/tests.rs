@@ -417,7 +417,10 @@ async fn stopped(pids: Vec<u32>) {
                 .filter_map(|pid| {
                     let process = system.process(sysinfo::Pid::from_u32(*pid))?;
                     let running = process.status() != sysinfo::ProcessStatus::Zombie && !has_ended(*pid);
-                    running.then(|| format!("{pid} {:?}", process.name()))
+                    // Enough to tell a survivor from a number the system has given to another program.
+                    running.then(|| {
+                        format!("{pid} {:?} {:?}, parent {:?}, up {} s, {:?}", process.name(), process.status(), process.parent(), process.run_time(), process.cmd())
+                    })
                 })
                 .collect();
             if alive.is_empty() {

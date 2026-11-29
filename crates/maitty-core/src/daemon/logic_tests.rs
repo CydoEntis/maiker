@@ -10474,8 +10474,7 @@ fn a_new_ship_joins_its_fleet_in_the_fleets_folder_or_a_given_one() {
         },
     )
     .unwrap();
-    let elsewhere = std::env::temp_dir().join("maitty-ship-folder");
-    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = maitty_test_support::TempFolder::new("ship-folder").until_test_ends();
     d.command(
         0,
         Command::NewShip {
@@ -10511,7 +10510,6 @@ fn a_new_ship_joins_its_fleet_in_the_fleets_folder_or_a_given_one() {
         )
         .is_err());
     close(&mut d, &ships);
-    let _ = std::fs::remove_dir(&elsewhere);
 }
 
 #[test]
