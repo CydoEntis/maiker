@@ -24,7 +24,12 @@ pub(crate) struct Host {
 /// daemon does. Windows keeps a caller waiting until the one before it is taken.
 fn listen_as_the_daemon(name: Name<'static>) {
     let listener = ListenerOptions::new().name(name).create_sync().unwrap();
-    std::thread::spawn(move || listener.incoming().collect::<Vec<_>>());
+    std::thread::spawn(move || {
+        let mut taken = Vec::new();
+        for stream in listener.incoming() {
+            taken.push(stream);
+        }
+    });
 }
 
 pub(crate) fn host() -> Host {
