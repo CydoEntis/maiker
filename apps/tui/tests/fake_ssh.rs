@@ -309,6 +309,8 @@ fn machine_update_with_hold_says_why_it_ended_and_waits_for_enter() {
     assert_eq!(said.matches("unknown machine").count(), 1, "said once: {said}");
 }
 
+// A configured machine reaches the shim only through `via`, which Windows does not take.
+#[cfg(unix)]
 #[test]
 fn kill_server_on_another_machine_stops_nothing_without_yes() {
     let sandbox = Sandbox::new();
