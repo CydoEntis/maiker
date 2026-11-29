@@ -147,6 +147,9 @@ describe('paragraphs and the lead sentence', () => {
     // A cut inside bold or code would leave a bare mark, so the paragraph stays whole.
     expect(splitLead(['**Cause found. It was the config.**'])).toEqual({ lead: '**Cause found. It was the config.**', rest: [] })
     expect(splitLead(['Run `a. b` now. Then stop.', 'More.'])).toEqual({ lead: 'Run `a. b` now. Then stop.', rest: ['More.'] })
+    // One too long to stand alone is not cut in the middle of a word.
+    const long = `${'mcp_tool_name\n'.repeat(20)}end. Then more.`
+    expect(splitLead([long, 'After.'])).toEqual({ lead: long, rest: ['After.'] })
     // A table with no outer pipes is not a sentence either.
     const table = 'a | b\n--- | ---\n1 | 2'
     expect(splitLead([table, 'After.'])).toEqual({ lead: '', rest: [table, 'After.'] })

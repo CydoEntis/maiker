@@ -111,7 +111,14 @@ export function parseInline(source: string, depth = 0): readonly Inline[] {
         continue
       }
     }
-    if ((char === '*' || char === '_') && !(char === '_' && isWordChar(source[i - 1]))) {
+    if (char === '_' && isWordChar(source[i - 1])) {
+      // Inside a word an underscore is never a mark, and neither is the rest of its run (`mcp__maiker__list`).
+      const run = underscoresAt(source, i)
+      buffer += run
+      i += run.length
+      continue
+    }
+    if (char === '*' || char === '_') {
       const double = source.charAt(i + 1) === char
       const mark = double ? char + char : char
       const start = i + mark.length
@@ -141,6 +148,13 @@ export function parseInline(source: string, depth = 0): readonly Inline[] {
   }
   flush()
   return out
+}
+
+/** The run of underscores at `start`. */
+function underscoresAt(source: string, start: number): string {
+  let end = start
+  while (source.charAt(end) === '_') end += 1
+  return source.slice(start, end)
 }
 
 /** `[label](target)` at `start`, with the index after it; `null` when it is not a link. */
@@ -381,7 +395,9 @@ function openMarks(paragraph: string): string[] {
         break
       }
       i = end + ticks
-    } else if (char === '*' || (char === '_' && !isWordChar(text[i - 1]))) {
+    } else if (char === '_' && isWordChar(text[i - 1])) {
+      i += underscoresAt(text, i).length
+    } else if (char === '*' || char === '_') {
       const mark = text.charAt(i + 1) === char ? char + char : char
       const next = text.charAt(i + mark.length)
       // A mark followed by a space cannot open emphasis (`2 * 3`); one with nothing after it yet is waiting for its text.

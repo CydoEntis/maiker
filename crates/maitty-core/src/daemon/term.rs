@@ -1613,6 +1613,15 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Microseconds since 1970: below 2^53, so a web view reads it exactly, until the year 2255.
+pub fn unix_micros() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_micros()).ok())
+        .unwrap_or(0)
+}
+
 /// Writes waiting for a pane's input. A pane that stops reading loses what doesn't fit,
 /// rather than stalling the daemon (and every other pane) on a blocked write.
 const INPUT_QUEUE: usize = 1024;

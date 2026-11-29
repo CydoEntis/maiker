@@ -129,6 +129,7 @@ shortcut sheet (`Ctrl+/`) and Settings › Hotkeys show it as it is on your comp
 | Close the session, or the focused split | `Ctrl+Shift+W` | `⌘W` |
 | Switch between Chat and Terminal view | `Ctrl+Shift+Y` | `⌘⇧Y` |
 | Agent and model picker | `Ctrl+Shift+A` | `⌘⇧A` |
+| Permission mode | `Ctrl+Shift+K` | `⌘⇧K` |
 | **Side panel** | | |
 | Show or hide the side panel | `Ctrl+Shift+B` | `⌘B` |
 | Show or hide the sidebar | `Ctrl+Shift+\` | `⌘\` |

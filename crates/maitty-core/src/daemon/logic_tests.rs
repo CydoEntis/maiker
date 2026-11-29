@@ -10970,3 +10970,21 @@ fn a_background_part_that_panics_is_turned_off_not_the_daemon() {
     assert!(d.terms.contains_key(&t));
     close(&mut d, &[t]);
 }
+
+#[test]
+fn a_conversation_number_is_never_given_twice() {
+    const NOW: u64 = 1_795_000_000_000_000;
+    const JAVASCRIPT_SAFE: u64 = 1 << 53;
+    let (mut d, _rx) = daemon();
+    d.conversation_clock = || NOW;
+    let first = d.unused_conversation_id().unwrap();
+    assert_eq!(first.0, NOW, "a new chat's number says when it was made");
+    assert!(first.0 < JAVASCRIPT_SAFE);
+    // The chat is gone and the clock went back: its number stays its own.
+    d.conversation_clock = || NOW - 1;
+    assert_eq!(d.unused_conversation_id().unwrap().0, NOW + 1);
+    // The next daemon starts later, so it starts past every number this one gave.
+    let (mut next, _rx) = daemon();
+    next.conversation_clock = || NOW + 2;
+    assert_eq!(next.unused_conversation_id().unwrap().0, NOW + 2);
+}

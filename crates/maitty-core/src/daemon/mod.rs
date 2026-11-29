@@ -597,8 +597,11 @@ struct Daemon {
     /// conversation's single receipt cannot do this once a message is sent out of turn.
     conversation_recent:
         BTreeMap<crate::conversation::ConversationId, std::collections::VecDeque<crate::conversation::Operation>>,
-    /// The highest id given to a followed pane, so an id is not reused while the daemon lives.
-    followed_high_water: u64,
+    /// The last conversation id given, so an id is not reused while the daemon lives.
+    last_conversation_id: u64,
+    /// The least a new conversation id may be: the time, so an id is not reused after this daemon
+    /// either. Tests count from 1.
+    conversation_clock: fn() -> u64,
     /// Tests read transcripts from a scratch "home" instead of the real one.
     #[cfg(test)]
     followed_home: Option<PathBuf>,
@@ -1529,7 +1532,8 @@ impl Daemon {
             terminal_sends: terminal_sends::TerminalSends::default(),
             conversation_queues: BTreeMap::new(),
             conversation_recent: BTreeMap::new(),
-            followed_high_water: 0,
+            last_conversation_id: 0,
+            conversation_clock: if cfg!(test) { || 0 } else { term::unix_micros },
             #[cfg(test)]
             followed_home: None,
             #[cfg(test)]

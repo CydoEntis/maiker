@@ -107,7 +107,7 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
   return (
     <div className="mx-dock-queue" role="region" aria-label="Queued messages">
       {!many && (
-        <div className="mx-qd-card" data-fold="1">
+        <div className="mx-qd-card">
           <button type="button" className="mx-qd-single" aria-expanded={reading === first.id} title={reading === first.id ? 'Fold' : 'Read the whole message'} onClick={() => { read(first.id) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />Queued</span>
             <span className={`mx-qd-text${reading === first.id ? ' is-read' : ''}`}>{first.label}</span>
@@ -123,9 +123,9 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
       )}
       {many && !listOpen && (
         <div className="mx-qd-stack">
-          <span className="mx-qd-paper is-far" aria-hidden="true" data-fold="1" />
-          <span className="mx-qd-paper is-near" aria-hidden="true" data-fold="1" />
-          <button type="button" className="mx-qd-top" data-fold="1" aria-expanded="false" title="Show all queued messages" onClick={() => { onOpenChange(true) }}>
+          <span className="mx-qd-paper is-far" aria-hidden="true" />
+          <span className="mx-qd-paper is-near" aria-hidden="true" />
+          <button type="button" className="mx-qd-top" aria-expanded="false" title="Show all queued messages" onClick={() => { onOpenChange(true) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />{messages.length} queued</span>
             <span className="mx-qd-first">{first.label}</span>
             <span className="mx-qd-more">+{messages.length - 1}</span>
@@ -134,7 +134,7 @@ export function QueuedMessages({ agent, queue, open, onOpenChange, onRead, helpe
         </div>
       )}
       {listOpen && (
-        <div className="mx-qd-card" data-fold="1">
+        <div className="mx-qd-card">
           <button type="button" className="mx-qd-head" aria-expanded="true" title="Fold the queue" onClick={() => { onOpenChange(false) }}>
             <span className="mx-qd-tag" title={sentWhen}><ClockGlyph />{messages.length} queued</span>
             <span className="mx-qd-hint">Sent one at a time, in this order, when {AGENT_LABEL[agent]} finishes</span>

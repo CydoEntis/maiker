@@ -199,7 +199,7 @@ pub(in crate::daemon) async fn answer(target: Target, ask: SideAsk) -> SideAnswe
         command.env_remove(name);
     }
     if let Some(root) = &target.config_root {
-        command.env("CLAUDE_CONFIG_DIR", root);
+        super::claude::set_config_root(command.as_std_mut(), root);
     }
     crate::proc::quiet(command.as_std_mut());
     let run = async {

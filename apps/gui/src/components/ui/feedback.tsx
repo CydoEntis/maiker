@@ -135,7 +135,7 @@ function ScopedAlert({ scope, tone, running = false, title, reason, actions, chi
  */
 function ProblemLine({ tone, running = false, urgent = false, title, reason, actions }: { tone: FeedbackTone; running?: boolean; urgent?: boolean; title: string; reason: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div data-fold role={urgent ? "alert" : "status"} className={cn("mx-problem-line", `is-edge-${edgeOf(tone, running)}`)}>
+    <div role={urgent ? "alert" : "status"} className={cn("mx-problem-line", `is-edge-${edgeOf(tone, running)}`)}>
       <FeedbackMark tone={tone} running={running} />
       <span className="mx-problem-words"><strong>{title}</strong><span>{reason}</span></span>
       {!running && actions}
@@ -146,7 +146,7 @@ function ProblemLine({ tone, running = false, urgent = false, title, reason, act
 /** A failure on the page you came to read (a chat that could not start): part of the page, its reason in full, text actions only. */
 function InlineNote({ title, reason, actions }: { title: React.ReactNode; reason: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div data-fold role="alert" className="mx-note is-edge-error">
+    <div role="alert" className="mx-note is-edge-error">
       <FeedbackMark tone="error" />
       <div className="mx-note-body">
         <span className="mx-note-title">{title}</span>
