@@ -53,6 +53,9 @@ pub(in crate::daemon) struct Transcript {
     /// The latest time a line of the open turn carried. A turn never ends before it: Claude writes a
     /// command run while it worked after the turn's last reply, stamped with when it was typed.
     turn_seen_ms: Option<u64>,
+    /// What Claude's last line in the open turn said about it: the reply it ended with, and when, or
+    /// that more was to come. Unset when no line said.
+    claude_reply: Option<ClaudeReply>,
     /// The turn was announced by the provider (Codex `task_started`), so a user message inside it
     /// does not start another one.
     explicit_turn: bool,
@@ -69,6 +72,15 @@ pub(in crate::daemon) struct Transcript {
     /// The file is a helper's own record, not a session's (ADR 0010).
     helper: Helper,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaudeReply {
+    Ended { at_ms: Option<u64> },
+    MoreToCome,
+}
+
+/// What Claude writes for the turn it was cut off in when the session is resumed. Nobody reads it.
+const CLAUDE_RESUMED_OVER: &str = "No response requested.";
 
 /// How much of a helper's own file is the helper's.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +114,7 @@ impl Transcript {
             turns: 0,
             open_turn: None,
             turn_seen_ms: None,
+            claude_reply: None,
             explicit_turn: false,
             last_user_text: None,
             meta: crate::conversation::SessionMeta::default(),
@@ -146,8 +159,9 @@ impl Transcript {
     }
 
     fn begin_turn(&mut self, id: Option<&str>, at_ms: Option<u64>, notes: &mut Vec<Note>) {
-        self.close_turn("completed", at_ms, notes);
+        self.close_turn_before(at_ms, notes);
         self.turn_seen_ms = at_ms;
+        self.claude_reply = None;
         self.last_user_text = None;
         self.turns += 1;
         let id = id.map_or_else(|| format!("turn-{}", self.turns), str::to_owned);
@@ -158,6 +172,28 @@ impl Transcript {
         notes.push(self.note("turn/started", json!({ "turn": turn })));
         self.open_turn = Some(id);
         self.explicit_turn = false;
+    }
+
+    /// Close the open turn because another begins at `at_ms`. A Claude chat's file marks no end of a
+    /// turn, so it is the reply's own time, not however long the person took to write again.
+    fn close_turn_before(&mut self, at_ms: Option<u64>, notes: &mut Vec<Note>) {
+        match self.claude_reply {
+            Some(ClaudeReply::Ended { at_ms }) => {
+                self.turn_seen_ms = None;
+                self.close_turn("completed", at_ms, notes);
+            }
+            Some(ClaudeReply::MoreToCome) => self.close_turn("interrupted", None, notes),
+            None => self.close_turn("completed", at_ms, notes),
+        }
+    }
+
+    /// The end of a file nothing writes to any more: a turn whose reply ended is over.
+    pub fn finish(&mut self) -> Vec<Note> {
+        let mut notes = Vec::new();
+        if matches!(self.claude_reply, Some(ClaudeReply::Ended { .. })) {
+            self.close_turn_before(None, &mut notes);
+        }
+        notes
     }
 
     fn close_turn(&mut self, status: &str, at_ms: Option<u64>, notes: &mut Vec<Note>) {
@@ -268,6 +304,10 @@ impl Transcript {
                 let Some(content) = line.pointer("/message/content") else {
                     return;
                 };
+                // Typed while Claude worked: the turn it was typed in went on.
+                if line.get("promptSource").and_then(Value::as_str) == Some("queued") {
+                    self.claude_reply = None;
+                }
                 if line.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
                     self.context_summary(&uuid, &claude_text(content), at_ms, notes);
                     return;
@@ -283,6 +323,17 @@ impl Transcript {
                 else {
                     return;
                 };
+                // Written into the turn that was cut off, and not part of it.
+                if line.pointer("/message/model").and_then(Value::as_str) == Some("<synthetic>")
+                    && claude_text(&line["message"]["content"]).trim() == CLAUDE_RESUMED_OVER
+                {
+                    return;
+                }
+                match line.pointer("/message/stop_reason").and_then(Value::as_str) {
+                    Some("tool_use") => self.claude_reply = Some(ClaudeReply::MoreToCome),
+                    Some(_) => self.claude_reply = Some(ClaudeReply::Ended { at_ms: self.turn_seen_ms }),
+                    None => {}
+                }
                 for (index, block) in blocks.iter().enumerate() {
                     self.claude_assistant_block(&format!("{uuid}:{index}"), block, at_ms, notes);
                 }

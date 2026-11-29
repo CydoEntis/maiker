@@ -299,9 +299,9 @@ impl Daemon {
         if !self.cfg.restore.enabled || !self.cfg.restore.output {
             bail!("Opening a saved conversation as a chat needs `restore.output` on, so its history is kept");
         }
-        if self.cut_conversations.remove(&id) {
-            stop_open_turn(&mut history)?;
-        }
+        self.cut_conversations.remove(&id);
+        // Its agent has only just been started, so a turn its file left open is not running.
+        stop_open_turn(&mut history)?;
         let state = self.conversation_states.entry(id).or_default();
         state.history_revision = state
             .history_revision
