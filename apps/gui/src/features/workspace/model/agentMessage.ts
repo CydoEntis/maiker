@@ -1,7 +1,7 @@
 import { sendTerminalInput, submitMessage } from '@/api/daemon'
 import { announceOutsideSend } from '@/features/chat/outsideSends'
 import { reserveOperation } from '@/features/chat/sendOperation'
-import { PASTE_END, PASTE_START } from '@/features/chat/typeMessage'
+import { typeMessage } from '@/features/chat/typeMessage'
 import { peekChatFeed } from '@/features/chat/useChatFeed'
 import { isChatSession } from './chatSession'
 import { agentLabel, type SessionView } from './session'
@@ -37,8 +37,8 @@ export async function sendAgentMessage(session: SessionView, text: string): Prom
     announceOutsideSend(chat.conversation, text)
     return
   }
-  await sendTerminalInput({ id: session.id, generation: session.conversation.generation ?? 0 }, `${PASTE_START}${text}${PASTE_END}\r`)
-  if (chat !== undefined) announceOutsideSend(chat.conversation, text)
+  const pane = { id: session.id, generation: session.conversation.generation ?? 0 }
+  await typeMessage((typed) => sendTerminalInput(pane, typed), session.process, text)
 }
 
 const COMMIT_SUBJECT_MAX = 72

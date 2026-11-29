@@ -20,9 +20,13 @@ function session(extra: Partial<Conversation> = {}, terminal = true) {
 beforeEach(() => { vi.clearAllMocks() })
 
 describe('a message to an agent from outside its message box', () => {
-  it('is pasted into a terminal agent as one message and entered', async () => {
+  it('is pasted into a terminal agent as one message, and its Enter typed on its own', async () => {
     await sendAgentMessage(session(), 'About a.ts, line 3:\n> x\n\nrename it')
-    expect(sendTerminalInput).toHaveBeenCalledWith({ id: 't1', generation: 0 }, '\x1b[200~About a.ts, line 3:\n> x\n\nrename it\x1b[201~\r')
+    // Together, a busy agent takes the Enter for part of the paste and the message sits unsent in its box.
+    expect(vi.mocked(sendTerminalInput).mock.calls).toEqual([
+      [{ id: 't1', generation: 0 }, '\x1b[200~About a.ts, line 3:\n> x\n\nrename it\x1b[201~'],
+      [{ id: 't1', generation: 0 }, '\r'],
+    ])
     expect(submitMessage).not.toHaveBeenCalled()
   })
 
