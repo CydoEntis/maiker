@@ -534,17 +534,6 @@ fn default_session_folder(app: tauri::AppHandle) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-async fn terminal_screen(
-    app: tauri::AppHandle,
-    id: u64,
-    generation: u64,
-) -> Result<String, String> {
-    maitty_desktop_client::terminal_screen(id, generation, daemon_executable(&app)?)
-        .await
-        .map_err(|error| format!("{error:#}"))
-}
-
 /// Raw bytes: as JSON, a replay would be a number per byte, several megabytes of text to parse.
 #[tauri::command]
 async fn terminal_replay(
@@ -579,19 +568,6 @@ async fn resize_terminal(
     rows: u16,
 ) -> Result<(), String> {
     maitty_desktop_client::resize_terminal(id, generation, cols, rows, daemon_executable(&app)?)
-        .await
-        .map_err(|error| format!("{error:#}"))
-}
-
-#[tauri::command]
-async fn pane_terminal_screen(
-    app: tauri::AppHandle,
-    wire: tauri::State<'_, terminal_stream::Wire>,
-    machine: Option<u16>,
-    term: u32,
-) -> Result<String, String> {
-    wire.require_local(machine, "The screen text")?;
-    maitty_desktop_client::pane_terminal_screen(term, daemon_executable(&app)?)
         .await
         .map_err(|error| format!("{error:#}"))
 }
@@ -938,50 +914,6 @@ async fn send_when_agent_ready(
             .map(|()| serde_json::Value::Null);
     }
     maitty_desktop_client::send_when_ready(term, text, operation, daemon_executable(&app)?)
-        .await
-        .map_err(|error| format!("{error:#}"))
-}
-
-/// Holds a message with the pane's daemon for its working agent: typed in when the turn is over,
-/// whether or not this window is still open.
-#[tauri::command]
-async fn queue_follow_up(
-    app: tauri::AppHandle,
-    wire: tauri::State<'_, terminal_stream::Wire>,
-    machine: Option<u16>,
-    term: u32,
-    text: String,
-    first: bool,
-    operation: Option<u64>,
-) -> Result<serde_json::Value, String> {
-    // Another machine's line does not say which daemon version it reaches, so its sends stay unnamed.
-    if routing::is_remote(machine) {
-        let command = maitty_desktop_client::queued_message(text, first)
-            .map_err(|error| format!("{error:#}"))?;
-        return wire
-            .command(machine, term, command)
-            .map(|()| serde_json::Value::Null);
-    }
-    maitty_desktop_client::queue_follow_up(term, text, first, operation, daemon_executable(&app)?)
-        .await
-        .map_err(|error| format!("{error:#}"))
-}
-
-/// Takes one queued message back from the pane's daemon.
-#[tauri::command]
-async fn drop_queued_follow_up(
-    wire: tauri::State<'_, terminal_stream::Wire>,
-    machine: Option<u16>,
-    term: u32,
-    index: u32,
-    text: String,
-) -> Result<serde_json::Value, String> {
-    if routing::is_remote(machine) {
-        return wire
-            .command(machine, term, PaneCommand::DropQueued { index, text })
-            .map(|()| serde_json::Value::Null);
-    }
-    maitty_desktop_client::drop_queued(term, index, text)
         .await
         .map_err(|error| format!("{error:#}"))
 }
@@ -1621,11 +1553,9 @@ pub fn run() {
             terminal_stream::set_shared_setting,
             terminal_stream::set_newer_shared_setting,
             output_socket::open_terminal_socket,
-            terminal_screen,
             terminal_replay,
             send_terminal_input,
             resize_terminal,
-            pane_terminal_screen,
             pane_terminal_replay,
             terminal_stream::terminal_input,
             pane_terminal_resize,
@@ -1643,8 +1573,6 @@ pub fn run() {
             drop_prewarmed_agent,
             start_shell_session,
             rename_terminal_session,
-            queue_follow_up,
-            drop_queued_follow_up,
             send_when_agent_ready,
             mark_terminal_seen,
             answer_helpers,

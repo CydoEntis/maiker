@@ -4,15 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FAKE_CONVERSATION, FakeDaemonHistory } from '../fakeDaemonHistory'
 import { forgetComposers } from '../composerStore'
 import { forgetFirstMessages } from '../firstMessage'
+import { announceOutsideSend } from '../outsideSends'
 import { ACTIVE_POLL_MS, forgetChatFeeds, IDLE_POLL_MS } from '../useChatFeed'
-import { PASTE_SUBMIT_GAP_MS, RESUBMIT_AFTER_MS } from '../useChatComposer'
 import type { SessionStatus } from '@/features/workspace/model/session'
 import { ChatSession } from './ChatSession'
 
-const fake = vi.hoisted(() => ({ current: null as null | { read: (cursor: never) => Promise<unknown> } }))
+const fake = vi.hoisted(() => ({
+  current: null as null | { read: (cursor: never) => Promise<unknown> },
+  submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string) => Promise<unknown>>(),
+}))
 
 vi.mock('@/api/daemon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/daemon')>()),
+  submitMessage: fake.submitMessage,
   readConversationPage: (_id: number, cursor: unknown) => {
     if (fake.current === null) throw new Error('no fake daemon')
     return fake.current.read(cursor as never)
@@ -24,6 +28,7 @@ beforeEach(() => {
   forgetChatFeeds()
   forgetComposers()
   forgetFirstMessages()
+  fake.submitMessage.mockReset().mockResolvedValue({})
 })
 
 afterEach(() => {
@@ -35,7 +40,7 @@ afterEach(() => {
 /** Long enough for any reply in these tests to be typed in: the reply catches up within a few seconds. */
 const TYPED_IN_MS = 3_000
 
-const LINK = { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }
+const LINK = { conversation: FAKE_CONVERSATION, generation: 1 }
 
 async function settle(ms = 0) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -46,26 +51,23 @@ function open(status: 'Idle' | 'Working' = 'Idle') {
   daemon.status = status
   daemon.upsert(daemon.message('t1', 'u1', 'User', 'earlier'))
   fake.current = daemon
-  const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
   const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) })
-  const element = (paneStatus?: SessionStatus, helpersOnly = 0) => <ChatSession link={LINK} agent="claude" online typeInto={typeInto} helpersOnly={helpersOnly} {...(paneStatus === undefined ? {} : { paneStatus })} />
+  const element = (paneStatus?: SessionStatus, helpersOnly = 0) => <ChatSession link={LINK} agent="claude" online helpersOnly={helpersOnly} {...(paneStatus === undefined ? {} : { paneStatus })} />
   const view = render(element())
-  return { daemon, typeInto, user, setPaneStatus: (paneStatus: SessionStatus, helpersOnly = 0) => { view.rerender(element(paneStatus, helpersOnly)) } }
+  return { daemon, user, setPaneStatus: (paneStatus: SessionStatus, helpersOnly = 0) => { view.rerender(element(paneStatus, helpersOnly)) } }
 }
 
 describe('how the chat feels while it waits', () => {
 
-  it('draws a message at once when it is sent and shows the live box saying the agent is thinking, until the history has it', async () => {
-    const { daemon, typeInto, user } = open()
+  it('draws a message at once when it is sent, and once only when the history has it', async () => {
+    const { daemon, user } = open()
     await settle()
 
     await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'hello there{Enter}')
     await settle()
 
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
-    expect(typeInto).toHaveBeenCalledTimes(2)
+    expect(fake.submitMessage).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('Sending')).toHaveTextContent('hello there')
-    expect(screen.getByText('Thinking')).toBeInTheDocument()
 
     // The agent writes its file: the real message replaces the drawn one, and there is only one.
     daemon.upsert(daemon.message('t1', 'u2', 'User', 'hello there'))
@@ -75,38 +77,11 @@ describe('how the chat feels while it waits', () => {
     expect(screen.getAllByText('hello there')).toHaveLength(1)
   })
 
-  it('types the Enter once more when the message did not start a turn, and only once', async () => {
-    const { typeInto, user } = open()
-    await settle()
-    await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'hello there{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
-    expect(typeInto).toHaveBeenCalledTimes(2)
-
-    // Still at rest and nothing in the history: the words are sitting in the agent's box.
-    await settle(RESUBMIT_AFTER_MS)
-    expect(typeInto).toHaveBeenCalledTimes(3)
-    expect(typeInto).toHaveBeenLastCalledWith('\r')
-    await settle(RESUBMIT_AFTER_MS * 2)
-    expect(typeInto).toHaveBeenCalledTimes(3)
-  })
-
-  it('types no second Enter once the agent took the message', async () => {
-    const { daemon, typeInto, user, setPaneStatus } = open()
-    await settle()
-    await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'hello there{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
-    setPaneStatus('working')
-    daemon.status = 'Working'
-    await settle(RESUBMIT_AFTER_MS)
-
-    expect(typeInto).toHaveBeenCalledTimes(2)
-  })
-
   it('takes a message the agent joined to the one before it as sent', async () => {
     const { daemon, user } = open()
     await settle()
     await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'then the integrations{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
+    await settle()
 
     daemon.upsert(daemon.message('t1', 'u2', 'User', 'set it up\nthen the integrations'))
     await settle(IDLE_POLL_MS)
@@ -114,11 +89,11 @@ describe('how the chat feels while it waits', () => {
     expect(screen.queryByLabelText('Sending')).not.toBeInTheDocument()
   })
 
-  it('stops saying the agent is thinking after a few seconds, when its own status does not, while the message stays', async () => {
-    const { user } = open()
+  it('stops saying the agent is thinking on a message sent from outside the box after a few seconds, when its own status does not, while the message stays', async () => {
+    open()
     await settle()
-    await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'hello there{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
+    act(() => { announceOutsideSend(FAKE_CONVERSATION, 'hello there') })
+    await settle()
     expect(screen.getByText('Thinking')).toBeInTheDocument()
 
     await settle(4_100)
@@ -183,7 +158,7 @@ describe('how the chat feels while it waits', () => {
     await settle()
     expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
 
-    // A turn started in the terminal: the pane's status is live, the chat's own read is still "idle".
+    // A turn another window started: the session's status is live, the chat's own read is still "idle".
     setPaneStatus('working')
     await settle()
 
@@ -191,15 +166,15 @@ describe('how the chat feels while it waits', () => {
     expect(screen.getByRole('textbox', { name: 'Message Claude' })).toHaveAttribute('placeholder', 'Queue a message for when Claude finishes')
 
     // And the chat read the conversation at that moment, not at its next idle poll.
-    daemon.upsert(daemon.message('t1', 'u3', 'User', 'asked in the terminal'))
+    daemon.upsert(daemon.message('t1', 'u3', 'User', 'asked in another window'))
     setPaneStatus('idle')
     await settle(700)
-    expect(screen.getByText('asked in the terminal')).toBeInTheDocument()
+    expect(screen.getByText('asked in another window')).toBeInTheDocument()
     expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
   })
 
   it('says the agent is free while only its helpers work, and takes a message at once', async () => {
-    const { typeInto, user, setPaneStatus } = open('Idle')
+    const { user, setPaneStatus } = open('Idle')
     await settle()
 
     setPaneStatus('working', 3)
@@ -210,15 +185,15 @@ describe('how the chat feels while it waits', () => {
     const box = screen.getByRole('textbox', { name: 'Message Claude' })
     expect(box).not.toHaveAttribute('placeholder', 'Queue a message for when claude finishes')
     await user.type(box, 'and Slack too{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
-    expect(typeInto).toHaveBeenCalledWith('\x1b[200~and Slack too\x1b[201~')
+    await settle()
+    expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, 'and Slack too')
   })
 
   it('drops a message the history never showed, rather than leaving it standing as sent', async () => {
     const { user } = open()
     await settle()
     await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'lost words{Enter}')
-    await settle(PASTE_SUBMIT_GAP_MS + 1)
+    await settle()
     expect(screen.getByLabelText('Sending')).toBeInTheDocument()
 
     await settle(21_000)

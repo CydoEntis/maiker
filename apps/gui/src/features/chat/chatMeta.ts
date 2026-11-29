@@ -61,20 +61,6 @@ export const CHAT_PERMISSION_MODES: Readonly<Record<'claude' | 'codex', readonly
 /** The mode each agent starts a new chat in until another is picked: the one that puts nothing on its launch line. */
 export const START_MODE: Readonly<Record<'claude' | 'codex' | 'gemini', string>> = { claude: 'default', codex: 'codexAuto', gemini: 'default' }
 
-/**
- * Claude Code's own question after `/model` mid-conversation ("Switch model? … 1 Yes, switch to Opus 5.5"). Picking the
- * model in the box is the answer already, so the box answers it rather than leaving a second question in the way.
- */
-export const MODEL_SWITCH_ASK = /Switch model\?[\s\S]*\b1[.)]?\s+Yes, switch\b/
-
-/** How many of the screen's last lines the switch-model question can take up. */
-const MODEL_ASK_LINES = 16
-
-/** Whether `screen` is waiting on Claude Code's switch-model question: its last lines hold it. */
-export function asksToSwitchModel(screen: string): boolean {
-  return MODEL_SWITCH_ASK.test(screen.split('\n').slice(-MODEL_ASK_LINES).join('\n'))
-}
-
 /** The modes drawn in red: nothing is asked in them. */
 export const DANGER_MODES: readonly string[] = [BYPASS_MODE, CODEX_FULL_MODE]
 

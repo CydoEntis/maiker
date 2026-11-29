@@ -42,10 +42,7 @@ describe('a chat session in the window', () => {
     const view = toSessionView(chat(), HOME)
     expect(view).toMatchObject({ process: 'claude', repoName: 'app', branch: 'agent/x', status: 'working' })
     expect(folderNameOf(view)).toBe('app')
-    // Writable: the chat link has no read-only mark, so the composer is on.
-    const shown = shownAs(view)
-    expect(shown).toMatchObject({ view: 'chat', agent: 'claude' })
-    expect(shown.view === 'chat' && shown.link.readOnly).toBeFalsy()
+    expect(shownAs(view)).toMatchObject({ view: 'chat', agent: 'claude' })
   })
 
   it('needs you when the agent waits for an approval', () => {

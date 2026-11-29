@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvalRows, HELPERS_ROWS, movedHighlight, ownChoiceIndex, promptRows, rowForKey } from './answerRows'
+import { approvalRows, HELPERS_ROWS, movedHighlight, rowForKey } from './answerRows'
 
 const shape = (rows: readonly { id: string; key: string | null; quiet?: boolean }[]) => rows.map((row) => [row.id, row.key, row.quiet === true])
 
@@ -29,14 +29,6 @@ describe('the rows a pending request offers', () => {
 
   it('offers nothing for a request with no choices', () => {
     expect(approvalRows({ choices: [], canRemember: true }, true)).toEqual([])
-  })
-})
-
-describe("the rows of a prompt in an agent's terminal", () => {
-  it("has yes once and no, then the agent's own choices in its words, on no key", () => {
-    const rows = promptRows([{ index: 1, label: "Yes, and don't ask again" }])
-    expect(rows.map((row) => [row.label, row.key])).toEqual([['Yes once', 'y'], ['No', 'n'], ["Yes, and don't ask again", null]])
-    expect(rows.map((row) => ownChoiceIndex(row.id))).toEqual([null, null, 1])
   })
 })
 

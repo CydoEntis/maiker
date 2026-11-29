@@ -13,9 +13,10 @@ import type { DesktopSettingsSection } from '@/features/settings/components/Desk
 import type { SettingsPreferences } from '@/features/settings/preferences'
 import { newWorktreeSession } from '@/features/worktrees/api'
 import { readConversationPermissions, rememberConversationPermissions } from '@/data/conversationPermissions'
-import { reserveOperation } from '@/features/chat/sendOperation'
+import { reserveOperation, terminalSendOperation } from '@/features/chat/sendOperation'
 import { updateComposer } from '@/features/chat/composerStore'
-import { entrustFirstMessage, holdFirstMessage, holdSentFirstMessage, holdStartChoice, releaseFirstMessage } from '@/features/chat/firstMessage'
+import { copyBlock } from '@/features/chat/saveBlock'
+import { holdFirstMessage, releaseFirstMessage } from '@/features/chat/firstMessage'
 import { connectAgentOnce } from './model/agentHooks'
 import type { WarmAgent } from './useWarmAgent'
 import { nameFromMessage } from './model/newSession'
@@ -27,7 +28,7 @@ import type { WireChoice } from '@/features/chat/agentChoice'
 import { rememberBypassSession } from '@/features/chat/bypassSessions'
 import { bypasses } from '@/features/settings/preferences'
 import { chatPermissions, launchFlags, startsBypassed, withBypass } from './model/newChatHost'
-import { CODEX_FULL_MODE, START_MODE } from '@/features/chat/chatMeta'
+import { START_MODE } from '@/features/chat/chatMeta'
 import { type Layout, openArrangement, showInstead } from './model/layout'
 import type { SessionView } from './model/session'
 import { bypassFor, resolveStartFolder } from './model/startFolder'
@@ -62,6 +63,17 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 }
 
 /** Every way the window starts a session: a shell, an agent in a terminal, a chat, a worktree, on this computer or another machine. */
+/**
+ * Hands a terminal session's first message to its daemon, which types it in once the agent takes input, so it is delivered
+ * even if this window closes first. One the daemon does not take is said, with the words to copy.
+ */
+function handFirstMessage(id: string, agent: string, text: string): void {
+  // The send may refuse before it asks (a session that is not a terminal), which must not stop the start.
+  void Promise.resolve().then(() => sendWhenAgentReady(id, text, terminalSendOperation())).catch((error: unknown) => {
+    toast.failed(`${agent} started, but did not get the first message`, error, { action: { label: 'Copy message', onClick: () => { copyBlock(text, 'Could not copy the message') } } })
+  })
+}
+
 export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLayout, flash, focusedSession, setNewChatOpen, online, starting, setStarting, setStartedFrom, sessionMap, preferences, setExpectedAgents, setSettingsSection, setNewChatMachine, setNewChatSeed, home, machinesRef }: {
   queryClient: QueryClient
   sessions: SessionView[]
@@ -324,7 +336,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       await untilListed(id, request.machine, request.machineName)
       // The chat draws the message sent from its first frame, as the page did, with the working line under it, until its
       // history has it: no skeleton and no empty chat in between, and nothing moves when the history comes.
-      if (request.message !== '') holdSentFirstMessage(id, request.message)
+      if (request.message !== '') holdFirstMessage(id, request.message)
       // The page closes in the same update as the pane opens, so nothing shows in between (see `startAgentSession`).
       const settle = () => {
         if (!background) setNewChatOpen(false)
@@ -360,11 +372,8 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
   // `background` leaves the new session unopened, listed in the sidebar, and the window as it was.
   const startAgentSession = useCallback((folder: () => Promise<string>, agent: ChatAgent, firstMessage = '', flags = '', placed: { afterPlace?: (id: string) => void; alongside?: boolean; background?: boolean; /** This session's Bypass Permissions choice, over Settings. */ bypass?: boolean; /** A name typed for it, in place of the first message's words. */ name?: string } = {}): Promise<boolean> => {
     return runStart(folder, (id) => {
-      // A first message waits under the session and goes out once the agent takes input; its words name the session.
-      if (firstMessage !== '') {
-        holdFirstMessage(id, firstMessage)
-        entrustFirstMessage(id, firstMessage, sendWhenAgentReady)
-      }
+      if (firstMessage !== '') handFirstMessage(id, agentLabel(agent), firstMessage)
+      // Its words name the session.
       const named = placed.name ?? (firstMessage === '' ? '' : nameFromMessage(firstMessage))
       if (named !== '') void renameConversationOnDaemon({ id }, named).catch((error: unknown) => { console.warn('Could not name the new session', error) })
       // The daemon learns which agent runs from the agent's own hook, a moment after it starts; until then the
@@ -442,10 +451,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     const folder = request.branch ? await addWorktree(request.folder, request.branch.name, request.machine, request.branch.base) : request.folder
     const id = await startOnMachine({ machine: request.machine, name: request.machineName }, folder, undefined, !background)
     if (id === null) throw new Error(`${request.machineName} did not report the new session`)
-    if (request.message !== '') {
-      holdFirstMessage(id, request.message)
-      entrustFirstMessage(id, request.message, sendWhenAgentReady)
-    }
+    if (request.message !== '') handFirstMessage(id, agentLabel(request.agent), request.message)
     setExpectedAgents((current) => ({ ...current, [id]: request.agent }))
     window.setTimeout(() => { setExpectedAgents((current) => omitKey(current, id)) }, EXPECTED_AGENT_MS)
     if (request.name !== undefined) void renameConversationOnDaemon({ id }, request.name).catch((error: unknown) => { console.warn('Could not name the new session', error) })
@@ -485,13 +491,10 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     // The page stays, with the message in it, until the chat that replaces it is there: closing it first showed the
     // empty window (or the last chat) for a moment between the two.
     await startAgentSession(() => Promise.resolve(folder), request.agent, request.message, flags, { alongside: true, background, ...(request.bypass === undefined ? {} : { bypass: request.bypass }), ...(request.name === undefined ? {} : { name: request.name }), afterPlace: (id) => {
-      // Codex has no file that says its mode, so what it was started in is what its chat shows: Full access under Bypass Permissions.
-      const codexMode = (request.bypass ?? bypasses({ bypassOff }, 'codex')) ? CODEX_FULL_MODE : request.mode === 'default' ? null : request.mode
-      holdStartChoice(id, { model: request.model, reasoning: request.reasoning, mode: request.agent === 'claude' ? request.mode : request.agent === 'codex' ? codexMode : null })
       if (!background) setNewChatOpen(false)
       onPlaced?.(id)
     } })
-  }, [online, setNewChatOpen, startAgentSession, startRemoteChat, bypassOff, chatView, startDirectChat, preferences.startFolder, home])
+  }, [online, setNewChatOpen, startAgentSession, startRemoteChat, chatView, startDirectChat, preferences.startFolder, home])
 
   // "Hand off to …": a new session of another agent in the same folder, starting with a text brief of this one's work. In the
   // Chat view it is a chat like every start there (ADR 0020).

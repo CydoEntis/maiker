@@ -1,7 +1,7 @@
 import { sendTerminalInput, submitMessage } from '@/api/daemon'
 import { announceOutsideSend } from '@/features/chat/outsideSends'
 import { reserveOperation } from '@/features/chat/sendOperation'
-import { PASTE_END, PASTE_START } from '@/features/chat/useChatComposer'
+import { PASTE_END, PASTE_START } from '@/features/chat/typeMessage'
 import { peekChatFeed } from '@/features/chat/useChatFeed'
 import { isChatSession } from './chatSession'
 import { agentLabel, type SessionView } from './session'

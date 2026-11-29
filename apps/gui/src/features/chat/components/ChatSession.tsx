@@ -1,6 +1,6 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from '@/lib/toast'
-import { allowAlways, answerUserInput, approveRequest, loadTerminalScreen, resumeChat, setChatPermissions, type SessionPermissions } from '@/api/daemon'
+import { allowAlways, answerUserInput, approveRequest, resumeChat, setChatPermissions, type SessionPermissions } from '@/api/daemon'
 import { LOCAL_MACHINE, machineNameOf, parseSessionId, terminalOf } from '@/api/machines'
 import { readConversationPermissions, rememberConversationPermissions } from '@/data/conversationPermissions'
 import type { ChatLink } from '@/features/workspace/model/chatView'
@@ -14,14 +14,12 @@ import { findRow, registerChatFind } from '../chatSearch'
 import { useLatest } from '@/lib/useLatest'
 import { useChatFeed } from '../useChatFeed'
 import { MAX_QUOTES } from '../quoteMessage'
-import { typeMessage, useChatComposer, type PaneQueue } from '../useChatComposer'
+import { useChatComposer } from '../useChatComposer'
 import { countUserMessages } from '../workPhase'
 import { sentTexts } from '../promptRecall'
 import { startedBypassed } from '../bypassSessions'
-import { asksToSwitchModel, CHAT_PERMISSION_MODES, CODEX_START_MODES, DANGER_MODES, modeLabel, PICKABLE_MODES, PLAN_MODE } from '../chatMeta'
+import { CHAT_PERMISSION_MODES, CODEX_START_MODES, DANGER_MODES, modeLabel, PICKABLE_MODES, PLAN_MODE } from '../chatMeta'
 import type { ApprovalDecision } from '../chatEvents'
-import type { PermissionAsk } from '@/data/preview'
-import { ANSWER_KEYS, ANSWER_STEP_MS, answerKeys, choiceKey, formQuestions, ownAnswerKeys, type AskChoice, type FormAnswer } from '../permissionAsk'
 import { pickedText, type PickedText } from '../selectionActions'
 import { addQuote } from '../composerStore'
 import { ChatActionsContext, RevealContext, type ChatActions, type Reveal } from '../chatActions'
@@ -37,8 +35,8 @@ import { OpenFileContext, type OpenFile } from '../openFile'
 import { keepComposerFocus } from '../keepComposerFocus'
 import { followComposer } from '../composerStore'
 import type { SessionUsage } from '../usageStrip'
-import { releaseFirstMessage, releaseStartChoice, startChoiceOf, takeCarriedDraft, useHeldByDaemon, useHeldFirstMessage } from '../firstMessage'
-import { DEFAULT_PICK, noteAgentSaid, writeChoice } from '../agentChoice'
+import { releaseFirstMessage, useHeldFirstMessage } from '../firstMessage'
+import { noteAgentSaid } from '../agentChoice'
 import { Composer, type DockOpen, type EndedActions } from './Composer'
 import type { SessionPlace } from './SessionBar'
 import { HelpersDock } from './HelpersDock'
@@ -48,12 +46,9 @@ import { KnownRowsContext } from '../knownRows'
 import { TypingRows, TypingRowsContext } from '../typingRows'
 import { ChatSkeleton } from './ChatSkeleton'
 import { FilesHereContext } from '../filesHere'
-import { askedPlan, PLAN_TOOL, planMenuChoices } from '../planApproval'
-import { ApprovalTray, HelpersTray, PromptTray, type HelperAsk } from './QuestionTray'
+import { ApprovalTray, HelpersTray, type HelperAsk } from './QuestionTray'
 import { SecretTray } from './SecretTray'
 import { answerKeyTarget } from '../answerKeyTarget'
-import { keysToPick, parseChoiceMenu, typeEach } from '../screenMenu'
-import { CommandMenuTray } from './CommandMenuTray'
 import { useChatProblem } from './ChatProblem'
 import { ReadProblemLine, type ReadNotice } from './ReadProblemLine'
 import { summaryOf } from '../summary'
@@ -65,8 +60,6 @@ import { ConfirmDialog } from '@/features/confirm/ConfirmDialog'
 import type { DesktopSettingsSection } from '@/features/settings/components/DesktopSettings'
 import type { RepoSurfaceKind } from '@/features/inspect/panelTabs'
 import type { ConfirmAsk, WindowRoute } from '../windowCommands'
-import { namedCommand } from '../slashCommands'
-import { CLAUDE_TERMINAL_COMMANDS } from '../terminalCommands'
 import { useAside } from '../useAside'
 import { lastReply, permissionsCard, statusCard, transcriptMarkdown } from '../commandCards'
 import { copyBlock, saveBlock } from '../saveBlock'
@@ -83,8 +76,6 @@ import { agentLabel } from '@/features/workspace/model/session'
 const END_OF_TURN_READ_MS = 600
 /** How long the working line stays after a turn ends with no reply read yet, so the pane is never blank between the two. */
 const SETTLE_MS = 650
-/** How long after `/model` is typed the screen is read for Claude Code's "Switch model?". */
-const SWITCH_READ_MS = 400
 /** A row not yet measured is drawn as if it were this tall, which a message or a card usually is. */
 const ESTIMATED_ROW_PX = 72
 
@@ -95,9 +86,6 @@ function announcement(feed: ChatFeed, agent: string, working: boolean): string {
   if (feed.status === 'Done') return `${agentLabel(agent)} finished`
   return ''
 }
-
-/** Why the mode of a chat that follows a terminal is not picked here. */
-const MODE_IN_TERMINAL = "Change it in the agent's terminal (Settings switches to the Terminal view)."
 
 const rowKey = (row: ChatRow) => row.key
 /** A message the person sent: the row the view stands on after a send. */
@@ -129,14 +117,6 @@ type Props = {
   onOpenDiff?: ChatItemContext['openDiff']
   /** Opens a file a reply names, at its line when it gave one. */
   onOpenFile?: OpenFile | null
-  /** Types into the terminal the agent runs in, for a chat that follows it (ADR 0003). */
-  typeInto?: ((text: string) => Promise<void>) | undefined
-  /** What the pane's daemon holds for its working agent: a message or a pick made while it works joins it. */
-  paneQueue?: PaneQueue | undefined
-  /** The permission prompt the agent's hook says its terminal is stopped on, for a chat that follows it. */
-  ask?: PermissionAsk | null
-  /** What the daemon read off the agent's screen while it is stopped: the lines asked and the numbered choices. */
-  asking?: string
   /** The pane's own status, live in the sidebar: the chat shows working at once and reads then, instead of at its next poll. */
   paneStatus?: SessionStatus
   /**
@@ -191,7 +171,7 @@ export type WindowActions = {
 }
 
 /** The chat of one session: its history as a virtualised list, the daemon's status, and the composer under it. */
-export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, typeInto, paneQueue, ask = null, asking = '', helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, fork, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
+export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, fork, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
   const { feed, events, offline, readError, refresh, recordAnswer, unwatchedReads } = useChatFeed({ conversation: link.conversation, generation: link.generation, provider: agent, paused })
   const agentFree = helpersOnly > 0
   const paneWorking = paneStatus === 'working' && !agentFree
@@ -219,152 +199,55 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
     const timer = window.setTimeout(refresh, END_OF_TURN_READ_MS)
     return () => { window.clearTimeout(timer) }
   }, [working, refresh])
-  // The transcript has no entry for a terminal agent's prompt until it is answered, so the chat shows it from the hook's report.
-  const stoppedOnPrompt = link.readOnly === true && feed.status === 'Blocked'
-  const promptKeys = abilitiesOf(agent).answerKeys
-  const answerPrompt = typeInto === undefined || promptKeys === null ? undefined : (choice: AskChoice) => typeInto(promptKeys[choice]).then(refresh)
-  // A menu the chat has no buttons for is answered with the keys a person would press, in the agent's own terminal.
-  const sendKeys = typeInto === undefined ? undefined : (keys: string) => typeInto(keys).then(refresh)
-  const readScreen = useMemo(() => (sessionId === undefined ? undefined : () => loadTerminalScreen({ id: sessionId, generation: 0 })), [sessionId])
-  const pickChoice = typeInto === undefined ? undefined : (index: number) => typeInto(choiceKey(index)).then(refresh)
-  // A form is answered a key at a time, as a person would: the prompt redraws after each.
-  const typeKeys = typeInto === undefined ? undefined : async (keys: readonly string[]) => {
-    for (const [at, key] of keys.entries()) {
-      if (at > 0) await new Promise<void>((resolve) => { window.setTimeout(resolve, ANSWER_STEP_MS) })
-      await typeInto(key)
-    }
-    refresh()
-  }
-  const pickChoices = typeKeys === undefined ? undefined : (answers: readonly FormAnswer[]) => typeKeys(answerKeys(formQuestions(ask), answers))
-  const answerOwn = typeKeys === undefined ? undefined : (text: string) => typeKeys(ownAnswerKeys(ask?.choices?.length ?? 0, text))
-  // A chat that follows the agent's own terminal changes its model and reasoning the way its user would: by typing the agent's
-  // commands (/model, /effort). Its permission mode is changed in that terminal, never from here: a mode could only be
-  // checked by reading the agent's screen (ADR 0020). What was picked shows until the agent's own file says it.
-  // The agent's files are the one record of what it runs, so a terminal command and a pick here always show the same.
-  const [liveModel, setLiveModel] = useState<{ base: string | null; value: string } | null>(null)
-  const [liveEffort, setLiveEffort] = useState<{ base: string | null; value: string } | null>(null)
   const metaMode = feed.meta?.mode ?? null
   const metaModel = feed.meta?.model ?? null
-  // What the chat was started with, until the agent's own file says it: the chips the starting chat drew stay as they were.
-  const [started] = useState(() => startChoiceOf(sessionId))
   // A chat the daemon runs (Claude or Codex, with no terminal and not over ACP) changes its permissions through the daemon
   // (ADR 0005), from its next message. The daemon does not list them, so the window keeps what each chat was started with and
   // changed to, under its session id.
   const ownKey = sessionId ?? String(link.conversation)
-  const chatModes = typeInto === undefined && link.readOnly !== true && link.acp !== true && (agent === 'claude' || agent === 'codex') ? CHAT_PERMISSION_MODES[agent] : null
+  const chatModes = link.acp !== true && (agent === 'claude' || agent === 'codex') ? CHAT_PERMISSION_MODES[agent] : null
   const recorded = useMemo(() => readConversationPermissions()[ownKey] ?? null, [ownKey])
   const [changed, setChanged] = useState<{ key: string; value: SessionPermissions } | null>(null)
   const permissions = changed?.key === ownKey ? changed.value : recorded
   const chatMode = chatModes?.find((entry) => entry.permissions === permissions)?.mode ?? null
-  const shownMode = metaMode ?? chatMode ?? started?.mode ?? null
-  const startedModel = started === null || started.model === DEFAULT_PICK ? null : started.model
-  const startedEffort = started === null || started.reasoning === DEFAULT_PICK ? null : started.reasoning
-  const shownModel = (liveModel !== null && liveModel.base === metaModel ? liveModel.value : metaModel) ?? startedModel
-  const shownEffort = (liveEffort !== null && liveEffort.base === effort ? liveEffort.value : effort) ?? startedEffort
+  const shownMode = metaMode ?? chatMode
   const abilities = abilitiesOf(agent)
-  const canChangeAgent = typeInto !== undefined && abilities.changeAgent && link.readOnly === true
-  // Another machine's chat: its screen cannot be read from here, and its commands and models are that machine's, not this computer's.
+  // Another machine's chat: its commands are that machine's, not this computer's.
   const remote = sessionId !== undefined && machineNameOf(sessionId) !== null
   // Whose commands the box lists: the machine the chat runs on. A machine this window has not been told of has none.
   const commandsMachine = sessionId !== undefined && remote ? (parseSessionId(sessionId)?.machine ?? null) : LOCAL_MACHINE
-  const canOpenModelMenu = typeInto !== undefined && agent === 'codex' && link.readOnly === true && !remote
-  // The chips stay drawn while their keys would land in a turn or nowhere; they are only greyed out, so the box does not rearrange.
-  const pickerLocked = !online ? 'The Maiker service is offline' : stoppedOnPrompt ? `${agentLabel(agent)} is asking something. Answer it first.` : null
-  const chipsLocked = !online ? 'The Maiker service is offline' : working ? `${agentLabel(agent)} is working. Change this when it finishes.` : null
-  // Picked commands are typed one after another: each waits for its Enter, so a model and an effort picked together do not interleave.
-  const commandChain = useRef<Promise<void>>(Promise.resolve())
-  // A menu the agent's own command opened (Codex's /model), drawn in the chat until it is closed.
-  const [menuOpen, setMenuOpen] = useState(false)
   const agentControls = useMemo(() => {
-    if (chatModes !== null) {
-      return {
-        modes: chatModes.map((entry) => entry.mode),
-        modeAgent: agentLabel(agent),
-        onPickMode: (target: string) => {
-          const picked = chatModes.find((entry) => entry.mode === target)
-          if (picked === undefined || picked.permissions === permissions) return
-          setChatPermissions({ id: ownKey, generation: link.generation }, picked.permissions).then(() => {
-            rememberConversationPermissions(ownKey, picked.permissions)
-            setChanged({ key: ownKey, value: picked.permissions })
-            if (working) toast.info(`${modeLabel(target) ?? target} from the next message`, { description: `${agentLabel(agent)} is working: this turn keeps the permissions it started with.` })
-          }, (error: unknown) => { toast.failed('Could not change the permissions', error) })
-        },
-      }
-    }
-    if (canOpenModelMenu) {
-      return {
-        // Codex has no model flag a chat can set on a running session: its /model menu is typed and shown here, and the person picks in it.
-        onOpenModelMenu: () => {
-          if (pickerLocked !== null || chipsLocked !== null) return
-          setMenuOpen(true)
-          const typed = commandChain.current.then(() => typeMessage(typeInto, agent, '/model')).then(refresh)
-          commandChain.current = typed.catch((error: unknown) => {
-            setMenuOpen(false)
-            toast.failed('Could not open the model menu', error)
-          })
-        },
-        modelMenuLocked: pickerLocked ?? chipsLocked,
-        modeLocked: MODE_IN_TERMINAL,
-      }
-    }
-    if (!canChangeAgent) return {}
+    if (chatModes === null) return {}
     return {
-      // A question the agent is asking holds the picker, since typed text would answer it; the composer also greys the model
-      // and effort while the agent works, and the mode waits for the turn's end here.
-      agentChips: { locked: pickerLocked, pickerLocked, remote },
-      modeLocked: MODE_IN_TERMINAL,
-      onCommand: (text: string) => {
-        if (pickerLocked !== null) return
-        const model = /^\/model (\S+)/.exec(text)?.[1]
-        if (model !== undefined) setLiveModel({ base: metaModel, value: model })
-        const level = /^\/effort (\S+)/.exec(text)?.[1]
-        if (level !== undefined) setLiveEffort({ base: effort, value: level })
-        // Through typeMessage, so Claude Code gets its Enter after a pause: sent with the command, the Enter is taken
-        // for the completion it is showing and the command never runs.
-        const typed = commandChain.current.then(() => typeMessage(typeInto, agent, text)).then(async () => {
-          // Picking the model was the answer: Claude Code's own "Switch model?" that can follow it is said yes to here.
-          if (model === undefined || sessionId === undefined) return
-          await new Promise<void>((resolve) => { window.setTimeout(resolve, SWITCH_READ_MS) })
-          if (asksToSwitchModel(await loadTerminalScreen({ id: sessionId, generation: 0 }))) await typeInto('1')
-        }).then(refresh)
-        commandChain.current = typed.catch((error: unknown) => {
-          if (model !== undefined) setLiveModel(null)
-          if (level !== undefined) setLiveEffort(null)
-          toast.failed('Could not type the command', error)
-        })
+      modes: chatModes.map((entry) => entry.mode),
+      modeAgent: agentLabel(agent),
+      onPickMode: (target: string) => {
+        const picked = chatModes.find((entry) => entry.mode === target)
+        if (picked === undefined || picked.permissions === permissions) return
+        setChatPermissions({ id: ownKey, generation: link.generation }, picked.permissions).then(() => {
+          rememberConversationPermissions(ownKey, picked.permissions)
+          setChanged({ key: ownKey, value: picked.permissions })
+          if (working) toast.info(`${modeLabel(target) ?? target} from the next message`, { description: `${agentLabel(agent)} is working: this turn keeps the permissions it started with.` })
+        }, (error: unknown) => { toast.failed('Could not change the permissions', error) })
       },
     }
-  }, [agent, canChangeAgent, canOpenModelMenu, chatModes, permissions, ownKey, link.generation, working, chipsLocked, typeInto, refresh, sessionId, metaModel, effort, pickerLocked, remote])
+  }, [agent, chatModes, permissions, ownKey, link.generation, working])
   // A chat the daemon runs takes a pick at once, even mid-turn: the daemon hands it to the agent with the next message.
   const pickMode = agentControls.onPickMode
-  const composer = useChatComposer({ link, agent, feed, online, refresh, paneWorking, ...(typeInto ? { typeInto } : {}), ...(paneQueue ? { paneQueue } : {}) })
-  // A command that opens a menu of its own is drawn only by the agent's terminal, and a chat never shows one (ADR 0020):
-  // it is not typed, so no menu is left open out of sight, and the person is told where it runs.
-  const runInTerminal = typeInto === undefined || link.readOnly !== true ? undefined : (command: string) => {
-    toast.info(`${command.split(/\s/, 1)[0] ?? command} has no chat version: its menu is in the terminal. Switch to the Terminal view in Settings to use it.`)
-  }
-  const { sendText, setDraft: setComposerDraft, ready, sending, echo } = composer
+  const composer = useChatComposer({ link, agent, feed, online, refresh, paneWorking })
+  const { sendText, echo } = composer
   // A command that ends or empties the session waits here for a yes, then goes to the agent as it was typed.
   // `then` is what a yes does when it is not the command itself: moving the session to plan mode.
   const [confirming, setConfirming] = useState<{ ask: ConfirmAsk; typed: string; then?: () => void } | null>(null)
   const aside = useAside(link.conversation)
   const signIn = useAgentSignIn(undefined)
   const signInView = signIn.view
-  // Once confirmed it runs where Claude Code runs it. One that only its terminal takes (`/exit`) is typed there: the yes
-  // was given here and it draws no menu, so nothing is left open out of sight. The rest are sent.
-  const runConfirmed = (typed: string) => {
-    if (typeInto !== undefined && link.readOnly === true && namedCommand(CLAUDE_TERMINAL_COMMANDS, typed)?.terminal === true) void typeMessage(typeInto, agent, typed).catch((error: unknown) => { toast.failed(`Could not run ${typed}`, error) })
-    else void sendText(typed)
-  }
   // A message just sent shows at once, with the agent taken to be at work on it, until the history has it.
-  // A first message typed while the agent started is held, and shows exactly as the starting chat showed it (the bubble, then the
-  // working line) until it is sent and the history has it, so the chat never says "No messages yet" in between.
+  // The first message the start sent shows as the New session draft showed it (the bubble, then the working line) until the
+  // history has what the person said, so the chat never says "No messages yet" in between.
   const held = useHeldFirstMessage(sessionId)
-  const heldByDaemon = useHeldByDaemon(sessionId)
-  // The daemon types in a message it holds, or was sent it by the start: once the history has what the person said, the
-  // stand-in for it goes, and is not drawn beside the history's own bubble meanwhile.
   const personSpoke = useMemo(() => events.some((event) => event.kind === 'message' && event.role === 'user'), [events])
-  const shownHeld = heldByDaemon && personSpoke ? null : held
+  const shownHeld = personSpoke ? null : held
   const sentText = echo !== null && countUserMessages(events, echo.text) <= echo.baseline ? echo.text : null
   const echoText = sentText ?? shownHeld
   const echoThinking = sentText === null ? shownHeld !== null : echo !== null && !echo.quiet
@@ -384,7 +267,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       case 'signIn': signIn.begin(route.agent); return
       case 'rename': windowActions.renameSession(route.name); void sendText(typed); return
       case 'card':
-        if (route.card === 'status') aside.show('Status', statusCard({ agent, model: shownModel, effort, mode: shownMode, folder: root, usage, now: nowSeconds(), working, online }))
+        if (route.card === 'status') aside.show('Status', statusCard({ agent, model: metaModel, effort, mode: shownMode, folder: root, usage, now: nowSeconds(), working, online }))
         else aside.show('Permissions', permissionsCard(agent, shownMode, chatModes?.map((entry) => entry.mode) ?? (agent === 'codex' ? CODEX_START_MODES : PICKABLE_MODES)))
         return
       case 'copy': {
@@ -491,35 +374,16 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
     setKnown(new Set(rows.map(rowKey)))
   }
   const pending = useMemo(() => allRows.find((row): row is Extract<ChatRow, { kind: 'approval' }> => isPendingApproval(row))?.event ?? null, [allRows])
-  // The model and effort picked on the New session dialog are this conversation's choice from its first frame, so the picker shows them.
-  // A chat that follows the terminal keeps no choice of its own: what its agent says it runs is the choice.
-  const followsTerminal = link.readOnly === true
-  useLayoutEffect(() => {
-    if (sessionId === undefined) return
-    if (started !== null && !followsTerminal) writeChoice(link.conversation, { model: started.model, reasoning: started.reasoning })
-    releaseStartChoice(sessionId)
-  }, [sessionId, started, link.conversation, followsTerminal])
   // Once the agent says it runs another model or effort than it last said, that is what the message box shows and
-  // what the next message keeps. After the start choice above, so it is not undone.
-  useEffect(() => { if (!followsTerminal) noteAgentSaid(link.conversation, { model: metaModel, effort }) }, [link.conversation, metaModel, effort, followsTerminal])
+  // what the next message keeps.
+  useEffect(() => { noteAgentSaid(link.conversation, { model: metaModel, effort }) }, [link.conversation, metaModel, effort])
   // The session's unsent text comes along when its chat was given a new conversation number.
   useEffect(() => {
     if (sessionId !== undefined) followComposer(sessionId, link.conversation)
   }, [sessionId, link.conversation])
-  // A draft typed while the agent started comes over once, and a message sent then goes out as soon as the agent takes input.
   useEffect(() => {
-    if (sessionId === undefined) return
-    const carried = takeCarriedDraft(sessionId)
-    if (carried !== null) setComposerDraft(carried)
-  }, [sessionId, setComposerDraft])
-  useEffect(() => {
-    if (sessionId === undefined || held === null || heldByDaemon || !ready || sending) return
-    releaseFirstMessage(sessionId)
-    void sendText(held).then((delivered) => { if (!delivered) setComposerDraft(held) })
-  }, [sessionId, held, heldByDaemon, ready, sending, sendText, setComposerDraft])
-  useEffect(() => {
-    if (sessionId !== undefined && held !== null && heldByDaemon && personSpoke) releaseFirstMessage(sessionId)
-  }, [sessionId, held, heldByDaemon, personSpoke])
+    if (sessionId !== undefined && held !== null && personSpoke) releaseFirstMessage(sessionId)
+  }, [sessionId, held, personSpoke])
   // The daemon does not report how a session was started, so the window remembers the sessions it started with full access.
   const fullAccess = permissions === 'full-access'
 
@@ -547,8 +411,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       .catch((error: unknown) => { toast.failed('Could not send your answer', error) })
       .finally(() => { setAnswering(false) })
   }, [link.conversation, link.generation, refresh])
-  // A chat that follows a terminal pane is answered in that terminal (ADR 0003), so it offers no buttons.
-  const approval = useMemo(() => (online && link.readOnly !== true ? { answer, answerInput, remember, busy: answering } : null), [online, link.readOnly, answer, answerInput, remember, answering])
+  const approval = useMemo(() => (online ? { answer, answerInput, remember, busy: answering } : null), [online, answer, answerInput, remember, answering])
 
   // An approval's link to its tool step scrolls the list there; the nonce makes a second click on the same link scroll again.
   const [scrollTarget, setScrollTarget] = useState<{ key: string; nonce: number } | null>(null)
@@ -646,7 +509,6 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const waitingStep = pending?.stepId ?? null
   const draftable = composer.draftable
   const actions = useMemo<ChatActions | null>(() => (draftable ? { quote, jump, reply, retry: (text: string) => { void sendText(text) }, canReply: true } : null), [draftable, quote, jump, reply, sendText])
-  const plan = useMemo(() => (ask?.tool === PLAN_TOOL ? askedPlan(events) : null), [ask?.tool, events])
   // The daemon refuses a restore while the agent works too: its files would be rolled back under it.
   const rewindBusy = !online ? 'The Maiker service is offline' : working ? `${agentLabel(agent)} is working. Edit from here when it finishes.` : null
   const editFromHere = useEditFromHere({ place: rewind ?? null, fork: fork ?? null, conversation: link.conversation, events, agent, busy: rewindBusy })
@@ -659,40 +521,10 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
     [agent, workingSince, root, onOpenDiff, goToStep, found, waitingStep, messageActions],
   )
 
-  // A card's letters and a question's numbers answer from anywhere in the chat but a field: what is typed in the
+  // A card's letters answer from anywhere in the chat but a field: what is typed in the
   // message box is always a reply, so one that starts with y, a or n is never taken for an answer.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || typedInField(event.target)) return
-    // A question's number picks its choice, as it does in the agent's own menu.
-    const choice = Number(event.key) - 1
-    // A plan is answered from Claude's own menu as the screen shows it, never a guessed key (see PlanTray).
-    if (ask?.tool === PLAN_TOOL) {
-      const menu = sendKeys === undefined ? [] : planMenuChoices(asking)
-      if (!stoppedOnPrompt || !online || sendKeys === undefined || menu.length === 0) return
-      if (Number.isInteger(choice) && choice >= 0 && choice < menu.length) {
-        event.preventDefault()
-        void sendKeys(String(choice + 1))
-      } else if (event.key.toLowerCase() === 'n') {
-        event.preventDefault()
-        void sendKeys(ANSWER_KEYS.deny)
-      }
-      return
-    }
-    // A menu with no hook behind it: its number picks, never while typing (the check above) so the box keeps its digits.
-    if (ask === null && stoppedOnPrompt && online && sendKeys !== undefined) {
-      const menu = parseChoiceMenu(asking)
-      if (menu !== null && Number.isInteger(choice) && choice >= 0 && choice < menu.options.length) {
-        event.preventDefault()
-        void typeEach(sendKeys)(keysToPick(menu, choice))
-        return
-      }
-    }
-    const choices = ask?.choices ?? []
-    if (stoppedOnPrompt && online && pickChoice !== undefined && formQuestions(ask).length === 0 && Number.isInteger(choice) && choice >= 0 && choice < choices.length) {
-      event.preventDefault()
-      void pickChoice(choice)
-      return
-    }
     // The card nearest the box answers a letter pressed elsewhere in the chat, by the row it shows on that key.
     const row = answerKeyTarget(chat.current, event.key)
     if (row === null) return
@@ -706,15 +538,9 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const canOpenFile = onOpenFile !== null
   const openFile = useMemo<OpenFile | null>(() => (canOpenFile ? (path, line) => { openFileRef.current?.(path, line) } : null), [canOpenFile])
 
-  // The menu's keys would answer a question or land in a turn, so it goes when the agent asks or works.
-  if (menuOpen && (stoppedOnPrompt || working)) setMenuOpen(false)
-  // Keyed by the question: a new one starts with nothing typed, and its answers sized for its own questions.
-  const askKey = `${ask?.tool ?? ''}:${ask?.detail ?? ''}:${JSON.stringify(ask?.questions ?? ask?.choices ?? [])}`
   const question = pending !== null
     ? <ApprovalTray key={pending.requestId} event={pending} actions={approval} agent={agent} />
     : helperAsk !== undefined ? <HelpersTray ask={helperAsk} online={online} agent={agent} />
-    : menuOpen && sendKeys !== undefined && online ? <CommandMenuTray agent="Codex" topic="model" readScreen={readScreen} sendKeys={sendKeys} onClose={() => { setMenuOpen(false) }} />
-    : stoppedOnPrompt ? <PromptTray key={askKey} agent={agent} ask={ask} online={online} answer={answerPrompt} pick={pickChoice} pickAll={pickChoices} answerOwn={answerOwn} sendKeys={sendKeys} readScreen={readScreen} plan={plan} asking={asking} />
     : replying !== null && !replyRowGone
       ? (
         <ReplyTray
@@ -762,7 +588,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   return (
     <FilesHereContext.Provider value={sessionId === undefined || machineNameOf(sessionId) === null}>
     <div ref={chat} className="mx-chat" onKeyDown={onKeyDown} onClick={keepComposerFocus} onMouseUp={(event) => { const next = pickedText(event); if (next !== undefined) setPicked(next) }}>
-      {confirming !== null && <ConfirmDialog danger title={confirming.ask.title} body={confirming.ask.body} confirmLabel={confirming.ask.confirmLabel} onConfirm={() => { const { typed, then } = confirming; setConfirming(null); if (then === undefined) runConfirmed(typed); else then() }} onCancel={() => { setConfirming(null) }} firstFocus="cancel" />}
+      {confirming !== null && <ConfirmDialog danger title={confirming.ask.title} body={confirming.ask.body} confirmLabel={confirming.ask.confirmLabel} onConfirm={() => { const { typed, then } = confirming; setConfirming(null); if (then === undefined) void sendText(typed); else then() }} onCancel={() => { setConfirming(null) }} firstFocus="cancel" />}
       {editFromHere.ask !== null && <ConfirmDialog danger title="Restore the files and edit this message?" body={editFromHere.ask.body} confirmLabel={editFromHere.ask.confirmLabel} onConfirm={editFromHere.confirm} onCancel={editFromHere.cancel} firstFocus="cancel" />}
       {picked !== null && <SelectionBar picked={picked} onCopy={copyPicked} onQuote={composer.draftable ? quotePicked : undefined} />}
       {/* Politely announces a change of state only; the log itself is not a live region, so streaming text never floods a screen reader. */}
@@ -802,7 +628,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
         conversation={link.conversation}
         // The agent says which commands it takes, in its folder on its machine; Codex's own are a list the window keeps. Gemini has none yet,
         // and a chat over ACP offers none: the lists and the window's own answers are read from the agent's terminal program.
-        {...(link.acp !== true && abilities.slashCommands !== null && root !== null && commandsMachine !== null ? { commandsFrom: { agent, folder: root, machine: commandsMachine, inTerminal: runInTerminal, inWindow: runInWindow } } : {})}
+        {...(link.acp !== true && abilities.slashCommands !== null && root !== null && commandsMachine !== null ? { commandsFrom: { agent, folder: root, machine: commandsMachine, inWindow: runInWindow } } : {})}
         problem={dockProblem}
         question={cards}
         helpers={dockedHelpers.length > 0 ? <HelpersDock helpers={dockedHelpers} open={dock.open === 'helpers'} onOpenChange={(open) => { setDockOpen(open ? 'helpers' : null) }} /> : null}
@@ -810,7 +636,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
         queueNote={queueNote}
         waiting={held !== null}
         files={fileSearch}
-        facts={{ ...(usage === undefined ? {} : { usage }), ...(windowActions === undefined ? {} : { onOpenUsage: () => { windowActions.openSettings('usage') } }), mode: modeLabel(shownMode), modeDanger, model: shownModel, effort: shownEffort, modeKey: shownMode, bypassAllowed: chatModes !== null || startedBypassed(sessionId), ...(link.acp === true ? { ownSettings: true } : {}), ...agentControls }}
+        facts={{ ...(usage === undefined ? {} : { usage }), ...(windowActions === undefined ? {} : { onOpenUsage: () => { windowActions.openSettings('usage') } }), mode: modeLabel(shownMode), modeDanger, model: metaModel, effort, modeKey: shownMode, bypassAllowed: chatModes !== null || startedBypassed(sessionId), ...(link.acp === true ? { ownSettings: true } : {}), ...agentControls }}
         sent={sentMessages}
         place={place}
         // Nothing has run in a chat that is read and empty, with no turn under way: its chips can still change where it works.
