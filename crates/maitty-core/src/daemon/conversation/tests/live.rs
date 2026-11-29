@@ -131,7 +131,7 @@ fn restart_daemon(session: &mut TestSession) {
     assert!(daemon.restore(saved), "the new daemon restored the saved chat");
     daemon.resume_conversations();
     session.daemon = daemon;
-    session.events = events;
+    session.events = Events::new(events);
 }
 
 async fn the_whole_chat_works(provider: Provider) {
