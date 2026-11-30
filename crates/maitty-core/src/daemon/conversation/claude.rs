@@ -13,7 +13,7 @@ use crate::conversation::TurnChoice;
 use maitty_provider::ProviderEvent;
 use maitty_provider_claude::approvals::approval_request;
 use maitty_provider_claude::{
-    BackgroundTask, MAX_FRAME_BYTES, MAX_OUTPUT_FRAME_BYTES, MAX_PENDING_TOOLS, MAX_UNKNOWN_KIND_CHARS, OutputFrame, TurnProjector,
+    BackgroundTask, MAX_FRAME_BYTES, MAX_PENDING_TOOLS, MAX_UNKNOWN_KIND_CHARS, OutputFrame, TurnProjector,
     CliTag, check_cli, command_arguments_for_turn, parse_output_frame, session_id, task_notification_text,
 };
 
@@ -130,7 +130,7 @@ impl Client {
                 stdin,
                 LinesCodec::new_with_max_length(MAX_FRAME_BYTES),
             )),
-            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_OUTPUT_FRAME_BYTES)),
+            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
             usage: Default::default(),
             reported: None,
@@ -1053,9 +1053,8 @@ mod tests {
     use super::parse_output_frame;
     use crate::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox};
     use crate::conversation::TurnChoice;
-    use maitty_provider_claude::{
-        MAX_OUTPUT_FRAME_BYTES, OutputFrame, command_arguments, command_arguments_for_turn,
-    };
+    use maitty_provider::MAX_OUTPUT_FRAME_BYTES;
+    use maitty_provider_claude::{OutputFrame, command_arguments, command_arguments_for_turn};
     use serde_json::json;
     use std::path::PathBuf;
 

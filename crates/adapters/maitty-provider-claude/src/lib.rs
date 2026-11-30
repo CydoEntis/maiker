@@ -19,9 +19,6 @@ pub use usage::UsageReader;
 
 /// The largest line written to Claude Code.
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
-/// The largest line read from Claude Code. A tool result holding a picture carries it in base64, twice (the message and
-/// the tool's own result), so one screenshot is over 1 MiB.
-pub const MAX_OUTPUT_FRAME_BYTES: usize = 32 * 1024 * 1024;
 /// `origin.kind` of the result of a turn Claude Code started itself to read a background task's end.
 const TASK_NEWS_ORIGIN: &str = "task-notification";
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.
@@ -190,7 +187,7 @@ pub struct ToolResult {
 
 pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
     anyhow::ensure!(
-        line.len() <= MAX_OUTPUT_FRAME_BYTES,
+        line.len() <= maitty_provider::MAX_OUTPUT_FRAME_BYTES,
         "Claude output frame exceeds size limit"
     );
     let frame: Value =

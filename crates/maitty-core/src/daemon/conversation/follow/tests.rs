@@ -155,20 +155,39 @@ fn a_line_too_long_to_keep_is_dropped_not_stalled_on() {
     );
     std::fs::write(&path, format!("{huge}{}", claude_prompt("after"))).unwrap();
 
-    let chunk = read(&home, &path, None, fresh()).ok().unwrap();
+    let first = read(&home, &path, Some(0), fresh()).ok().unwrap();
+    let next = read(&home, &path, Some(first.offset), first.parser).ok().unwrap();
 
+    assert!(first.notes.is_empty());
     assert!(
-        chunk
-            .notes
+        next.notes
             .iter()
             .any(|n| n.params.to_string().contains("after"))
     );
     assert!(
-        !chunk
+        !next
             .notes
             .iter()
             .any(|n| n.params.to_string().contains("xxxxxxxx"))
     );
+}
+
+#[test]
+fn a_line_longer_than_one_poll_reads_is_kept() {
+    let home = Home::new();
+    let path = home.transcript(SESSION);
+    let picture = "x".repeat(MAX_CHUNK_BYTES as usize + 10);
+    let long = format!(
+        "{}\n",
+        json!({ "type": "user", "uuid": "long", "message": { "role": "user", "content": format!("look at this {picture}") } })
+    );
+    std::fs::write(&path, format!("{long}{}", claude_prompt("after"))).unwrap();
+
+    let chunk = read(&home, &path, None, fresh()).ok().unwrap();
+
+    let said: Vec<String> = chunk.notes.iter().map(|n| n.params.to_string()).collect();
+    assert!(said.iter().any(|note| note.contains("look at this")));
+    assert!(said.iter().any(|note| note.contains("after")));
 }
 
 #[test]

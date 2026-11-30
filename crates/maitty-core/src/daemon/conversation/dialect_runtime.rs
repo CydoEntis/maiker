@@ -73,11 +73,10 @@ impl Process {
             let cleanup = child.stop().await;
             bail!("Provider pipes are unavailable (stopped: {})", cleanup.is_ok());
         };
-        let limit = super::transport::MAX_FRAME_BYTES;
         Ok(Self {
             child,
-            input: Some(FramedWrite::new(stdin, LinesCodec::new_with_max_length(limit))),
-            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(limit)),
+            input: Some(FramedWrite::new(stdin, LinesCodec::new_with_max_length(super::transport::MAX_FRAME_BYTES))),
+            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES)),
             stderr: Some(tokio::spawn(discard_stderr(stderr))),
         })
     }

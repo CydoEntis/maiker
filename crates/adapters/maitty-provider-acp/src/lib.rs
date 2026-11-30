@@ -8,7 +8,7 @@ mod wire;
 
 pub use dialect::{AcpDialect, Settings};
 
-/// The longest line an agent may write, like every provider's.
+/// The longest line written to an agent, like every provider's.
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 
 /// What can be said of an ACP agent before it has advertised anything: no ability is claimed.

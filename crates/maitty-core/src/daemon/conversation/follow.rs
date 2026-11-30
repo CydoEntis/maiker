@@ -31,13 +31,13 @@ fn follow_gap(status: Status) -> Duration {
         Status::None | Status::Idle | Status::Done | Status::Unknown => FOLLOW_EVERY,
     }
 }
-/// The most one poll reads.
+/// The most one poll reads, unless one line is longer.
 const MAX_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
 /// How much of the end of a long file is read the first time; the chat then says the start is
 /// missing.
 const MAX_FIRST_READ_BYTES: u64 = 16 * 1024 * 1024;
-/// A line longer than this is dropped whole (a pasted image or a huge tool result).
-const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// A line longer than this is dropped. As long as the agent may send live, so a picture's tool result shows in both.
+const MAX_LINE_BYTES: usize = maitty_provider::MAX_OUTPUT_FRAME_BYTES;
 /// A followed history stops growing here and says it is cut off.
 const MAX_ENTRIES: usize = 20_000;
 /// What a followed history keeps of the agent's thinking, in all. Reasoning does not count toward
@@ -641,9 +641,18 @@ fn read_new(
     file.seek(SeekFrom::Start(from))
         .map_err(|_| ReadFailure::Io)?;
     let mut buffer = Vec::new();
-    file.take(MAX_CHUNK_BYTES)
-        .read_to_end(&mut buffer)
-        .map_err(|_| ReadFailure::Io)?;
+    // At least one whole line: a chunk that ends inside a long line would never get past it.
+    loop {
+        let read = file
+            .by_ref()
+            .take(MAX_CHUNK_BYTES)
+            .read_to_end(&mut buffer)
+            .map_err(|_| ReadFailure::Io)?;
+        let ends_here = (read as u64) < MAX_CHUNK_BYTES || buffer.len() >= MAX_LINE_BYTES;
+        if ends_here || buffer.contains(&b'\n') {
+            break;
+        }
+    }
     let mut consumed = 0usize;
     if skip_partial_line {
         match buffer.iter().position(|b| *b == b'\n') {

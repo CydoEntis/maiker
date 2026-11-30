@@ -115,7 +115,7 @@ the task's `task_notification` (`stopped`) before its initialize answer, then an
 is `task-notification`, with no model asked, before it takes the message. Neither ends the chat, and that result is never
 read as the message's answer.
 
-**Frame sizes.** A line to Claude Code is at most 1 MiB, a line from it at most 32 MiB (`MAX_OUTPUT_FRAME_BYTES`): a tool
+**Frame sizes.** A line to Claude Code is at most 1 MiB, a line from it at most 32 MiB (`MAX_OUTPUT_FRAME_BYTES`, every provider's): a tool
 result with a picture carries it in base64 twice. A longer line ends the process.
 
 After a daemon restart, a stop, or an agent gone mid-turn or between turns, a Claude chat is taken
