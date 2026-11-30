@@ -9,6 +9,8 @@ import { markWelcomed } from '@/features/welcome/welcomed'
 import { offerCoachMark } from '@/features/welcome/coachMarkState'
 import { activeThemeName } from '../theme/themes'
 import { UpdatedNotice } from '@/features/updates/UpdatedNotice'
+import { UpdateWindow } from '@/features/updates/UpdateWindow'
+import { skipUpdate } from '@/features/updates/updateMemory'
 import { indexRemoteFiles, listRemoteFolder } from '@/api/fileGets'
 import { updaterSummary } from '@/features/updates/useUpdater'
 import { ServiceBehindNotice } from '@/features/updates/ServiceBehindNotice'
@@ -48,7 +50,7 @@ import { projectOf as projectNameOf, rowTitle } from '../model/sidebar'
 
 /** What opens over or beside the panes: Inspect, the palette, Settings and each dialog. */
 export function WorkspaceDialogs() {
-  const { signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, getFileId, setGetFileId, getFile, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, savedOpen, setSavedOpen, resumeSaved, importOpen, setImportOpen, importChats, workspaceFor, setWorkspaceFor, openSaved, opening, startNewChat, closeSessions, canStart, focusedSession, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, setNewChatSeed, setNewChatMachine, setNewChatOpen, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, continueCutOff, notNowCutOff } = useWorkspace()
+  const { updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, getFileId, setGetFileId, getFile, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, savedOpen, setSavedOpen, resumeSaved, importOpen, setImportOpen, importChats, workspaceFor, setWorkspaceFor, openSaved, opening, startNewChat, closeSessions, canStart, focusedSession, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, setNewChatSeed, setNewChatMachine, setNewChatOpen, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, continueCutOff, notNowCutOff } = useWorkspace()
   // The session whose request is open, while it still asks: an answer from anywhere closes the dialog with it.
   const asker = openAsk === null ? undefined : paneSessions.get(openAsk.sessionId)
   const askedSecret = openAsk?.kind === 'secret' ? asker?.secretAsk.find((ask) => ask.id === openAsk.askId) : undefined
@@ -235,6 +237,19 @@ export function WorkspaceDialogs() {
             )}
             {/* Not while the service still runs the older version: the update is not finished, and its card says so. */}
             {updatedTo && !mismatch && <UpdatedNotice update={updatedTo} serviceFinishing={serviceFinishing} onDone={() => { setUpdatedTo(null) }} />}
+            <UpdateWindow
+              open={updateWindowOpen}
+              onClose={() => { setUpdateWindowOpen(false) }}
+              offer={updateOffer}
+              service={serviceNotice}
+              version={runningVersion}
+              opensByItself={preferences.openUpdateWindow}
+              onDownload={updater.download}
+              onRestartNow={() => { setUpdateWindowOpen(false); restartNow() }}
+              onRetry={updater.check}
+              onSkip={(version) => { skipUpdate(version); setSkippedVersion(version) }}
+              onStopOpening={stopOpeningUpdateWindow}
+            />
             {restarting && (
               <div className="mx-restarting" role="status">
                 <strong>Restarting Maiker</strong>

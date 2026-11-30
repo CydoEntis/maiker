@@ -136,6 +136,8 @@ export type SettingsPreferences = {
   restartWhenIdle: boolean
   /** Restart an older service by itself once no agent is working, waiting on you or starting. Off by default: the restart stops running shells. */
   restartServiceWhenIdle: boolean
+  /** The update window opens by itself, at most once a day, when an update waits. Off: only the sidebar's update button shows it. */
+  openUpdateWindow: boolean
   /** Monthly spend in US dollars the Usage page's ring measures against; null is no budget (the default). Kept here because the daemon serves none. */
   monthlyBudget: number | null
 }
@@ -206,6 +208,7 @@ function defaults(): SettingsPreferences {
     autoDownloadUpdates: true,
     restartWhenIdle: true,
     restartServiceWhenIdle: true,
+    openUpdateWindow: true,
     monthlyBudget: null,
   }
 }
@@ -306,6 +309,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       cursorBlink: bool(preferences.cursorBlink, fallback.cursorBlink),
       autoDownloadUpdates: bool(preferences.autoDownloadUpdates, fallback.autoDownloadUpdates),
       restartWhenIdle: bool(preferences.restartWhenIdle, fallback.restartWhenIdle),
+      openUpdateWindow: bool(preferences.openUpdateWindow, fallback.openUpdateWindow),
       restartServiceWhenIdle: (value as Record<string, unknown>)[SERVICE_IDLE_ERA_KEY] === SERVICE_IDLE_ERA ? bool(preferences.restartServiceWhenIdle, fallback.restartServiceWhenIdle) : fallback.restartServiceWhenIdle,
       monthlyBudget: validBudget(preferences.monthlyBudget),
       // The keys were pressed on this computer, so they are checked against this platform's table.
