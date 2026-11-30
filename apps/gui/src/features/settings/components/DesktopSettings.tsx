@@ -514,6 +514,9 @@ function GeneralSection({ preferences, update, onSwitchView, onChooseFolder, onS
         <Row label="Restart the service when idle" detail="After an update, an older service restarts by itself once no agent is working, waiting on you or starting. Sessions come back.">
           <Switch aria-label="Restart the service when idle" checked={preferences.restartServiceWhenIdle} onCheckedChange={(value) => { update('restartServiceWhenIdle', value) }} />
         </Row>
+        <Row label="Open the update window" detail="Once a day at most, when an update waits. Off: only the arrow by Settings shows it.">
+          <Switch aria-label="Open the update window" checked={preferences.openUpdateWindow} onCheckedChange={(value) => { update('openUpdateWindow', value) }} />
+        </Row>
         <Row label="Update remote machines too" detail="After this computer updates, each machine follows once its agents are idle. Off: click Update on each one.">
           <Switch aria-label="Update remote machines too" checked={preferences.updateMachines} onCheckedChange={(value) => { update('updateMachines', value) }} />
         </Row>

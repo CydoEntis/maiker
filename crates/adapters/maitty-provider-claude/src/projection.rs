@@ -247,6 +247,7 @@ impl TurnProjector {
                 session_id,
                 is_error,
                 result,
+                ..
             } => {
                 anyhow::ensure!(
                     session_id == self.thread_id,
@@ -417,6 +418,7 @@ mod tests {
             session_id: "session-1".into(),
             is_error,
             result: text.map(str::to_owned),
+            task_news: false,
         }
     }
 
@@ -669,7 +671,7 @@ mod tests {
             OutputFrame::UserReplay { text: "anything".into() },
             OutputFrame::MessageStarted { message_id: "m1".into(), model: "claude".into() },
             OutputFrame::TextDelta { block_index: 0, text: "Done.".into() },
-            OutputFrame::Result { session_id: "session-1".into(), is_error: false, result: Some("Done.".into()) },
+            OutputFrame::Result { session_id: "session-1".into(), is_error: false, result: Some("Done.".into()), task_news: false },
         ] {
             events.extend(turn.project(frame).unwrap());
         }

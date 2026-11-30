@@ -3,8 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { loadAgentAuth } from '@/api/daemon'
 import { useMinute } from '@/lib/clock'
 import { useShortcutText } from '@/features/shortcuts/platform'
-import { UpdateSlot } from '@/features/updates/UpdateSlot'
-import { skipUpdate } from '@/features/updates/updateMemory'
 import { agentUsages } from '@/features/usage/agentLimits'
 import { useWorkspace } from '../workspaceContext'
 import { StatusBar } from './StatusBar'
@@ -15,9 +13,9 @@ const SECOND_MS = 1000
 const PLAN_FRESH_MINUTES = 10
 const PLAN_FRESH_MS = PLAN_FRESH_MINUTES * MINUTE_MS
 
-/** The status bar, fed from the window: the running version and its update, the limits the agents last reported, and the keys of the palette and the shortcut sheet from the binding table. */
+/** The status bar, fed from the window: the running version, the limits the agents last reported, and the keys of the palette and the shortcut sheet from the binding table. */
 export function WorkspaceStatusBar() {
-  const { sessions, focusedSession, runningVersion, updater, skippedVersion, setSkippedVersion, restartNow, root, setPaletteOpen, setShortcutsOpen, setSettingsSection } = useWorkspace()
+  const { sessions, focusedSession, runningVersion, setPaletteOpen, setShortcutsOpen, setSettingsSection } = useWorkspace()
   const shortcutText = useShortcutText()
   const claudeReports = sessions.some((session) => session.process === 'claude' && session.limits.length > 0)
   // The plan decides which windows bind (Max has no 5-hour one); a failed read leaves the limits as the agent sent them.
@@ -28,18 +26,6 @@ export function WorkspaceStatusBar() {
   return (
     <StatusBar
       version={runningVersion}
-      update={(
-        <UpdateSlot
-          state={updater.state}
-          version={runningVersion}
-          skipped={skippedVersion}
-          portalContainer={root}
-          onInstall={updater.download}
-          onRestartNow={restartNow}
-          onCheck={updater.check}
-          onSkip={(version) => { skipUpdate(version); setSkippedVersion(version) }}
-        />
-      )}
       usages={usages}
       currentAgent={focusedSession?.process ?? null}
       commandsKeys={shortcutText('palette')}

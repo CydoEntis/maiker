@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { APP_NAME } from '@/brand'
 import { MaikerMark } from '@/components/ui/maiker-mark'
 import type { AgentUsage } from '@/features/usage/agentLimits'
@@ -10,8 +10,6 @@ import './status-bar.css'
 type Props = {
   /** The running version; absent until the app has read it. */
   version: string | null
-  /** The update button, which draws nothing while there is nothing to update. */
-  update: ReactNode
   /** One entry per agent that has reported a limit. */
   usages: readonly AgentUsage[]
   /** The agent of the session in focus, whose meter is lit. */
@@ -39,8 +37,8 @@ function Hint({ keys, label, onOpen }: { keys: string; label: string; onOpen: ()
   )
 }
 
-/** The window's foot: the mark, the version and its update at the left; every limit of each agent (its 5-hour and weekly ones), then the Commands and Shortcuts hints at the right. */
-export function StatusBar({ version, update, usages, currentAgent, commandsKeys, shortcutsKeys, onOpenCommands, onOpenShortcuts, onOpenUsage }: Props) {
+/** The window's foot: the mark and the version at the left; every limit of each agent (its 5-hour and weekly ones), then the Commands and Shortcuts hints at the right. */
+export function StatusBar({ version, usages, currentAgent, commandsKeys, shortcutsKeys, onOpenCommands, onOpenShortcuts, onOpenUsage }: Props) {
   const [open, setOpen] = useState(false)
   return (
     <footer className="mx-status-bar" aria-label="Status bar">
@@ -48,7 +46,6 @@ export function StatusBar({ version, update, usages, currentAgent, commandsKeys,
         <MaikerMark width={MARK_WIDTH} height={MARK_HEIGHT} decorative />
         {version === null ? APP_NAME : `${APP_NAME} ${version}`}
       </span>
-      {update}
       <span className="mx-status-fill" />
       {usages.length > 0 && (
         <>

@@ -1,5 +1,8 @@
 use std::io::{BufRead, Write};
 
+/// One screenshot's base64: twice on a line it is past 1 MiB.
+const LARGE_PICTURE_BASE64_BYTES: usize = 800 * 1024;
+
 /// One line in `<executable>.log`, so a test can tell which process took which message.
 fn log(line: &str) {
     if let Ok(executable) = std::env::current_exe() {
@@ -67,6 +70,10 @@ fn main() {
         .expect("Claude session identity argument");
     // Every result names the session the daemon asked for, so a conversation it created itself
     // (with its own session id) reads back as well as the fixed one.
+    // As Claude Code 2.1.332 does when it resumes a session whose last process ended with a background task running.
+    if scenario == "resumed-cut-task" {
+        writeln!(output, "{}", r#"{"type":"system","subtype":"task_notification","task_id":"cut","status":"stopped","summary":"Background shell command didn't finish before the previous session ended"}"#).unwrap();
+    }
     // Claude Code 2.1.325 and later send `init` only after the message; this fake sends it early,
     // except in the scenario that has the late one name another session.
     if scenario != "late-init-other" {
@@ -359,6 +366,28 @@ fn turn(
         // The end of the command the turn was waiting on, told after the turn: no turn follows it.
         if scenario == "interrupt-late-task" {
             writeln!(output, "{}", r#"{"type":"system","subtype":"task_notification","task_id":"foreground","status":"stopped"}"#).unwrap();
+        }
+        output.flush().unwrap();
+        return;
+    }
+
+    // The turn it starts for the cut task: it asks no model, and ends before the message is taken.
+    if scenario == "resumed-cut-task" {
+        writeln!(output, r#"{{"is_error":false,"num_turns":0,"origin":{{"kind":"task-notification"}},"result":"","session_id":"{session_id}","subtype":"success","type":"result"}}"#).unwrap();
+    }
+
+    // A picture a tool read, which Claude Code sends in base64 twice on one line.
+    if scenario == "large-picture" {
+        let picture = "A".repeat(LARGE_PICTURE_BASE64_BYTES);
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            r#"{"event":{"message":{"id":"picture-message","model":"fake-model"},"type":"message_start"},"type":"stream_event"}"#.to_owned(),
+            r#"{"event":{"content_block":{"id":"toolu_picture","input":{"file_path":"shot.png"},"name":"Read","type":"tool_use"},"index":0,"type":"content_block_start"},"type":"stream_event"}"#.to_owned(),
+            r#"{"event":{"index":0,"type":"content_block_stop"},"type":"stream_event"}"#.to_owned(),
+            format!(r#"{{"message":{{"content":[{{"content":[{{"source":{{"data":"{picture}","media_type":"image/png","type":"base64"}},"type":"image"}}],"tool_use_id":"toolu_picture","type":"tool_result"}}]}},"tool_use_result":{{"file":{{"base64":"{picture}"}},"type":"image"}},"type":"user"}}"#),
+            format!(r#"{{"is_error":false,"result":"seen","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
         }
         output.flush().unwrap();
         return;

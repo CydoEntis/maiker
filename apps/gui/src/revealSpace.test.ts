@@ -17,8 +17,6 @@ const COLLAPSES = /display:\s*none|(?<![-\w])(max-)?width:\s*0(px)?\s*[;}]/
 const ALLOWED: readonly RegExp[] = [
   // The design's compact segmented control shows a word only on the picked choice.
   /data-compact/,
-  // A keyboard-only link that appears on focus, over the layout, not in it.
-  /mx-upd-keyonly:focus-visible/,
   // The terminal's search-hit filter hides what does not match; it is a filter, not a reveal.
   /is-filtered/,
 ]

@@ -42,6 +42,8 @@ export type TerminalDetails = {
   timeline: Array<{ at: number; kind: TurnKind; detail: string }>
   /** The last command ended in failure, as the shell reported it (a non-zero exit code); null when nothing failed. Only the daemon sets it. */
   exit?: { code: number | null; at: number } | null
+  /** Why a chat's agent stopped, in the daemon's words (`ConversationSummary.error`); null when nothing is wrong, absent for a terminal and from an older daemon. */
+  stopReason?: string | null
   /** What the provider reports the session has used; each is null when it did not say. */
   usage: { context: number | null; cost: number | null; tokens: number | null }
   /** The plan limits of the session's agent, as it last reported them (`5h`, `week`); absent from an older daemon. */

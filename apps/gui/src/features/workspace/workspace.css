@@ -80,7 +80,7 @@
   [role="option"], [role="tab"], [role="radio"], [role="switch"], [role="checkbox"],
   .mx-step-row, .mx-slash-row, .mx-pm-mode, .mx-agents-head, .mx-changes-row,
   .mx-chip, .mx-chip-row, .mx-ctx-item, .mx-tdock-tab, .mx-nsd-token, .mx-op-row, .mx-op-choice,
-  .mx-scard-meta-button, .mx-getfile-row, .mx-palette-row, .mx-upd-button,
+  .mx-scard-meta-button, .mx-getfile-row, .mx-palette-row,
   .mx-rm-row, .mx-inspect-row, .mx-file-chip, .mx-model-button, .mx-changes-branch,
   .mx-crumb, .mx-palette-mark, .mx-option, .mx-theme-card, .mx-dialog-close
 ) {
@@ -621,32 +621,13 @@
 
 .mx-app .title-bar { background: var(--tbar); border-bottom: var(--tbar-b); }
 
-/* Updates: the status bar's button, its card, and the restart screen. */
-/* The update button: the icon and its words, the accent dot on a ready download, a hover card beside it. */
-.mx-upd-button { position: relative; height: 20px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 7px; font-size: 11.5px; color: var(--fg2); }
-.mx-upd-button:hover { background: var(--m-hover); }
-.mx-upd-button.is-failed { color: var(--danger); }
-.mx-upd-button[aria-disabled="true"] { cursor: default; }
-.mx-upd-button .mx-upd-dot { position: static; flex: none; }
-.mx-upd-button .mx-upd-label { white-space: nowrap; }
-.mx-upd-keyonly { clip: rect(0, 0, 0, 0); clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; position: absolute; white-space: nowrap; }
-.mx-upd-keyonly:focus-visible { clip: auto; clip-path: none; height: 24px; width: auto; padding: 0 8px; font-size: 12px; background: var(--main); color: var(--fg); box-shadow: var(--focus-edge); z-index: 1; }
-.mx-upd-dot { position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; background: var(--accent); }
-.mx-upd-card { width: 300px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--main); border: 1px solid var(--line2); box-shadow: var(--float-sh); color: var(--fg); position: relative; }
-.mx-upd-head { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px 10px; }
-.mx-upd-title { font-size: 14px; font-weight: 600; color: var(--fg); white-space: nowrap; }
-.mx-upd-versions { font: 400 12px var(--mono); color: var(--dim); white-space: nowrap; }
-.mx-upd-arrow { color: var(--line2); }
-.mx-upd-new { color: var(--fg2); }
-.mx-upd-log { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+/* Updates: the sidebar's button, the update window's parts, and the restart screen. */
+/* The sidebar's update button: an accent dot on its corner while an update waits. */
+.mx-update-button.is-failed { color: var(--danger); }
+.mx-update-dot { position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.mx-update-notes { display: flex; flex-direction: column; gap: 6px; }
 .mx-upd-log-title { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
-.mx-upd-line { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--fg2); }
-.mx-upd-line > span:first-child { flex: none; color: var(--dim); }
-.mx-upd-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
-.mx-upd-skip { flex: none; height: 24px; padding: 0 8px; font-size: 12px; color: var(--fg2); }
-.mx-upd-skip:hover { background: var(--m-hover); color: var(--fg); }
 .mx-upd-progress { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mx-upd-error { margin: 0; padding: 8px 10px; background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--danger-line); font: 11.5px/1.5 var(--mono); color: var(--fg2); word-break: break-word; }
 .mx-upd-bar { height: 6px; margin: 12px 0 8px; border-radius: 999px; background: var(--m-well); overflow: hidden; }
 .mx-upd-bar span { position: relative; display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--t-base) var(--ease); overflow: hidden; }
 /* A light passes along what has arrived, so a slow download still reads as moving; with no size yet, a short run slides across. */

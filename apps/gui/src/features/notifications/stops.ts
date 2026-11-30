@@ -1,6 +1,6 @@
 import type { InstallableAgent } from '@/api/agentInstall'
 import { LOCAL_MACHINE } from '@/api/machines'
-import { exitWords } from '@/features/chat/problem'
+import { stopWords } from '@/features/chat/problem'
 import { agentLabel, untilWord, type SessionView } from '@/features/workspace/model/session'
 import { isShell, projectOf } from '@/features/workspace/model/sidebar'
 
@@ -103,5 +103,5 @@ export function stopToastOf(session: SessionView, installed: readonly string[] |
       fix: { kind: 'install', agent: missing, label: `Install ${label}` },
     }
   }
-  return { kind: 'error', title: `${label} stopped`, context, description: exitWords(session.conversation.details?.exit?.code ?? null), fix: { kind: 'open' } }
+  return { kind: 'error', title: `${label} stopped`, context, description: stopWords(session.conversation.details?.exit?.code ?? null, session.conversation.details?.stopReason ?? null), fix: { kind: 'open' } }
 }

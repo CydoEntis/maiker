@@ -80,6 +80,11 @@ fn main() {
                 } else if said.contains("read a file") {
                     say(&mut out, &format!(r#"{{"jsonrpc":"2.0","id":77,"method":"fs/read_text_file","params":{{"sessionId":"{SESSION}","path":"/tmp/x"}}}}"#));
                 } else if !said.contains("wait") {
+                    if said.contains("picture") {
+                        let data = "x".repeat(2 * 1024 * 1024);
+                        update(&mut out, r#"{"sessionUpdate":"tool_call","toolCallId":"call-2","title":"screenshot","kind":"other","status":"pending"}"#);
+                        update(&mut out, &format!(r#"{{"sessionUpdate":"tool_call_update","toolCallId":"call-2","status":"completed","content":[{{"type":"content","content":{{"type":"image","mimeType":"image/png","data":"{data}"}}}}]}}"#));
+                    }
                     message(&mut out, &format!("You said: {said}"));
                     result(&mut out, id, r#"{"stopReason":"end_turn"}"#);
                     prompt = None;

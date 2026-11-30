@@ -102,6 +102,24 @@ async fn an_acp_chat_is_started_by_its_agents_name_sent_a_message_and_read_back(
 }
 
 #[tokio::test]
+async fn a_large_picture_from_an_acp_agent_does_not_end_its_chat() {
+    let session = acp_session(&[]).await;
+    checked(session, |session| {
+        Box::pin(async move {
+            let target = by_name(session);
+
+            let (id, generation) = started(session, 602, target).await;
+            say(session, 603, id, generation, 1, "picture").await;
+            let texts = read_until(session, id, "You said: picture").await;
+
+            assert_eq!(texts, ["picture", "You said: picture"]);
+            assert!(session.daemon.conversation_runtimes.owns(id));
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_client_names_an_acp_agent_and_never_its_program() {
     let session = acp_session(&[]).await;
     checked(session, |session| {

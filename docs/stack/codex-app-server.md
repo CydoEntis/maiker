@@ -197,8 +197,8 @@ bindings and conflicting `CODEX_HOME` before spawning.
 
 The background actor sends initialize ID integer `1`, validates that exact
 response and canonical `codexHome`, then sends `initialized` once. An integer
-ID and a string containing its digits are different IDs. The framing limit is
-1 MiB per newline-delimited UTF-8 frame; daemon events use bounded channels.
+ID and a string containing its digits are different IDs. A newline-delimited UTF-8
+frame is at most 1 MiB to Codex and 32 MiB from it (`MAX_OUTPUT_FRAME_BYTES`); daemon events use bounded channels.
 Drain stderr in fixed 8 KiB chunks without retaining its contents. Preflight
 commands time out after 20 seconds each; initialization times out after 10
 seconds. EOF, process exit, invalid envelopes, oversized frames and unsolicited
