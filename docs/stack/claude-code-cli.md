@@ -110,6 +110,14 @@ transcript changed, the conversation stops, or that limit), the tasks end with i
 writes a `stopped` notification for each one first. A tool request that arrives between turns has nobody to ask, so it
 is refused (never granted) with a reason the helper reads.
 
+**A task cut off by its process ending.** Seen with 2.1.332 on Linux, 2026-11-30: resuming that session, Claude Code sends
+the task's `task_notification` (`stopped`) before its initialize answer, then an `init` and a `result` whose `origin.kind`
+is `task-notification`, with no model asked, before it takes the message. Neither ends the chat, and that result is never
+read as the message's answer.
+
+**Frame sizes.** A line to Claude Code is at most 1 MiB, a line from it at most 32 MiB (`MAX_OUTPUT_FRAME_BYTES`): a tool
+result with a picture carries it in base64 twice. A longer line ends the process.
+
 After a daemon restart, a stop, or an agent gone mid-turn or between turns, a Claude chat is taken
 up again by reading its past from Claude Code's own transcript (`begin_saved_history`), which needs
 `restore.output` on. That transcript is what `claude --resume` itself continues from. When the

@@ -13,7 +13,7 @@ use crate::conversation::TurnChoice;
 use maitty_provider::ProviderEvent;
 use maitty_provider_claude::approvals::approval_request;
 use maitty_provider_claude::{
-    BackgroundTask, MAX_FRAME_BYTES, MAX_PENDING_TOOLS, MAX_UNKNOWN_KIND_CHARS, OutputFrame, TurnProjector,
+    BackgroundTask, MAX_FRAME_BYTES, MAX_OUTPUT_FRAME_BYTES, MAX_PENDING_TOOLS, MAX_UNKNOWN_KIND_CHARS, OutputFrame, TurnProjector,
     CliTag, check_cli, command_arguments_for_turn, parse_output_frame, session_id, task_notification_text,
 };
 
@@ -130,7 +130,7 @@ impl Client {
                 stdin,
                 LinesCodec::new_with_max_length(MAX_FRAME_BYTES),
             )),
-            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
+            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_OUTPUT_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
             usage: Default::default(),
             reported: None,
@@ -196,7 +196,8 @@ impl Client {
                         );
                         return Ok(());
                     }
-                    OutputFrame::Other | OutputFrame::Limits(_) => {}
+                    // A resumed session says first that a task its last process ran was cut off.
+                    OutputFrame::Other | OutputFrame::Limits(_) | OutputFrame::TaskEnded { .. } => {}
                     OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
                     _ => {
                         bail!("Claude Code sent an unexpected frame during adapter initialization")
@@ -1013,6 +1014,10 @@ async fn drive_turn(
                         }
                         continue;
                 }
+                // A resumed session ends a turn of its own, for the task it found cut off, before it takes the message.
+                if matches!(frame, OutputFrame::Result { task_news: true, .. }) && pending_token.is_some() {
+                    continue;
+                }
                 if matches!(frame, OutputFrame::Result { .. }) && pending_token.is_some() && !projector.takes_answer_as_receipt() {
                     return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude completed without echoing the submitted prompt; delivery is uncertain") });
                 }
@@ -1049,7 +1054,7 @@ mod tests {
     use crate::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox};
     use crate::conversation::TurnChoice;
     use maitty_provider_claude::{
-        MAX_FRAME_BYTES, OutputFrame, command_arguments, command_arguments_for_turn,
+        MAX_OUTPUT_FRAME_BYTES, OutputFrame, command_arguments, command_arguments_for_turn,
     };
     use serde_json::json;
     use std::path::PathBuf;
@@ -1232,7 +1237,7 @@ mod tests {
     fn rejects_oversized_stream_frames() {
         let frame = format!(
             "{{\"type\":\"assistant\",\"padding\":\"{}\"}}",
-            "x".repeat(MAX_FRAME_BYTES)
+            "x".repeat(MAX_OUTPUT_FRAME_BYTES)
         );
         assert!(parse_output_frame(&frame).is_err());
     }

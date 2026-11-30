@@ -17,7 +17,13 @@ pub use hooks::{
 pub use projection::{MAX_PENDING_TOOLS, TurnProjector};
 pub use usage::UsageReader;
 
+/// The largest line written to Claude Code.
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+/// The largest line read from Claude Code. A tool result holding a picture carries it in base64, twice (the message and
+/// the tool's own result), so one screenshot is over 1 MiB.
+pub const MAX_OUTPUT_FRAME_BYTES: usize = 32 * 1024 * 1024;
+/// `origin.kind` of the result of a turn Claude Code started itself to read a background task's end.
+const TASK_NEWS_ORIGIN: &str = "task-notification";
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.
 pub const MAX_UNKNOWN_KIND_CHARS: usize = 64;
 const VERIFIED_VERSIONS: &[&str] = &["2.1.312", "2.1.314", "2.1.316", "2.1.327", "2.1.330"];
@@ -53,6 +59,8 @@ pub enum OutputFrame {
         session_id: String,
         is_error: bool,
         result: Option<String>,
+        /// It ends a turn Claude Code started itself, not one a message asked for.
+        task_news: bool,
     },
     UserReplay {
         text: String,
@@ -182,7 +190,7 @@ pub struct ToolResult {
 
 pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
     anyhow::ensure!(
-        line.len() <= MAX_FRAME_BYTES,
+        line.len() <= MAX_OUTPUT_FRAME_BYTES,
         "Claude output frame exceeds size limit"
     );
     let frame: Value =
@@ -229,6 +237,7 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                     .or_else(|| is_error.then(|| result_errors(&frame)).flatten()),
+                task_news: frame.pointer("/origin/kind").and_then(Value::as_str) == Some(TASK_NEWS_ORIGIN),
             })
         }
         "user" => parse_user_frame(&frame),
