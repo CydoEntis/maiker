@@ -613,6 +613,11 @@ pub struct ConversationSummary {
     /// empty, since its pane says it (`TermInfo.usage`). Empty from an older daemon.
     #[serde(default)]
     pub usage: Usage,
+    /// Why a chat session is stopped or failed, in the words its own read gives
+    /// (`ReadResult.error`), so a list can say it without reading the chat. Absent when nothing is
+    /// wrong, for a pane's conversation and from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 impl ConversationSummary {
@@ -4327,6 +4332,14 @@ mod tests {
         let read: ConversationSummary = decode(&encode(&summary).unwrap()).unwrap();
         assert_eq!(read.session.as_deref(), Some("0f3c"));
         summary.session = None;
+
+        // `error` is written only when there is one.
+        assert_eq!(summary.error, None, "an older daemon gives no reason");
+        assert!(serde_json::to_value(&summary).unwrap().get("error").is_none());
+        summary.error = Some("Claude Code closed its stream".into());
+        let read: ConversationSummary = decode(&encode(&summary).unwrap()).unwrap();
+        assert_eq!(read.error, summary.error);
+        summary.error = None;
 
         // `interrupted` is written only when it is true, so an older client's read is the same.
         assert!(serde_json::to_value(&summary).unwrap().get("interrupted").is_none());

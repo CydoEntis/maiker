@@ -92,7 +92,7 @@ export function WorkspacePane({ shown, pane, kept }: {
   const problem: ChatProblem | null = head?.down === true && head.name !== null
     ? { kind: 'machine', machine: head.label, since: head.downSince, onRetry: () => { retryNamed(head.name ?? '') }, ...updateProblem(head, (name, action) => { setUpdateAsk({ name, action }) }) }
     : session.status === 'error' && !session.ended && !isShell(session)
-      ? { kind: 'stopped', agent: session.process, code: session.conversation.details?.exit?.code ?? null, onRestart: chatOnly ? null : () => { restartPane(pane.id) } }
+      ? { kind: 'stopped', agent: session.process, code: session.conversation.details?.exit?.code ?? null, reason: session.conversation.details?.stopReason ?? null, onRestart: chatOnly ? null : () => { restartPane(pane.id) } }
       : interrupted !== null
         ? { kind: 'interrupted', agent: interrupted.agent, resume: interrupted.resume, onRestart: () => { resumeInterrupted(session) }, onDismiss: () => { setDismissedRestores((current) => new Set(current).add(session.id)) } }
         : cutChat

@@ -72,6 +72,7 @@ fn assert_blocked_with_the_prompt_delivered(session: &TestSession, id: Conversat
     let state = &session.daemon.conversation_states[&id];
     assert_eq!(state.status, Status::Blocked, "a turn that never finished is not done");
     assert!(state.shown_error().is_some(), "the reason is kept for the chat to show");
+    assert_eq!(listed(session, id).error.as_deref(), state.shown_error(), "and the list says it too");
     let record = session.daemon.conversations.iter().find(|c| c.id == id).unwrap();
     assert_eq!(record.state, RecoveryState::RecoveryRequired);
     assert!(

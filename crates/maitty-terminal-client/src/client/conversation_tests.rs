@@ -28,6 +28,7 @@ fn conversation() -> ConversationSummary {
         interrupted: false,
         session: None,
         usage: Default::default(),
+        error: None,
     }
 }
 
