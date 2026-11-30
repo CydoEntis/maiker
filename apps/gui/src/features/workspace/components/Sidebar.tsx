@@ -95,6 +95,8 @@ export type SidebarProps = {
   onOpenSettings: () => void
   /** The foot's pull-request button: how many need the person across the opened projects, and what a press opens. */
   pullRequests?: { needYou: number; onOpen: () => void } | undefined
+  /** The update button, beside Settings; it draws nothing while no update waits. Given at the foot's size and at the rail's. */
+  update?: { foot: ReactNode; rail: ReactNode } | undefined
   /** How far an install or update of each remote machine has got, by machine name, 0 to 100; absent when none runs. */
   updateProgress?: Readonly<Record<string, number>> | undefined
 }
@@ -282,6 +284,7 @@ function Expanded(props: SidebarProps) {
         <IconButton large label="Add a remote machine" onClick={props.onAddMachine}><Icon name="serverPlus" /></IconButton>
         {props.pullRequests && <PullRequestsButton {...props.pullRequests} />}
         <span className="mx-spacer" />
+        {props.update?.foot}
         <IconButton large label="Settings" tip={tip('Settings', 'settings')} onClick={props.onOpenSettings}><Icon name="gear" /></IconButton>
       </div>
       <RowHoverHost controller={hover} sessions={props.sessions} namesMachine={props.machines.some((head) => head.name !== null)} machines={props.machines} portalContainer={props.portalContainer} />

@@ -2,7 +2,7 @@
 //! it away, and a problem that outlives turns (a history that cannot be read) stays through both.
 
 use super::*;
-use crate::protocol::Status;
+use crate::protocol::{ClientMsg, Command, Query, Reply, Status};
 
 /// Codex's own turn events, as its app-server sends them for one thread.
 fn turn(thread: &str, method: &str, id: &str, status: &str, error: Option<&str>) -> Payload {
@@ -81,4 +81,27 @@ async fn a_turn_that_starts_or_ends_well_clears_the_last_turns_error_but_not_an_
         })
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_codex_line_over_a_mebibyte_does_not_end_its_chat() {
+    let mut session = conversation_fixture("conversation-large-output").await;
+    let outcome = AssertUnwindSafe(async {
+        let (id, generation) = create(&mut session).await;
+        let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation: 1, text: "Synthetic prompt".into(), choice: None });
+        let sent = exchange(&mut session, 640, message, None).await;
+        assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
+        handle_until(&mut session, "the turn ends", |daemon| daemon.conversation_states[&id].status == Status::Done).await;
+
+        let read = exchange(&mut session, 641, ClientMsg::Query(Query::ConversationRead { id, cursor: None, limit: 128 }), None).await;
+        let ServerMsg::Reply(Reply::ConversationRead(page)) = read else { panic!("{read:?}") };
+        assert_eq!(page.error, None);
+        assert!(session.daemon.conversation_runtimes.owns(id));
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
 }

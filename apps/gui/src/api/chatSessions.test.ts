@@ -57,7 +57,6 @@ describe('chat sessions', () => {
       chat: { conversation: 44, generation: 1 },
     })
     expect(chat?.kind).toBeUndefined()
-    expect(chat?.chat).not.toHaveProperty('readOnly')
   })
 
   it('keeps the agent conversation a chat resumes by, and none from an older daemon', () => {
@@ -72,7 +71,7 @@ describe('chat sessions', () => {
     const followed = summary({ id: 9, execution: 'Native', native_term: 7 })
     const listed = conversationsFromSnapshot({ terms: { '7': term }, workspaces: [], conversations: [followed] })
     expect(listed.map((item) => item.id)).toEqual(['t7'])
-    expect(listed[0]?.chat).toEqual({ conversation: 9, generation: 1, readOnly: true })
+    expect(listed[0]?.chat).toEqual({ conversation: 9, generation: 1 })
   })
 
   it('keeps the pane that started a session as that session\'s id, on this computer and on another machine, and none from an older daemon', () => {

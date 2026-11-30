@@ -91,7 +91,7 @@ still holds its record; otherwise it is blocked with the reason, and nothing is 
 
 ## Limits
 
-- A frame is one line of UTF-8 JSON, bounded like every provider's (1 MiB). An agent's text,
+- A frame is one line of UTF-8 JSON, bounded like every provider's (1 MiB to the agent, 32 MiB from it). An agent's text,
   titles and tool input are cleaned, bounded and masked by the contract's shared code before they
   are kept or shown ([SECURITY](../SECURITY.md)).
 - The agent's stderr is drained and never kept.
@@ -139,6 +139,6 @@ The dialect is tested against lines written by hand from the protocol's version 
 Linux through the daemon, each from an `[[agents]]` entry, and each answered a message and
 showed its tool calls: `@agentclientprotocol/claude-agent-acp` 0.109.1 and
 `@agentclientprotocol/codex-acp` 2.9.0. That shows the dialect speaks to real agents; it is not
-how Claude Code and Codex are run. Gemini CLI and OpenCode
-have not been run here; recording their real output and pinning their versions is MAITTY-469,
-MAITTY-496 and MAITTY-497.
+how Claude Code and Codex are run. OpenCode 2.3.2, installed from the registry, answered a chat on
+Linux too, but its output was not recorded, so nothing of it is pinned (MAITTY-497). Gemini CLI has
+not been run here (MAITTY-469, MAITTY-496).

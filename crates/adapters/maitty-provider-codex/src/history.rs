@@ -39,6 +39,8 @@ type Result<T> = std::result::Result<T, IncompleteReason>;
 const ERROR_MESSAGE_CHARS: usize = 1024;
 /// A helper agent's title: the first line of the task it was given.
 const HELPER_TITLE_CHARS: usize = 120;
+/// Largest command output kept: a chat's page of history must hold any one item.
+const MAX_COMMAND_OUTPUT_BYTES: usize = 100_000;
 /// Largest plan text kept for one plan item.
 const MAX_PLAN_BYTES: usize = 64 * 1024;
 /// Largest summary text kept for one reasoning item.
@@ -155,11 +157,11 @@ pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<Histor
         "commandExecution" => Content::Tool {
             kind: kind.into(),
             label: command_label(item.get("command").and_then(Value::as_str).map(crate::shell::typed).as_deref()),
-            output: item
-                .get("aggregatedOutput")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .into(),
+            output: cut(
+                item.get("aggregatedOutput").and_then(Value::as_str).unwrap_or_default(),
+                MAX_COMMAND_OUTPUT_BYTES,
+                "output",
+            ),
             // Claude's adapter sends the tool's input here; Codex commands have none.
             input: item.get("input").and_then(bound_input),
             exit_code: item.get("exitCode").and_then(Value::as_i64),
@@ -248,15 +250,18 @@ fn bounded_plan(text: &str) -> String {
 
 /// `text` with terminal escapes stripped, cut at `max_bytes` with a note naming `what` was cut.
 fn bounded(text: &str, max_bytes: usize, what: &str) -> String {
-    let clean = clean_text(text);
-    if clean.len() <= max_bytes {
-        return clean;
+    cut(&clean_text(text), max_bytes, what)
+}
+
+fn cut(text: &str, max_bytes: usize, what: &str) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
     }
     let mut end = max_bytes;
-    while !clean.is_char_boundary(end) {
+    while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}\n... {what} cut off", &clean[..end])
+    format!("{}\n... {what} cut off", &text[..end])
 }
 
 /// The summary a Codex reasoning item publishes as plain text, its parts one paragraph each.

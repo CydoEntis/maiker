@@ -156,6 +156,23 @@ async fn interrupt(
 }
 
 #[tokio::test]
+async fn a_tool_result_holding_a_large_picture_does_not_end_the_chat() {
+    let mut chat = Waiting::new(Some("large-picture")).await;
+
+    let second = chat.second_message(None).await;
+
+    assert_eq!(second, chat.kept, "the process that read the picture takes the next message");
+    chat.stop().await;
+}
+
+#[tokio::test]
+async fn a_session_resumed_after_a_background_task_was_cut_off_takes_its_message() {
+    let chat = Waiting::new(Some("resumed-cut-task")).await;
+
+    chat.stop().await;
+}
+
+#[tokio::test]
 async fn every_claude_message_goes_to_the_process_that_ran_the_last_turn() {
     let mut chat = Waiting::new(None).await;
     assert_quiet(&mut chat.received).await;

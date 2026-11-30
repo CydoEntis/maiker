@@ -52,7 +52,7 @@ and you can use either one, or both at once:
 irm https://raw.githubusercontent.com/CydoEntis/maiker/main/install.ps1 | iex
 ```
 
-**Terminal app, macOS and Linux:**
+**Terminal app, Linux:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/CydoEntis/maiker/main/install.sh | sh
@@ -62,7 +62,8 @@ The installer picks the build for your machine, verifies its checksum and needs 
 rights. It then runs `maiker integrate`, which connects every agent installed on the machine (see
 [Connect your agents](#connect-your-agents)); set `AGENT_NO_INTEGRATE=1` to skip that. You can
 also download an archive from [Releases](https://github.com/CydoEntis/maiker/releases), or build
-from source with `cargo install --git https://github.com/CydoEntis/maiker maiker`.
+from source with `cargo install --git https://github.com/CydoEntis/maiker maiker`. There is no macOS
+release; on a Mac, the terminal app builds from source.
 
 **Desktop app:** download the installer for your system from
 [Releases](https://github.com/CydoEntis/maiker/releases). It includes its own copy of the
@@ -330,7 +331,7 @@ Every option is described in [`config.example.toml`](config.example.toml).
 
 ## Requirements
 
-- Windows, macOS or Linux.
+- Windows or Linux. On a Mac, the terminal app builds from source.
 - For the terminal app, a terminal with true colour. A [Nerd Font](https://www.nerdfonts.com) adds icons.
 - Optional: `git` for worktrees, branches and changes; the GitHub CLI (`gh`) for pull requests.
 

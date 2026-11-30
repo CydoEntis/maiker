@@ -1,6 +1,5 @@
 import { CODEX_START_MODES, PICKABLE_MODES } from '@/features/chat/chatMeta'
-import { isSlashLine } from '@/features/chat/slashCommands'
-import { ANSWER_KEYS, CODEX_ANSWER_KEYS, type AskChoice } from '@/features/chat/permissionAsk'
+import { ANSWER_KEYS, CODEX_ANSWER_KEYS } from '@/features/chat/permissionAsk'
 import type { ChatAgent, StructuredAgent } from './chatView'
 
 /** Where the composer's slash commands come from, and how Codex's differ. */
@@ -20,11 +19,9 @@ export type AgentAbilities = {
   readonly slashCommands: SlashCommands | null
   /** The permission modes the agent can be started in; null where it has none. */
   readonly permissionModes: readonly string[] | null
-  /** The daemon can run the agent as a chat with no terminal; otherwise its chat is a terminal session shown as one. */
+  /** The daemon can run the agent as a chat with no terminal; otherwise it is a terminal, or a chat over ACP. */
   readonly structuredChat: boolean
   readonly moveToWorktree: boolean
-  /** The keys the chat types to answer the agent's permission menu, verified against that agent; null where none are. */
-  readonly answerKeys: Readonly<Record<AskChoice, string>> | null
   /**
    * The keys the sidebar and a notification's Allow type. A letter with no key here is never sent. For Claude the
    * sidebar sends `n` and `a` as letters, which its menu ignores, and for Gemini it sends unverified letters;
@@ -33,10 +30,6 @@ export type AgentAbilities = {
   readonly sidebarAnswerKeys: Readonly<Partial<Record<SidebarAnswer, string>>>
   /** The sidebar answers only a prompt the daemon marked answerable (its screen matched the verified shape). */
   readonly sidebarNeedsAnswerable: boolean
-  /** A chat that follows the agent's terminal changes its model and effort from the chips, by typing the agent's commands. */
-  readonly changeAgent: boolean
-  /** The agent's prompt takes a typed `!` line as a command for its own shell, run in its terminal. */
-  readonly bangToTerminal: boolean
   /** This computer's daemon lists the agent's saved conversations, and one can be resumed from the New chat page. */
   readonly resumeSaved: boolean
   /** The agent can copy its session up to an earlier message, so a chat forks and rewinds there. */
@@ -45,8 +38,6 @@ export type AgentAbilities = {
   readonly discoversModels: boolean
   /** The agent reports what it asks through its own hooks, so its screen is never read for the question. */
   readonly hookedAsks: boolean
-  /** Slash commands (names, no slash) the agent runs at once beside a working turn, so the chat types them in instead of queueing them. */
-  readonly midTurnCommands: readonly string[]
   /** The models the host reads from the agent are only its extras, so they are added to the fixed ones instead of replacing them. */
   readonly readModelsAreExtras: boolean
   /** Max effort is offered for a model only where the agent lists it; where the agent lists nothing, Max is withheld. */
@@ -64,16 +55,12 @@ const NONE: AgentAbilities = {
   permissionModes: null,
   structuredChat: false,
   moveToWorktree: false,
-  answerKeys: null,
   sidebarAnswerKeys: LETTERS,
   sidebarNeedsAnswerable: false,
-  changeAgent: false,
-  bangToTerminal: false,
   resumeSaved: false,
   forks: false,
   discoversModels: false,
   hookedAsks: false,
-  midTurnCommands: [],
   readModelsAreExtras: false,
   maxEffortNeedsListing: false,
   takesEffort: false,
@@ -86,16 +73,12 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     permissionModes: PICKABLE_MODES,
     structuredChat: true,
     moveToWorktree: true,
-    answerKeys: ANSWER_KEYS,
     sidebarAnswerKeys: { ...LETTERS, y: ANSWER_KEYS.approve },
     sidebarNeedsAnswerable: false,
-    changeAgent: true,
-    bangToTerminal: true,
     resumeSaved: true,
     forks: true,
     discoversModels: true,
     hookedAsks: true,
-    midTurnCommands: ['btw'],
     readModelsAreExtras: true,
     maxEffortNeedsListing: false,
     takesEffort: true,
@@ -106,25 +89,20 @@ const AGENT_ABILITIES: Readonly<Record<ChatAgent, AgentAbilities>> = {
     permissionModes: CODEX_START_MODES,
     structuredChat: true,
     moveToWorktree: true,
-    answerKeys: CODEX_ANSWER_KEYS,
     // Only the verified keys: `a` may pick "don't ask again" and `n` does nothing on Codex's menus.
     sidebarAnswerKeys: { y: CODEX_ANSWER_KEYS.approve, n: CODEX_ANSWER_KEYS.deny },
     sidebarNeedsAnswerable: true,
-    changeAgent: false,
-    bangToTerminal: false,
     resumeSaved: true,
     forks: false,
     discoversModels: true,
     hookedAsks: false,
-    midTurnCommands: [],
     readModelsAreExtras: false,
     maxEffortNeedsListing: true,
     takesEffort: true,
     yoloExcludesMode: true,
   },
-  // Gemini's chat is its terminal read back, so its commands run there (`geminiCommands.ts`). Nothing about its permission
-  // menu, a question or a running turn has been run, so no answer keys, no mid-turn commands and no mode switch are claimed.
-  gemini: { ...NONE, slashCommands: { list: 'window', skillsAfterDollar: false, enterAfterPause: true }, bangToTerminal: true },
+  // Nothing about Gemini's permission menu has been run, so no mode switch is claimed.
+  gemini: { ...NONE, slashCommands: { list: 'window', skillsAfterDollar: false, enterAfterPause: true } },
 }
 
 /**
@@ -146,16 +124,8 @@ export function hasAbility(agent: string, ability: StructuredAbility): agent is 
 }
 
 /**
- * A one-line slash command that runs beside the agent's working turn: typed in now, because held until the turn ends it
- * would answer too late. The name must match exactly (`/btwx`, `/BTW` and `/btw:x` are other commands).
- */
-export function runsMidTurn(agent: string | null | undefined, text: string): boolean {
-  return isSlashLine(text) && abilitiesOf(agent).midTurnCommands.includes(text.slice(1).split(/\s/, 1)[0] ?? '')
-}
-
-/**
  * Whether Send now goes into the turn that is running, instead of stopping it. The daemon reports it for each chat it
- * runs, since it depends on the agent's version; with no report (an older daemon, a chat that follows a terminal) no
+ * runs, since it depends on the agent's version; with no report (an older daemon) no
  * agent is known to, so the turn is said to be interrupted.
  */
 export function steersIntoTurn(reported: boolean | undefined): boolean {

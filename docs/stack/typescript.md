@@ -94,5 +94,6 @@ pnpm test        # vitest run
 
 The Rust repository contains one optional frontend package in `gui/`. Frontend
 code runs in the Tauri webview; Node is tooling only. Use Node 24 or later and
-pnpm with a committed `pnpm-lock.yaml`. Keep strict compiler settings and the
+pnpm with a committed `pnpm-lock.yaml`. New files in `apps/gui` are `camelCase.ts` (a few older ones are `kebab-case.ts`);
+components follow the `react` pack. Keep strict compiler settings and the
 lint rules above; do not add plain JavaScript source.

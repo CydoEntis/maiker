@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
+/// The longest line written to a provider.
 pub(super) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_PREFLIGHT_BYTES: usize = 8 * 1024 * 1024;
 const STDERR_CHUNK_BYTES: usize = 8192;
@@ -268,7 +269,10 @@ impl Launch {
         Ok(Connection {
             process,
             input: FramedWrite::new(stdin, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
-            output: FramedRead::new(stdout, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
+            output: FramedRead::new(
+                stdout,
+                LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES),
+            ),
             stderr_task: Some(stderr_task),
             turn_steer,
         })

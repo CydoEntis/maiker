@@ -89,7 +89,7 @@ fn main() {
             io::stdout().flush().unwrap();
         }
         "oversize" => {
-            println!("{}", "x".repeat(1024 * 1024 + 1));
+            println!("{}", "x".repeat(32 * 1024 * 1024 + 1));
             io::stdout().flush().unwrap();
         }
         "closed" => return,
@@ -289,6 +289,19 @@ fn main() {
                 event("item/started", r#"{"id":"file-1","type":"fileChange","status":"inProgress","changes":[{"path":"src/synthetic.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-old\n+new\n"}]}"#);
                 event("item/completed", r#"{"id":"file-1","type":"fileChange","status":"completed","changes":[{"path":"src/synthetic.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-old\n+new\n"}]}"#);
                 event("item/completed", r#"{"id":"answer","type":"agentMessage","text":"Synthetic stream complete"}"#);
+                println!(
+                    "{{\"method\":\"turn/completed\",\"params\":{{\"threadId\":\"exact-thread\",\"turn\":{{\"id\":\"{turn}\",\"status\":\"completed\"}}}}}}"
+                );
+            } else if mode == "conversation-large-output" {
+                // Over 1 MiB in one line, as a tool result with a picture is.
+                let event = |item: &str| {
+                    println!("{{\"method\":\"item/completed\",\"params\":{{\"threadId\":\"exact-thread\",\"turnId\":\"{turn}\",\"item\":{item}}}}}");
+                };
+                event(&format!(
+                    r#"{{"id":"cmd-1","type":"commandExecution","command":"echo synthetic","status":"completed","aggregatedOutput":"{}","exitCode":0}}"#,
+                    "x".repeat(2 * 1024 * 1024)
+                ));
+                event(r#"{"id":"answer","type":"agentMessage","text":"Synthetic stream complete"}"#);
                 println!(
                     "{{\"method\":\"turn/completed\",\"params\":{{\"threadId\":\"exact-thread\",\"turn\":{{\"id\":\"{turn}\",\"status\":\"completed\"}}}}}}"
                 );

@@ -60,7 +60,9 @@ if [ -n "$keep" ] && compgen -G "$keep/*.deb" > /dev/null; then
 fi
 
 attempt update
-attempt install -y "$@"
+# Kept packages that installed only in part leave some waiting for a package the runner does not
+# have, and apt then refuses every install that does not bring it.
+attempt install -y --fix-broken "$@"
 
 if [ -n "$keep" ]; then
   mkdir -p "$keep"

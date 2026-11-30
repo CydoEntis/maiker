@@ -28,8 +28,8 @@ const RETRY_AT = Date.now() + RETRY_IN_MS
 const OFFLINE_DETAIL = 'connect: no such file or directory (os error 2)'
 
 const composer: ChatComposer = {
-  draft: '', setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, readOnly: false, queue: [], removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
-  submit: SAME, stop: SAME, running: false, sending: false, disabledReason: null, draftable: true, ready: true, error: null, sendText: () => Promise.resolve(true), sendReply: () => Promise.resolve(true), echo: null,
+  draft: '', setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, queue: [], removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
+  submit: SAME, stop: SAME, running: false, sending: false, disabledReason: null, draftable: true, error: null, sendText: () => Promise.resolve(true), sendReply: () => Promise.resolve(true), echo: null,
 }
 const FACTS = { mode: 'default', modeDanger: false, model: 'claude-sonnet-5-5', usage: { context: 18, limits: [] } }
 

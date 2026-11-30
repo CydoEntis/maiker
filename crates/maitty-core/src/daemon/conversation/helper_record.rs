@@ -14,8 +14,6 @@ use std::path::{Path, PathBuf};
 
 /// The most of a helper's file read: its end, where its latest work is.
 const MAX_HELPER_BYTES: u64 = 4 * 1024 * 1024;
-/// Lines longer than this are skipped, as in a followed transcript.
-const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// The longest helper id taken from a pane's reports.
 const HELPER_ID_MAX: usize = 128;
 /// A helper's entries belong to no conversation of the daemon's; their ids name this one.
@@ -104,7 +102,7 @@ fn read_tail(path: &Path, mut parser: Transcript, thread: &str) -> Result<Record
     for line in buffer[start..].split(|b| *b == b'\n') {
         let at = offset;
         offset += line.len() as u64 + 1;
-        if line.is_empty() || line.len() > MAX_LINE_BYTES {
+        if line.is_empty() {
             continue;
         }
         let text = String::from_utf8_lossy(line);

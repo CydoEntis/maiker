@@ -7,6 +7,7 @@ import { projectName } from '../model/sidebarTree'
 import { useInstalledAgents } from '../model/newChatHost'
 import { Sidebar } from './Sidebar'
 import { useWorkspace } from '../workspaceContext'
+import { UpdateButton } from '@/features/updates/UpdateButton'
 import { useChatPrefetch } from '../useChatPrefetch'
 import { ADD_MACHINE, PROJECT_FROM_SOURCES, projectRequestFor } from '../useOpenProject'
 import { useProjectActions } from '../useProjectActions'
@@ -44,7 +45,7 @@ function useSidebarSlide(mode: SidebarMode | 'hidden'): { drawn: SidebarMode | n
 
 /** The sidebar: the docked column or the rail, and the full one in a drawer over a narrow window. */
 export function WorkspaceSidebars() {
-  const { sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, setPullsOf, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, pullRequests, focusedSession } = useWorkspace()
+  const { updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, setPullsOf, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, pullRequests, focusedSession } = useWorkspace()
   const warmChat = useChatPrefetch(useCallback((id: string) => sessionMap.get(id), [sessionMap]))
   const projectActionsFor = useProjectActions()
   const installedAgents = useInstalledAgents()
@@ -119,6 +120,10 @@ export function WorkspaceSidebars() {
         },
       }}
       updateProgress={updateProgress}
+      update={{
+        foot: <UpdateButton large offer={updateOffer} service={serviceNotice} onOpen={() => { afterPick(); setUpdateWindowOpen(true) }} />,
+        rail: <UpdateButton offer={updateOffer} service={serviceNotice} onOpen={() => { afterPick(); setUpdateWindowOpen(true) }} />,
+      }}
     />
   )
 

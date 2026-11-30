@@ -526,3 +526,32 @@ describe('while the agent works', () => {
     expect(fake.cancelTurn).not.toHaveBeenCalled()
   })
 })
+
+describe('a ! line', () => {
+  it('says while it is typed that the agent runs it, and goes to the agent as typed', async () => {
+    const { user, box } = await open()
+    expect(screen.queryByText('Shell command')).toBeNull()
+
+    await user.type(box, '! git pull dev')
+    expect(screen.getByText('Shell command')).toBeVisible()
+    expect(screen.getByText(/Claude reads it and runs it with its own tools/)).toBeVisible()
+
+    await user.keyboard('{Enter}')
+    await settle()
+    expect(fake.submitMessage).toHaveBeenCalledWith(TARGET, expect.any(Number), '! git pull dev')
+    expect(screen.queryByText('Shell command')).toBeNull()
+  })
+
+  it('is no shell command once it is more than one line, or quoted in words', async () => {
+    const { user, box } = await open()
+    await user.type(box, 'run !ls')
+    expect(screen.queryByText('Shell command')).toBeNull()
+  })
+
+  it('is drawn as a command once sent, with a line that the agent ran it', async () => {
+    await open((daemon) => { daemon.upsert(daemon.message('t2', 'u2', 'User', '!git status')) })
+    expect(screen.getByText('shell')).toBeVisible()
+    expect(screen.getByText('Sent to the agent, which runs it with its own tools')).toBeVisible()
+    expect(screen.getByText('git status').tagName).toBe('CODE')
+  })
+})

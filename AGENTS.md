@@ -144,13 +144,17 @@ has to be right, and sessions survive the UI closing.
 Run from the repo root, in order; all must pass:
 
 ```sh
+(cd apps/gui && pnpm bundle:daemon:dev)   # the desktop app does not compile without its bundled service
 cargo build
-cargo test
+scripts/test.sh   # on Windows: cargo test -- --test-threads=1, its shells stall when tests start many at once
 cargo clippy --all-targets -- -D warnings
 scripts/check-gui-deps.sh   # the desktop app must not link maitty-core, maitty-terminal-client or maitty-settings
 cargo check --target x86_64-unknown-linux-gnu
-cargo check --target aarch64-apple-darwin
+cargo check --workspace --exclude maitty-gui --target aarch64-apple-darwin   # the desktop app's Apple C code only builds on a Mac
 ```
+
+A change in `apps/gui` also runs `pnpm test`, `pnpm lint` and `pnpm build` there. This is what
+`.github/workflows/ci.yml` runs.
 
 For UI changes, also look at the screen: tests render frames with `TestBackend`
 (`AGENT_SHOW=1 cargo test <name> -- --nocapture` prints them), and a live check
@@ -168,8 +172,8 @@ runs a nested server with `AGENT_SOCKET=<name> maiker`. What to look at is the
 - **Releases:** run `scripts/release.sh X.Y.Z` (`--dry-run` prints what it would do). It refuses
   unless `dev`'s head passed CI, then sets the version in `apps/tui/Cargo.toml` and
   `apps/gui/src-tauri/tauri.conf.json`, brings `main` up to `dev`, tags `vX.Y.Z` on `main` and
-  pushes the three together. `.github/workflows/release.yml` builds Windows, macOS
-  (Apple Silicon and Intel) and Linux (x64, ARM; static musl) archives with checksums, tries
+  pushes the three together. `.github/workflows/release.yml` builds Windows
+  and Linux (x64, ARM; static musl) archives with checksums, and nothing for macOS; it tries
   `install.sh` / `install.ps1` on those files on each OS (Windows PowerShell 5.1 too, through
   `<APP>_FROM`), and only then publishes the GitHub Release they download from. While
   `apps/gui/RELEASE-HOLD` exists a release leaves the desktop app out; see

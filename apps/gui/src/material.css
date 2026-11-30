@@ -103,7 +103,6 @@
 .mx-app .mx-picker-menu,
 .mx-app .mx-tip,
 .mx-app .mx-hover-card,
-.mx-app .mx-upd-card,
 .mx-app .mx-waiting,
 .mx-app .mx-focus-pill,
 .mx-app .mx-select-bar,
@@ -140,13 +139,13 @@
 /* Popovers grow from the corner that touches their anchor: 160ms, from scale .9 (design rule 12). Radix publishes the
    anchor corner as `--radix-popper-transform-origin`. A dialog has no anchor, so it has no `data-side` and does not grow. */
 @keyframes mx-grow { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
-.mx-app :is(.mx-pop, .mx-picker-menu, .mx-upd-card, [role="menu"], [role="listbox"])[data-side] {
+.mx-app :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] {
   transform-origin: var(--radix-popper-transform-origin, top left);
   animation: mx-grow .16s cubic-bezier(.2, .8, .2, 1);
 }
 /* Under software painting a scale repaints the popover at every size: it fades and slides 4px instead (transform and opacity only). */
 @keyframes mx-grow-flat { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-:root[data-gpu="software"] .mx-app :is(.mx-pop, .mx-picker-menu, .mx-upd-card, [role="menu"], [role="listbox"])[data-side] { animation-name: mx-grow-flat; }
+:root[data-gpu="software"] .mx-app :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] { animation-name: mx-grow-flat; }
 /* And shrinks back into that corner as it closes, faster than it came, so a menu never just vanishes. Radix waits for the
    animation before it removes the menu. */
 @keyframes mx-shrink { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.96); } }
@@ -155,8 +154,8 @@
   .mx-app:not([data-motion="reduced"]) :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side][data-state="closed"] { animation: mx-shrink var(--t-fast) cubic-bezier(.4, 0, 1, 1) forwards; }
   :root[data-gpu="software"] .mx-app:not([data-motion="reduced"]) :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side][data-state="closed"] { animation-name: mx-fade-out; }
 }
-@media (prefers-reduced-motion: reduce) { .mx-app :is(.mx-pop, .mx-picker-menu, .mx-upd-card, [role="menu"], [role="listbox"])[data-side] { animation: none; } }
-.mx-app[data-motion="reduced"] :is(.mx-pop, .mx-picker-menu, .mx-upd-card, [role="menu"], [role="listbox"])[data-side] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-app :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] { animation: none; } }
+.mx-app[data-motion="reduced"] :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] { animation: none; }
 /* The chat box (the chat's and the new-session draft's, one component) is a field: the field tone (`--c-field-bg`, a step
    lighter than the pane; the theme's `--t3` equals the pane in most themes) inside a hairline of the ink, so it reads as the
    place to type on any pane. */

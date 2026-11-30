@@ -13,8 +13,8 @@ import { SERVICE_STATUS_POLL_MS, serviceRestartStep } from './serviceRestart'
 import { useIdleServiceRestart } from './useIdleServiceRestart'
 import { serviceStep } from './finishUpdate'
 import { SERVICE_STATUS_KEY } from './serviceUpdateStatus'
+import { publishServiceNotice } from './serviceNotice'
 
-const TOAST_ID = 'service-behind'
 const STATUS_KEY = SERVICE_STATUS_KEY
 
 type ServiceBehindNoticeProps = {
@@ -39,8 +39,9 @@ const plural = (count: number, word: string) => `${String(count)} ${word}${count
 /**
  * A new release leaves a running service alone, because it may hold sessions. Without this the app says it is up to
  * date while the service still runs the old code, and none of the release's fixes to the service apply. This says
- * so and offers the restart, which asks first. With Settings › Restart the service when idle on, it restarts by
- * itself at the first quiet moment (idle agents come back resumed) and keeps the notice until then.
+ * so through the update window (`serviceNotice.ts`) and offers the restart, which asks first. With Settings › Restart
+ * the service when idle on, it restarts by itself at the first quiet moment (idle agents come back resumed) and keeps
+ * the notice until then.
  */
 export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = true, starting = false, afterAppUpdate = false }: ServiceBehindNoticeProps) {
   const queryClient = useQueryClient()
@@ -106,22 +107,14 @@ export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = tr
     recheck: () => { void refetchStatus() },
   })
 
+  // Said in the update window and on the sidebar's update button, not a toast: a toast was easy to miss and read as
+  // the update having failed.
+  const noticeVersion = !version || (unasked && !autoFailed) ? null : version
   useEffect(() => {
-    if (!version || (unasked && !autoFailed)) return
-    toast.warning(`The ${APP_NAME} service is still on ${version}`, {
-      id: TOAST_ID,
-      duration: Infinity,
-      description: canRestart
-        ? waitingForIdle
-          ? 'This app is newer. Maiker will restart it by itself when no chat is busy, or you can restart it now.'
-          : 'This app is newer. Restart the service to finish updating.'
-        : `This app is newer, but its sessions are not saved, so ${APP_NAME} is leaving it running.`,
-      action: canRestart ? { label: 'Restart…', onClick: () => { setDialogOpen(true) } } : undefined,
-    })
-    return () => {
-      toast.dismiss(TOAST_ID)
-    }
-  }, [version, canRestart, unasked, autoFailed, waitingForIdle])
+    // One whose sessions are not saved is never restarted by itself, so it is never said to be waiting for that.
+    publishServiceNotice(noticeVersion === null ? null : { version: noticeVersion, canRestart, waitingForIdle: canRestart && waitingForIdle }, () => { setDialogOpen(true) })
+  }, [noticeVersion, canRestart, waitingForIdle])
+  useEffect(() => () => { publishServiceNotice(null, null) }, [])
 
   if (!status || !version) return null
 
@@ -165,7 +158,6 @@ export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = tr
               void restartStaleDaemon(version)
                 .then(async () => {
                   setDialogOpen(false)
-                  toast.dismiss(TOAST_ID)
                   await sessionsQuery.refetch()
                   await queryClient.invalidateQueries({ queryKey: STATUS_KEY })
                 })

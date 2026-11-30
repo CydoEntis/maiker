@@ -5,7 +5,7 @@ import { FAKE_CONVERSATION, FakeDaemonHistory } from '../fakeDaemonHistory'
 import { forgetComposers } from '../composerStore'
 import { forgetSlashCommands } from '../slashCommands'
 import { forgetChatFeeds } from '../useChatFeed'
-import { forgetMachines, registerMachine } from '@/api/machines'
+import { forgetMachines } from '@/api/machines'
 import { ChatSession, type WindowActions } from './ChatSession'
 import { agentLabel } from '@/features/workspace/model/session'
 
@@ -142,16 +142,14 @@ describe('the commands the window answers itself', () => {
     expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, '/clear')
   })
 
-  it('types /exit into the terminal once confirmed, where Claude Code quits', async () => {
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true }, typeInto, windowActions: windowActions() })
+  it('sends /exit only once the person says yes', async () => {
+    const { user, box } = await open({ windowActions: windowActions() })
 
     await user.type(box, '/exit{Escape}{Enter}')
-    expect(typeInto).not.toHaveBeenCalled()
+    expect(fake.submitMessage).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'End session' }))
 
-    await settle(1000)
-    expect(typeInto.mock.calls.map(([text]) => text)).toEqual(['/exit', '\r'])
+    expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, '/exit')
   })
 
   it('answers /context in a card above the box, never in the conversation, and the card goes when closed', async () => {
@@ -248,17 +246,15 @@ describe('the commands the window answers itself', () => {
     expect(fake.submitMessage).not.toHaveBeenCalled()
   })
 
-  it('never changes the mode for /plan without a yes: a chat with no mode control says so, and sends nothing', async () => {
-    // Another machine's agent in its terminal: its mode is read off a screen this window cannot see, so it is not picked here.
-    registerMachine('kingdom', 3)
-    const typeInto = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
-    const { user, box } = await open({ windowActions: windowActions(), sessionId: 'kingdom/t7', typeInto, link: { conversation: FAKE_CONVERSATION, generation: 1, readOnly: true } })
+  it('never changes the mode for /plan without a yes, and sends nothing', async () => {
+    const { user, box } = await open({ windowActions: windowActions() })
 
     await user.type(box, '/plan{Escape}{Enter}')
+    expect(screen.getByRole('button', { name: 'Plan mode' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    expect(screen.getByRole('region', { name: 'Plan mode' })).toHaveTextContent('cannot change its permission mode')
+    expect(fake.setChatPermissions).not.toHaveBeenCalled()
     expect(fake.submitMessage).not.toHaveBeenCalled()
-    expect(typeInto).not.toHaveBeenCalled()
   })
 
   it('moves a chat the daemon runs to plan mode on /plan once you say yes, through the daemon and not as a message', async () => {

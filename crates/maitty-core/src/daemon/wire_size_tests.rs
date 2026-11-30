@@ -441,6 +441,7 @@ fn conversation(i: u32) -> ConversationSummary {
         interrupted: false,
         session: None,
         usage: Default::default(),
+        error: None,
     }
 }
 

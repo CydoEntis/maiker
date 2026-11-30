@@ -4,7 +4,7 @@ import { toast } from '@/lib/toast'
 import { ProblemLine } from '@/components/ui/feedback'
 import { pasteFromHost, pickFromClipboard, unsupportedMessage } from '@/features/terminal/clipboardImage'
 import { chatAgentOf, type ChatAgent } from '@/features/workspace/model/chatView'
-import { abilitiesOf, runsMidTurn } from '@/features/workspace/model/agentAbilities'
+import { abilitiesOf } from '@/features/workspace/model/agentAbilities'
 import { AppIcon, Icon } from '@/features/workspace/components/glyphs'
 import { registerComposerDrop } from '../composerDrop'
 import { clearQuotes, removeQuote, updateComposer, useComposerDraft, useComposerSlice } from '../composerStore'
@@ -14,7 +14,6 @@ import { rememberChoice } from '@/features/workspace/model/lastWho'
 import { DraftAttachments } from './Attachments'
 import { QuoteStrip } from './QuoteStubs'
 import { AgentPicker, type OtherAgents } from './AgentPicker'
-import { modelName } from '../modelName'
 import { PLAN_MODE } from '../chatMeta'
 import { permissionWords, placeChipsShown, workingLock } from '../boxRow'
 import { usePlaceActions } from '../place/placeActions'
@@ -58,32 +57,18 @@ export type ComposerFacts = {
   ownSettings?: boolean | undefined
   /** The effort the agent's own files say it runs at, when they do. */
   effort?: string | null | undefined
-  /** For a chat that follows the agent's terminal and can type into it: send the agent one of its own commands (`/model x`). */
-  onCommand?: ((text: string) => void) | undefined
-  /** For a chat whose agent has a model menu only its terminal draws (Codex): opens that menu here. Absent where the model is only said. */
-  onOpenModelMenu?: (() => void) | undefined
-  /** Why the model menu cannot open right now. */
-  modelMenuLocked?: string | null | undefined
-  /** The same, for the permission mode: moves the agent to the picked mode (by its Shift+Tab). */
+  /** Moves the agent to the picked permission mode. */
   onPickMode?: ((mode: string) => void) | undefined
   /** The modes the dropdown offers and whose they are; Claude's when not given. */
   modes?: readonly string[] | undefined
   modeAgent?: string | undefined
-  /** Why the mode cannot be picked yet, for a chat that will offer it: the button is drawn now, greyed, so it does not change shape later. */
-  modeLocked?: string | undefined
   /** The mode as the agent's file or screen wrote it, to tick it in the dropdown. */
   modeKey?: string | null | undefined
   /** Bypass permissions can be picked: this session started with Claude allowing it. */
   bypassAllowed?: boolean | undefined
-  /**
-   * Set for an agent whose model and mode can be changed (Claude): both chips are always drawn, and when they cannot be used right
-   * now (the agent is starting or working) they stay where they are, greyed out with `locked` as the reason, so the box never
-   * rearranges. `start` is what a chat with no conversation yet was started with.
-   */
+  /** Set by a draft (a session not started): its picks are kept for its start, and `start` is what they are. */
   agentChips?: {
     readonly locked: string | null
-    /** Why the model and effort cannot be picked, when that differs from `locked`: a pick made while the agent works is held for the turn's end, so only the mode waits. */
-    readonly pickerLocked?: string | null
     readonly start?: AgentChoice
     /** The chat runs on another machine: this computer's model list says nothing of what it has. */
     readonly remote?: boolean
@@ -108,8 +93,6 @@ type Props = {
     readonly folder: string
     /** The machine the agent runs on, whose commands and skills these are; this computer when left out. */
     readonly machine?: number | undefined
-    /** For an agent with a terminal: types a command there and shows it. With it the box also offers the commands only the terminal runs. */
-    readonly inTerminal?: ((command: string) => void) | undefined
     /** Answers the commands the window runs itself (`windowCommands.ts`) with the route and the text as typed. Without it they go to the agent. */
     readonly inWindow?: ((route: WindowRoute, typed: string) => void) | undefined
   } | undefined
@@ -172,7 +155,7 @@ const TRAY_FIRST_CONTROL = '[aria-keyshortcuts]:not([disabled])'
  * offline the box still takes typing but does not send.
  */
 export function Composer({ agent, composer, conversation, commandsFrom, problem = null, question = null, facts, waiting = false, files, sent = NO_MESSAGES, helpers = null, dock = DOCK_CLOSED, queueNote = null, place, ran = true, ended, hint = 'Reply…' }: Props) {
-  const { setDraft, attachments, attach, readOnly, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, sending, disabledReason, draftable, error } = composer
+  const { setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, sending, disabledReason, draftable, error } = composer
   const storedDraft = useComposerDraft(composer.conversationKey ?? NO_CONVERSATION)
   const restoreNote = useComposerSlice(composer.conversationKey ?? NO_CONVERSATION, (state) => state.note)
   const draft = composer.draft ?? storedDraft
@@ -224,6 +207,8 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
   }
   const attachLabel = off ? `Attach files: ${disabledReason}` : 'Attach files'
   const planning = facts.modeKey === PLAN_MODE
+  // A chat has no terminal to run a `!` line in, so it goes to the agent as words; this keeps that from looking like a shortcut.
+  const shellLine = quotes.length === 0 && isBangLine(draft.trim())
   const placeholder = disabledReason ?? (running ? `Queue a message for when ${agentLabel(agent)} finishes` : planning ? 'Reply to the plan…' : hint)
   const empty = draft.trim() === '' && attachments.length === 0
   // With nothing typed while a turn runs, the round button stops the agent instead of sending.
@@ -245,10 +230,9 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
   const [closedFor, setClosedFor] = useState<string | null>(null)
   const picking = query !== null && closedFor !== draft
   const slash = useSlashCommands(commandsFrom ?? null, picking)
-  const inTerminal = commandsFrom?.inTerminal
   const inWindow = commandsFrom?.inWindow
   // Claude's are its own list plus the ones only its terminal runs; Codex's are the window's list and the skills
-  // Codex itself lists. The terminal's commands are offered only to an agent that has a terminal to run them in.
+  // Codex itself lists. A chat has no terminal, so a command only one runs is not offered.
   const skillsOnly = naming !== null
   const windowList = commands?.list === 'window'
   const offered = useMemo(() => {
@@ -256,12 +240,12 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
       const skills = asSkills(slash.commands)
       if (skillsOnly) return skills
       const own = agent === 'gemini' ? withGeminiRoutes(GEMINI_COMMANDS) : inWindow === undefined ? CODEX_COMMANDS : withWindowRoutes(CODEX_COMMANDS, 'codex')
-      return [...(inTerminal === undefined ? own.filter((command) => command.terminal !== true) : own), ...skills]
+      return [...own.filter((command) => command.terminal !== true), ...skills]
     }
     const listed = withTerminalCommands(slash.commands, CLAUDE_TERMINAL_COMMANDS, CLAUDE_HIDDEN_COMMANDS)
     const own = inWindow === undefined ? listed : withWindowRoutes(listed)
-    return inTerminal === undefined ? own.filter((command) => command.terminal !== true) : own
-  }, [slash.commands, inTerminal, inWindow, windowList, skillsOnly, agent])
+    return own.filter((command) => command.terminal !== true)
+  }, [slash.commands, inWindow, windowList, skillsOnly, agent])
   const matches = useMemo(() => (query === null ? [] : matchCommands(offered, query)), [offered, query])
   // The keys start at the closest match each time the typed name changes.
   const [cursor, setCursor] = useState({ query: '', index: 0 })
@@ -281,8 +265,8 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
     if (agent === 'gemini') return geminiRouteOf(parts.name, parts.args)
     const route = windowRouteOf(parts.name, parts.args, agent)
     // Only Claude's list names the commands that have no use without a terminal (Codex's are sent as typed).
-    if (route !== null || inTerminal !== undefined || agent !== 'claude') return route
-    // With no terminal, a command only the terminal runs gets a card saying so instead of going nowhere.
+    if (route !== null || agent !== 'claude') return route
+    // A command only the terminal runs gets a card saying so instead of going nowhere.
     const terminalOnly = namedCommand(CLAUDE_TERMINAL_COMMANDS, typed)
     return terminalOnly === undefined ? null : terminalOnlyNote(terminalOnly.name)
   }
@@ -311,22 +295,10 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
       complete(command)
       return
     }
-    if (command.terminal === true && inTerminal !== undefined) {
-      // Its menu is the terminal's to show, and its keys would land in a running turn.
-      if (running) {
-        toast.info(`${agentLabel(agent)} is working. Run /${command.name} when it finishes.`)
-        return
-      }
-      setDraft('')
-      inTerminal(`/${command.name}`)
-      return
-    }
     setDraft(`/${command.name}`)
     submit()
     text.current?.focus()
   }
-  // A command only the terminal runs, typed out with what it takes ("/btw which file is that?"), goes there too: the
-  // agent draws its answer in the terminal and never writes it to the conversation, so the chat would wait for it forever.
   const send = () => {
     const typed = draft.trim()
     // With quotes it is a message to the agent, whatever its first word.
@@ -339,17 +311,7 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
       inWindowRun(route, typed)
       return
     }
-    const command = inTerminal === undefined || attachments.length > 0 ? undefined : namedCommand(offered, typed)
-    if (command?.terminal !== true || inTerminal === undefined) {
-      submit()
-      return
-    }
-    if (running && !runsMidTurn(commandsFrom?.agent, typed)) {
-      toast.info(`${agentLabel(agent)} is working. Run /${command.name} when it finishes.`)
-      return
-    }
-    setDraft('')
-    inTerminal(typed)
+    submit()
   }
   // The @ picker follows the caret: it is open only while the caret sits, with nothing selected, at the end of the text.
   const [caretAtEnd, setCaretAtEnd] = useState(true)
@@ -449,6 +411,12 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
+          {shellLine && (
+            <p className="mx-plan-strip is-shell">
+              <span className="mx-plan-strip-name">Shell command</span>
+              <span>{agentLabel(agent)} reads it and runs it with its own tools. It may change it first.</span>
+            </p>
+          )}
           {planning && (
             <p className="mx-plan-strip">
               <span className="mx-plan-strip-name">Plan mode</span>
@@ -457,11 +425,11 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
           )}
           <div className="mx-box-row">
             <div className="mx-box-controls" role="group" aria-label="Model and permissions">
-              <AgentControls agent={agent} conversation={conversation} facts={facts} readOnly={readOnly} lockedWhileWorking={workingLock(agent, running)} onStartWith={startWith} />
+              <AgentControls agent={agent} conversation={conversation} facts={facts} lockedWhileWorking={workingLock(agent, running)} onStartWith={startWith} />
             </div>
             {!chips && context}
             <span className="mx-spacer" />
-            {(composer.attachable ?? !readOnly) && (
+            {(composer.attachable ?? true) && (
               // aria-disabled, not disabled: a disabled button gets no focus or tooltip, and the reason is the point.
               <IconButton label={attachLabel} aria-disabled={off} className="mx-box-attach" onClick={() => { if (!off) attach.pick() }}><Icon name="paperclip" /></IconButton>
             )}
@@ -479,7 +447,6 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
         </div>
         {ended !== undefined && <EndedLine ended={ended} />}
         {chips && <SessionBar place={place}>{context}</SessionBar>}
-        {readOnly && abilitiesOf(agent).bangToTerminal && isBangLine(draft) && <p className="mx-composer-note">Runs in the terminal, not as a message. Anything it asks can only be answered there.</p>}
         {restoreNote !== null && composer.conversationKey !== undefined && (
           <p className="mx-composer-note">
             Your next message starts with a line telling {agentLabel(agent)} the files were restored.{' '}
@@ -508,9 +475,8 @@ function EndedLine({ ended }: { ended: EndedActions }) {
  * The left of the chat box's row: the agent's mark with its model and reasoning level (it opens the picker), a hairline,
  * then the permission shield. The model and reasoning level lock while the agent works; `lockedWhileWorking` says why.
  */
-function AgentControls({ agent, conversation, facts, readOnly, lockedWhileWorking, onStartWith }: { agent: string; conversation: number | undefined; facts: ComposerFacts; readOnly: boolean; lockedWhileWorking: string | null; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
+function AgentControls({ agent, conversation, facts, lockedWhileWorking, onStartWith }: { agent: string; conversation: number | undefined; facts: ComposerFacts; lockedWhileWorking: string | null; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
   const { agentChips } = facts
-  const live = readOnly ? facts.onCommand : undefined
   const known = chatAgentOf(agent)
   if (facts.ownSettings === true || known === null) {
     return (
@@ -522,24 +488,17 @@ function AgentControls({ agent, conversation, facts, readOnly, lockedWhileWorkin
   }
   return (
     <>
-      {agentChips !== undefined ? (
-        conversation !== undefined
-          ? <ModelPicker remote={agentChips.remote === true} agent={known} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={(agentChips.pickerLocked === undefined ? agentChips.locked : agentChips.pickerLocked) ?? lockedWhileWorking} onStartWith={onStartWith} />
-          : <AgentPicker fixedModels={agentChips.remote === true} agent={known} choice={agentChips.start ?? defaultChoice()} onChange={agentChips.onChange ?? NO_CHANGE} {...(agentChips.onAgent === undefined ? {} : { onAgent: agentChips.onAgent })} installed={agentChips.installed ?? null} others={agentChips.others} locked={agentChips.locked ?? undefined} />
-      ) : (
-        <>
-          {conversation !== undefined && (!readOnly || facts.onCommand !== undefined) && <ModelPicker remote={false} agent={known} conversation={conversation} model={facts.model} effort={facts.effort ?? null} live={live} locked={lockedWhileWorking} onStartWith={onStartWith} />}
-          {readOnly && facts.onCommand === undefined && <ModelLabel agent={agent} model={facts.model} onOpenMenu={facts.onOpenModelMenu} locked={facts.modelMenuLocked ?? null} />}
-        </>
-      )}
+      {agentChips !== undefined
+        ? <AgentPicker fixedModels={agentChips.remote === true} agent={known} choice={agentChips.start ?? defaultChoice()} onChange={agentChips.onChange ?? NO_CHANGE} {...(agentChips.onAgent === undefined ? {} : { onAgent: agentChips.onAgent })} installed={agentChips.installed ?? null} others={agentChips.others} locked={agentChips.locked ?? undefined} />
+        : conversation !== undefined && <ModelPicker agent={known} conversation={conversation} model={facts.model} effort={facts.effort ?? null} locked={lockedWhileWorking} onStartWith={onStartWith} />}
       <span className="mx-row-rule" aria-hidden="true" />
       <ModeControl agent={agent} facts={facts} />
     </>
   )
 }
 
-function modeLockedWhy(facts: Pick<ComposerFacts, 'modeLocked' | 'agentChips'>): string {
-  return facts.modeLocked ?? facts.agentChips?.locked ?? 'Not available for this chat'
+function modeLockedWhy(facts: Pick<ComposerFacts, 'agentChips'>): string {
+  return facts.agentChips?.locked ?? 'Not available for this chat'
 }
 
 /**
@@ -576,7 +535,7 @@ function ModeFace({ agent, facts }: { agent: string; facts: ComposerFacts }) {
 function ModeControl({ agent, facts }: { agent: string; facts: ComposerFacts }) {
   const name = facts.mode ?? 'not reported yet'
   const danger = facts.modeDanger ? ' is-danger' : ''
-  if (facts.modeLocked !== undefined || (facts.agentChips !== undefined && (facts.agentChips.locked !== null || facts.onPickMode === undefined))) {
+  if (facts.agentChips !== undefined && (facts.agentChips.locked !== null || facts.onPickMode === undefined)) {
     // aria-disabled, not disabled: a disabled button gets no tooltip, and the reason is the point.
     return (
       <button type="button" aria-disabled="true" className={`mx-row-button mx-mode-button is-locked${danger}`} title={`Permissions: ${name}. ${modeLockedWhy(facts)}`} aria-label={`Permission mode: ${name}. ${modeLockedWhy(facts)}`}>
@@ -586,7 +545,7 @@ function ModeControl({ agent, facts }: { agent: string; facts: ComposerFacts }) 
   }
   if (facts.onPickMode === undefined) {
     return (
-      <span className={`mx-row-button mx-mode-button is-static${danger}`} role="img" aria-label={`Permission mode: ${name}`} title={facts.mode === null ? 'Permissions: not reported by the agent yet' : `Permissions: ${name}. Cycle it in the terminal with Shift+Tab.`}>
+      <span className={`mx-row-button mx-mode-button is-static${danger}`} role="img" aria-label={`Permission mode: ${name}`} title={facts.mode === null ? 'Permissions: not reported by the agent yet' : `Permissions: ${name}. It cannot be changed from this chat.`}>
         <ModeFace agent={agent} facts={facts} />
       </span>
     )
@@ -607,48 +566,10 @@ function ModeControl({ agent, facts }: { agent: string; facts: ComposerFacts }) 
   )
 }
 
-/**
- * The model a chat that follows a terminal agent runs. Where the agent's model menu is only drawn by its terminal it opens
- * that menu in the chat; otherwise it is only said, and changed in the terminal. Drawn from the start, with just the agent's
- * name until the agent says its model, so it is never added later.
- */
-function ModelLabel({ agent, model, onOpenMenu, locked }: { agent: string; model: string | null; onOpenMenu: (() => void) | undefined; locked: string | null }) {
-  const name = modelName(agent, undefined, model)
-  const face = (
-    <>
-      <span className="mx-model-icon"><AppIcon process={agent} size={14} /></span>
-      <span className="mx-model-line">{name}</span>
-    </>
-  )
-  if (onOpenMenu === undefined) {
-    return <span className="mx-row-button mx-model-button is-static" title="The model, from the agent's own file. Change it in the terminal with /model.">{face}</span>
-  }
-  // aria-disabled, not disabled: a disabled button gets no tooltip, and the reason is the point.
-  return (
-    <button
-      type="button"
-      className={`mx-row-button mx-model-button${locked === null ? '' : ' is-locked'}`}
-      aria-disabled={locked === null ? undefined : 'true'}
-      aria-label={`Model: ${name}. Open its menu.${locked === null ? '' : ` ${locked}`}`}
-      title={locked ?? `The model, from the agent's own file. Opens ${agentLabel(agent)}'s /model menu here.`}
-      onClick={locked === null ? onOpenMenu : undefined}
-    >
-      {face}
-    </button>
-  )
-}
-
 /** The model and reasoning the next message uses, from the agent picker. */
-function ModelPicker({ agent, conversation, model, effort, live, locked, remote, onStartWith }: { agent: ChatAgent; conversation: number; model: string | null; effort: string | null; live?: ((command: string) => void) | undefined; locked: string | null; remote: boolean; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
-  const [stored, change] = useAgentChoice(conversation, agent)
-  // Which agents the rail offers a new session with; another machine's are not read from here.
+function ModelPicker({ agent, conversation, model, effort, locked, onStartWith }: { agent: ChatAgent; conversation: number; model: string | null; effort: string | null; locked: string | null; onStartWith: ((agent: ChatAgent) => void) | undefined }) {
+  const [choice, change] = useAgentChoice(conversation, agent)
+  // Which agents the rail offers a new session with.
   const installed = useInstalledAgents()
-  // A chat that follows the agent's terminal keeps no pick of its own: a pick is typed in as the agent's command, and
-  // the button names what the agent says it runs, so it never disagrees with the terminal. A kept pick could, as one
-  // made in the terminal or before a restart would not reach it.
-  const choice = live === undefined ? stored : FOLLOWS_AGENT
-  return <AgentPicker fixedModels={remote} agent={agent} choice={choice} onChange={live === undefined ? (picked) => { change(picked); rememberChoice(agent, { ...stored, ...picked }) } : ignoreChange} currentModel={model} currentEffort={effort} locked={locked ?? undefined} installed={remote ? null : installed} {...(onStartWith === undefined ? {} : { onStartWith })} {...(live ? { live } : {})} />
+  return <AgentPicker agent={agent} choice={choice} onChange={(picked) => { change(picked); rememberChoice(agent, { ...choice, ...picked }) }} currentModel={model} currentEffort={effort} locked={locked ?? undefined} installed={installed} {...(onStartWith === undefined ? {} : { onStartWith })} />
 }
-
-const FOLLOWS_AGENT: AgentChoice = defaultChoice()
-const ignoreChange = (): void => {}

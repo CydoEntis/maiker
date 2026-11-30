@@ -806,7 +806,8 @@ quiet. `Retry` (a person asks, or the machine's config entry changed) dials at o
 agents stay in the sidebar model through every state, and the next `State` replaces them.
 
 **Backoff** (`Backoff::DEFAULT`): no wait before the first dial or the redial of a line that
-held; then 250 ms doubled per failure, at most 30 s. A line that ends before `STEADY_LINE` counts as
+held; then 250 ms doubled per failure, at most 30 s, or 5 minutes while the machine refuses
+connections (`RefusingConnections`). A line that ends before `STEADY_LINE` counts as
 a failure.
 
 **Failure classes** come from `link_failure::classify`, from structured signals: the error's

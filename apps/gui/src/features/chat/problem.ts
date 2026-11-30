@@ -1,3 +1,4 @@
+import { explainError } from '@/lib/error-message'
 import type { SessionUsage } from './usageStrip'
 
 /** From here a chat's context is nearly full: the agent will soon forget its earliest messages. */
@@ -7,13 +8,13 @@ const PERCENT_MAX = 100
 /**
  * What is wrong with a chat, if anything (docs/DESIGN.md, Errors). Each comes from what the daemon reports about the
  * session (its status, its exit, its machine's link, its interrupted turn, its context use); the window never guesses.
- * - `stopped`: the agent's process exited with an error;
+ * - `stopped`: the agent's process exited with an error, or the daemon stopped its chat and says why;
  * - `machine`: the machine the chat runs on stopped answering, or (`update`) cannot connect until its Maiker is updated;
  * - `interrupted`: the agent was mid-turn when the service restarted;
  * - `context`: the context is nearly full (a warning that blocks nothing).
  */
 export type ChatProblem =
-  | { kind: 'stopped'; agent: string; code: number | null; onRestart: (() => void) | null }
+  | { kind: 'stopped'; agent: string; code: number | null; /** The daemon's own reason, when it gave one. */ reason?: string | null; onRestart: (() => void) | null }
   | { kind: 'machine'; machine: string; since: number | null; onRetry: () => void; /** Set when the machine only runs another version of Maiker: its state in words, and the update to ask for (null when this app is the older one). */ update?: { word: string; onUpdate: (() => void) | null } | undefined }
   | { kind: 'interrupted'; agent: string; /** A terminal agent's resume command; empty for a chat, which has none. */ resume: string; onRestart: () => void; onDismiss: () => void }
   | { kind: 'context'; agent: string; percent: number; onCompact: () => void; /** Opens a new chat in the same folder with the summary as its first message. */ onNewWithSummary: (summary: string) => void }
@@ -30,7 +31,7 @@ export function blocksChat(problem: ChatProblem): boolean {
 /** Names one problem, so a new one (another exit, another outage) is asked about again after Not now. */
 export function problemKey(problem: ChatProblem): string {
   switch (problem.kind) {
-    case 'stopped': return `stopped:${String(problem.code)}`
+    case 'stopped': return `stopped:${String(problem.code)}:${problem.reason ?? ''}`
     case 'machine': return `machine:${problem.machine}:${String(problem.since)}`
     case 'interrupted': return `interrupted:${problem.resume}`
     case 'context': return 'context'
@@ -74,14 +75,22 @@ export function exitWords(code: number | null): string {
   return `${why ?? 'Its process ended with an error'} (exit code ${String(code)}).`
 }
 
+/** Why the agent stopped: the daemon's own reason when it gave one, else what its exit code says. */
+export function stopWords(code: number | null, reason: string | null): string {
+  return reason === null ? exitWords(code) : explainError(reason, '').reason
+}
+
 /** What the dialog (`reason`) and the dock line (`line`) say about a problem: a short title, one plain sentence each, and the raw facts for Copy details. */
 export type ProblemWords = { title: string; reason: string; line: string; details: string }
 
 export function problemWords(problem: ChatProblem, now: number): ProblemWords {
   switch (problem.kind) {
     case 'stopped': {
+      const reason = problem.reason ?? null
       const killed = problem.code === null ? undefined : KILLED[problem.code]
-      const how = killed !== undefined
+      const how = reason !== null
+        ? `${problem.agent} stopped. ${stopWords(problem.code, reason)}`
+        : killed !== undefined
         ? `${problem.agent} stopped in the middle of a step. ${killed}.`
         : `${problem.agent}${problem.code === PLAIN_EXIT ? ` exited with code ${String(PLAIN_EXIT)}` : ' exited'} in the middle of a step.`
       const said = `${how} Your messages and changes are safe.`
@@ -89,7 +98,7 @@ export function problemWords(problem: ChatProblem, now: number): ProblemWords {
         title: `${problem.agent} stopped`,
         reason: said,
         line: said,
-        details: `${problem.agent} stopped. ${exitWords(problem.code)}`,
+        details: `${problem.agent} stopped. ${reason ?? exitWords(problem.code)}`,
       }
     }
     case 'machine': {

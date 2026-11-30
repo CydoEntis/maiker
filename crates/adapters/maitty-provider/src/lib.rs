@@ -17,6 +17,10 @@ use maitty_shared::conversation::{
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
+/// The longest line read from a provider. A tool result holding a picture carries it in base64, and Claude Code carries
+/// it twice (the message and the tool's own result), so one screenshot is over 1 MiB.
+pub const MAX_OUTPUT_FRAME_BYTES: usize = 32 * 1024 * 1024;
+
 /// What a provider says a chat's session has used. A figure it left out is not known, never zero.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SessionUsage {

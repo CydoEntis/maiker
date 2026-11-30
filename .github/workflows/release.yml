@@ -147,6 +147,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # The compiled dependencies release-cache.yml kept. Read only: what a tag's run saves, no
+      # other tag can read.
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+          save-if: false
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10.32.1
@@ -174,6 +182,16 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: pnpm desktop:build --config src-tauri/tauri.updater.conf.json
+
+      # A package that cannot start, or cannot find the service inside it, stops here.
+      - name: Start the Linux package
+        if: runner.os == 'Linux'
+        run: scripts/start-package.sh target/release/bundle/deb/*.deb
+
+      - name: Start the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
 
       - name: Collect GUI installers
         shell: bash

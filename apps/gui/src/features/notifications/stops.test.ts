@@ -103,4 +103,9 @@ describe('what a stop’s toast says', () => {
   it('has nothing to say about a session in one of the four states', () => {
     expect(stopToastOf(session(1), [], NOW)).toBeNull()
   })
+
+  it('says why the daemon stopped a chat, when it gave a reason', () => {
+    const chat = session(1, { status: 'recovery', details: details({ stopReason: 'Claude Code stream frame is invalid or too large' }) })
+    expect(stopToastOf(chat, null, NOW)).toMatchObject({ kind: 'error', description: 'Claude Code stream frame is invalid or too large.' })
+  })
 })

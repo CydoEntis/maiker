@@ -212,8 +212,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   work, with no **Don't ask again**. Nothing else confirms.
 - **The window.** Title bar: the Maiker logo and name; at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
-  the others are cards with gaps; the side panel floats only in a narrow window. The **status bar**: version and
-  `Update to …` at the left; at the right a usage bar for every limit of each agent, then the Commands and Shortcuts
+  the others are cards with gaps; the side panel floats only in a narrow window. The **status bar**: the version at
+  the left; at the right a usage bar for every limit of each agent, then the Commands and Shortcuts
   keys. **Context is always a bar, never a ring.** The side panel holds tabs of four surfaces: Files, Changes,
   Terminal, Pull requests.
 - **The sidebar's order.** One list of projects, each holding all its sessions in the order they were made, so a row
@@ -324,9 +324,13 @@ requests badge counts only those that need you, quiet, not amber. Sidebar on the
 **Pane** (`PaneCard.tsx`): one header line, no `⋯`, no view switch, no status strip. The terminal shield is `--needs`
 only when the session started with Bypass Permissions; Maiker never reads the mode off the screen.
 
-**Status bar** (`StatusBar`): the version and update button at the left; one meter pill per limit, the focused agent
-lit; Commands and Shortcuts. Every meter is a bar. **Update button** (`UpdateSlot`): nothing until an update needs you;
-its card says what the next click does. It installs only on Restart now or when the app is idle (no agent working or
+**Status bar** (`StatusBar`): the version at the left; one meter pill per limit, the focused agent lit; Commands and
+Shortcuts. Every meter is a bar. **Updates** are a dialog, never a toast. **Update window** (`UpdateWindow`): the new
+version, what's new and the one next step (Update, Restart now, Try again, or Finish now for a service still on the
+older release), with Later, Skip this version and Don't show again. It opens by itself at most once a day
+(`updateWindowRule.ts`; Settings › Updates › Open the update window). **Update button** (`UpdateButton`): in the
+sidebar foot and rail, beside Settings, an icon with an accent dot; nothing until an update or a service restart
+waits; it opens the window. An update installs only on Restart now or when the app is idle (no agent working or
 waiting, no input for 5 minutes, the window unfocused or minimized).
 
 **Menus** (`MenuPopup.tsx`): one look for every menu, the float. A row that cannot run is disabled and says why. **One
