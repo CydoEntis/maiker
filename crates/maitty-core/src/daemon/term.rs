@@ -900,6 +900,10 @@ impl Term {
         if let Some(path) = crate::login_path::resolved() {
             cmd.env("PATH", path);
         }
+        #[cfg(test)]
+        if spec.direct.is_none() {
+            crate::test_support::hide_agents(&mut cmd);
+        }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         for k in [

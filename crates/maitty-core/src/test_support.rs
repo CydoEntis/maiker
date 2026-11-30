@@ -88,6 +88,26 @@ extern "C" fn remove_data_folder() {
     let _ = std::fs::remove_dir_all(data_folder());
 }
 
+/// Keeps a pane's shell from finding a real agent. A test types `claude 'tidy the footer'` into a real
+/// shell to see what the daemon makes of it; on a computer that has Claude Code, that started it.
+/// The home folder goes too, since a shell's own start-up file puts the agents back on the PATH.
+pub(crate) fn hide_agents(command: &mut portable_pty::CommandBuilder) {
+    const AGENTS: [&str; 5] = ["claude", "codex", "gemini", "opencode", "cursor-agent"];
+    const EXTENSIONS: [&str; 4] = ["", ".exe", ".cmd", ".bat"];
+    let holds_agent = |folder: &std::path::Path| {
+        AGENTS
+            .iter()
+            .any(|agent| EXTENSIONS.iter().any(|ext| folder.join(format!("{agent}{ext}")).is_file()))
+    };
+    if let Some(path) = command.get_env("PATH") {
+        let without = std::env::join_paths(std::env::split_paths(path).filter(|folder| !holds_agent(folder)));
+        command.env("PATH", without.expect("folders split from a PATH join into one"));
+    }
+    if cfg!(unix) {
+        command.env("HOME", "/nonexistent");
+    }
+}
+
 /// This test binary, for a test that runs it again as a stand-in process. On Linux it is the running
 /// image itself, so a build that replaces the file on disk meanwhile cannot change what runs; a
 /// replaced test binary had different tests in it and the stand-in failed.
