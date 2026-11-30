@@ -13,6 +13,7 @@ import { LiveBox } from './LiveBox'
 import { ReducedMotionContext } from '@/features/workspace/components/motion'
 import { parseAttachmentMessage } from '../attachmentMessage'
 import { parseQuoteMessage } from '../quoteMessage'
+import { isBangLine } from '../slashCommands'
 import { askablesOf, type Askable } from '../plainQuestions'
 import { ChatActionsContext } from '../chatActions'
 import { agentName } from '../commandCards'
@@ -184,6 +185,20 @@ function wordsSaid(raw: string): string {
 }
 
 /**
+ * A sent `!` line, drawn as a command. The chat gave it to the agent to run, not to a shell, so the line under it says
+ * that: what ran is in the agent's steps below, and may differ from what was typed.
+ */
+function ShellBubble({ line }: { line: string }) {
+  return (
+    <div className="mx-bubble is-shell">
+      <span className="mx-shell-chip">shell</span>
+      <code className="mx-shell-line">{line.replace(/^!\s*/, '')}</code>
+      <span className="mx-shell-note">Sent to the agent, which runs it with its own tools</span>
+    </div>
+  )
+}
+
+/**
  * What the person said: its text, and its attached files as chips. A message on its way is drawn the
  * same as one the history holds, so the files never show as the paths that carry them.
  */
@@ -195,7 +210,7 @@ function SaidText({ text: sent, rowKey }: { text: string; rowKey: string }) {
   const words = attached === null ? text : attached.text.trim()
   const segments = parseQuoteMessage(words)
   const bubble = segments === null
-    ? (words === '' ? null : <p className="mx-bubble">{words}</p>)
+    ? (words === '' ? null : isBangLine(words) ? <ShellBubble line={words} /> : <p className="mx-bubble">{words}</p>)
     : (
       // What it quotes sits above each part of what was said, in one bubble.
       <div className="mx-bubble has-quotes">

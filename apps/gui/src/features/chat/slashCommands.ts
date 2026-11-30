@@ -48,12 +48,15 @@ export function skillQuery(draft: string): string | null {
   return /^\$\S*$/.test(draft) ? draft.slice(1) : null
 }
 
-/** A message that is one line starting with a slash: the agent's own command, not words for it to read. */
-/** A one-line shell command in the agent's `!` form (`!ls`, `! gh auth login`): Claude Code and Gemini run it themselves, in the terminal. */
+/**
+ * A one-line shell command in the agent's `!` form (`!ls`, `! gh auth login`). Only the agent's own terminal runs it
+ * as typed; a chat sends it to the agent as a message, and the agent decides what to run, so the window says so.
+ */
 export function isBangLine(text: string): boolean {
   return /^!\s*\S[^\n]*$/.test(text)
 }
 
+/** A message that is one line starting with a slash: the agent's own command, not words for it to read. */
 export function isSlashLine(text: string): boolean {
   return /^\/\S[^\n]*$/.test(text)
 }

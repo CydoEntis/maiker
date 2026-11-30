@@ -29,7 +29,7 @@ import { CLAUDE_HIDDEN_COMMANDS, CLAUDE_TERMINAL_COMMANDS } from '../terminalCom
 import { terminalOnlyNote, typedCommand, windowRouteOf, withWindowRoutes, type WindowRoute } from '../windowCommands'
 import { CODEX_COMMANDS } from '../codexCommands'
 import { GEMINI_COMMANDS, geminiRouteOf, withGeminiRoutes } from '../geminiCommands'
-import { namedCommand } from '../slashCommands'
+import { isBangLine, namedCommand } from '../slashCommands'
 import { usageItems, type SessionUsage } from '../usageStrip'
 import { UsageMeter } from '@/features/usage/UsageMeter'
 import { nowSeconds, useInstalledAgents } from '@/features/workspace/model/newChatHost'
@@ -207,6 +207,8 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
   }
   const attachLabel = off ? `Attach files: ${disabledReason}` : 'Attach files'
   const planning = facts.modeKey === PLAN_MODE
+  // A chat has no terminal to run a `!` line in, so it goes to the agent as words; this keeps that from looking like a shortcut.
+  const shellLine = quotes.length === 0 && isBangLine(draft.trim())
   const placeholder = disabledReason ?? (running ? `Queue a message for when ${agentLabel(agent)} finishes` : planning ? 'Reply to the plan…' : hint)
   const empty = draft.trim() === '' && attachments.length === 0
   // With nothing typed while a turn runs, the round button stops the agent instead of sending.
@@ -409,6 +411,12 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
+          {shellLine && (
+            <p className="mx-plan-strip is-shell">
+              <span className="mx-plan-strip-name">Shell command</span>
+              <span>{agentLabel(agent)} reads it and runs it with its own tools. It may change it first.</span>
+            </p>
+          )}
           {planning && (
             <p className="mx-plan-strip">
               <span className="mx-plan-strip-name">Plan mode</span>
