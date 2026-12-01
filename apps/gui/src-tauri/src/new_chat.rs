@@ -115,7 +115,7 @@ fn on_path(name: &str, path: &OsStr, extensions: &[&str]) -> bool {
     std::env::split_paths(path).any(|dir| {
         extensions
             .iter()
-            .any(|extension| dir.join(format!("{name}{extension}")).is_file())
+            .any(|extension| maitty_host_programs::is_program(&dir.join(format!("{name}{extension}"))))
     })
 }
 
@@ -262,7 +262,7 @@ fn pull_fast_forward(folder: &Path) -> Result<(), String> {
 #[tauri::command]
 pub async fn agents_installed() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = maitty_host_programs::with_installers(maitty_host_programs::path_now().as_deref()).unwrap_or_default();
         AGENTS
             .iter()
             .filter(|(name, _)| on_path(name, &path, path_extensions()))

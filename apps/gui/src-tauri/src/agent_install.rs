@@ -365,21 +365,6 @@ fn parse_percent(line: &str) -> Option<u8> {
     (0.0..=PERCENT_MAX).contains(&value).then_some(value as u8)
 }
 
-/// The folders an installer puts a program in that this app's PATH may not list yet.
-fn extra_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-    let mut dirs = Vec::new();
-    if let Some(home) = home {
-        dirs.push(home.join(".local").join("bin"));
-        dirs.push(home.join(".opencode").join("bin"));
-        dirs.push(home.join(".claude").join("local"));
-    }
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        dirs.push(PathBuf::from(appdata).join("npm"));
-    }
-    dirs
-}
-
 fn program_files(name: &str) -> Vec<String> {
     if cfg!(windows) {
         ["exe", "cmd", "bat"].iter().map(|ext| format!("{name}.{ext}")).collect()
@@ -397,8 +382,8 @@ fn find_program(name: &str, path: &std::ffi::OsStr, extra: &[PathBuf]) -> Option
 }
 
 fn detect_version(agent: Agent) -> Option<String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let program = find_program(agent.id(), &path, &extra_dirs())?;
+    let path = maitty_host_programs::path_now().unwrap_or_default();
+    let program = find_program(agent.id(), &path, &maitty_host_programs::installer_dirs())?;
     version_of(&program)
 }
 

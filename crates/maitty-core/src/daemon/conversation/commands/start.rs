@@ -171,7 +171,7 @@ impl Daemon {
                         .any(|excluded| key.eq_ignore_ascii_case(excluded))
                 })
                 .map(|(key, value)| match crate::login_path::resolved() {
-                    Some(path) if key.eq_ignore_ascii_case("PATH") => (key, path.to_os_string()),
+                    Some(path) if key.eq_ignore_ascii_case("PATH") => (key, path),
                     _ => (key, value),
                 })
                 // What the config sets for the agent wins over what the daemon inherited.
@@ -297,7 +297,9 @@ fn own_agent(provider: Provider) -> Result<(PathBuf, PathBuf)> {
 
 /// `codex` on `search`, the PATH a terminal pane's shell starts with.
 fn codex_from(search: &std::ffi::OsStr) -> Option<PathBuf> {
-    crate::shim::find_on_path(CODEX_PROGRAM, search, Path::new(""), &[])
+    let found = crate::shim::find_on_path(CODEX_PROGRAM, search, Path::new(""), &[]);
+    // npm leaves only a `codex.cmd` on PATH, which is no app server to start.
+    if cfg!(windows) { found.or_else(|| maitty_host_programs::npm_codex(search)) } else { found }
 }
 
 impl Daemon {

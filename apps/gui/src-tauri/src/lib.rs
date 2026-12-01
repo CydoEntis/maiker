@@ -1466,12 +1466,12 @@ pub fn run() {
             // ready and does not do that work on whichever thread it runs on.
             // The app works without its tray item, so one the system refuses is only said.
             if let Err(error) = tray::start(app.handle()) {
-                eprintln!("adding the tray item: {error}");
+                tracing::warn!("adding the tray item: {error}");
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(error) = daemon_executable(&handle) {
-                    eprintln!("preparing the daemon: {error}");
+                    tracing::error!("preparing the service: {error}");
                 }
             });
             Ok(())

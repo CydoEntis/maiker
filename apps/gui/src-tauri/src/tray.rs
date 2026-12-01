@@ -152,7 +152,7 @@ pub fn close_instead_of_exit(app: &AppHandle, code: i32) -> bool {
     match window.close() {
         Ok(()) => true,
         Err(error) => {
-            eprintln!("closing the window before quitting: {error}");
+            tracing::warn!("closing the window before quitting: {error}");
             false
         }
     }
@@ -171,7 +171,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(session) = id.strip_prefix(SESSION_PREFIX) {
                     show_window(app);
                     if let Err(error) = app.emit(OPEN_SESSION_EVENT, session) {
-                        eprintln!("telling the window which session the tray chose: {error}");
+                        tracing::warn!("telling the window which session the tray chose: {error}");
                     }
                 }
             }

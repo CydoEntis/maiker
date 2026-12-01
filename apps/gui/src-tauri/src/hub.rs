@@ -332,8 +332,19 @@ async fn supervise_local(
     if events.send(state(ConnectionState::Connecting)).is_err() {
         return;
     }
+    // The last failure said in the log: a redial every second says the same one once.
+    let mut said: Option<String> = None;
     loop {
-        if let Ok(halves) = dial().await {
+        let dialed = dial().await;
+        if let Err(error) = &dialed {
+            let error = format!("{error:#}");
+            if said.as_ref() != Some(&error) {
+                tracing::error!("the service could not be reached: {error}");
+                said = Some(error);
+            }
+        }
+        if let Ok(halves) = dialed {
+            said = None;
             if events
                 .send(LinkEvent::Line(MachineId::LOCAL, halves))
                 .is_err()

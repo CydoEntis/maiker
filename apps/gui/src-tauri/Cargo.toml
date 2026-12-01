@@ -25,6 +25,7 @@ maitty-agent-ask = { path = "../../../crates/maitty-agent-ask" }
 maitty-highlight = { path = "../../../crates/maitty-highlight" }
 maitty-desktop-client = { path = "../../../crates/maitty-desktop-client" }
 maitty-machines = { path = "../../../crates/maitty-machines" }
+maitty-host-programs = { path = "../../../crates/maitty-host-programs" }
 maitty-ipc-transport = { path = "../../../crates/maitty-ipc-transport" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -2307,8 +2307,16 @@ pub async fn create_conversation(
     branch: Option<String>,
     daemon_executable: PathBuf,
 ) -> Result<Value> {
-    let settings = chat_launch_settings(cwd, provider, permissions)?;
-    start_conversation(StartTarget::Create(settings), branch, daemon_executable).await
+    let target = match chat_program(provider) {
+        Err(error) if matches!(provider, Provider::Claude | Provider::Codex) => {
+            // An app opened from the desktop may lack the PATH a login shell has; the service asked one.
+            tracing::info!("the service looks for the agent this app did not find: {error:#}");
+            let (sandbox, approval_policy) = permissions.launch_policy();
+            StartTarget::Agent { provider, cwd: project_folder(cwd)?, sandbox, approval_policy }
+        }
+        _ => StartTarget::Create(chat_launch_settings(cwd, provider, permissions)?),
+    };
+    start_conversation(target, branch, daemon_executable).await
 }
 
 /// Open a saved Claude Code or Codex conversation as a chat session the daemon owns: the agent's own
@@ -2347,20 +2355,35 @@ fn check_saved_session_name(session: &str) -> Result<()> {
 /// The longest name an agent gives a saved session, as the daemon's saved list allows.
 const MAX_SAVED_SESSION_NAME: usize = 128;
 
-fn chat_launch_settings(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<LaunchSettings> {
+/// The folder a chat starts in, as it is on disk.
+fn project_folder(cwd: PathBuf) -> Result<PathBuf> {
     let cwd = cwd
         .canonicalize()
         .context("The project folder is not there. It may have been moved or deleted")?;
     if !cwd.is_dir() {
         bail!("The project path is a file, not a folder.");
     }
-    let (executable, config_root) = match provider {
-        Provider::Codex => (codex_app_server_executable()?, codex_config_dir()),
-        Provider::Claude => (claude_executable()?, claude_config_dir()?),
+    Ok(cwd)
+}
+
+/// The program that runs `provider`'s chats on this computer.
+fn chat_program(provider: Provider) -> Result<PathBuf> {
+    match provider {
+        Provider::Codex => codex_app_server_executable(),
+        Provider::Claude => claude_executable(),
         // Gemini runs in a terminal and its chat is read from the transcript; it has no structured runtime.
         Provider::Gemini => bail!("Gemini has no structured chat; start it in a terminal"),
         // The daemon picks an ACP agent's program from its own config; this start names a program itself.
         Provider::Acp => bail!("An agent run over ACP cannot be started from here yet"),
+    }
+}
+
+fn chat_launch_settings(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<LaunchSettings> {
+    let cwd = project_folder(cwd)?;
+    let executable = chat_program(provider)?;
+    let config_root = match provider {
+        Provider::Claude => claude_config_dir()?,
+        _ => codex_config_dir(),
     };
     let (sandbox, approval_policy) = permissions.launch_policy();
     Ok(LaunchSettings {
@@ -2582,32 +2605,33 @@ mod saved_session_tests {
     }
 }
 
+/// The folders a program of this computer is searched in: PATH as the system has it now, then where
+/// installers put programs.
+fn search_path() -> Result<std::ffi::OsString> {
+    let path = maitty_host_programs::path_now();
+    maitty_host_programs::with_installers(path.as_deref()).ok_or_else(|| anyhow::anyhow!("PATH is not set"))
+}
+
 pub fn claude_executable() -> Result<PathBuf> {
     #[cfg(windows)]
     {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-        windows_claude_from(&path, home.as_deref())
+        windows_claude_from(&search_path()?)
             .ok_or_else(|| anyhow::anyhow!("Claude Code is not installed: no claude.exe or claude.cmd on PATH"))
     }
     #[cfg(not(windows))]
     {
-        executable_on_path("claude")
+        executable_from_path("claude", &search_path()?)
     }
 }
 
-/// Where Claude Code is on Windows. Its native installer puts `claude.exe` in `~/.local/bin`, which
-/// a window started before PATH was updated does not see; an npm install leaves only `claude.cmd`.
-/// Either still runs it, so neither leaves the window without Claude Code's own model list.
+/// Where Claude Code is on Windows. Its native installer leaves a `claude.exe`, an npm install only
+/// a `claude.cmd`; either runs it, so neither leaves the window without Claude Code's own model list.
 #[cfg(any(windows, test))]
-fn windows_claude_from(path: &std::ffi::OsStr, home: Option<&std::path::Path>) -> Option<PathBuf> {
-    let on_path = |name: &str| std::env::split_paths(path).map(|directory| directory.join(name)).find(|file| file.is_file());
-    let native = on_path("claude.exe")
-        .or_else(|| home.map(|home| home.join(".local").join("bin").join("claude.exe")).filter(|file| file.is_file()));
-    match native {
+fn windows_claude_from(path: &std::ffi::OsStr) -> Option<PathBuf> {
+    match maitty_host_programs::find(&["claude.exe"], path) {
         Some(file) => Some(file.canonicalize().unwrap_or(file)),
         // A batch file runs through cmd, which cannot start one by a `\\?\` path, so it is not canonicalized.
-        None => on_path("claude.cmd"),
+        None => maitty_host_programs::find(&["claude.cmd"], path),
     }
 }
 
@@ -2628,29 +2652,18 @@ pub fn codex_app_server_executable() -> Result<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        executable_on_path("codex")
+        executable_from_path("codex", &search_path()?)
     }
 }
 
 #[cfg(windows)]
 fn windows_codex_app_server_executable() -> Result<PathBuf> {
-    match executable_on_path("codex") {
-        Ok(executable) => Ok(executable),
-        Err(error) => {
-            if let Some(executable) = windows_npm_codex_binary(windows_npm_search_roots(
-                std::env::var_os("PATH")
-                    .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                std::env::var_os("NVM_SYMLINK").map(PathBuf::from),
-                std::env::var_os("APPDATA").map(PathBuf::from),
-                std::env::var_os("ProgramFiles").map(PathBuf::from),
-            )) {
-                return Ok(executable);
-            }
-            Err(error
-                .context("Codex executable not found on PATH or in common Windows npm locations"))
-        }
-    }
+    let path = search_path()?;
+    executable_from_path("codex", &path).or_else(|error| {
+        maitty_host_programs::npm_codex(&path)
+            .and_then(|executable| executable.canonicalize().ok())
+            .ok_or_else(|| error.context("Codex executable not found on PATH or in common Windows npm locations"))
+    })
 }
 
 fn codex_config_dir() -> PathBuf {
@@ -2663,11 +2676,6 @@ fn codex_config_dir() -> PathBuf {
         })
 }
 
-fn executable_on_path(tool: &str) -> Result<PathBuf> {
-    let path = std::env::var_os("PATH").ok_or_else(|| anyhow::anyhow!("PATH is not set"))?;
-    executable_from_path(tool, &path)
-}
-
 fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
     let extensions: &[&str] = if cfg!(windows) { &["exe"] } else { &[""] };
     for directory in std::env::split_paths(path) {
@@ -2678,7 +2686,7 @@ fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
                 format!("{tool}.{extension}")
             };
             let candidate = directory.join(name);
-            if !candidate.is_file() {
+            if !maitty_host_programs::is_program(&candidate) {
                 continue;
             }
             #[cfg(unix)]
@@ -2697,153 +2705,6 @@ fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
         }
     }
     bail!("{tool} is not installed as a native executable on PATH")
-}
-
-#[cfg(windows)]
-fn windows_npm_search_roots(
-    path_entries: impl IntoIterator<Item = PathBuf>,
-    nvm_symlink: Option<PathBuf>,
-    app_data: Option<PathBuf>,
-    program_files: Option<PathBuf>,
-) -> Vec<PathBuf> {
-    let mut roots = path_entries.into_iter().collect::<Vec<_>>();
-    if let Some(nvm_symlink) = nvm_symlink {
-        roots.push(nvm_symlink);
-    }
-    if let Some(app_data) = app_data {
-        roots.push(app_data.join("npm"));
-    }
-    if let Some(program_files) = program_files {
-        roots.push(program_files.join("nodejs"));
-    }
-    roots
-}
-
-#[cfg(windows)]
-fn windows_npm_codex_binary(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    const PLATFORM_BINARY: &str = "vendor/x86_64-pc-windows-msvc/bin/codex.exe";
-    const PACKAGE_LAYOUTS: &[&str] = &[
-        "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64",
-        "node_modules/@openai/codex-win32-x64",
-        "node_modules/@openai/codex",
-    ];
-
-    for path in paths {
-        for ancestor in path.ancestors() {
-            for layout in PACKAGE_LAYOUTS {
-                let executable = ancestor.join(layout).join(PLATFORM_BINARY);
-                if executable.is_file() {
-                    return executable.canonicalize().ok();
-                }
-            }
-        }
-    }
-    None
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    use super::{windows_npm_codex_binary, windows_npm_search_roots};
-    use std::path::PathBuf;
-
-    #[test]
-    fn finds_codex_in_the_nested_windows_npm_package() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-app-server-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let prefix = root.join("npm");
-        let executable = prefix.join(
-            "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let resolved = windows_npm_codex_binary([PathBuf::from(&prefix)]).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_nvm_symlink_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-nvm-path-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let nvm_symlink = root.join("nodejs");
-        let executable = nvm_symlink.join(
-            "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], Some(nvm_symlink.clone()), None, None);
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_the_standard_npm_root_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-npm-root-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let app_data = root.join("roaming");
-        let executable = app_data.join(
-            "npm/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], None, Some(app_data), None);
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_the_system_node_root_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-system-node-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let program_files = root.join("program-files");
-        let executable = program_files.join(
-            "nodejs/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], None, None, Some(program_files));
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
 }
 
 /// How long one request may take, connecting included. The slowest answers (a diff of a large
@@ -3560,19 +3421,18 @@ mod windows_claude_tests {
     #[test]
     fn claude_is_found_on_path_then_in_its_installers_folder_then_as_an_npm_batch_file() {
         let root = folder("claude-lookup");
-        let (on_path, home) = (root.join("bin"), root.join("home"));
-        let installed = home.join(".local").join("bin");
+        let (on_path, installed) = (root.join("bin"), root.join("home").join(".local").join("bin"));
         std::fs::create_dir_all(&on_path).unwrap();
         std::fs::create_dir_all(&installed).unwrap();
-        let path = std::env::join_paths([&on_path]).unwrap();
+        let path = std::env::join_paths([&on_path, &installed]).unwrap();
 
-        assert_eq!(windows_claude_from(&path, Some(&home)), None);
+        assert_eq!(windows_claude_from(&path), None);
         std::fs::write(on_path.join("claude.cmd"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), Some(on_path.join("claude.cmd")));
+        assert_eq!(windows_claude_from(&path), Some(on_path.join("claude.cmd")));
         std::fs::write(installed.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), installed.join("claude.exe").canonicalize().ok());
+        assert_eq!(windows_claude_from(&path), installed.join("claude.exe").canonicalize().ok());
         std::fs::write(on_path.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), on_path.join("claude.exe").canonicalize().ok());
+        assert_eq!(windows_claude_from(&path), on_path.join("claude.exe").canonicalize().ok());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

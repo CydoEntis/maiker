@@ -1323,7 +1323,10 @@ fn stop_server_process() -> Result<u32> {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let _ = std::fs::remove_file(ipc::pid_file());
+    // A service that already took over wrote its own: only the stopped one's goes.
+    if std::fs::read_to_string(ipc::pid_file()).is_ok_and(|named| named.trim() == pid.to_string()) {
+        let _ = std::fs::remove_file(ipc::pid_file());
+    }
     Ok(pid)
 }
 

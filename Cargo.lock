@@ -2777,6 +2777,7 @@ dependencies = [
  "libc",
  "maitty-agent-ask",
  "maitty-agent-detection",
+ "maitty-host-programs",
  "maitty-ipc-transport",
  "maitty-machines",
  "maitty-provider",
@@ -2815,6 +2816,7 @@ dependencies = [
  "directories",
  "interprocess",
  "libc",
+ "maitty-host-programs",
  "maitty-ipc-transport",
  "maitty-shared",
  "serde",
@@ -2833,6 +2835,7 @@ dependencies = [
  "maitty-agent-ask",
  "maitty-desktop-client",
  "maitty-highlight",
+ "maitty-host-programs",
  "maitty-ipc-transport",
  "maitty-machines",
  "maitty-shared",
@@ -2859,6 +2862,15 @@ version = "0.1.0"
 dependencies = [
  "syntect",
  "two-face",
+]
+
+[[package]]
+name = "maitty-host-programs"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "maitty-test-support",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2991,6 +3003,7 @@ dependencies = [
  "maitty-agent-integrations",
  "maitty-core",
  "maitty-highlight",
+ "maitty-host-programs",
  "maitty-ipc-transport",
  "maitty-machines",
  "maitty-provider-claude",
