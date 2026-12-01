@@ -5,6 +5,7 @@ import { COLLAPSE_AT, readingToasts, toast, useToasts, type ToastAction, type To
 import { Button } from "./button"
 import { IconButton } from "./icon-button"
 import { CopyDetails } from "./feedback"
+import { ReportButton } from "./report-button"
 import { StatusIcon, type StatusIconKind } from "./status-icon"
 
 /** The session state a toast's kind stands for; an error, a warning and a plain note are not session states. */
@@ -104,11 +105,12 @@ function ToastView({ item }: { item: ToastItem }) {
           {item.context !== undefined && <span className="mx-toast-context" title={item.context}>{item.context}</span>}
         </span>
         {item.description !== undefined && <span className="mx-toast-reason">{item.description}</span>}
-        {!note && (item.action !== undefined || item.secondary !== undefined || item.details !== undefined) && (
+        {!note && (item.action !== undefined || item.secondary !== undefined || item.details !== undefined || item.kind === "error") && (
           <span className="mx-toast-actions">
             {action}
             {item.secondary !== undefined && <Button variant="ghost" size="sm" onClick={() => { if (item.secondary !== undefined) run(item, item.secondary) }}>{item.secondary.label}</Button>}
             {item.details !== undefined && <CopyDetails text={item.details} copy={copyText} />}
+            {item.kind === "error" && <ReportButton title={item.title} reason={item.reason ?? ""} />}
           </span>
         )}
       </div>

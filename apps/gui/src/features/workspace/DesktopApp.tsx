@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { rememberGround } from '@/data/bootGround'
 import { APP_NAME } from '@/brand'
+import { ReportDialog } from '@/features/problems/ReportDialog'
 import { Toaster } from '@/components/ui/toaster'
 import { KeyOverridesContext } from '@/features/shortcuts/platform'
 import { Splash } from '@/features/welcome/Splash'
@@ -50,6 +51,7 @@ export function DesktopApp() {
           </div>
           {preferences.statusBar && <WorkspaceStatusBar />}
           <Toaster />
+          <ReportDialog />
           {splash && <Splash ready={!sessionsQuery.isPending} reducedMotion={reducedMotion} />}
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{machineSaid}</div>
         </div>

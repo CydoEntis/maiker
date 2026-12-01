@@ -1,14 +1,16 @@
 import * as React from "react"
 import { FocusScope } from "radix-ui/internal"
 import { Button } from "@/components/ui/button"
+import { ReportButton, useShownProblem } from "@/components/ui/report-button"
 import { StatusIcon } from "@/components/ui/status-icon"
+import { textOf } from "@/lib/problems"
 import { cn } from "@/lib/utils"
 import "./feedback.css"
 
 /*
  * The error system's parts (docs/DESIGN.md, Errors). Each says what failed (a short past-tense title), why (one plain
- * sentence) and what to do (one primary action in the status colour, then Copy details, last and quiet). They know no
- * domain: the caller gives the words and the actions.
+ * sentence) and what to do (one primary action in the status colour, then Copy details and Report, last and quiet). They
+ * know no domain: the caller gives the words and the actions. An error is recorded and can be reported wherever it shows.
  */
 
 /** The status colour of a part: its icon and its left edge, never its words. */
@@ -88,6 +90,9 @@ function ScopedAlert({ scope, tone, running = false, title, reason, actions, chi
   const titleId = React.useId()
   const reasonId = React.useId()
   const card = React.useRef<HTMLDivElement>(null)
+  const words = { title: textOf(title), reason: textOf(reason) }
+  const failed = tone === "error" && !running
+  useShownProblem(failed, words.title, words.reason)
   // The chat's alert moves the focus to its primary button once, as it appears, unless the person is typing elsewhere.
   React.useEffect(() => {
     if (scope !== "chat") return
@@ -119,7 +124,7 @@ function ScopedAlert({ scope, tone, running = false, title, reason, actions, chi
       <h2 id={titleId} className="mx-alert-title"><FeedbackMark tone={tone} running={running} />{title}</h2>
       <p id={reasonId} className="mx-alert-reason">{reason}</p>
       {children}
-      {!running && actions !== undefined && <div className="mx-alert-actions">{actions}</div>}
+      {!running && actions !== undefined && <div className="mx-alert-actions">{actions}{failed && <ReportButton {...words} large />}</div>}
     </div>
   )
   return (
@@ -134,24 +139,30 @@ function ScopedAlert({ scope, tone, running = false, title, reason, actions, chi
  * dock. `urgent` is for what just failed because of you (a message that did not send), read out at once.
  */
 function ProblemLine({ tone, running = false, urgent = false, title, reason, actions }: { tone: FeedbackTone; running?: boolean; urgent?: boolean; title: string; reason: React.ReactNode; actions?: React.ReactNode }) {
+  const said = textOf(reason)
+  const failed = tone === "error" && !running
+  useShownProblem(failed, title, said)
   return (
     <div role={urgent ? "alert" : "status"} className={cn("mx-problem-line", `is-edge-${edgeOf(tone, running)}`)}>
       <FeedbackMark tone={tone} running={running} />
       <span className="mx-problem-words"><strong>{title}</strong><span>{reason}</span></span>
       {!running && actions}
+      {failed && <ReportButton title={title} reason={said} />}
     </div>
   )
 }
 
 /** A failure on the page you came to read (a chat that could not start): part of the page, its reason in full, text actions only. */
 function InlineNote({ title, reason, actions }: { title: React.ReactNode; reason: React.ReactNode; actions?: React.ReactNode }) {
+  const words = { title: textOf(title), reason: textOf(reason) }
+  useShownProblem(true, words.title, words.reason)
   return (
     <div role="alert" className="mx-note is-edge-error">
       <FeedbackMark tone="error" />
       <div className="mx-note-body">
         <span className="mx-note-title">{title}</span>
         <span className="mx-note-reason">{reason}</span>
-        {actions !== undefined && <span className="mx-note-actions">{actions}</span>}
+        <span className="mx-note-actions">{actions}<ReportButton {...words} /></span>
       </div>
     </div>
   )

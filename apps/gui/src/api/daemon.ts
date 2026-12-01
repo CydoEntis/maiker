@@ -702,7 +702,7 @@ export async function resizeTerminal(conversation: Pick<Conversation, 'id'> & { 
 export type QueuedReceipt = z.infer<typeof QueuedReceiptSchema>
 
 /** The model and reasoning effort picked in the composer, sent with a message. Only what was picked is present. */
-export type MessageChoice = { readonly model?: string; readonly effort?: string }
+export type MessageChoice = { readonly model?: string; readonly effort?: string; /** The person sends it although a message before it may have arrived. */ readonly sendAnyway?: boolean }
 
 /**
  * Sends a message. A conversation that is mid-turn does not refuse it: the daemon holds it and sends it
@@ -710,7 +710,11 @@ export type MessageChoice = { readonly model?: string; readonly effort?: string 
  */
 export async function submitMessage(conversation: Pick<Conversation, 'id' | 'generation'>, operation: number, text: string, choice?: MessageChoice): Promise<ConversationReceipt | QueuedReceipt> {
   // What was picked rides together, so the host command stays within the argument limit; nothing picked sends none.
-  const picked = { ...(choice?.model === undefined ? {} : { model: choice.model }), ...(choice?.effort === undefined ? {} : { effort: choice.effort }) }
+  const picked = {
+    ...(choice?.model === undefined ? {} : { model: choice.model }),
+    ...(choice?.effort === undefined ? {} : { effort: choice.effort }),
+    ...(choice?.sendAnyway === true ? { sendAnyway: true } : {}),
+  }
   return invokeParsed('send_conversation', z.union([ConversationReceiptSchema, QueuedReceiptSchema]), {
     ...chatArgs(conversation.id),
     generation: conversation.generation,

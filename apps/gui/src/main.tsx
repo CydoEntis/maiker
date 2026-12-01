@@ -15,9 +15,12 @@ import './material.css'
 import './tokens.css'
 import { Root } from './Root.tsx'
 import ErrorBoundary from './components/ErrorBoundary.tsx'
+import { watchProblems } from './features/problems/watchProblems.ts'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('The app root element is missing')
+
+watchProblems()
 
 const queryClient = new QueryClient({
   defaultOptions: {

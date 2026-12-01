@@ -1,4 +1,6 @@
 import { Component, type ReactNode } from 'react'
+import { ReportButton } from '@/components/ui/report-button'
+import { recordProblem } from '@/lib/problems'
 
 type Props = {
   children: ReactNode
@@ -24,6 +26,11 @@ export class PaneErrorBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: unknown): void {
     console.error(`${this.props.what} could not be drawn`, error)
+    recordProblem(this.words(error instanceof Error ? error : new Error(String(error))))
+  }
+
+  private words(failed: Error) {
+    return { title: `${this.props.what} hit a problem`, reason: failed.message }
   }
 
   override render() {
@@ -37,6 +44,7 @@ export class PaneErrorBoundary extends Component<Props, State> {
         <div className="mx-pane-fault-actions">
           <button type="button" className="mx-primary" onClick={() => { this.setState({ failed: null }) }}>Try again</button>
           {fallback !== null && <button type="button" className="mx-quiet" onClick={fallback.run}>{fallback.label}</button>}
+          <ReportButton {...this.words(failed)} />
         </div>
       </div>
     )

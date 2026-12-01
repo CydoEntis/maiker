@@ -194,7 +194,10 @@ shows where it happened, only as loud as what it blocks: a `FieldError` under th
 field is left or the form sent, never while typing), an `InlineNote` on the page you came to read, a chat's dialog or
 dock line, the service dialog and chip, and otherwise a toast, never a banner. Errors, warnings, needs-you and progress
 toasts stay until dismissed; others go after `TOAST_HIDE_MS`. The stack is a polite live region (errors assertive).
-`src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
+Every one of these but a `FieldError` and a warning is recorded where it is drawn (`lib/problems.ts`), listed in
+Settings › Problems with its code, and has **Report** (`ReportButton`), which shows a report to copy or save. What the
+code never caught is recorded too. Words that promise a retry must be true: a message that may have arrived offers **Send
+anyway**, never a plain retry. `src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
 
 **The TUI** (ratatui). Colours come only from the theme (`theme.rs`) slots: `bg`, `card`, `card2`, `hov`,
 `accent`/`acc_ink`, `text`/`strong`/`muted`, and status `working`, `blocked` (needs you), `done`, `idle`, `err`. Needs

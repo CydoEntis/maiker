@@ -1,6 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ProblemMachineContext } from '@/lib/problems'
 import { toast } from '@/lib/toast'
 import { allowAlways, answerUserInput, approveRequest, resumeChat, setChatPermissions, type SessionPermissions } from '@/api/daemon'
+import { machineArgOfKey } from '@/api/conversationKey'
 import { LOCAL_MACHINE, machineNameOf, parseSessionId, terminalOf } from '@/api/machines'
 import { readConversationPermissions, rememberConversationPermissions } from '@/data/conversationPermissions'
 import type { ChatLink } from '@/features/workspace/model/chatView'
@@ -586,6 +588,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const dockProblem = problemView.line ?? readLine
 
   return (
+    <ProblemMachineContext.Provider value={machineArgOfKey(link.conversation).machine ?? null}>
     <FilesHereContext.Provider value={sessionId === undefined || machineNameOf(sessionId) === null}>
     <div ref={chat} className="mx-chat" onKeyDown={onKeyDown} onClick={keepComposerFocus} onMouseUp={(event) => { const next = pickedText(event); if (next !== undefined) setPicked(next) }}>
       {confirming !== null && <ConfirmDialog danger title={confirming.ask.title} body={confirming.ask.body} confirmLabel={confirming.ask.confirmLabel} onConfirm={() => { const { typed, then } = confirming; setConfirming(null); if (then === undefined) void sendText(typed); else then() }} onCancel={() => { setConfirming(null) }} firstFocus="cancel" />}
@@ -646,5 +649,6 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       {problemView.alert}
     </div>
     </FilesHereContext.Provider>
+    </ProblemMachineContext.Provider>
   )
 }

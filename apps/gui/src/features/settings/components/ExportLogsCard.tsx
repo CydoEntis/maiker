@@ -7,7 +7,7 @@ import { Card, Row } from './DesktopSettings'
 type Phase = { kind: 'idle' } | { kind: 'reading' } | { kind: 'ready'; preview: DiagnosticsPreview }
 
 /**
- * Settings › Export logs: reads what a bundle would hold, shows it part by part and as the exact text, then saves
+ * Settings › Problems, Export logs: reads what a bundle would hold, shows it part by part and as the exact text, then saves
  * that same text where the person picks, or copies a one-line summary. The host reads the files, so it works when
  * the service is old or not running.
  */
@@ -41,7 +41,7 @@ export function ExportLogsCard() {
 
   return (
     <Card title="Export logs">
-      <Row label="Logs for a bug report" detail="Puts versions, your system, whether the service answers, the end of the service log and its recent errors into one text file to send to the maintainer. No chats, files, settings, passwords or keys. Home folders, computer names and addresses are replaced, so look before you send.">
+      <Row label="Logs for a bug report" detail="Puts versions, your system, whether the service answers, the end of the service’s and the app’s logs and recent errors into one text file to send to the maintainer. No chats, files, settings, passwords or keys. Home folders, computer names and addresses are replaced, so look before you send.">
         <button type="button" className="mx-scard-button" disabled={phase.kind === 'reading'} onClick={prepare}>
           {phase.kind === 'reading' ? 'Reading…' : phase.kind === 'ready' ? 'Read again' : 'Preview'}
         </button>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { recallStep, type Recalled } from '../promptRecall'
 import { toast } from '@/lib/toast'
-import { ProblemLine } from '@/components/ui/feedback'
+import { FeedbackButton, ProblemLine } from '@/components/ui/feedback'
 import { pasteFromHost, pickFromClipboard, unsupportedMessage } from '@/features/terminal/clipboardImage'
 import { chatAgentOf, type ChatAgent } from '@/features/workspace/model/chatView'
 import { abilitiesOf } from '@/features/workspace/model/agentAbilities'
@@ -368,7 +368,7 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
     <div ref={box} className="mx-composer">
       <div className="mx-composer-column">
         {/* One line above the box: the chat's own problem first, since a send it refuses fails for that reason. */}
-        {problem ?? (error !== null && <ProblemLine tone="error" urgent title="Your message did not send" reason={`${error}. It is still in the box; send it again to retry.`} />)}
+        {problem ?? (error !== null && <ProblemLine tone="error" urgent title={error.title} reason={error.reason} actions={error.sendAnyway && <FeedbackButton kind="primary" disabled={sending || disabledReason !== null} onClick={error.sendAnyway}>Send anyway</FeedbackButton>} />)}
         <div ref={tray} className="mx-question-slot">{question}</div>
         {helpers}
         <QueuedMessages
