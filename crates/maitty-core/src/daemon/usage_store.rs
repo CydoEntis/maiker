@@ -533,7 +533,7 @@ pub(super) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()
         .with_context(|| format!("syncing {}", tmp.display()))?;
     drop(file);
-    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
+    crate::config::replace(&tmp, path).with_context(|| format!("replacing {}", path.display()))
 }
 
 /// `YYYY-MM-DD` (UTC) for a Unix time. Days are UTC so one session's usage never splits

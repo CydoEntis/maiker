@@ -504,7 +504,8 @@ fn install(tag: &str, target: &str, asset: &str, tmp: &Path, say: bool) -> Resul
         bail!("the download had no {name}");
     }
     runs_as(&new, tag)?;
-    let exe = std::env::current_exe().context(concat!("finding this ", env!("APP_COMMAND")))?;
+    // Not `current_exe`: on Linux that names "… (deleted)" once another update replaced the file.
+    let exe = installed_executable().context(concat!("finding this ", env!("APP_COMMAND")))?;
     at_step(4);
     replace_exe(&new, &exe)?;
     Ok(exe)

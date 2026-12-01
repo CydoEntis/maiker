@@ -15,8 +15,8 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 /// The longest line written to a provider.
 pub(super) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_PREFLIGHT_BYTES: usize = 8 * 1024 * 1024;
-const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
-pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_ID: i64 = 1;
 pub(super) const CONFIG_READ_ID: i64 = 2;
 const MAX_STARTUP_NOTIFICATIONS: usize = 8;
@@ -286,10 +286,11 @@ impl Launch {
         // Removed here on every outcome, a failed check too: `Drop` is only the fallback for a
         // cancelled one, and its background removal may never run once the runtime stops.
         let checked = self.preflight_in(&directory).await;
-        let removed = directory.remove().await;
-        let passed = checked?;
-        removed?;
-        Ok(passed)
+        // A folder something still holds (a virus scanner on Windows) is no reason the agent cannot start.
+        if let Err(error) = directory.remove().await {
+            tracing::warn!("the Codex check's folder stays behind: {error:#}");
+        }
+        checked
     }
 
     async fn preflight_in(&self, directory: &PreflightDirectory) -> Result<Preflight, StartupFailure> {

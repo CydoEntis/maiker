@@ -37,6 +37,8 @@ fn unsupported_control_response(request_id: &str, subtype: &str) -> Value {
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a failed process is given to exit and have its last words read.
 const LAST_WORDS_TIMEOUT: Duration = Duration::from_millis(500);
+/// A cold start: the first run after a boot or an update, with a virus scanner reading the program.
+const CLI_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_REQUEST_ID: &str = "claude-initialize";
 /// How long a chat's process waits for the next message before it is closed: an hour, so a person
@@ -796,7 +798,7 @@ async fn cli_output(
             .as_std_mut()
             .creation_flags(crate::proc::CREATE_NO_WINDOW);
     }
-    let output = tokio::time::timeout(PROCESS_EXIT_TIMEOUT * 5, command.output())
+    let output = tokio::time::timeout(CLI_CHECK_TIMEOUT, command.output())
         .await
         .with_context(|| format!("Claude Code `{argument}` check timed out"))?
         .with_context(|| format!("Run Claude Code `{argument}`"))?;

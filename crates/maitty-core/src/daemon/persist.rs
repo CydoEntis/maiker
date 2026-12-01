@@ -337,7 +337,7 @@ pub(super) fn save_session_ticket(
     file.write_all(&bytes).context("writing saved session")?;
     file.sync_all().context("syncing saved session")?;
     drop(file);
-    std::fs::rename(&tmp, path).context("replacing saved session")?;
+    crate::config::replace(&tmp, path).context("replacing saved session")?;
     // A rename already excludes older snapshots even if directory durability fails.
     written.replaced_ticket = ticket;
     #[cfg(unix)]
@@ -574,7 +574,7 @@ pub fn save_check_outputs(
         let write = || -> std::io::Result<()> {
             use std::io::Write;
             create_private(&tmp)?.write_all(text.as_bytes())?;
-            std::fs::rename(&tmp, &path)
+            crate::config::replace(&tmp, &path)
         };
         match write() {
             Ok(()) => {
@@ -675,7 +675,8 @@ fn save_outputs_in(
             let mut f = create_private(&tmp)?;
             f.write_all(bytes)?;
             f.sync_all()?;
-            std::fs::rename(&tmp, &path)
+            drop(f);
+            crate::config::replace(&tmp, &path)
         })();
         match result {
             Ok(()) => {

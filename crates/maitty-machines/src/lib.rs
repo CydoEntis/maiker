@@ -36,7 +36,7 @@ pub use def::{
     LOCAL_MACHINE, MACHINE_NAME_MAX, MachineDef, VIA_NOT_ON_WINDOWS, VIA_PLACEHOLDER,
     validate_machines, validate_machines_on,
 };
-pub use files::{read_state, write_atomic};
+pub use files::{Staged, read_state, replace, write_atomic};
 pub use ids::{ClientTerm, MachineId, Outgoing};
 pub use machine::{
     CONNECT_BUDGET, Dial, Machine, NO_DAEMON_EXIT, OtherVersion, PROXY_ATTACH_ONLY_FLAG,

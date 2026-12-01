@@ -3,7 +3,6 @@
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const APP_COMMAND: &str = env!("APP_COMMAND");
 /// The commands the app had before, newest first.
@@ -73,7 +72,7 @@ pub(crate) fn is_older(daemon: &str, app: &str) -> bool {
 
 /// What `<executable> --version` prints after the program name, if it runs.
 fn installed_version(executable: &Path) -> Option<String> {
-    let mut command = Command::new(executable);
+    let mut command = crate::host_command(executable);
     command.arg("--version");
     // Asked at every start and update: without this a console window flashes each time.
     #[cfg(windows)]

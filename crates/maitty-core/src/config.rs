@@ -773,7 +773,7 @@ pub fn codex_config_dir() -> PathBuf {
         })
 }
 
-pub use maitty_machines::{read_state, write_atomic};
+pub use maitty_machines::{Staged, read_state, replace, write_atomic};
 
 const DATA_DIR_ENV: &str = concat!(env!("APP_ENV"), "_DATA_DIR");
 
@@ -1225,6 +1225,7 @@ impl Config {
             // one gives the literal character back, as for the apostrophe.
             "pwsh" | "powershell" => {
                 let mut out = String::from("'");
+                let s = if exe == "powershell" { escaped_for_windows_powershell(s) } else { s.to_owned() };
                 for c in s.chars() {
                     if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
                         out.push(c);
@@ -1616,6 +1617,22 @@ fn program_end(cmd: &str) -> usize {
         _ => program.find(' '),
     };
     start + end.unwrap_or(program.len())
+}
+
+/// `s` as Windows PowerShell (5.1) has to be given it for a program to get it whole: it puts an
+/// argument on the program's command line with the double quotes in it as they are, so the program
+/// reads each as the end of a word. Each is escaped, and so are backslashes right before one.
+fn escaped_for_windows_powershell(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut backslashes = 0;
+    for c in s.chars() {
+        if c == '"' {
+            out.extend(std::iter::repeat_n('\\', backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2907,6 +2924,17 @@ alt_arrows = true").unwrap();
             c.agent_command(Some("work"), None, "go").unwrap(),
             concat!(env!("APP_COMMAND"), " account 'work' -- claude 'go'")
         );
+    }
+
+    #[test]
+    fn windows_powershell_is_given_double_quotes_a_program_reads_as_text() {
+        let quoted = |shell: &str, text: &str| {
+            Config { shell: Some(shell.into()), ..Config::default() }.quote_for_shell(text)
+        };
+        assert_eq!(quoted("powershell.exe", r#"rename "a b" to c"#), r#"'rename \"a b\" to c'"#);
+        assert_eq!(quoted("powershell.exe", r#"in C:\a\"x""#), r#"'in C:\a\\\"x\"'"#);
+        assert_eq!(quoted("powershell.exe", r"C:\a b"), r"'C:\a b'", "a backslash alone is text");
+        assert_eq!(quoted("pwsh", r#"say "hi""#), r#"'say "hi"'"#, "7.3 and newer escape it themselves");
     }
 
     #[test]

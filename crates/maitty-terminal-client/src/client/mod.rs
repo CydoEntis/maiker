@@ -293,8 +293,8 @@ pub(super) enum Bg {
     /// A checkout's uncommitted lines, added and removed.
     /// None: they could not be counted (git failed there), so the rows show none.
     LinesChanged(PathBuf, Option<(i64, i64)>),
-    /// Pulled a shared setup from another machine.
-    Synced(bool),
+    /// Asked for another machine's shared setup: whether anything changed, or why it could not.
+    Synced(Result<bool, String>),
     /// Every file under a folder (Find).
     FindFiles(PathBuf, Vec<String>),
     /// A checkout's branches: (folder, current, branches, files with changes).
@@ -548,6 +548,8 @@ pub struct App {
     update_installed_this_run: bool,
     daemon_restart_requested: bool,
     daemon_restart_reconnect: bool,
+    /// This window asked for the server to be stopped for good, so its end is the window's too.
+    server_stop_asked: bool,
     /// This window is on an older the app than the one installed: it closes and the installed
     /// one opens in its place (`cli::restart::relaunch`).
     relaunch: bool,
@@ -748,7 +750,7 @@ async fn run_async(opts: Options) -> Result<()> {
     let mut app = App::new(cfg, out_tx, opts.open, bg_tx);
     app.note_local_protocol(local_protocol);
     if crate::sync::enabled() {
-        app.spawn_bg(|| Bg::Synced(crate::sync::pull().unwrap_or(false)));
+        app.spawn_bg(|| Bg::Synced(crate::sync::pull()));
     }
     app.check_for_update(false);
     app.refresh_installed_version();
@@ -884,6 +886,7 @@ impl App {
             update_installed_this_run: false,
             daemon_restart_requested: false,
             daemon_restart_reconnect: false,
+            server_stop_asked: false,
             relaunch: false,
             update_checking: false,
             reattached: None,

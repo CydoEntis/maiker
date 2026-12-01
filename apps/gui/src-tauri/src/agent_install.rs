@@ -182,7 +182,7 @@ struct Running {
 }
 
 fn base_command(program: &str) -> Command {
-    let mut command = Command::new(program);
+    let mut command = maitty_desktop_client::host_command(program);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {

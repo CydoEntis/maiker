@@ -4737,12 +4737,16 @@ impl Daemon {
     }
 }
 
-/// Strip Windows' verbatim prefix (`\\?\C:\...`) that `canonicalize` adds; shells choke on it.
+/// Strip Windows' verbatim prefix (`\\?\C:\...`, `\\?\UNC\server\share`) that `canonicalize` adds; shells
+/// and agents choke on it, and answer with the folder spelled without it.
 pub(crate) fn clean_path(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
+    if let Some(share) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
     match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
-        _ => p,
+        Some(rest) => PathBuf::from(rest),
+        None => p,
     }
 }
 
@@ -4765,6 +4769,17 @@ mod wire_size_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_is_spelled_as_a_shell_and_an_agent_spell_it() {
+        for (verbatim, plain) in [
+            (r"\\?\C:\work", r"C:\work"),
+            (r"\\?\UNC\server\share\work", r"\\server\share\work"),
+            ("/home/me/UNC", "/home/me/UNC"),
+        ] {
+            assert_eq!(super::clean_path(verbatim.into()), std::path::Path::new(plain));
+        }
+    }
+
     #[test]
     fn an_older_client_is_not_sent_what_it_cannot_read_and_a_newer_ones_unknown_request_is_skipped()
     {

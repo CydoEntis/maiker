@@ -5,7 +5,7 @@ mod ipc;
 mod service_repair;
 mod shared_daemon;
 use anyhow::{Context, Result, bail};
-pub use host_env::host_command;
+pub use host_env::{host_command, run_program};
 pub use ipc::data_dir;
 pub use service_repair::{local_service_report, repair_local_service};
 pub use shared_daemon::{ensure_shared_daemon, shared_daemon_path};
@@ -688,20 +688,10 @@ fn uncommitted_changes(checkout: &std::path::Path) -> std::result::Result<maitty
     Ok(maitty_shared::handoff::Changed { files, committed_unknown: Some("only uncommitted files are listed here".into()) })
 }
 
-/// Runs git with fixed arguments in `dir`; its output, or the first line it complained with.
+/// Runs git with fixed arguments in `dir`; its output, or the line it complained with.
 fn run_git(dir: &std::path::Path, args: &[&str]) -> std::result::Result<String, String> {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|error| format!("could not run git: {error}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git failed").trim().to_string())
-    }
+    const LIMIT: Duration = Duration::from_secs(20);
+    run_program("git", dir, args, LIMIT)
 }
 
 /// The files that more than one of these checkouts (name, folder) changed since their branches parted. Git runs
@@ -1076,6 +1066,15 @@ pub async fn send_when_ready(
     match reply {
         Reply::Ok => Ok(Value::Null),
         _ => bail!("The Maiker service gave an answer this app does not understand (reply to a held message). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// `send_when_ready` on another machine's daemon, on a line of its own, so that an answer comes back:
+/// a message handed to the machine's long line is lost without a word when that line is already dead.
+pub async fn send_when_ready_there(term: u32, text: String, there: Daemon) -> Result<Value> {
+    match request(held_message(text)?.message(term), there).await? {
+        Reply::Ok => Ok(Value::Null),
+        _ => bail!("The machine gave an answer this app does not understand (reply to a held message). Update Maiker on both computers to the same version."),
     }
 }
 

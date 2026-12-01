@@ -908,11 +908,10 @@ async fn send_when_agent_ready(
 ) -> Result<serde_json::Value, String> {
     // Another machine's line does not say which daemon version it reaches, so its sends stay unnamed.
     if routing::is_remote(machine) {
-        let command =
-            maitty_desktop_client::held_message(text).map_err(|error| format!("{error:#}"))?;
-        return wire
-            .command(machine, term, command)
-            .map(|()| serde_json::Value::Null);
+        let there = wire.daemon(machine, || daemon_executable(&app))?;
+        return maitty_desktop_client::send_when_ready_there(term, text, there)
+            .await
+            .map_err(|error| format!("{error:#}"));
     }
     maitty_desktop_client::send_when_ready(term, text, operation, daemon_executable(&app)?)
         .await

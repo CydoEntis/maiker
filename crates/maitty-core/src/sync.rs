@@ -116,8 +116,24 @@ pub fn setup(name: &str) -> Result<String> {
 /// Bring in changes from your other machines. Returns true if anything changed.
 pub fn pull() -> Result<bool, String> {
     let before = git(&["rev-parse", "HEAD"]).unwrap_or_default();
-    git(&["pull", "-q", "--rebase", "--autostash", "origin", "main"])?;
+    pull_theirs()?;
     Ok(git(&["rev-parse", "HEAD"]).unwrap_or_default() != before)
+}
+
+/// Their changes under ours. A change to the same line on both machines stops halfway, with both
+/// sides' text in the settings file, which no app can then read: it is taken back, so this machine
+/// keeps its own settings, and the reason is the caller's to say.
+fn pull_theirs() -> Result<(), String> {
+    git(&["pull", "-q", "--rebase", "--autostash", "origin", "main"]).map(drop).map_err(|error| {
+        let Ok(path) = git(&["rev-parse", "--git-path", "rebase-merge"]) else { return error };
+        if !self::dir().join(path.trim()).exists() {
+            return error;
+        }
+        match git(&["rebase", "--abort"]) {
+            Ok(_) => format!("the same setting was changed on another machine, so settings were not synced: {error}"),
+            Err(abort) => format!("{error}; and the settings could not be put back: {abort}"),
+        }
+    })
 }
 
 /// Share this machine's changes.
@@ -133,7 +149,7 @@ pub fn push() -> Result<(), String> {
     }
     if git(&["push", "-q", "origin", "main"]).is_err() {
         // Another machine pushed first: take theirs, then ours on top.
-        git(&["pull", "-q", "--rebase", "--autostash", "origin", "main"])?;
+        pull_theirs()?;
         git(&["push", "-q", "origin", "main"])?;
     }
     Ok(())
@@ -149,7 +165,9 @@ pub fn push_soon() {
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(3));
         PUSHING.store(false, Ordering::SeqCst);
-        let _ = push();
+        if let Err(error) = push() {
+            tracing::warn!("sharing settings with the other machines: {error}");
+        }
     });
 }
 
