@@ -79,8 +79,8 @@ function send(key: SharedSettingKey, value: SharedSettings[SharedSettingKey]): v
 const CONFIG_PROBLEM_TOAST = 'config-problem'
 
 /**
- * Says that config.toml cannot be used, once per problem, and takes it back when it can. Until then the service runs
- * on settings that ask before agents act, so this is not a change to let pass unseen.
+ * Says that config.toml cannot be used whole, once per problem, and takes it back when it can. Until then the service runs
+ * without the part that is wrong, and may ask before agents act, so this is not a change to let pass unseen.
  */
 export function tellConfigProblem(problem: string, told: string): void {
   if (problem === told) return
@@ -88,9 +88,9 @@ export function tellConfigProblem(problem: string, told: string): void {
     toast.dismiss(CONFIG_PROBLEM_TOAST)
     return
   }
-  toast.warning('Your settings file could not be used', {
+  toast.warning('Part of your settings file could not be used', {
     id: CONFIG_PROBLEM_TOAST,
-    description: 'Maiker runs on safe defaults until it is fixed: agents ask before they act.',
+    description: 'The rest of your settings apply. Open the details to see what to fix.',
     details: problem,
   })
 }

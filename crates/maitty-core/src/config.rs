@@ -1,6 +1,8 @@
 //! `config.toml`: everything user-facing is configurable here. Every field has a default,
 //! so a config file only needs the keys you want to change.
 
+mod salvage;
+
 use crate::brand::APP_COMMAND;
 use crate::keys::{self, Action, KeySpec};
 use crate::theme::{Theme, ThemeOverrides};
@@ -28,7 +30,7 @@ pub const CODEX_QUEUED_QUESTION_PATTERN: &str = r"(?m)^[ \t]*\?[ \t]+[1-9][0-9]*
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Why the person's config could not be used; these are `Config::fallback`'s values instead.
+    /// What of the person's config could not be used; the rest stands (`salvage`).
     #[serde(skip)]
     pub problem: Option<String>,
     /// Key that arms command mode, tmux style.
@@ -1057,6 +1059,11 @@ impl Config {
                 Err(e) => return Err(e).with_context(|| format!("reading {}", local.display())),
             }
         }
+        Config::settle(value, path)
+    }
+
+    /// The config a whole table of settings (read from `path` and the file beside it) makes.
+    fn settle(mut value: toml::Table, path: &Path) -> Result<Config> {
         fold_legacy_helpers(&mut value);
         fold_legacy_corners(&mut value);
         fold_reduce_motion(&mut value);
@@ -1096,15 +1103,15 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Load, falling back to defaults and returning the error message for display.
+    /// Load, keeping what can be used of a file that is not right and returning what is wrong with
+    /// it for display.
     pub fn load_or_default() -> (Config, Option<String>) {
-        match Config::load() {
-            Ok(c) => (c, None),
-            Err(e) => {
-                let problem = format!("{e:#}");
-                (Config::fallback(problem.clone()), Some(problem))
-            }
-        }
+        let cfg = match Config::load() {
+            Ok(cfg) => cfg,
+            Err(e) => salvage::load(&config_path(), format!("{e:#}")),
+        };
+        let problem = cfg.problem.clone();
+        (cfg, problem)
     }
 
     /// What stands in for a config that could not be used. The defaults, except that nothing the
@@ -1112,12 +1119,16 @@ impl Config {
     /// through the app, and no machine is updated.
     pub fn fallback(problem: String) -> Config {
         let mut cfg = Config { problem: Some(problem), ..Config::default() };
-        for agent in bypass_agents() {
-            cfg.permissions.bypass.insert(agent.to_owned(), false);
-        }
-        cfg.mcp.grants.clear();
-        cfg.updates.machines = false;
+        cfg.turn_nothing_on();
         cfg
+    }
+
+    fn turn_nothing_on(&mut self) {
+        for agent in bypass_agents() {
+            self.permissions.bypass.insert(agent.to_owned(), false);
+        }
+        self.mcp = Mcp { grants: Vec::new(), ..Mcp::default() };
+        self.updates.machines = false;
     }
 
     /// The start folder (`ui.start_dir`), if it's set and there.
