@@ -508,8 +508,10 @@ of a secret file omitted]`, with `omitted_bytes` in the input). Clients show the
 errors. See [SECURITY](SECURITY.md#conversation-history-and-secrets).
 
 Internal reads accept a conversation/revision/position cursor, at most 128 entries
-and 256 KiB of serialized JSON including the page envelope. Content/order changes
-invalidate cursors; oversized entries fail explicitly. `next = None` means cached
+and 256 KiB of serialized JSON including the page envelope. One entry larger than that is a page of
+its own (cut above `MAX_ENTRY_BYTES`, 8 MiB, with a line that says so), so it never keeps the rest
+from being read. A message is at most `CHAT_MESSAGE_MAX_BYTES` (1 MiB). Content/order changes
+invalidate cursors. `next = None` means cached
 exhaustion only. Completeness is independently Unknown, Loading, Complete or
 Incomplete(reason). Ordinary snapshots contain summaries only; explicit
 `ConversationRead` replies carry bounded history pages.

@@ -227,8 +227,8 @@ impl Daemon {
     /// The project a chat works in: its repo's main checkout, else its folder.
     fn chat_helper_project(&self, id: ConversationId) -> Option<PathBuf> {
         let record = self.conversations.iter().find(|c| c.id == id)?;
-        let folder = record.binding.worktree.as_deref().unwrap_or(&record.binding.cwd);
-        Some(crate::gitfs::head(folder).map_or_else(|| folder.to_path_buf(), |h| h.main_root))
+        let folder = record.working_folder();
+        Some(self.chat_heads.of(folder).map_or_else(|| folder.to_path_buf(), |h| h.main_root))
     }
 
     fn starter_project(&self, by: Starter) -> Option<PathBuf> {

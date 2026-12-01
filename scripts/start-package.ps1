@@ -1,14 +1,17 @@
 # Starts the desktop app from a built .msi or -setup.exe and checks that it starts and
 # that the service shipped inside it runs. What it proves and what it does not: docs/TESTING.md.
 #
-#   scripts/start-package.ps1 <package.msi | package-setup.exe>
+#   scripts/start-package.ps1 <package.msi | package-setup.exe> [-Over <older-setup.exe>]
+#
+# With -Over, the older setup.exe is installed first and the package then updates it the way the app's
+# updater does, which also has to leave the new program in the older one's folder.
 #
 # A folder is taken as a package already unpacked. Everything the app starts and writes is its own
 # (data, config, socket, installed command, web view profile) and is gone when this ends, however
 # it ends. An .msi is unpacked and never installed. A setup.exe has no such way: it is installed, into
 # this check's own folder, and uninstalled again. That also registers it for the user, so only a CI
 # machine may do it: on a person's own computer it would take the place of their Maiker.
-param([Parameter(Mandatory)][string]$Package)
+param([Parameter(Mandatory)][string]$Package, [string]$Over)
 $ErrorActionPreference = 'Stop'
 
 # How long the app must still be running, and how long its service may take to start.
@@ -27,6 +30,24 @@ function Get-Ours {
     Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$work\", [StringComparison]::OrdinalIgnoreCase) }
 }
 
+# What the app's updater gives a setup.exe (`installMode` passive in tauri.conf.json), but for the restart.
+$updaterArguments = '/P', '/UPDATE'
+
+function Invoke-Installer([string]$Installer, [string[]]$Arguments) {
+    $install = Start-Process $Installer -ArgumentList $Arguments -PassThru
+    # Read before it ends: PowerShell only keeps the exit code of a process whose handle it holds.
+    $null = $install.Handle
+    if (-not $install.WaitForExit($unpackSeconds * 1000)) { $install.Kill(); throw "$Installer took longer than $unpackSeconds seconds." }
+    if ($install.ExitCode -ne 0) { throw "$Installer failed (exit code $($install.ExitCode))." }
+}
+
+# The one program in the package, beside its service.
+function Get-Program {
+    $programs = @(Get-ChildItem (Join-Path $work 'package') -Recurse -Filter *.exe | Where-Object { $_.BaseName -notin 'maikerd', 'uninstall' })
+    if ($programs.Count -ne 1) { throw "Expected one program in the package beside its service, found: $($programs.Name -join ', ')" }
+    $programs[0]
+}
+
 try {
     foreach ($name in 'package', 'data', 'bin', 'webview') { New-Item -ItemType Directory -Force (Join-Path $work $name) | Out-Null }
     $source = (Resolve-Path $Package).Path
@@ -35,25 +56,30 @@ try {
     } elseif ($source -like '*.exe') {
         if (-not $env:CI) { throw 'A setup.exe is only tried on a CI machine: it would register itself in place of your Maiker.' }
         # `/D` is last and unquoted, whatever is in the path: the installer reads the rest of the line.
-        $install = Start-Process $source -ArgumentList '/S', "/D=$work\package" -PassThru
-        $null = $install.Handle
-        if (-not $install.WaitForExit($unpackSeconds * 1000)) { $install.Kill(); throw "Installing took longer than $unpackSeconds seconds." }
-        if ($install.ExitCode -ne 0) { throw "The installer failed (exit code $($install.ExitCode))." }
+        $first = if ($Over) { (Resolve-Path $Over).Path } else { $source }
+        Invoke-Installer $first '/S', "/D=$work\package"
         $uninstaller = Join-Path $work 'package\uninstall.exe'
         if (-not (Test-Path $uninstaller)) { throw 'The installer put no uninstaller in the folder it was given.' }
+        if ($Over) {
+            $older = Get-Program
+            # Read now: the same path holds the newer program afterwards.
+            $olderHash = (Get-FileHash $older.FullName).Hash
+            $olderVersion = $older.VersionInfo.ProductVersion
+            Invoke-Installer $source $updaterArguments
+            $newer = Get-Program
+            if ((Get-FileHash $newer.FullName).Hash -eq $olderHash) { throw 'The update left the older program where it was.' }
+            $expected = (Get-Item $source).VersionInfo.ProductVersion.Trim()
+            $installed = $newer.VersionInfo.ProductVersion.Trim()
+            if ($installed -ne $expected) { throw "The update left version $installed, not $expected." }
+            Write-Host "Updated $olderVersion to $installed in its own folder."
+        }
     } else {
         # An admin image: the files as they would be installed, and nothing registered.
-        $unpack = Start-Process msiexec.exe -ArgumentList '/a', "`"$source`"", '/qn', "TARGETDIR=`"$work\package`"" -PassThru
-        # Read before it ends: PowerShell only keeps the exit code of a process whose handle it holds.
-        $null = $unpack.Handle
-        if (-not $unpack.WaitForExit($unpackSeconds * 1000)) { $unpack.Kill(); throw "Unpacking the package took longer than $unpackSeconds seconds." }
-        if ($unpack.ExitCode -ne 0) { throw "msiexec could not unpack the package (exit code $($unpack.ExitCode))." }
+        Invoke-Installer 'msiexec.exe' '/a', "`"$source`"", '/qn', "TARGETDIR=`"$work\package`""
     }
 
-    $programs = @(Get-ChildItem (Join-Path $work 'package') -Recurse -Filter *.exe | Where-Object { $_.BaseName -notin 'maikerd', 'uninstall' })
-    if ($programs.Count -ne 1) { throw "Expected one program in the package beside its service, found: $($programs.Name -join ', ')" }
-
-    $start = New-Object Diagnostics.ProcessStartInfo $programs[0].FullName
+    $program = Get-Program
+    $start = New-Object Diagnostics.ProcessStartInfo $program.FullName
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $work
     $start.EnvironmentVariables.Remove('AGENT_PANE_TOKEN')

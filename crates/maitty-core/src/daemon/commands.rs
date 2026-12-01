@@ -574,7 +574,7 @@ impl Daemon {
                     let project = named_folder(from.clone())?
                         .filter(|d| self.is_known_project(d))
                         .ok_or_else(|| anyhow::anyhow!("that is not a project in the app"))?;
-                    if crate::gitfs::head(&project).is_none() {
+                    if super::answering::asked_head(&project)?.is_none() {
                         anyhow::bail!("{} is not in a git repository", project.display());
                     }
                     Some(
@@ -602,7 +602,7 @@ impl Daemon {
                     Some(by) => self.must_wait(by, cmd.as_deref())?,
                     None => false,
                 };
-                let repo = crate::gitfs::head(&dir).map(|h| h.main_root);
+                let repo = super::answering::asked_head(&dir)?.map(|h| h.main_root);
                 if base.is_none()
                     && !waits
                     && let (Some(repo), Some(c)) = (&repo, &cmd)
@@ -679,7 +679,7 @@ impl Daemon {
                     .and_then(|t| self.terms.get(&t));
                 let wanted = self.cfg.worktree.per_agent
                     && from.is_some_and(|t| t.agent.is_none())
-                    && crate::gitfs::head(&dir).is_some_and(|h| !h.linked);
+                    && super::answering::asked_head(&dir)?.is_some_and(|h| !h.linked);
                 if !wanted {
                     self.send(client, ServerMsg::Reply(Reply::Text(String::new())));
                     return Ok(false);
@@ -709,7 +709,7 @@ impl Daemon {
                             "that is not a project in the app: open a session in it first"
                         )
                     })?;
-                if crate::gitfs::head(&project).is_none() {
+                if super::answering::asked_head(&project)?.is_none() {
                     anyhow::bail!("{} is not in a git repository", project.display());
                 }
                 let template = self.cfg.worktree.dir.clone();
@@ -729,7 +729,7 @@ impl Daemon {
             }
             Command::CloseWorktree { path } => {
                 let path = clean_path(path);
-                let head = crate::gitfs::head(&path)
+                let head = super::answering::asked_head(&path)?
                     .filter(|h| h.linked)
                     .ok_or_else(|| {
                         anyhow::anyhow!("{} is not a linked git worktree", path.display())
@@ -750,10 +750,10 @@ impl Daemon {
                 self.made_worktrees.retain(|m| !same_path(m, &head.top));
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
-                let hook = self.hook_job(&head.top, false);
+                let shell = self.cfg.shell_command();
                 let top = head.top;
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook {
+                    if let Some(h) = hook_job(&top, false, shell) {
                         let _ = h();
                     }
                     // Give the closed programs a moment to let go of the folder (Windows locks it).
@@ -772,20 +772,17 @@ impl Daemon {
                 let (go, mut kept) = self.tidy_plan(items);
                 self.made_worktrees
                     .retain(|m| !go.iter().any(|item| same_path(&item.top, m)));
-                let jobs: Vec<_> = go
-                    .into_iter()
-                    .map(|item| (self.hook_job(&item.top, false), item))
-                    .collect();
+                let shell = self.cfg.shell_command();
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
                 tokio::task::spawn_blocking(move || {
                     let mut removed = Vec::new();
-                    for (hook, TidyGo { asked, top, force }) in jobs {
+                    for TidyGo { asked, top, force } in go {
                         let name = top
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        if let Some(h) = hook {
+                        if let Some(h) = hook_job(&top, false, shell.clone()) {
                             let _ = h();
                         }
                         let repo = crate::gitfs::head(&top).map(|h| h.main_root);
@@ -834,9 +831,9 @@ impl Daemon {
                 }
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
-                let hook = self.hook_job(&path, false);
+                let shell = self.cfg.shell_command();
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook {
+                    if let Some(h) = hook_job(&path, false, shell) {
                         let _ = h();
                     }
                     let result = git::remove_worktree(&path, force, delete_branch)

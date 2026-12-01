@@ -132,8 +132,14 @@ stop everything they started. A release runs them on every package before anythi
 and `test-build.yml` runs them on a branch.
 
 They prove that the packaged app is still running after 15 seconds and that the service it ships was installed and
-runs. They do not prove that the window drew anything, that an agent or a pane works, that the updater
-works, or that a package manager accepts the package.
+runs. With `-Over`, the Windows one also proves that the `-setup.exe` updates the last released app in its own folder,
+started as the updater starts it. They do not prove that the window drew anything, that an agent or a pane works, or
+that a package manager accepts the package.
+
+`apps/gui/src-tauri/tests/release_update.rs` (ignored; `RELEASE_FILES=<folder>`) asks the updater the app ships whether
+an older app would take the release's files: every installer in `latest.json` is offered, downloaded and verified with
+the app's own key, a changed one is refused, and the AppImage is replaced. `release.yml` publishes nothing until it
+passes. It does not install an `.msi`, `.deb` or `.rpm`, and it does not click the app's own update button.
 
 ## Project-specific: layout and fixtures
 

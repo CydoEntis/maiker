@@ -400,69 +400,19 @@ impl Daemon {
         });
     }
 
-    /// A worktree hook (`on_create` / `on_remove` in the repo's .the app.toml) as a job to run.
-    pub(super) fn hook_job(
-        &self,
-        dir: &std::path::Path,
-        create: bool,
-    ) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
-        let proj = crate::project::load(dir);
-        let cmd = if create {
-            proj.hooks.on_create
-        } else {
-            proj.hooks.on_remove
-        };
-        if cmd.trim().is_empty() {
-            return None;
-        }
-        let shell = self.cfg.shell_command();
-        let dir = dir.to_path_buf();
-        let allowed = crate::project::allowed(&dir, &cmd);
-        Some(move || {
-            let name = dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if !allowed {
-                return format!(
-                    "{name}: this repo's {} wants to run `{cmd}`; run `{APP_COMMAND} allow` in the repo to let it",
-                    crate::project::FILE
-                );
-            }
-            // A hook is the user's own script: it keeps finding the names it was written with.
-            let mut values = vec![("WORKTREE", dir.display().to_string())];
-            if let Some(h) = crate::gitfs::head(&dir) {
-                values.push(("BRANCH", h.branch.clone()));
-                values.push(("REPO", h.main_root.display().to_string()));
-            }
-            let named: Vec<(String, String)> = values
-                .into_iter()
-                .flat_map(|(key, value)| {
-                    maitty_shared::brand::env_names(key)
-                        .into_iter()
-                        .map(move |name| (name, value.clone()))
-                })
-                .collect();
-            let vars: Vec<(&str, String)> = named
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.clone()))
-                .collect();
-            let what = if create { "on_create" } else { "on_remove" };
-            match crate::project::run_hook(&shell, &dir, &cmd, &vars) {
-                Ok(()) => format!("{name}: {what} hook done ({cmd})"),
-                Err(e) => format!("{name}: {what} hook failed: {e}"),
-            }
-        })
+    /// [`hook_job`] for a worktree just made.
+    pub(super) fn creation_hook(&self, dir: &std::path::Path) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
+        hook_job(dir, true, self.cfg.shell_command())
     }
 
     /// Run a worktree hook in the background and say how it went.
     pub(super) fn worktree_hook(&self, dir: &std::path::Path, create: bool) {
-        if let Some(job) = self.hook_job(dir, create) {
-            let tx = self.tx.clone();
-            tokio::task::spawn_blocking(move || {
+        let (dir, shell, tx) = (dir.to_path_buf(), self.cfg.shell_command(), self.tx.clone());
+        tokio::task::spawn_blocking(move || {
+            if let Some(job) = hook_job(&dir, create, shell) {
                 let _ = tx.blocking_send(Ev::HookRan(job()));
-            });
-        }
+            }
+        });
     }
 
     /// The linked worktrees these terminals are in.
@@ -496,7 +446,7 @@ impl Daemon {
             .conversations
             .iter()
             .filter(|c| self.chat_is_open(c.id, c.archived))
-            .any(|c| chat_folders(c).any(|folder| is_inside(folder, top)))
+            .any(|c| folders_of_chat(c).any(|folder| is_inside(folder, top)))
     }
 
     /// A chat holds its folder while it is listed, still running, or inside its close's undo
@@ -517,7 +467,7 @@ impl Daemon {
         };
         self.made_worktrees
             .iter()
-            .filter(|made| chat_folders(chat).any(|folder| is_inside(folder, made)))
+            .filter(|made| folders_of_chat(chat).any(|folder| is_inside(folder, made)))
             .cloned()
             .collect()
     }
@@ -527,6 +477,7 @@ impl Daemon {
     pub(super) fn tidy_plan(&self, items: Vec<(PathBuf, bool)>) -> (Vec<TidyGo>, Vec<TidyStay>) {
         let mut go = Vec::new();
         let mut stay = Vec::new();
+        let mut within = super::answering::ASKED_WITHIN;
         for (asked, force) in items {
             let path = clean_path(asked.clone());
             let name = path
@@ -538,7 +489,13 @@ impl Daemon {
                 name: name.clone(),
                 why: why.to_string(),
             };
-            match crate::gitfs::head(&path).filter(|h| h.linked) {
+            let Some(seen) = super::answering::look(&path, within) else {
+                // The rest of a drive that is away is not waited for again.
+                within = super::answering::NOTICED_WITHIN;
+                stay.push(kept("its folder does not answer"));
+                continue;
+            };
+            match seen.head.filter(|h| h.linked) {
                 None => stay.push(kept("it isn't a worktree")),
                 Some(h) if self.runs_in(&h.top) => stay.push(kept("something is running in it")),
                 Some(h) => go.push(TidyGo {
@@ -569,8 +526,8 @@ impl Daemon {
             self.made_worktrees.retain(|m| !same_path(m, &top));
             let tx = self.tx.clone();
             self.pending_ops += 1;
-            let repo = crate::gitfs::head(&top).map(|h| h.main_root);
             tokio::task::spawn_blocking(move || {
+                let repo = crate::gitfs::head(&top).map(|h| h.main_root);
                 // Inactivity never decides a removal: 0 skips reading it on the close path.
                 let standing = crate::tidy::standing(&top, 0);
                 let result = if standing.safe() {
@@ -633,7 +590,62 @@ pub(super) fn worktree_standing(
     }
 }
 
-fn chat_folders(
+/// A worktree hook (`on_create` / `on_remove` in the repo's .the app.toml) as a job to run. Reads the folder:
+/// off the loop, unless it was made a moment ago.
+pub(super) fn hook_job(
+    dir: &std::path::Path,
+    create: bool,
+    shell: Vec<String>,
+) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
+    let proj = crate::project::load(dir);
+    let cmd = if create {
+        proj.hooks.on_create
+    } else {
+        proj.hooks.on_remove
+    };
+    if cmd.trim().is_empty() {
+        return None;
+    }
+    let dir = dir.to_path_buf();
+    let allowed = crate::project::allowed(&dir, &cmd);
+    Some(move || {
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !allowed {
+            return format!(
+                "{name}: this repo's {} wants to run `{cmd}`; run `{APP_COMMAND} allow` in the repo to let it",
+                crate::project::FILE
+            );
+        }
+        // A hook is the user's own script: it keeps finding the names it was written with.
+        let mut values = vec![("WORKTREE", dir.display().to_string())];
+        if let Some(h) = crate::gitfs::head(&dir) {
+            values.push(("BRANCH", h.branch.clone()));
+            values.push(("REPO", h.main_root.display().to_string()));
+        }
+        let named: Vec<(String, String)> = values
+            .into_iter()
+            .flat_map(|(key, value)| {
+                maitty_shared::brand::env_names(key)
+                    .into_iter()
+                    .map(move |name| (name, value.clone()))
+            })
+            .collect();
+        let vars: Vec<(&str, String)> = named
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        let what = if create { "on_create" } else { "on_remove" };
+        match crate::project::run_hook(&shell, &dir, &cmd, &vars) {
+            Ok(()) => format!("{name}: {what} hook done ({cmd})"),
+            Err(e) => format!("{name}: {what} hook failed: {e}"),
+        }
+    })
+}
+
+fn folders_of_chat(
     chat: &crate::conversation::Conversation,
 ) -> impl Iterator<Item = &std::path::Path> {
     std::iter::once(chat.binding.cwd.as_path()).chain(chat.binding.worktree.as_deref())

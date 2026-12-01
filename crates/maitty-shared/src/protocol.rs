@@ -3032,7 +3032,10 @@ pub const SERVICE_LOG_SINCE: u32 = 134;
 pub const SERVICE_LOG_MAX_BYTES: u64 = 256 * 1024;
 
 /// The longest message `Command::ConversationFork` names its place by, in bytes.
-pub const FORK_MESSAGE_MAX_BYTES: usize = 256 * 1024;
+pub const FORK_MESSAGE_MAX_BYTES: usize = CHAT_MESSAGE_MAX_BYTES;
+
+/// The longest message a chat takes, in bytes: Codex refuses a longer one, and no agent's model holds it.
+pub const CHAT_MESSAGE_MAX_BYTES: usize = 1024 * 1024;
 
 /// The first version whose daemon reads `Query::DiscardFile`. A daemon before it passes the
 /// request over and never answers, so a client refuses in words instead of asking it.

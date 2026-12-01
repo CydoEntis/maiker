@@ -476,6 +476,11 @@ pub enum IdentityError {
 }
 
 impl Conversation {
+    /// Where its agent works: its worktree when it has one.
+    pub fn working_folder(&self) -> &std::path::Path {
+        self.binding.worktree.as_deref().unwrap_or(&self.binding.cwd)
+    }
+
     /// Fence a writer that was running when the daemon went away. Returns whether this record
     /// was one: its generation moved and it now needs recovery.
     pub fn recover(&mut self) -> Result<bool, IdentityError> {

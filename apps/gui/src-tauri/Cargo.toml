@@ -46,3 +46,7 @@ tauri-plugin-clipboard-manager = "2"
 
 [dev-dependencies]
 maitty-test-support = { path = "../../../crates/maitty-test-support" }
+
+# An app without a window, for trying a release's update (tests/release_update.rs).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tauri = { version = "2", features = ["test"] }

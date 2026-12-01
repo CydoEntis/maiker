@@ -483,7 +483,7 @@ network and additional temporary-directory writable roots. Native profiles are
 unsupported. A provider posture mismatch fails before turn submission.
 
 `read --cursor '<JSON cursor>'` continues a page; limit is 1–128 and each page is
-at most 256 KiB. A cursor becomes stale when history or generation changes.
+at most 256 KiB, or one larger entry. A cursor becomes stale when history or generation changes.
 Completeness and item state are separate from page exhaustion. Unsupported or
 incomplete native history disables sending. Provider approval/question requests
 remain visibly blocked and unanswered. Checkpoint failures and pending approvals

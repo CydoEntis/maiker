@@ -200,6 +200,19 @@ jobs:
           scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
           scripts/start-package.ps1 (Resolve-Path target/release/bundle/nsis/*-setup.exe).Path
 
+      # The way people who have Maiker get it: over the last desktop app that was released.
+      - name: Update the released Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $older = Join-Path $env:RUNNER_TEMP 'older'
+          gh release download --pattern latest.json --dir $older -R $env:GITHUB_REPOSITORY
+          $version = (Get-Content (Join-Path $older 'latest.json') -Raw | ConvertFrom-Json).version
+          gh release download "v$version" --pattern '*-setup.exe' --dir $older -R $env:GITHUB_REPOSITORY
+          scripts/start-package.ps1 (Resolve-Path target/release/bundle/nsis/*-setup.exe).Path -Over (Resolve-Path "$older/*-setup.exe").Path
+
       - name: Collect GUI installers
         shell: bash
         run: |
@@ -379,9 +392,47 @@ jobs:
           & $exe verify-release release-files\sha256sums.txt
           if ($LASTEXITCODE -ne 0) { throw "the installed program refused the release" }
 
+  # The updater the desktop app ships takes this release's update, from an older version, with the
+  # key built into the app. A manifest it cannot read or a signature it refuses stops the release here.
+  try-update:
+    needs: [plan, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.plan.outputs.desktop == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/gui/pnpm-lock.yaml
+      - name: Install Tauri Linux dependencies
+        timeout-minutes: 15
+        uses: ./.github/actions/linux-deps
+      # The desktop app does not compile without its bundled service and its built page.
+      - name: Build what the desktop app carries
+        working-directory: apps/gui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm bundle:daemon:dev
+          pnpm build
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release-files
+      - name: Take the update
+        env:
+          RELEASE_FILES: ${{ github.workspace }}/release-files
+        run: cargo test --locked -p maitty-gui --test release_update -- --ignored --nocapture
+
   publish:
-    needs: [release, try-install]
-    if: ${{ !cancelled() && needs.try-install.result == 'success' }}
+    needs: [plan, release, try-install, try-update]
+    if: ${{ !cancelled() && needs.try-install.result == 'success' && (needs.try-update.result == 'success' || needs.plan.outputs.desktop == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

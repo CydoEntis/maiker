@@ -402,6 +402,19 @@ fn turn(
         return;
     }
 
+    // A task that is still running when the turn ends.
+    if scenario == "task-keeps-running" {
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a-task","task_type":"local_bash","description":"Watch the tests"}]}"#.to_owned(),
+            format!(r#"{{"is_error":false,"result":"launched","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        return;
+    }
+
     // The turn Claude starts by itself for a helper's news asks for a tool, or runs until stopped.
     if scenario == "own-turn-approval" || scenario == "own-turn-interrupt" {
         let task = r#"{"task_id":"a-helper","task_type":"local_agent","description":"Find call sites"}"#;

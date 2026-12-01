@@ -108,7 +108,8 @@ turn when one is open, otherwise it opens a turn Claude started (`TurnProjector:
 delivery receipt). A process with tasks running waits `BACKGROUND_TIME_LIMIT` (2 hours) for them, not
 the idle hour. When the process is closed while tasks run (a message needs other arguments, the
 transcript changed, the conversation stops, or that limit), the tasks end with it, so the daemon
-writes a `stopped` notification for each one first. A tool request that arrives between turns has nobody to ask, so it
+writes a `stopped` notification for each one first, in the turn that ended last and never in one of its
+own, which would report the chat as done. A tool request that arrives between turns has nobody to ask, so it
 is refused (never granted) with a reason the helper reads; so is one still open when its turn ends.
 `control_cancel_request` takes a request back.
 
