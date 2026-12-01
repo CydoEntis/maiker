@@ -546,7 +546,7 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   }
   const composer: ChatComposer = {
     draft: message, setDraft: setMessage, attachments, attach, attachable: !remote,
-    queue: NO_QUEUE, removeQueued: nothing, editQueued: nothing, moveQueuedUp: nothing, clearQueued: nothing,
+    queue: NO_QUEUE, held: NO_QUEUE, sendHeld: nothing, removeQueued: nothing, editQueued: nothing, moveQueuedUp: nothing, clearQueued: nothing,
     submit: () => { start() }, stop: nothing, running: false, sending: starting, disabledReason: blocked, draftable: !starting,
     error: null, sendText: refused, sendReply: refused, echo: null,
   }

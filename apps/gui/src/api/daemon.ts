@@ -229,7 +229,8 @@ const QueuedReceiptSchema = z.object({
   generation: z.number().int().nonnegative(),
   operation: z.number().int().nonnegative(),
 })
-const QueuedMessageSchema = z.object({ operation: z.number().int().nonnegative(), text: z.string() })
+// `held`: its agent stopped, so the daemon never sends it by itself; absent from an older daemon.
+const QueuedMessageSchema = z.object({ operation: z.number().int().nonnegative(), text: z.string(), held: z.boolean().default(false) })
 const CreatedConversationSchema = z.object({
   id: z.number().int().nonnegative(),
   generation: z.number().int().nonnegative(),

@@ -341,6 +341,37 @@ describe('while the agent works', () => {
     expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument()
   })
 
+  it('lists a message whose agent stopped apart, and sends it as a new one only when asked', async () => {
+    const { daemon, user } = await open((setup) => { setup.queued.push({ operation: 7, text: 'left behind', held: true }) })
+    daemonQueues(daemon)
+
+    const region = screen.getByRole('region', { name: 'Messages not sent' })
+    expect(region).toHaveTextContent('left behind')
+    expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument()
+    expect(fake.submitMessage).not.toHaveBeenCalled()
+
+    await user.click(within(region).getByRole('button', { name: 'Send' }))
+    expect(fake.dequeueMessage).toHaveBeenCalledWith(TARGET, 7)
+    await settle()
+    expect(fake.submitMessage).toHaveBeenCalledWith(TARGET, 8, 'left behind')
+    expect(screen.queryByRole('region', { name: 'Messages not sent' })).not.toBeInTheDocument()
+  })
+
+  it('puts a message that was not sent in the box when sending it fails, and leaves it alone when it cannot be taken back', async () => {
+    const { daemon, user, box } = await open((setup) => { setup.queued.push({ operation: 7, text: 'left behind', held: true }) })
+    daemonQueues(daemon)
+    fake.dequeueMessage.mockRejectedValueOnce(new Error('the Maiker service went away'))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the Maiker service went away')
+    expect(box).toHaveValue('')
+    expect(fake.submitMessage).not.toHaveBeenCalled()
+
+    fake.submitMessage.mockRejectedValueOnce(new Error('the Maiker service went away'))
+    await user.click(within(screen.getByRole('region', { name: 'Messages not sent' })).getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your message is still in the box.')
+    expect(box).toHaveValue('left behind')
+  })
+
   it('takes a queued message back into the box to edit, ahead of what was typed there', async () => {
     const { daemon, user, box } = await open((setup) => { setup.status = 'Working' })
     daemonQueues(daemon)

@@ -19,6 +19,7 @@ import { permissionWords, placeChipsShown, workingLock } from '../boxRow'
 import { usePlaceActions } from '../place/placeActions'
 import { PermissionMenu } from './PermissionMenu'
 import { SessionBar, type SessionPlace } from './SessionBar'
+import { HeldMessages } from './HeldMessages'
 import { QueuedMessages } from './QueuedMessages'
 import { MAX_SHOWN, SlashPicker } from './SlashPicker'
 import { FilePicker } from './FilePicker'
@@ -371,6 +372,14 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
         {problem ?? (error !== null && <ProblemLine tone="error" urgent title={error.title} reason={error.reason} actions={error.sendAnyway && <FeedbackButton kind="primary" disabled={sending || disabledReason !== null} onClick={error.sendAnyway}>Send anyway</FeedbackButton>} />)}
         <div ref={tray} className="mx-question-slot">{question}</div>
         {helpers}
+        <HeldMessages
+          agent={agent}
+          held={composer.held}
+          onSend={composer.sendHeld}
+          onEdit={(id) => { editQueued(id); text.current?.focus() }}
+          onRemove={removeQueued}
+          disabledReason={disabledReason ?? (sending ? 'A message is on its way' : null)}
+        />
         <QueuedMessages
           agent={agent}
           queue={queue}

@@ -15,6 +15,14 @@ fn log(line: &str) {
     }
 }
 
+/// How many processes this executable started so far, this one among them.
+fn starts() -> usize {
+    std::env::current_exe()
+        .ok()
+        .and_then(|executable| std::fs::read_to_string(executable.with_extension("log")).ok())
+        .map_or(0, |log| log.lines().filter(|line| line.starts_with("start ")).count())
+}
+
 fn main() {
     // A test names another version, or a help without a flag, in a file beside the executable.
     let beside = |extension: &str| {
@@ -65,7 +73,7 @@ fn main() {
         r#"{"request":{"hooks":null,"subtype":"initialize"},"request_id":"claude-initialize","type":"control_request"}"#
     );
     // One that cannot start: it says why on its error output and is gone before any message.
-    if scenario == "dies-starting" {
+    if scenario == "dies-starting" || (scenario == "dies-starting-once" && starts() == 1) {
         eprintln!("Invalid API key");
         std::process::exit(3);
     }

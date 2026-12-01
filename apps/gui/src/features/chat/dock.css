@@ -113,6 +113,9 @@
 .mx-qd-foot { display: flex; justify-content: flex-end; padding: 2px 4px 4px; border-top: 1px solid var(--line); }
 .mx-qd-clear { height: 26px; padding: 0 9px; font-size: 12px; color: var(--muted); }
 .mx-qd-clear:hover { background: var(--m-hover); color: var(--fg); }
+.mx-held-head { margin: 0; padding: 8px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.mx-held { display: flex; align-items: center; gap: 6px; padding: 5px 10px; }
+.mx-held-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg2); }
 .mx-dock-note { margin: 6px 4px 0; font-size: 12px; color: var(--dim); }
 
 /* ---- Focus: the accent underline ---- */

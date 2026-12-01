@@ -272,7 +272,7 @@ impl Daemon {
                 Completeness::Incomplete(reason) => Err(refusal_for(&reason).to_owned()),
                 _ => Err(NOT_WHOLE.to_owned()),
             })
-            .and_then(|history| self.keep_saved_history(id, history).map_err(|error| error.to_string()));
+            .and_then(|history| self.keep_saved_history(id, history).map_err(|error| format!("{error:#}")));
         match kept {
             Ok(()) => {
                 self.send(client, ServerMsg::Reply(Reply::ConversationStarted { id, generation }));
@@ -492,6 +492,7 @@ impl Daemon {
                         .map(|m| QueuedMessage {
                             operation: m.operation,
                             text: m.text.clone(),
+                            held: m.generation != c.generation || c.state != RecoveryState::Running,
                         })
                         .collect()
                 }),

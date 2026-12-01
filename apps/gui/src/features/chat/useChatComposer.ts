@@ -73,6 +73,9 @@ export type ChatComposer = {
   attachable?: boolean
   /** What the daemon holds for the running turn, oldest first. */
   queue: readonly QueuedItem[]
+  /** Messages whose agent stopped before they went, oldest first: they go only when the person sends one. */
+  held: readonly QueuedItem[]
+  sendHeld: (id: number) => void
   removeQueued: (id: number) => void
   /** Takes a queued message back into the message box, ahead of anything typed there, so it can be changed and sent again. */
   editQueued: (id: number) => void
@@ -149,7 +152,10 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   const disabledReason = !online ? OFFLINE_NOTE : awaitingAnswer ? PENDING_APPROVAL_NOTE : null
   const conversation = link.conversation
   const attach = useAttachmentIntake({ conversation, blocked: disabledReason, machine: link.machine ?? null })
-  const queue = useMemo<readonly QueuedItem[]>(() => feed.queued.map((message) => ({ id: message.operation, text: message.text })), [feed.queued])
+  const [queue, heldMessages] = useMemo<readonly [readonly QueuedItem[], readonly QueuedItem[]]>(() => {
+    const items = (held: boolean) => feed.queued.filter((message) => message.held === held).map((message) => ({ id: message.operation, text: message.text }))
+    return [items(false), items(true)]
+  }, [feed.queued])
 
   const setDraft = useCallback((text: string) => {
     updateComposer(conversation, (state) => (state.draft === text ? state : { ...state, draft: text }))
@@ -293,7 +299,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   }, [conversation, link.generation, refresh])
 
   const editQueued = useCallback((operation: number) => {
-    const message = queue.find((item) => item.id === operation)
+    const message = [...queue, ...heldMessages].find((item) => item.id === operation)
     if (message === undefined) return
     const intoDraft = messageIntoDraft(message.text)
     // The words go back in the box only once the daemon has let go of them, or a message sent a moment ago would be sent twice.
@@ -306,7 +312,24 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
         setError(failed('Could not take the queued message back', failure))
         refresh()
       })
-  }, [queue, conversation, link.generation, refresh])
+  }, [queue, heldMessages, conversation, link.generation, refresh])
+
+  /** Sends a held message as a new one, once the daemon has let go of it; one that does not go is put in the box. */
+  const sendHeld = useCallback((operation: number) => {
+    const message = heldMessages.find((item) => item.id === operation)
+    if (message === undefined || disabledReason !== null || sending) return
+    void (async () => {
+      try {
+        await dequeueMessage({ id: String(conversation), generation: link.generation }, operation)
+      } catch (failure) {
+        setError(failed(NOT_SENT, failure))
+        refresh()
+        return
+      }
+      if (!(await send(message.text, { fromBox: true }))) updateComposer(conversation, messageIntoDraft(message.text))
+      refresh()
+    })()
+  }, [heldMessages, disabledReason, sending, conversation, link.generation, send, refresh])
 
   /**
    * The daemon's queue only takes a message at its end, so a message moves up by taking it and everything after the
@@ -354,7 +377,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
       .catch((failure: unknown) => { setError(failed('Could not interrupt the turn', failure)) })
   }, [running, feed.cancelling, conversation, link.generation, refresh])
 
-  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, sending, disabledReason,
+  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, held: heldMessages, sendHeld, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, sending, disabledReason,
     // Offline, the message cannot go but the person can still write it: a reconnect a few seconds later should not
     // cost them what they were typing, nor the box its focus.
     draftable: disabledReason === null || disabledReason === OFFLINE_NOTE,

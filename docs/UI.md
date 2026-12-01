@@ -711,7 +711,8 @@ works or asks (`workingLock`), with the reason in the accessible name. A started
 says only what the transcript reports, and Bypass permissions is pickable only when Claude started with it.
 
 **Composer.** Sends carry an operation number; a retry keeps it. While a turn works the daemon queues what is sent and
-delivers it in order when the turn ends; Send now is the only way into a running turn. The box is off while an approval
+delivers it in order when the turn ends; Send now is the only way into a running turn. A message
+whose agent stopped is listed apart as not sent (`HeldMessages`) and goes only when a person sends it. The box is off while an approval
 waits; offline it still takes typing. Drafts are kept in window storage (`data/composerDrafts.ts`). `useAttachmentIntake`
 is the only code that adds or removes a draft file (at most 10; a pasted image over 25 MB refused before it is read).
 A paste with any text stays a text paste. Attach uses `aria-disabled` with its reason.

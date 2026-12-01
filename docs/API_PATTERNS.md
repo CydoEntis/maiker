@@ -597,8 +597,13 @@ waiting, or a send in flight) is held and answered `Reply::ConversationQueued`. 
 delivers the oldest once the turn has ended with no unanswered request, no cancel in flight and no
 uncertain earlier send, through the same receipt and durable-barrier path as a direct send. The
 queue is in order (an operation number must exceed the last one held), bounded, in memory only,
-and dropped with the conversation or a new generation. `ConversationDequeue` is human-only with
-the write grant.
+and dropped when a person ends the chat. A message whose agent stopped, or that waited from before
+a new generation, is kept and read as `QueuedMessage.held`: the daemon never delivers it, it holds
+nothing back, and a person takes it out (`ConversationDequeue`) and sends it as a new message.
+`ConversationDequeue` is human-only with the write grant and names the chat's current generation.
+
+**A Claude process that ends while starting** is started once more for the same message, which had
+not left. One too slow to start, or that answers wrongly, is not.
 
 **Send now.** `ConversationSendNow` (human clients only, write grant) refuses a stale generation,
 a number that is not waiting, and a conversation with an unanswered approval or question, with a

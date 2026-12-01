@@ -73,3 +73,11 @@ export function parseAttachmentMessage(raw: string): { text: string; files: Sent
   // Leading blank lines too: a message sent before they were trimmed would otherwise open with an empty band.
   return { text: message.slice(0, at).replace(/^\s*\n/, '').replace(/\s+$/, ''), files }
 }
+
+/** What a message says to a person, without the lines that name its files; one that is only files says how many. */
+export function messageWords(message: string): string {
+  const parsed = parseAttachmentMessage(message)
+  if (parsed === null) return message
+  const count = parsed.files.length
+  return parsed.text === '' ? `${String(count)} attached ${count === 1 ? 'file' : 'files'}` : parsed.text
+}

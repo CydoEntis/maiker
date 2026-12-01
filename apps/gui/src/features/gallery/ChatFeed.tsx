@@ -6,6 +6,7 @@ import { Markdown } from '@/features/chat/components/Markdown'
 import { PlanCard } from '@/features/chat/components/PlanCard'
 import { ApprovalTray } from '@/features/chat/components/QuestionTray'
 import { HelpersDock } from '@/features/chat/components/HelpersDock'
+import { HeldMessages } from '@/features/chat/components/HeldMessages'
 import { QueuedMessages } from '@/features/chat/components/QueuedMessages'
 import { dockHelpers } from '@/features/chat/helpersDock'
 import { toSubagentView } from '@/features/workspace/model/subagents'
@@ -113,7 +114,8 @@ export function SubagentsBars() {
       {frame(<DockQueue queue={QUEUE_ONE} />)}
       {frame(<DockQueue queue={QUEUE_MANY} />)}
       {frame(<DockQueue queue={QUEUE_MANY} startOpen />)}
-      {frame(<DockQueue queue={QUEUE_ONE} note="This session failed. Your queued messages are kept and go out when it runs again." />)}
+      {frame(<DockQueue queue={QUEUE_ONE} note="This session failed. Your queued messages are kept." />)}
+      {frame(<HeldMessages agent="claude" held={QUEUE_MANY} onSend={NOTHING} onEdit={NOTHING} onRemove={NOTHING} disabledReason={null} />)}
       {frame(<AgentsCard agents={[subagentEvent('r1', { title: 'Find call sites', report: 'Six callers, all in src/refunds.' }), subagentEvent('r2', { title: 'Review the migration', agentType: 'Plan', report: 'It is safe to rerun.' }), subagentEvent('r3', { title: 'Update the spec', status: 'failed', prompt: 'Add the route.', report: 'The spec has a syntax error on line 214.' })]} />, false, 'mx-chat-column')}
     </div>
   )

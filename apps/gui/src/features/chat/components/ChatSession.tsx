@@ -313,8 +313,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   if ((dockOpen === 'helpers' && liveRow === null) || (dockOpen === 'queue' && queuedCount <= 1)) setDockOpen(null)
   const helpersLive = useMemo<HelpersLive | null>(() => (liveRow === null ? null : { key: liveRow.key, open: () => { setDockOpen('helpers') } }), [liveRow])
   const dock = useMemo(() => ({ open: dockOpen, set: setDockOpen }), [dockOpen])
-  // A session that failed keeps what was queued; it goes when the agent runs again.
-  const queueNote = paneStatus === 'error' && queuedCount > 0 ? 'This session failed. Your queued messages are kept and go out when it runs again.' : null
+  const queueNote = paneStatus === 'error' && queuedCount > 0 ? 'This session failed. Your queued messages are kept.' : null
   // What ↑ in the box brings back: the messages sent in this chat, each once in a row, the newest last.
   const sentMessages = useMemo(() => sentTexts(events), [events])
   // Text selected in the chat gets a small bar where the mouse let go: Copy, and Quote into the message box. It goes

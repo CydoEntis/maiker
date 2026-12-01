@@ -135,7 +135,7 @@ impl Daemon {
             || self
                 .conversation_queues
                 .get(&id)
-                .is_some_and(|queue| !queue.is_empty());
+                .is_some_and(|queue| queue.iter().any(|m| m.generation == generation));
         let message = Outgoing {
             text,
             digest,
@@ -252,10 +252,10 @@ impl Daemon {
         if self.steering(id, operation) {
             bail!("That message is being sent now");
         }
-        let found = self.conversation_queues.get_mut(&id).and_then(|queue| {
-            let position = queue
-                .iter()
-                .position(|m| m.operation == operation && m.generation == generation)?;
+        // The generation is the chat's, not the message's: one held over a restart can be taken back.
+        let current = self.conversations.iter().any(|c| c.id == id && c.generation == generation);
+        let found = self.conversation_queues.get_mut(&id).filter(|_| current).and_then(|queue| {
+            let position = queue.iter().position(|m| m.operation == operation)?;
             queue.remove(position);
             Some(())
         });
@@ -336,6 +336,9 @@ impl Daemon {
             })
             .map_or_else(
                 || {
+                    if self.conversation_queues.get(&id).is_some_and(|queue| queue.iter().any(|m| m.operation == operation)) {
+                        return Err(anyhow::anyhow!("The agent stopped while that message waited; take it back to send it again"));
+                    }
                     // Sent already, by a steer or a delivery whose reply was lost: the same ask
                     // again is answered, not refused, and nothing is sent.
                     if self.acknowledged(id, generation, operation).is_some() {
@@ -492,16 +495,6 @@ impl Daemon {
                 self.conversation_queues.remove(&id);
                 continue;
             };
-            // A message belongs to the runtime it was sent to; after a restart of the
-            // conversation it is not delivered into the new one.
-            if let Some(queue) = self.conversation_queues.get_mut(&id) {
-                let before = queue.len();
-                queue.retain(|m| m.generation == generation);
-                if queue.len() != before {
-                    tracing::info!("dropped queued messages of a conversation that started over");
-                    self.dirty = true;
-                }
-            }
             let Some(state) = self.conversation_states.get(&id) else {
                 continue;
             };
@@ -526,11 +519,13 @@ impl Daemon {
             let Some(queue) = self.conversation_queues.get_mut(&id) else {
                 continue;
             };
-            if queue.is_empty() {
+            // A message belongs to the runtime it was sent to: one from before a restart is kept,
+            // and only a person sends it into the new one.
+            let Some(position) = queue.iter().position(|m| m.generation == generation) else {
                 continue;
-            }
+            };
             // Out of the queue first: a message is handed over once, never twice.
-            let next = queue.remove(0);
+            let next = queue.remove(position);
             self.dirty = true;
             if let Err(error) = self.conversation_submit(
                 NO_CLIENT,
@@ -544,7 +539,7 @@ impl Daemon {
                 },
             ) {
                 let state = self.conversation_states.entry(id).or_default();
-                state.error = Some(format!("A queued message could not be sent: {error}"));
+                state.error = Some(format!("A queued message could not be sent: {error:#}"));
             }
         }
     }

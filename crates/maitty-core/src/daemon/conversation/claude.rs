@@ -667,7 +667,7 @@ pub(super) async fn run(
                                 super::runtime::retain_failed_startup(failure, owner, &events, &mut stop).await;
                                 return;
                             }
-                            Err(TurnFailure::Unsent { token, error }) => {
+                            Err(TurnFailure::Unsent { token, error, .. }) => {
                                 end_failed_turn(Some(token), error, true, owner, &events).await;
                                 return;
                             }
@@ -775,6 +775,8 @@ enum TurnFailure {
     Unsent {
         token: u64,
         error: anyhow::Error,
+        /// It ended by itself, rather than being too slow or answering wrongly.
+        ended: bool,
     },
     Active {
         token: Option<u64>,
@@ -850,14 +852,17 @@ async fn run_turn(
     choice
         .validate()
         .map_err(|error| TurnFailure::BeforeStart { token, error: anyhow::Error::msg(error) })?;
-    // A first message that failed may have left Claude Code's file for this session: the id is then
-    // taken, and the session can only be resumed.
-    let resume = !awaiting_first_message
-        || match transcript_path(&settings.config_root, cwd, session) {
-            Some(transcript) => transcript_length(&transcript).await.is_ok(),
-            None => false,
-        };
-    let args = command_arguments_for_turn(session, resume, settings, &choice);
+    let arguments = || async {
+        // A process that failed on the first message may have left Claude Code's file for this
+        // session: the id is then taken, and the session can only be resumed.
+        let resume = !awaiting_first_message
+            || match transcript_path(&settings.config_root, cwd, session) {
+                Some(transcript) => transcript_length(&transcript).await.is_ok(),
+                None => false,
+            };
+        command_arguments_for_turn(session, resume, settings, &choice)
+    };
+    let args = arguments().await;
     let reused = match kept.take() {
         Some(mut current) => match current.refusal(&args).await {
             None => Some((current.client, current.tasks)),
@@ -887,18 +892,33 @@ async fn run_turn(
         "message":{"role":"user","content":[{"type":"text","text":text}]}
     });
     // A new process for the message: started, initialized and handed it.
-    let start = || async {
+    let start_once = || async {
+        let args = arguments().await;
         let mut client = Client::spawn(executable, cwd, &settings.config_root, &launch.environment, identity, &args)
             .await
             .map_err(|failure| TurnFailure::Startup { token, failure })?;
         if let Err(error) = client.initialize(session).await {
-            return Err(TurnFailure::Unsent { token, error: client.explain(error).await });
+            let error = client.explain(error).await;
+            let ended = matches!(client.process.child.try_wait(), Ok(Some(_)));
+            return Err(TurnFailure::Unsent { token, error, ended });
         }
         // Part of it may have been read before a failed write, so this one is uncertain.
         if let Err(error) = client.write(&input).await {
             return Err(TurnFailure::Active { token: Some(token), error: client.explain(error).await });
         }
         Ok::<_, TurnFailure>(client)
+    };
+    // One that ended while starting is started once more: the message never left, so it cannot go
+    // twice. Not for a person who stopped the chat meanwhile.
+    let may_start_again = || stop.is_empty() && !stop.is_closed();
+    let start = || async {
+        match start_once().await {
+            Err(TurnFailure::Unsent { error, ended: true, .. }) if may_start_again() => {
+                tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude ended while starting; starting it once more");
+                start_once().await
+            }
+            started => started,
+        }
     };
     let (mut client, mut tasks) = match reused {
         Some((mut client, tasks)) => match client.write(&input).await {

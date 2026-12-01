@@ -278,6 +278,27 @@ async fn a_message_that_never_reached_its_agent_says_why_and_can_be_sent_again()
     }
 }
 
+/// An agent that dies while starting is started once more before anyone is told: the message had
+/// not left, so it goes exactly once.
+#[tokio::test]
+async fn an_agent_that_dies_while_starting_is_started_once_more_with_the_message() {
+    let mut session = conversation_fixture("conversation-dies-starting-once").await;
+    let outcome = AssertUnwindSafe(async {
+        let (executable, id, generation) = start_claude_chat(&mut session, 705, "dies-starting-once").await;
+        let sent = exchange(&mut session, 706, claude_message(id, generation, 1, false), None).await;
+        assert!(matches!(sent, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))), "{sent:?}");
+        let log = tokio::fs::read_to_string(executable.with_extension("log")).await.unwrap();
+        let count = |kind: &str| log.lines().filter(|line| line.starts_with(kind)).count();
+        assert_eq!((count("start "), count("message ")), (2, 1), "{log}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 /// A message that may have arrived holds the chat until a person says to send anyway. Nobody else may.
 #[tokio::test]
 async fn only_a_person_may_send_past_a_message_that_may_have_arrived() {

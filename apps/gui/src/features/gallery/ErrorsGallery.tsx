@@ -14,7 +14,7 @@ import { toast } from '@/lib/toast'
 /*
  * Every error surface with mock data, for checking against the design (docs/DESIGN.md, Errors):
  * `#dialogs?show=err-chat`, err-line, err-context, err-offline, err-chip, err-blip, err-found, err-update, err-toasts,
- * err-send, err-held, err-report, err-field or err-note. Each draws a stand-in window (title bar, a chat column) so the scope of each surface shows.
+ * err-send, err-held, err-left, err-report, err-field or err-note. Each draws a stand-in window (title bar, a chat column) so the scope of each surface shows.
  */
 
 const SAME = (): void => undefined
@@ -30,7 +30,7 @@ const RETRY_AT = Date.now() + RETRY_IN_MS
 const OFFLINE_DETAIL = 'connect: no such file or directory (os error 2)'
 
 const composer: ChatComposer = {
-  draft: '', setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, queue: [], removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
+  draft: '', setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, queue: [], held: [], sendHeld: SAME, removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
   submit: SAME, stop: SAME, running: false, sending: false, disabledReason: null, draftable: true, error: null, sendText: () => Promise.resolve(true), sendReply: () => Promise.resolve(true), echo: null,
 }
 const FACTS = { mode: 'default', modeDanger: false, model: 'claude-sonnet-5-5', usage: { context: 18, limits: [] } }
@@ -44,6 +44,8 @@ const PROBLEMS: Record<string, ChatProblem> = {
 
 const NOT_SENT: ComposerError = { title: 'Your message did not go through', reason: 'Claude Code ended (exit status: 1). Claude said: Invalid API key · Please run /login (E-7F3A). Your message is still in the box.' }
 const HELD: ComposerError = { title: 'Your last message may have arrived', reason: 'The agent stopped before it answered that message, so it may have started on it. Send anyway only if doing the same thing twice is fine.', sendAnyway: SAME }
+
+const LEFT = [{ id: 1, text: 'Then add the refunds route to the OpenAPI spec.' }, { id: 2, text: 'And run the full test suite before you stop, then write down what failed and why so I can read it in the morning.' }]
 
 /** The report about a message that did not send; in a browser its logs cannot be read, and it says so. */
 function Report() {
@@ -62,7 +64,7 @@ function TitleBar({ chip }: { chip?: ReactNode }) {
 }
 
 /** A chat column: two messages and the dock, with the problem over it or in the dock. */
-function Chat({ problem, error = null }: { problem: ChatProblem | null; error?: ComposerError | null }) {
+function Chat({ problem, error = null, held = composer.held }: { problem: ChatProblem | null; error?: ComposerError | null; held?: ChatComposer['held'] }) {
   const view = useChatProblem(problem, () => 'A summary of the chat so far.')
   useEffect(() => {
     if (problem !== PROBLEMS['err-line']) return undefined
@@ -80,7 +82,7 @@ function Chat({ problem, error = null }: { problem: ChatProblem | null; error?: 
         <p style={{ margin: 0 }}>Running the cart tests on devbox…</p>
       </div>
       <div style={{ width: COLUMN, paddingBottom: 16 }}>
-        <Composer agent="claude" composer={{ ...composer, error }} facts={FACTS} problem={view.line} />
+        <Composer agent="claude" composer={{ ...composer, error, held }} facts={FACTS} problem={view.line} />
       </div>
       {view.alert}
     </div>
@@ -154,6 +156,7 @@ export function ErrorsGallery({ what }: { what: string }): ReactNode {
     if (what === 'err-update') return <Service stage="ok" putOff={false} mismatch />
     if (what === 'err-send') return <><TitleBar /><Chat problem={null} error={NOT_SENT} /></>
     if (what === 'err-held') return <><TitleBar /><Chat problem={null} error={HELD} /></>
+    if (what === 'err-left') return <><TitleBar /><Chat problem={null} held={LEFT} /></>
     if (what === 'err-report') return <><TitleBar /><Chat problem={null} error={NOT_SENT} /><Report /></>
     if (what === 'err-toasts') return <Toasts />
     if (what === 'err-field') return <Fields note={false} />
