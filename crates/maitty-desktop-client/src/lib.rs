@@ -1,3 +1,4 @@
+use maitty_shared::conversation::ConversationId;
 use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox, StartTarget};
 mod host_env;
 mod ipc;
@@ -2723,8 +2724,26 @@ const MAX_IDLE_REMOTE_CONNECTIONS: usize = 2;
 
 /// One line to a daemon: what it reads, what it writes.
 pub type Connection = (ipc::Reader, ipc::Writer);
-/// Kept lines, each with when it was last used.
-type IdleConnections = std::sync::Mutex<Vec<(Connection, std::time::Instant)>>;
+/// Kept lines, the one used last at the end.
+type IdleConnections = std::sync::Mutex<Vec<Kept>>;
+
+struct Kept {
+    connection: Connection,
+    since: std::time::Instant,
+    /// The chat whose history this line reads. The daemon follows one chat on each line: asked for
+    /// another, it starts the first one over, and every read of it begins from nothing.
+    reads: Option<ConversationId>,
+}
+
+/// The kept line to ask `about` on: the one that reads that chat, else one that reads none. A line of
+/// another chat's is taken only when there is no room for one more; `None` opens a new one.
+fn take_kept(idle: &mut Vec<Kept>, keep_at_most: usize, about: Option<ConversationId>) -> Option<Kept> {
+    idle.retain(|kept| kept.since.elapsed() < KEPT_FOR);
+    let same = idle.iter().rposition(|kept| kept.reads == about);
+    let free = || idle.iter().rposition(|kept| kept.reads.is_none());
+    let any = || (about.is_none() || idle.len() >= keep_at_most).then(|| idle.len().checked_sub(1)).flatten();
+    same.or_else(free).or_else(any).map(|at| idle.remove(at))
+}
 
 /// A kept line unused for longer is closed rather than tried. An open chat asks every few seconds,
 /// so a line that sat this long most likely outlived a sleep or a network change, and a line to
@@ -2899,37 +2918,34 @@ where
     Opening: std::future::Future<Output = Result<Connection>>,
 {
     let reusable = matches!(message, ClientMsg::Query(query) if safe_to_ask_twice(query));
-    let keep = |connection: Connection| {
+    let about = match message {
+        ClientMsg::Query(Query::ConversationRead { id, .. }) => Some(*id),
+        _ => None,
+    };
+    let keep = |connection: Connection, read_before: Option<ConversationId>| {
         if let Ok(mut idle) = idle.lock()
             && idle.len() < keep_at_most
         {
-            idle.push((connection, std::time::Instant::now()));
+            idle.push(Kept { connection, since: std::time::Instant::now(), reads: about.or(read_before) });
         }
     };
     let kept = if reusable {
-        idle.lock().ok().and_then(|mut idle| {
-            // The newest is last; one that sat too long is dropped, and so is every older one.
-            let fresh = idle.pop().filter(|(_, since)| since.elapsed() < KEPT_FOR);
-            if fresh.is_none() {
-                idle.clear();
-            }
-            fresh.map(|(connection, _)| connection)
-        })
+        idle.lock().ok().and_then(|mut idle| take_kept(&mut idle, keep_at_most, about))
     } else {
         None
     };
     // The daemon refusing a question is an answer on a line that works: the line is kept and the
     // refusal returned, not asked again on a new one (on another machine, a new ssh process).
     if let Some(mut kept) = kept
-        && let Ok(Ok(answer)) = tokio::time::timeout(kept_wait, ask_answer(&mut kept, message)).await
+        && let Ok(Ok(answer)) = tokio::time::timeout(kept_wait, ask_answer(&mut kept.connection, message)).await
     {
-        keep(kept);
+        keep(kept.connection, kept.reads);
         return answer.map_err(|refused| anyhow::anyhow!(refused));
     }
     let mut fresh = open().await?;
     let answer = ask_answer(&mut fresh, message).await?;
     if reusable {
-        keep(fresh);
+        keep(fresh, None);
     }
     answer.map_err(|refused| anyhow::anyhow!(refused))
 }
@@ -2988,6 +3004,44 @@ mod kept_connection_tests {
 
     fn question() -> ClientMsg {
         ClientMsg::Query(Query::Settings)
+    }
+
+    fn kept(connection: Connection, since: std::time::Instant) -> super::Kept {
+        super::Kept { connection, since, reads: None }
+    }
+
+    fn read_of(chat: u64) -> ClientMsg {
+        ClientMsg::Query(Query::ConversationRead { id: super::ConversationId(chat), cursor: None, limit: 1 })
+    }
+
+    #[tokio::test]
+    async fn each_chat_is_read_on_a_line_of_its_own() {
+        let idle = IdleConnections::default();
+        let opened = Arc::new(AtomicUsize::new(0));
+        for message in [read_of(1), read_of(2), question(), read_of(1), read_of(2), read_of(1)] {
+            let opened = opened.clone();
+            let reply = ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &message, || async move {
+                opened.fetch_add(1, Ordering::SeqCst);
+                Ok(daemon_answering(usize::MAX))
+            })
+            .await;
+            assert!(matches!(reply, Ok(Reply::Ok)));
+        }
+        assert_eq!(opened.load(Ordering::SeqCst), 2, "one line for each chat, and the question on either");
+        let mut reads: Vec<_> = idle.lock().unwrap().iter().filter_map(|kept| kept.reads.map(|id| id.0)).collect();
+        reads.sort_unstable();
+        assert_eq!(reads, [1, 2], "a question in between leaves a chat its line");
+    }
+
+    #[tokio::test]
+    async fn no_more_lines_are_kept_than_allowed_however_many_chats_are_read() {
+        let idle = IdleConnections::default();
+        for chat in 0..10 {
+            ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &read_of(chat), || async { Ok(daemon_answering(usize::MAX)) })
+                .await
+                .unwrap();
+        }
+        assert_eq!(idle.lock().unwrap().len(), MAX_IDLE_CONNECTIONS);
     }
 
     #[tokio::test]
@@ -3078,7 +3132,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_kept_line_that_went_quiet_is_given_up_quickly_and_the_question_asked_on_a_new_one() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((silent_line(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(silent_line(), std::time::Instant::now()));
         let wait = std::time::Duration::from_millis(50);
 
         let reply = super::ask_reusing_within(&idle, MAX_IDLE_CONNECTIONS, &question(), || async { Ok(daemon_answering(1)) }, wait).await;
@@ -3091,7 +3145,7 @@ mod kept_connection_tests {
     async fn a_kept_line_that_sat_too_long_is_not_tried() {
         let idle = IdleConnections::default();
         let long_ago = std::time::Instant::now().checked_sub(super::KEPT_FOR * 2).expect("a clock that far back");
-        idle.lock().unwrap().push((silent_line(), long_ago));
+        idle.lock().unwrap().push(kept(silent_line(), long_ago));
         let opened = Arc::new(AtomicUsize::new(0));
         let counted = opened.clone();
 
@@ -3125,7 +3179,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_refusal_on_a_kept_line_is_the_answer_and_opens_no_new_line() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((daemon_refusing(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(daemon_refusing(), std::time::Instant::now()));
         let opened = Arc::new(AtomicUsize::new(0));
         for _ in 0..3 {
             let counted = opened.clone();
@@ -3143,7 +3197,7 @@ mod kept_connection_tests {
     async fn a_push_never_goes_out_on_a_kept_line_so_it_is_never_sent_twice() {
         use maitty_shared::protocol::GitRequest;
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((silent_line(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(silent_line(), std::time::Instant::now()));
         let push = ClientMsg::Query(Query::Git { term: 1, request: GitRequest::Push, tag: 0 });
         let wait = std::time::Duration::from_millis(50);
 
@@ -3156,7 +3210,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_command_never_goes_out_on_a_kept_connection_and_leaves_none_behind() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((daemon_answering(0), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(daemon_answering(0), std::time::Instant::now()));
         let command = ClientMsg::Command(Command::SelectWorkspace { ws: 1 });
 
         let reply = ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &command, || async { Ok(daemon_answering(1)) }).await;

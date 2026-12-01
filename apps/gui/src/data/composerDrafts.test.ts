@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { conversationKey } from '@/api/conversationKey'
 import { DRAFT_KEPT_MS, readComposerDrafts, writeComposerDrafts } from './composerDrafts'
 
 const NOW = 1_800_000_000_000
@@ -23,5 +24,10 @@ describe('kept message drafts', () => {
     expect([...readComposerDrafts(NOW).entries()]).toEqual([[5, { text: 'ok', at: NOW }]])
     localStorage.setItem('maiker.gui.composer-drafts.v1', 'not json')
     expect(readComposerDrafts(NOW).size).toBe(0)
+  })
+
+  it("keeps another machine's draft by its session, and drops one kept by a number that holds a machine", () => {
+    writeComposerDrafts(new Map<number | string, { text: string; at: number }>([['build/c12', { text: 'there', at: NOW }], [conversationKey(1, 12) ?? 0, { text: 'whose?', at: NOW }]]))
+    expect([...readComposerDrafts(NOW).entries()]).toEqual([['build/c12', { text: 'there', at: NOW }]])
   })
 })

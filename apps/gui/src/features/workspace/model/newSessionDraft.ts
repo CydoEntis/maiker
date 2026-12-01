@@ -13,6 +13,18 @@ export function parkedDraft(): string {
   return parked
 }
 
+let pages = 0
+
+/** Which New session page is open: the number changes as one opens and as it closes, so a start knows whether the page it came from still is. */
+export function draftPage(): number {
+  return pages
+}
+
+/** Told by the page as it opens and as it closes. */
+export function turnDraftPage(): void {
+  pages += 1
+}
+
 export function discardDraft(): void {
   parkDraft('')
 }

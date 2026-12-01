@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { isRemoteKey } from '@/api/conversationKey'
 import { loadAgentModels } from '@/api/daemon'
 import type { ChatAgent } from '@/features/workspace/model/chatView'
 import { abilitiesOf, hasAbility } from '@/features/workspace/model/agentAbilities'
@@ -223,7 +224,8 @@ function table(): Stored {
   let loaded: Stored = {}
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
-    if (typeof raw === 'object' && raw !== null) loaded = raw as Stored
+    // Another machine's chat is kept for this run only: which machine its number names changes between runs.
+    if (typeof raw === 'object' && raw !== null) loaded = Object.fromEntries(Object.entries(raw as Stored).filter(([key]) => !isRemoteKey(Number(key))))
   } catch {
     // Unreadable storage is the same as nothing chosen.
   }

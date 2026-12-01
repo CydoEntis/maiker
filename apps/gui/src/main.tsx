@@ -24,7 +24,10 @@ watchProblems()
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: true },
+    // 'always': what is asked is the Maiker service on this computer. The library's own default pauses every read and
+    // change while the computer has no internet, and a start would wait for it to come back.
+    queries: { retry: 1, refetchOnWindowFocus: true, networkMode: 'always' },
+    mutations: { networkMode: 'always' },
   },
 })
 

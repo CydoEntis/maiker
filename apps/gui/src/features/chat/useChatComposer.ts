@@ -96,6 +96,8 @@ export type ChatComposer = {
   submit: () => void
   /** Interrupts the running turn. */
   stop: () => void
+  /** There is a turn to stop: one that runs, or one that waits for an answer. */
+  stoppable: boolean
   running: boolean
   sending: boolean
   /** Why the composer is off, or `null` when it takes input. */
@@ -149,6 +151,8 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   const retry = useRef<{ text: string; operation: number } | null>(null)
   const running = feed.status === 'Working' || paneWorking
   const awaitingAnswer = hasPendingApproval(feed)
+  // A turn that waits for an answer is still a turn to stop.
+  const stoppable = running || (feed.status === 'Blocked' && awaitingAnswer)
   const disabledReason = !online ? OFFLINE_NOTE : awaitingAnswer ? PENDING_APPROVAL_NOTE : null
   const conversation = link.conversation
   const attach = useAttachmentIntake({ conversation, blocked: disabledReason, machine: link.machine ?? null })
@@ -371,13 +375,13 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   }, [queue, removeQueued])
 
   const stop = useCallback(() => {
-    if (!running || feed.cancelling) return
+    if (!stoppable || feed.cancelling) return
     cancelTurn({ id: String(conversation), generation: link.generation })
       .then(refresh)
       .catch((failure: unknown) => { setError(failed('Could not interrupt the turn', failure)) })
-  }, [running, feed.cancelling, conversation, link.generation, refresh])
+  }, [stoppable, feed.cancelling, conversation, link.generation, refresh])
 
-  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, held: heldMessages, sendHeld, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, sending, disabledReason,
+  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, held: heldMessages, sendHeld, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, stoppable, sending, disabledReason,
     // Offline, the message cannot go but the person can still write it: a reconnect a few seconds later should not
     // cost them what they were typing, nor the box its focus.
     draftable: disabledReason === null || disabledReason === OFFLINE_NOTE,

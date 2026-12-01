@@ -156,7 +156,7 @@ const TRAY_FIRST_CONTROL = '[aria-keyshortcuts]:not([disabled])'
  * offline the box still takes typing but does not send.
  */
 export function Composer({ agent, composer, conversation, commandsFrom, problem = null, question = null, facts, waiting = false, files, sent = NO_MESSAGES, helpers = null, dock = DOCK_CLOSED, queueNote = null, place, ran = true, ended, hint = 'Reply…' }: Props) {
-  const { setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, sending, disabledReason, draftable, error } = composer
+  const { setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, stoppable, sending, disabledReason, draftable, error } = composer
   const storedDraft = useComposerDraft(composer.conversationKey ?? NO_CONVERSATION)
   const restoreNote = useComposerSlice(composer.conversationKey ?? NO_CONVERSATION, (state) => state.note)
   const draft = composer.draft ?? storedDraft
@@ -213,7 +213,7 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
   const placeholder = disabledReason ?? (running ? `Queue a message for when ${agentLabel(agent)} finishes` : planning ? 'Reply to the plan…' : hint)
   const empty = draft.trim() === '' && attachments.length === 0
   // With nothing typed while a turn runs, the round button stops the agent instead of sending.
-  const stopping = running && empty && !off
+  const stopping = stoppable && empty && (!off || !running)
   const busy = sending || waiting
   const chips = placeChipsShown(place, ran)
   // The context bar sits in the box's row; with the chips out it moves to the right end of their row, where there is room.
