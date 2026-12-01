@@ -972,6 +972,9 @@ saved to the data directory a couple of seconds after it changes. On the next st
   an agent's: `codex "<task>"` would start the task over, so an agent that can't be resumed
   opens as a shell.
 
+On Windows the server has your ordinary rights even when you start maiker from a terminal opened as
+administrator, so the app and every other terminal reach it, and its panes are not administrator panes.
+
 `maiker kill-server` keeps the session for next time, and `maiker kill-server --forget` discards it.
 Either way the list of closed agent sessions is kept, as the usage history is.
 Closing every pane yourself also starts fresh. A pane or agent that ends on its own is left out

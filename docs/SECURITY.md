@@ -348,7 +348,10 @@ that take a machine's name or a pane number, never a program or path; `target`, 
 
 No user accounts. Access to the daemon is access to its local socket (a named pipe on Windows, a
 per-user Unix socket elsewhere, `maitty-<user>-<label>.sock`), which stays limited to the user who
-started it. Status reports (`maiker hook`) are accepted only from a process inside the pane or one
+started it. On Windows the service has the ordinary user's rights, also when a client raised to
+administrator starts it (`maitty_host_programs::ordinary`): the pipe of a raised one is never opened to
+ordinary programs, since any of them could then run commands as administrator. `maiker daemon` run by hand as
+administrator stays raised, and so does one started where there is no desktop to take the rights from. Status reports (`maiker hook`) are accepted only from a process inside the pane or one
 carrying that pane's `AGENT_PANE_TOKEN`. Remote work goes over the user's own `ssh`.
 
 With `restore.keep_running` on, the pane host's socket (`<socket_id>-panes`) is limited to the user

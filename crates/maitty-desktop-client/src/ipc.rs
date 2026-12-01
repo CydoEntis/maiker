@@ -238,6 +238,11 @@ fn spawn_daemon(executable: &std::path::Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
         const ERROR_ACCESS_DENIED: i32 = 5;
+        match maitty_host_programs::ordinary::spawn_when_raised(&daemon_command(executable), CREATE_NO_WINDOW) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("the service could not be started as the ordinary user, so it starts as administrator: {e}"),
+        }
         // Out of the app's job, so whatever ends the app's process tree leaves every pane running.
         // A job that does not allow it refuses with access denied; then it starts in it.
         let mut away = daemon_command(executable);

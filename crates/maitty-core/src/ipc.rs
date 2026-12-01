@@ -167,7 +167,8 @@ fn socket_id_for(app: &str) -> String {
     )
 }
 
-/// Windows: a named pipe (its default security lets only this user and admins write).
+/// Windows: a named pipe (its default security lets only this user and admins write, and of one
+/// made by a raised program only raised ones).
 /// Unix: a socket file in a folder only this user can open, so no other local user can
 /// reach the daemon (an abstract socket would have no permissions at all).
 /// The socket this user's daemon listens on.
@@ -578,6 +579,11 @@ fn spawn_daemon(exe: Option<&std::path::Path>) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        match maitty_host_programs::ordinary::spawn_when_raised(&daemon_command(exe)?, DAEMON_FLAGS) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("the daemon could not be started as the ordinary user, so it starts as administrator: {e}"),
+        }
         // Out of the job the client runs in (an ssh session, some editor terminals, a scheduled
         // task close theirs with everything in it), so closing the client leaves every pane
         // running. A job that does not allow it refuses with access denied; then it starts in it.

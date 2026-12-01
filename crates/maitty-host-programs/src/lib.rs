@@ -2,6 +2,10 @@
 //! system has it now, the folders installers use, and what counts as a program that can be started.
 
 #[cfg(windows)]
+pub mod ordinary;
+#[cfg(any(windows, test))]
+mod start_parts;
+#[cfg(windows)]
 pub mod user_path;
 
 use std::ffi::{OsStr, OsString};
