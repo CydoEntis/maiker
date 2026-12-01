@@ -167,6 +167,13 @@ impl Daemon {
             operation,
             delivery: Delivery::SubmissionUncertain,
         };
+        self.conversation_states.entry(id).or_default().delivering = Some(QueuedSend {
+            generation,
+            operation,
+            text: text.clone(),
+            digest: digest.clone(),
+            choice: choice.clone(),
+        });
         let previous = self.conversation_operations.iter().find(|o| o.receipt.conversation == id).cloned();
         self.conversation_operations
             .retain(|o| o.receipt.conversation != id);
@@ -394,13 +401,8 @@ impl Daemon {
         }
         if can_steer {
             let turn_id = self
-                .conversation_operations
-                .iter()
-                .find(|o| o.receipt.conversation == id && o.receipt.generation == generation)
-                .and_then(|o| match &o.receipt.delivery {
-                    Delivery::Acknowledged { turn_id } => Some(turn_id.clone()),
-                    Delivery::SubmissionUncertain => None,
-                })
+                .conversation_active_turn(id)
+                .map(str::to_owned)
                 .ok_or_else(|| {
                     anyhow::anyhow!("The running turn is not identified yet; try again in a moment")
                 })?;
@@ -538,6 +540,7 @@ impl Daemon {
                     choice: next.choice,
                 },
             ) {
+                // The failure put it back in the queue; the chat says why it did not go.
                 let state = self.conversation_states.entry(id).or_default();
                 state.error = Some(format!("A queued message could not be sent: {error:#}"));
             }

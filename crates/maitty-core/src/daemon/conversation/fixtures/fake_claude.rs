@@ -91,6 +91,21 @@ fn main() {
     if scenario == "resumed-cut-task" {
         writeln!(output, "{}", r#"{"type":"system","subtype":"task_notification","task_id":"cut","status":"stopped","summary":"Background shell command didn't finish before the previous session ended"}"#).unwrap();
     }
+    // Everything else Claude Code may say before it answers, a question among it.
+    if scenario == "early-frames" {
+        for frame in [
+            "npm warn a line that is not a frame",
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#,
+            r#"{"isReplay":true,"message":{"content":[{"text":"earlier","type":"text"}]},"type":"user"}"#,
+            r#"{"request_id":"early-request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}},"type":"control_request"}"#,
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(&mut line).unwrap();
+        assert!(line.contains(r#""request_id":"early-request""#) && !line.contains("allow"), "{line}");
+    }
     // Claude Code 2.1.325 and later send `init` only after the message; this fake sends it early,
     // except in the scenario that has the late one name another session.
     if scenario != "late-init-other" {
@@ -148,6 +163,12 @@ fn turn(
     if scenario == "dies-with-the-message" {
         eprintln!("Segmentation fault");
         std::process::exit(4);
+    }
+    // One that takes the message and says nothing more.
+    if scenario == "hangs-with-the-message" {
+        line.clear();
+        let _ = input.read_line(line);
+        return;
     }
     // Claude Code keeps the message in the session's transcript, which the daemon watches.
     if let (Some(config), Ok(cwd)) = (std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::current_dir()) {
@@ -369,6 +390,71 @@ fn turn(
             writeln!(output, "{frame}").unwrap();
         }
         output.flush().unwrap();
+        return;
+    }
+
+    // The turn Claude starts by itself for a helper's news asks for a tool, or runs until stopped.
+    if scenario == "own-turn-approval" || scenario == "own-turn-interrupt" {
+        let task = r#"{"task_id":"a-helper","task_type":"local_agent","description":"Find call sites"}"#;
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            format!(r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{task}]}}"#),
+            format!(r#"{{"is_error":false,"result":"launched","session_id":"{session_id}","type":"result"}}"#),
+            r#"{"type":"system","subtype":"task_notification","task_id":"a-helper","status":"completed"}"#.to_owned(),
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#.to_owned(),
+            r#"{"event":{"message":{"id":"news-message","model":"fake-model"},"type":"message_start"},"type":"stream_event"}"#.to_owned(),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        if scenario == "own-turn-approval" {
+            writeln!(output, "{}", r#"{"request_id":"own-request","request":{"input":{"command":"echo hello"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#).unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        let error = if scenario == "own-turn-approval" {
+            assert!(line.contains(r#""request_id":"own-request""#) && line.contains(r#""behavior":"allow""#), "{line}");
+            false
+        } else {
+            let request_id = line.split(r#""request_id":""#).nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+            writeln!(output, r#"{{"response":{{"request_id":"{request_id}","response":{{}},"subtype":"success"}},"type":"control_response"}}"#).unwrap();
+            true
+        };
+        writeln!(output, r#"{{"is_error":{error},"result":"read it","session_id":"{session_id}","type":"result"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
+    // A stop that reaches Claude as the turn ends: the result comes first, then the answer to it.
+    if scenario == "interrupt-late-answer" {
+        writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        let request_id = line.split(r#""request_id":""#).nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+        writeln!(output, r#"{{"is_error":false,"result":"done","session_id":"{session_id}","type":"result"}}"#).unwrap();
+        writeln!(output, r#"{{"response":{{"request_id":"{request_id}","response":{{}},"subtype":"success"}},"type":"control_response"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
+    // Two requests: one Claude takes back itself, one it leaves open as its turn ends (a helper in
+    // the background asked it).
+    if scenario == "approvals-left-open" {
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            r#"{"request_id":"taken-back","request":{"input":{"command":"one"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#.to_owned(),
+            r#"{"request_id":"left-open","request":{"input":{"command":"two"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#.to_owned(),
+            r#"{"request_id":"taken-back","type":"control_cancel_request"}"#.to_owned(),
+            format!(r#"{{"is_error":false,"result":"done","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        assert!(line.contains(r#""request_id":"left-open""#) && line.contains(r#""behavior":"deny""#), "{line}");
+        log("left-open denied");
         return;
     }
 

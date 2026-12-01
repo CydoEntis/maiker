@@ -846,6 +846,7 @@ mod process;
 mod resume;
 mod golden;
 mod turn_errors;
+mod turns;
 
 /// Asks the Claude adapter to take up its conversation.
 fn claude_open() -> super::runtime::Rpc {

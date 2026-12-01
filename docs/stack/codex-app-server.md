@@ -106,7 +106,9 @@ deprecated for paginated threads. Preserve pagination cursors and stable native
 IDs when reading turns/items. Never infer complete history from one page.
 Request `itemsView: "full"` and ascending order for turn replay; the default
 summary view does not provide complete history. Interruption acknowledgement is
-not turn completion. `serverRequest/resolved` invalidates its exact pending ID.
+not turn completion. `serverRequest/resolved` invalidates its exact pending ID. Fields a newer
+Codex adds to a frame, notifications before an answer and lines that are no frame are skipped; a
+frame that reads as two kinds is refused.
 Codex 0.164 rejects `thread/turns/list` on a thread before its first user
 message because the thread is not materialized yet. Mark a newly created,
 untouched thread as complete empty history without requesting a page. On an

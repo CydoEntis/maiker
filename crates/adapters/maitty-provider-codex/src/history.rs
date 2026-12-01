@@ -41,6 +41,11 @@ const ERROR_MESSAGE_CHARS: usize = 1024;
 const HELPER_TITLE_CHARS: usize = 120;
 /// Largest command output kept: a chat's page of history must hold any one item.
 const MAX_COMMAND_OUTPUT_BYTES: usize = 100_000;
+/// What stands in a message for a part that is not text.
+const IMAGE_PART: &str = "[image]";
+const OTHER_PART: &str = "[attachment]";
+/// How much of an unknown item's type is kept: the name is the provider's, not ours.
+const MAX_ITEM_KIND_CHARS: usize = 64;
 /// Largest plan text kept for one plan item.
 const MAX_PLAN_BYTES: usize = 64 * 1024;
 /// Largest summary text kept for one reasoning item.
@@ -140,14 +145,15 @@ pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<Histor
                 .ok_or(IncompleteReason::InvalidEvent)?;
             let mut message = String::new();
             for part in parts {
-                if text(part, "type")? != "text" {
-                    return Err(IncompleteReason::UnsupportedItem);
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => message.push_str(
+                        part.get("text")
+                            .and_then(Value::as_str)
+                            .ok_or(IncompleteReason::InvalidEvent)?,
+                    ),
+                    Some("image" | "localImage") => message.push_str(IMAGE_PART),
+                    _ => message.push_str(OTHER_PART),
                 }
-                message.push_str(
-                    part.get("text")
-                        .and_then(Value::as_str)
-                        .ok_or(IncompleteReason::InvalidEvent)?,
-                );
             }
             Content::Message {
                 role: Role::User,
@@ -214,18 +220,26 @@ pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<Histor
             exit_code: None,
             duration_ms: None,
         },
-        // Never retain unknown raw provider objects: they can contain unrelated private state.
-        _ => Content::Unsupported { kind: kind.into() },
+        // Codex adds item types between releases (ADR 0005): one this project has no row of its own
+        // for is a plain step named by its type. Its raw object is never kept: it can hold
+        // unrelated private state.
+        _ => Content::Tool {
+            kind: clean_text(kind).chars().take(MAX_ITEM_KIND_CHARS).collect(),
+            label: other_item_label(kind, item),
+            output: String::new(),
+            input: None,
+            exit_code: None,
+            duration_ms: None,
+        },
     };
     // A file edit may not carry a status on its first event; fall back to the event name.
-    let state = if kind == "commandExecution"
-        || (matches!(kind, "fileChange" | "collabAgentToolCall") && item.get("status").is_some())
-    {
-        status(text(item, "status")?)?
-    } else if method == "item/started" {
-        ItemState::Running
-    } else {
-        ItemState::Completed
+    let by_event = if method == "item/started" { ItemState::Running } else { ItemState::Completed };
+    let stated = item.get("status").and_then(Value::as_str);
+    let state = match (kind, stated) {
+        ("commandExecution", stated) => status(stated.ok_or(IncompleteReason::InvalidEvent)?)?,
+        ("fileChange" | "collabAgentToolCall", Some(stated)) => status(stated)?,
+        (_, Some(stated)) => status(stated).unwrap_or(by_event),
+        _ => by_event,
     };
     Ok(Some(HistoryEvent::Item {
         turn,
@@ -235,6 +249,21 @@ pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<Histor
         started_at_ms: params.get("startedAtMs").and_then(Value::as_u64),
         completed_at_ms: params.get("completedAtMs").and_then(Value::as_u64),
     }))
+}
+
+/// What a step with no row of its own acts on, for the types whose words are known.
+fn other_item_label(kind: &str, item: &Value) -> String {
+    let field = |name: &str| item.get(name).and_then(Value::as_str);
+    let words = match kind {
+        "webSearch" => field("query").map(str::to_owned),
+        "mcpToolCall" => match (field("server"), field("tool")) {
+            (Some(server), Some(tool)) => Some(format!("{server}: {tool}")),
+            (None, tool) => tool.map(str::to_owned),
+            (server, None) => server.map(str::to_owned),
+        },
+        _ => None,
+    };
+    words.map(|words| command_label(Some(&words))).unwrap_or_default()
 }
 
 /// A turn's `startedAt` / `completedAt`, which Codex reports in whole seconds.

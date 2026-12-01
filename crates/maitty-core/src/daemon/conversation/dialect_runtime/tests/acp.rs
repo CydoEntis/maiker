@@ -46,7 +46,7 @@ fn told(payload: Payload) -> String {
         Payload::Event(ProviderEvent::ApprovalRequested { request, .. }) => {
             format!("may I {} {:?}", request.command.unwrap_or_default(), request.choices)
         }
-        Payload::Event(ProviderEvent::UnsupportedRequest { method, .. }) => format!("unsupported {method}"),
+        Payload::Event(ProviderEvent::RequestRefused { method }) => format!("refused request {method}"),
         Payload::Event(ProviderEvent::InterruptAcknowledged { .. }) => "interrupt acknowledged".into(),
         other => named(other),
     }
@@ -134,7 +134,7 @@ async fn a_file_the_agent_asks_the_daemon_to_read_is_refused_and_the_turn_goes_o
     let seen = until_turn_ends(&mut running).await;
     running.stopped().await;
 
-    assert!(seen.contains(&"unsupported fs/read_text_file".to_owned()), "{seen:?}");
+    assert!(seen.contains(&"refused request fs/read_text_file".to_owned()), "{seen:?}");
     assert!(seen.contains(&"said I may not read files here.".to_owned()), "{seen:?}");
     assert_eq!(seen.last().unwrap(), "turn Completed");
 }

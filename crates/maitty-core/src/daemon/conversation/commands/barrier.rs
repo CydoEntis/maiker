@@ -150,7 +150,13 @@ impl Daemon {
                         !s.blocked && s.status != Status::Working && s.history_ready
                     });
                 if !valid {
+                    if self.waits_for_own_turn(client, &receipt, previous.clone()) {
+                        return;
+                    }
                     self.undelivered(&receipt, previous);
+                    if client == NO_CLIENT {
+                        self.put_back(&receipt);
+                    }
                     self.send(
                         client,
                         ServerMsg::Error(
@@ -176,6 +182,9 @@ impl Daemon {
                 let sent = self.conversation_runtimes.request(id, generation, token, Rpc::Send { session: thread, text, message: format!("{}-{generation}-{operation}", id.0), choice, permissions }).map_err(|e| (token, format!("{e:#}")));
                 if sent.is_err() {
                     self.undelivered(&receipt, previous);
+                    if client == NO_CLIENT {
+                        self.put_back(&receipt);
+                    }
                     // Not handed over: the next message carries them.
                     self.conversation_states.entry(id).or_default().new_permissions = permissions;
                 }

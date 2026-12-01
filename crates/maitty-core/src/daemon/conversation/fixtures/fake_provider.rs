@@ -85,7 +85,8 @@ fn main() {
             std::thread::park();
         },
         "malformed" => {
-            println!("not-json PRIVATE_SENTINEL");
+            println!("a line that is no frame PRIVATE_SENTINEL");
+            println!("{{not-json PRIVATE_SENTINEL");
             io::stdout().flush().unwrap();
         }
         "oversize" => {

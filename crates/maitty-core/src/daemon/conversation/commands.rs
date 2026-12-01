@@ -35,6 +35,7 @@ struct Outgoing {
 }
 
 /// A message waiting for the running turn to end.
+#[derive(Clone)]
 pub(in crate::daemon) struct QueuedSend {
     generation: u64,
     operation: u64,
@@ -278,6 +279,46 @@ impl Daemon {
         self.dirty = true;
     }
 
+    /// Puts the message `receipt` names, which its agent was never handed, at the front of the queue
+    /// under its own number, so it goes out once the conversation is free. Whether it was held.
+    pub(super) fn put_back(&mut self, receipt: &Receipt) -> bool {
+        let id = receipt.conversation;
+        let state = self.conversation_states.entry(id).or_default();
+        let Some(message) = state
+            .delivering
+            .take_if(|message| message.generation == receipt.generation && message.operation == receipt.operation)
+        else {
+            return false;
+        };
+        self.conversation_queues.entry(id).or_default().insert(0, message);
+        self.dirty = true;
+        true
+    }
+
+    /// A message met a turn its agent opened by itself in the same moment: it waits for the end of
+    /// it, as one sent during a turn does, instead of failing. Whether it waits.
+    pub(super) fn waits_for_own_turn(&mut self, client: ClientId, receipt: &Receipt, previous: Option<Operation>) -> bool {
+        let id = receipt.conversation;
+        if !self.conversation_states.get(&id).is_some_and(|state| state.active_turn.is_some()) {
+            return false;
+        }
+        self.undelivered(receipt, previous);
+        if !self.put_back(receipt) {
+            return false;
+        }
+        if client != NO_CLIENT {
+            self.send(
+                client,
+                ServerMsg::Reply(Reply::ConversationQueued(QueuedReceipt {
+                    conversation: id,
+                    generation: receipt.generation,
+                    operation: receipt.operation,
+                })),
+            );
+        }
+        true
+    }
+
     /// Whether the message `receipt` names is on its way to the agent right now, which is not the
     /// same as nobody knowing what became of it.
     pub(super) fn submission_in_flight(&self, receipt: &Receipt) -> bool {
@@ -297,9 +338,13 @@ impl Daemon {
         let id = pending.conversation();
         let error = crate::daemon::failure::coded(&error);
         // Nothing was handed over yet: the record of it was still being saved.
-        if let Pending::Submit { receipt, previous, .. } = &pending {
-            let (receipt, previous) = (receipt.clone(), previous.clone());
+        if let Pending::Submit { client, receipt, previous, .. } = &pending {
+            let (client, receipt, previous) = (*client, receipt.clone(), previous.clone());
             self.undelivered(&receipt, previous);
+            // Nobody else holds its text: a window that sent one itself still has it.
+            if client == NO_CLIENT {
+                self.put_back(&receipt);
+            }
         }
         if let Pending::Cancelling { turn_id, .. } = &pending
             && let Some(state) = self.conversation_states.get_mut(&id)

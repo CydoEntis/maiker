@@ -18,14 +18,19 @@ fn cache_write_result(result: Result<bool>) -> Result<()> {
     result.map(|_| ())
 }
 
-fn reset_state_after_provider_ready(id: ConversationId, state: &mut super::State) {
+pub(super) fn reset_state_after_provider_ready(id: ConversationId, state: &mut super::State) {
     state.set_status(id, Status::Idle, "its provider is ready");
     state.blocked = false;
     state.clear_errors();
     state.approvals.clear();
+    // A new process numbers its requests from the start again: an answer kept from the last one
+    // would mark a new request answered, and nobody would be asked.
+    state.answered_approvals.clear();
     state.file_change_previews.clear();
     state.unsupported_requests.clear();
     state.cancelling = None;
+    state.active_turn = None;
+    state.helper_requests.clear();
 }
 
 /// What a conversation says when its turn failed or was cut short and its agent gave no reason,
@@ -48,7 +53,7 @@ struct Reported {
 
 impl Daemon {
     /// The name of the agent a conversation runs, for the errors it reports.
-    fn conversation_agent(&self, id: ConversationId) -> String {
+    pub(super) fn conversation_agent(&self, id: ConversationId) -> String {
         self.conversations
             .iter()
             .find(|c| c.id == id)
@@ -156,7 +161,14 @@ impl Daemon {
                     .find(|p| p.id == id)
                     .map(|p| p.generation)
             });
-        let Some(generation) = generation else { return };
+        let Some(generation) = generation else {
+            // A start that was dropped while its agent ran: only the agent's own end still matters.
+            if matches!(event.payload, Payload::Terminated { .. }) {
+                self.conversation_runtimes.accept(&event, event.owner.generation);
+                self.conversation_ending.remove(&id);
+            }
+            return;
+        };
         if !self.conversation_runtimes.accept(&event, generation) {
             return;
         }
@@ -195,10 +207,14 @@ impl Daemon {
                 self.conversation_ready(id)
             }
             Payload::Response { token, result } => {
-                let client = self
-                    .conversation_requests
-                    .get(&token)
-                    .and_then(Pending::client);
+                // An answer to a person's answer, or one that came after a person gave up on it.
+                let Some(pending) = self.conversation_requests.get(&token) else {
+                    if let Err(error) = result {
+                        tracing::warn!(conversation = id.0, code = error.code, "a provider's answer came that nobody waits for");
+                    }
+                    return Ok(());
+                };
+                let client = pending.client();
                 let response = self.conversation_response(token, result);
                 if let (Some(client), Err(error)) = (client, &response) {
                     self.send(client, ServerMsg::Error(format!("{error:#}")));
@@ -209,21 +225,13 @@ impl Daemon {
             // saved as running, or the next daemon would never wake it.
             Payload::Terminated { .. } if self.stopping => Ok(()),
             Payload::Terminated { failure, reaped } => {
-                self.conversation_states
-                    .entry(id)
-                    .or_default()
-                    .approvals
-                    .clear();
-                self.conversation_states
-                    .entry(id)
-                    .or_default()
-                    .file_change_previews
-                    .clear();
-                self.conversation_states
-                    .entry(id)
-                    .or_default()
-                    .unsupported_requests
-                    .clear();
+                let state = self.conversation_states.entry(id).or_default();
+                state.approvals.clear();
+                state.file_change_previews.clear();
+                state.unsupported_requests.clear();
+                state.active_turn = None;
+                state.helper_requests.clear();
+                let as_asked = self.conversation_ending.remove(&id);
                 if let Some(record) = self.conversations.iter_mut().find(|c| c.id == id) {
                     record.state = if failure.is_none() && reaped {
                         RecoveryState::Stopped
@@ -232,7 +240,8 @@ impl Daemon {
                     };
                 }
                 // An agent stopped on purpose is not a failure: leave it stopped and idle.
-                if failure.is_none() && reaped && self.conversation_ending.remove(&id) {
+                if failure.is_none() && reaped && as_asked {
+                    self.settle_requests(id, "The chat was ended before it was answered");
                     let state = self.conversation_states.entry(id).or_default();
                     state.cancelling = None;
                     state.blocked = false;
@@ -250,17 +259,7 @@ impl Daemon {
                         ServerMsg::Error(format!("{} conversation {}: {reason}", self.conversation_agent(id), id.0)),
                     );
                 }
-                let tokens: Vec<_> = self
-                    .conversation_requests
-                    .iter()
-                    .filter(|(_, p)| p.conversation() == id)
-                    .map(|(token, _)| *token)
-                    .collect();
-                for token in tokens {
-                    if let Some(p) = self.conversation_requests.remove(&token) {
-                        self.conversation_fail(p, reason.clone());
-                    }
-                }
+                self.settle_requests(id, &reason);
                 let state = self.conversation_states.entry(id).or_default();
                 // A turn the agent died in: the transcript may stop partway through it, so the chat is
                 // not taken up again from that transcript (`begin_claude_history_hydration`).
@@ -284,19 +283,25 @@ impl Daemon {
                 params,
             } => {
                 use maitty_provider_codex::approvals;
+                let request_id: crate::conversation::ProviderRequestId = request.into();
+                let mut helper = None;
                 if approvals::is_turn_request(&method) {
                     let thread = self
                         .conversations
                         .iter()
                         .find(|conversation| conversation.id == id)
                         .map(|conversation| conversation.binding.session_id.as_str());
-                    let active_turn = self.conversation_active_turn(id);
-                    anyhow::ensure!(
-                        approvals::names(&params, thread, active_turn),
-                        "Codex approval request does not belong to the acknowledged active turn"
-                    );
+                    helper = self.conversation_states.get(&id).and_then(|state| {
+                        let asking = params.get("threadId").and_then(serde_json::Value::as_str)?;
+                        state.helpers.iter().find(|helper| helper.id == asking).map(|helper| helper.name.clone())
+                    });
+                    let own = thread.is_some() && approvals::names(&params, thread, self.conversation_active_turn(id));
+                    if !own && helper.is_none() {
+                        // Not a turn anyone started here: it is refused, and the chat goes on.
+                        tracing::warn!(conversation = id.0, %method, "refused a request that names no turn of this conversation");
+                        return self.refuse_request(id, generation, request_id);
+                    }
                 }
-                let request_id: crate::conversation::ProviderRequestId = request.into();
                 let known_changes = approvals::subject(&params).and_then(|subject| {
                     self.conversation_states
                         .get(&id)
@@ -304,8 +309,18 @@ impl Daemon {
                         .cloned()
                 });
                 let asked = approvals::approval_request(request_id.clone(), &method, &params, known_changes)
-                    .map(|asked| (asked.request, asked.command_hash))
-                    .ok_or((request_id, method));
+                    .map(|asked| {
+                        let mut request = asked.request;
+                        if let Some(helper) = &helper {
+                            let why = request.reason.take().unwrap_or_default();
+                            request.reason = Some(format!("Helper {helper}: {why}").trim_end_matches([':', ' ']).to_owned());
+                        }
+                        (request, asked.command_hash)
+                    })
+                    .ok_or((request_id.clone(), method));
+                if helper.is_some() && asked.is_ok() {
+                    self.conversation_states.entry(id).or_default().helper_requests.insert(request_id);
+                }
                 self.conversation_asked(id, asked)
             }
             Payload::Event(event) => self.conversation_provider_event(id, generation, event),
@@ -336,47 +351,35 @@ impl Daemon {
                     .find(|c| c.id == id)
                     .map(|c| c.binding.session_id.clone());
                 let Some(thread) = thread else { return Ok(()) };
-                if self.conversation_helper_event(id, generation, &thread, &method, &params) {
+                if method == maitty_provider_codex::approvals::REQUEST_RESOLVED {
+                    if let Some(request) = maitty_provider_codex::approvals::resolved_request(&params) {
+                        self.conversation_request_withdrawn(id, &request);
+                    }
                     return Ok(());
                 }
-                if method == "item/fileChange/patchUpdated"
-                    && params.get("threadId").and_then(serde_json::Value::as_str)
-                        == Some(thread.as_str())
-                    && let (Some(item_id), Some(turn_id), Some(changes)) = (
-                        params.get("itemId").and_then(serde_json::Value::as_str),
-                        params.get("turnId").and_then(serde_json::Value::as_str),
-                        params.get("changes").and_then(serde_json::Value::as_array),
-                    )
-                {
-                    let active_turn = self.conversation_active_turn(id);
-                    if active_turn != Some(turn_id) {
-                        return Ok(());
+                let helper = params
+                    .get("threadId")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|named| *named != thread)
+                    .filter(|named| {
+                        self.conversation_states
+                            .get(&id)
+                            .is_some_and(|state| super::codex_helpers::is_helper(&state.helpers, named))
+                    })
+                    .map(str::to_owned);
+                self.conversation_patch_updated(id, helper.as_deref().unwrap_or(&thread), &thread, &method, &params);
+                if self.conversation_helper_event(id, generation, &thread, &method, &params) {
+                    if method == "turn/completed"
+                        && let Some(turn) = params.pointer("/turn/id").and_then(serde_json::Value::as_str)
+                    {
+                        self.conversation_requests_over(id, turn);
                     }
-                    let key = (turn_id.to_owned(), item_id.to_owned());
-                    let state = self.conversation_states.entry(id).or_default();
-                    let changes = if let Some(changes) = maitty_provider::approval::file_change_previews(changes) {
-                        state.file_change_previews.insert(key, changes.clone());
-                        changes
-                    } else {
-                        state.file_change_previews.remove(&key);
-                        state.error = Some(FILE_CHANGE_DIFF_ERROR.into());
-                        Vec::new()
-                    };
-                    for approval in state.approvals.values_mut().filter(|approval| {
-                        approval.kind == crate::conversation::ApprovalRequestKind::FileChange
-                            && approval.item_id.as_deref() == Some(item_id)
-                            && approval.turn_id.as_deref() == Some(turn_id)
-                    }) {
-                        approval.changes = changes.clone();
-                        if !changes.is_empty() && approval.choices.is_empty() {
-                            approval.choices = vec![
-                                crate::conversation::ApprovalDecision::Accept,
-                                crate::conversation::ApprovalDecision::Decline,
-                            ];
-                        } else if changes.is_empty() {
-                            approval.choices.clear();
-                        }
-                    }
+                    return Ok(());
+                }
+                // A thread that is neither this chat's nor a helper it has told of: not this history's.
+                if params.get("threadId").and_then(serde_json::Value::as_str).is_some_and(|named| named != thread) {
+                    tracing::debug!(conversation = id.0, %method, "skipped a Codex event of another thread");
+                    return Ok(());
                 }
                 let cancellation_finished = method == "turn/completed"
                     && params.get("threadId").and_then(serde_json::Value::as_str)
@@ -409,6 +412,113 @@ impl Daemon {
                     Reported { cancellation_finished, completed: method == "turn/completed" },
                     turn_error,
                 )
+            }
+        }
+    }
+
+    /// Fails everything that still waits on a conversation whose agent is gone.
+    pub(super) fn settle_requests(&mut self, id: ConversationId, reason: &str) {
+        let tokens: Vec<_> = self
+            .conversation_requests
+            .iter()
+            .filter(|(_, pending)| pending.conversation() == id)
+            .map(|(token, _)| *token)
+            .collect();
+        for token in tokens {
+            if let Some(pending) = self.conversation_requests.remove(&token) {
+                self.conversation_fail(pending, reason.to_owned());
+            }
+        }
+    }
+
+    /// Declines a request that cannot be put to a person. One that cannot even be declined is left:
+    /// its agent may wait for it, and a person can stop the turn.
+    fn refuse_request(&mut self, id: ConversationId, generation: u64, request: crate::conversation::ProviderRequestId) -> Result<()> {
+        let decline = super::runtime::Rpc::Answer {
+            request,
+            decision: crate::conversation::ApprovalDecision::Decline,
+            permissions: None,
+        };
+        if let Err(error) = self.conversation_runtimes.request(id, generation, 0, decline) {
+            tracing::warn!(conversation = id.0, "a request could not be declined: {error:#}");
+        }
+        Ok(())
+    }
+
+    /// The provider took a request back, or someone else answered it.
+    fn conversation_request_withdrawn(&mut self, id: ConversationId, request: &crate::conversation::ProviderRequestId) {
+        let Some(state) = self.conversation_states.get_mut(&id) else {
+            return;
+        };
+        if !state.approvals.contains_key(request) && !state.unsupported_requests.contains_key(request) {
+            return;
+        }
+        state.drop_request(request);
+        let status = state.status_after_request();
+        state.set_status(id, status, "a request was taken back");
+    }
+
+    /// A turn that is not the conversation's own (a helper's) is over.
+    fn conversation_requests_over(&mut self, id: ConversationId, turn: &str) {
+        let Some(state) = self.conversation_states.get_mut(&id) else {
+            return;
+        };
+        let waiting = state.approvals.len();
+        state.drop_requests_of(turn);
+        if state.approvals.len() < waiting {
+            let status = state.status_after_request();
+            state.set_status(id, status, "the turn that asked is over");
+        }
+    }
+
+    /// Keeps the files a pending change touches, as Codex reports them on `reporting`'s thread: the
+    /// conversation's own, or one of its helpers'.
+    fn conversation_patch_updated(
+        &mut self,
+        id: ConversationId,
+        reporting: &str,
+        own: &str,
+        method: &str,
+        params: &serde_json::Value,
+    ) {
+        if method != "item/fileChange/patchUpdated"
+            || params.get("threadId").and_then(serde_json::Value::as_str) != Some(reporting)
+        {
+            return;
+        }
+        let (Some(item_id), Some(turn_id), Some(changes)) = (
+            params.get("itemId").and_then(serde_json::Value::as_str),
+            params.get("turnId").and_then(serde_json::Value::as_str),
+            params.get("changes").and_then(serde_json::Value::as_array),
+        ) else {
+            return;
+        };
+        if reporting == own && self.conversation_active_turn(id) != Some(turn_id) {
+            return;
+        }
+        let key = (turn_id.to_owned(), item_id.to_owned());
+        let state = self.conversation_states.entry(id).or_default();
+        let changes = if let Some(changes) = maitty_provider::approval::file_change_previews(changes) {
+            state.file_change_previews.insert(key, changes.clone());
+            changes
+        } else {
+            state.file_change_previews.remove(&key);
+            state.error = Some(FILE_CHANGE_DIFF_ERROR.into());
+            Vec::new()
+        };
+        for approval in state.approvals.values_mut().filter(|approval| {
+            approval.kind == crate::conversation::ApprovalRequestKind::FileChange
+                && approval.item_id.as_deref() == Some(item_id)
+                && approval.turn_id.as_deref() == Some(turn_id)
+        }) {
+            approval.changes = changes.clone();
+            if !changes.is_empty() && approval.choices.is_empty() {
+                approval.choices = vec![
+                    crate::conversation::ApprovalDecision::Accept,
+                    crate::conversation::ApprovalDecision::Decline,
+                ];
+            } else if changes.is_empty() {
+                approval.choices.clear();
             }
         }
     }
@@ -474,6 +584,19 @@ impl Daemon {
             ..
         })) = &update
         {
+            if *turn_state == super::history::ItemState::Running {
+                state.active_turn = Some(turn.clone());
+            } else {
+                if state.active_turn.as_ref() == Some(turn) {
+                    state.active_turn = None;
+                }
+                state.drop_requests_of(turn);
+                // The agent got past what it left unanswered: its turn is over.
+                let unanswered: Vec<_> = state.unsupported_requests.keys().cloned().collect();
+                for request in unanswered {
+                    state.drop_request(&request);
+                }
+            }
             let cancelled_turn = reported.cancellation_finished
                 && *turn_state == super::history::ItemState::Interrupted;
             if cancelled_turn {
@@ -568,15 +691,22 @@ impl Daemon {
         Ok(())
     }
 
-    /// The turn a conversation's provider has acknowledged and not yet ended.
-    fn conversation_active_turn(&self, id: ConversationId) -> Option<&str> {
+    /// The turn a conversation runs: the one its runtime reported started, else the one that took
+    /// the last message and has not been reported ended.
+    pub(super) fn conversation_active_turn(&self, id: ConversationId) -> Option<&str> {
+        let state = self.conversation_states.get(&id);
+        if let Some(turn) = state.and_then(|state| state.active_turn.as_deref()) {
+            return Some(turn);
+        }
+        let generation = self.conversations.iter().find(|c| c.id == id)?.generation;
         self.conversation_operations
             .iter()
-            .find(|operation| operation.receipt.conversation == id)
+            .find(|operation| operation.receipt.conversation == id && operation.receipt.generation == generation)
             .and_then(|operation| match &operation.receipt.delivery {
                 crate::conversation::Delivery::Acknowledged { turn_id } => Some(turn_id.as_str()),
                 crate::conversation::Delivery::SubmissionUncertain => None,
             })
+            .filter(|turn| !state.is_some_and(|state| state.completed_turns.contains(*turn)))
     }
 
     /// Takes in what an adapter that speaks the provider contract reported.
@@ -595,12 +725,19 @@ impl Daemon {
         }
         match event {
             ProviderEvent::ApprovalRequested { request, command_hash } => {
-                anyhow::ensure!(
-                    request.turn_id.is_some()
-                        && request.turn_id.as_deref() == self.conversation_active_turn(id),
-                    "Codex approval request does not belong to the acknowledged active turn"
-                );
+                if request.turn_id.is_none() || request.turn_id.as_deref() != self.conversation_active_turn(id) {
+                    tracing::warn!(conversation = id.0, "refused a request that names no turn of this conversation");
+                    return self.refuse_request(id, generation, request.request_id);
+                }
                 self.conversation_asked(id, Ok((*request, command_hash)))
+            }
+            ProviderEvent::RequestRefused { method } => {
+                tracing::warn!(conversation = id.0, %method, "its adapter refused a request it does not offer");
+                Ok(())
+            }
+            ProviderEvent::RequestWithdrawn { request } => {
+                self.conversation_request_withdrawn(id, &request);
+                Ok(())
             }
             ProviderEvent::UnsupportedRequest { request, method } => {
                 self.conversation_asked(id, Err((request, method)))
@@ -645,6 +782,7 @@ impl Daemon {
         };
         state.cancelling = None;
         state.approvals.clear();
+        state.helper_requests.clear();
         state.file_change_previews.clear();
         state.unsupported_requests.clear();
         state.blocked = false;

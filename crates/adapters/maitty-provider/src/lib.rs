@@ -150,6 +150,11 @@ pub enum ProviderEvent {
         request: ProviderRequestId,
         method: String,
     },
+    /// The provider asked something its adapter does not offer, and the adapter has refused it: the
+    /// provider carries on, and nobody waits.
+    RequestRefused { method: String },
+    /// The provider no longer waits for an answer to something it asked.
+    RequestWithdrawn { request: ProviderRequestId },
     /// The files a pending change touches, as a person is shown them. `None` when the provider
     /// described them incompletely: such a change must not be approved.
     FileChanges {

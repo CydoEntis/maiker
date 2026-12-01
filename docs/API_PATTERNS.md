@@ -531,7 +531,9 @@ Daemon notifications reach
 attached projections only after current generation/connection acceptance, and
 client disconnect drops that attachment's memory. Production admission pages
 `thread/turns/list` ascending with `itemsView: full`, checks every continuation
-cursor and refuses partial/unsupported history before enabling writes. Hydration
+cursor and refuses a partial or unreadable history before enabling writes. An item or message part
+this build has no row for is kept as a plain step named by its type, never its payload, and locks
+nothing ([ADR 0005](adr/0005-provider-adapters-and-permissions.md)). Hydration
 is capped at 100,000 entries and 32 MiB. Cached completeness is never fresh native
 completeness.
 
@@ -733,6 +735,11 @@ doubt, so the same operation may be sent again. An uncertain receipt holds the c
 person sends past it (`ConversationSend.send_anyway`, the desktop app's **Send anyway**); the daemon's
 own sends and agents' are refused whatever they set, and Maiker never sets it by itself.
 
+A message the daemon was handing over when it turned out it never left goes back to the front of the
+queue under its own number, when the daemon took it from there, or when the agent opened a turn of its
+own in the same moment (answered `ConversationQueued`). Ending, closing or reconnecting a chat never
+waits for an answer its agent owes; only a save or a check the daemon itself is doing holds it.
+
 A failure the daemon reports about a conversation names its cause: what the agent last wrote on its
 error output when it exited, and a short code (`(E-7F3A)`, `daemon/failure.rs`) that is on the same
 line of the log. Every refused request is logged, without the request's text.
@@ -753,10 +760,19 @@ free-form option, and contain no hidden Unicode. Secret answers are forwarded on
 provider response and are not stored in conversation history or metadata. Permission requests
 show the exact requested profile and allow only that profile for the current turn; declining
 returns an empty profile. Session-wide grants are not offered. Other provider request kinds
-remain visibly blocked and unanswered.
+remain visibly blocked and unanswered, until the turn ends; one its adapter already answered
+"not offered" (`ProviderEvent::RequestRefused`) blocks nothing.
 
-Turn cancellation names only the acknowledged active turn ID and exact native thread; uncertain
-submissions cannot be canceled by guessing. The interrupt response means the request was
+The **active turn** (`State.active_turn`) is the one the owning runtime reported started and not
+ended, whether a message or the agent itself opened it; before such a report it is the turn that
+acknowledged the last message. A request that names another turn is declined, and the chat goes on:
+the exception is a turn of a Codex helper this conversation's own runtime named, shown as that
+helper's. A request leaves the conversation when it is answered, when the provider takes it back
+(`ProviderEvent::RequestWithdrawn`, Codex `serverRequest/resolved`) and when its turn ends. An answer
+that comes too late is dropped, never an error that ends the chat.
+
+Turn cancellation names only the active turn ID and exact native thread; uncertain
+submissions cannot be canceled by guessing. A refusal of it locks nothing. The interrupt response means the request was
 accepted, not that the turn stopped; the GUI waits for the matching `turn/completed` event. Only
 human clients can cancel. A completed native turn enters the existing checkpoint
 resolver/approval/worker path once; generation/run fences reject obsolete results. Provider
@@ -783,7 +799,7 @@ summaries. Provider error notifications and failed/interrupted native turns stay
 blocked with an explicit error reason; they cannot report successful completion.
 That reason belongs to the turn (`turn_error`): sending the next message, or the
 next turn starting or completing without a reason of its own, clears it. A problem
-that outlives turns (a history that is incomplete or holds unsupported content, an
+that outlives turns (a history that is incomplete or holds an event that could not be read, an
 unanswered provider request) is kept apart (`error`), so a turn neither clears nor
 hides it; while both are set, a read reports that one.
 Failures answer the owning pending request and notify attached observers, without

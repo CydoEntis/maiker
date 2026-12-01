@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +60,8 @@ struct Client {
     /// Every task this process has listed as running in the background. Claude Code also tells the
     /// end of a command a turn waited on, and no turn of its own follows that.
     background: BTreeSet<String>,
+    /// The tasks it listed last. A process can list them before it takes its first message.
+    listed: Vec<BackgroundTask>,
 }
 
 const CONFIG_ROOT: &str = "CLAUDE_CONFIG_DIR";
@@ -138,6 +140,7 @@ impl Client {
             usage: Default::default(),
             reported: None,
             background: BTreeSet::new(),
+            listed: Vec::new(),
         })
     }
 
@@ -162,6 +165,7 @@ impl Client {
         let frame = parse_output_frame(&line)?;
         if let OutputFrame::BackgroundTasks(listed) = &frame {
             self.background.extend(listed.iter().map(|task| task.id.clone()));
+            self.listed.clone_from(listed);
         }
         Ok(frame)
     }
@@ -191,20 +195,25 @@ impl Client {
                         );
                     }
                     OutputFrame::ControlResponse { response } => {
+                        if response.get("request_id").and_then(Value::as_str) != Some(INITIALIZE_REQUEST_ID) {
+                            continue;
+                        }
                         anyhow::ensure!(
-                            response.get("request_id").and_then(Value::as_str)
-                                == Some(INITIALIZE_REQUEST_ID)
-                                && response.get("subtype").and_then(Value::as_str) != Some("error"),
+                            response.get("subtype").and_then(Value::as_str) != Some("error"),
                             "Claude Code rejected adapter initialization"
                         );
                         return Ok(());
                     }
-                    // A resumed session says first that a task its last process ran was cut off.
-                    OutputFrame::Other | OutputFrame::Limits(_) | OutputFrame::TaskEnded { .. } => {}
-                    OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
-                    _ => {
-                        bail!("Claude Code sent an unexpected frame during adapter initialization")
+                    // Nobody can be asked before a turn is open, so it is refused, never granted.
+                    OutputFrame::ControlRequest { request_id, request } => {
+                        let subtype = control_subtype(&request);
+                        tracing::warn!(subtype = %subtype, "refused a Claude request made while it starts");
+                        self.write(&unsupported_control_response(&request_id, &subtype)).await?;
                     }
+                    OutputFrame::Unknown { kind } => log_unknown_frame(&kind),
+                    // Whatever else it says first (a task its last process ran was cut off, what it
+                    // replays of a resumed session) is no answer to wait for.
+                    _ => {}
                 }
             }
         })
@@ -349,6 +358,8 @@ enum Tended {
     Kept(Box<Kept>),
     /// It was closed; the next message starts a new one.
     Closed,
+    /// A person stopped the chat in a turn it started itself; how the process went.
+    Stopped(Result<()>),
     Failed(anyhow::Error),
 }
 
@@ -449,13 +460,17 @@ async fn tend(
             (Some(text), None)
         }
         frame @ OutputFrame::MessageStarted { .. } => (None, Some(frame)),
+        // An answer it did not stream. One with nothing to show is only the end of one that was.
+        OutputFrame::Assistant { message_id, texts, tools } if !(texts.is_empty() && tools.is_empty()) => {
+            (None, Some(OutputFrame::Assistant { message_id, texts, tools }))
+        }
         OutputFrame::ControlRequest { request_id, request } => {
             // A background helper asking for a tool while no turn is open has nobody to ask:
             // it is refused, never granted, and the helper is told why.
-            let subtype: String = request.get("subtype").and_then(Value::as_str).unwrap_or_default().chars().take(MAX_UNKNOWN_KIND_CHARS).collect();
+            let subtype = control_subtype(&request);
             tracing::warn!(conversation = owner.conversation.0, subtype = %subtype, "refused a Claude request made between turns");
-            let answer = if subtype == "can_use_tool" {
-                serde_json::json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":{"behavior":"deny","message":"The person can't be asked while the chat is between turns. Finish without this tool, or report what you need."}}})
+            let answer = if subtype == CAN_USE_TOOL {
+                denied(&request_id, BETWEEN_TURNS)
             } else {
                 unsupported_control_response(&request_id, &subtype)
             };
@@ -508,7 +523,34 @@ async fn tend(
             Tended::Failed(kept.client.explain(error).await)
         }
         Err(TurnFailure::Startup { failure, .. }) => Tended::Failed(failure.error),
+        Err(TurnFailure::Stopped { .. }) => {
+            report_stopped(&kept.tasks, session, owner, events).await;
+            Tended::Stopped(kept.client.stop().await)
+        }
     }
+}
+
+/// Ends the runtime of a chat a person stopped: no failure, unless its process would not go.
+async fn end_stopped(cleanup: Result<()>, owner: super::runtime::Owner, events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>) {
+    let (failure, reaped) = match cleanup {
+        Ok(()) => (None, true),
+        Err(error) => (Some(format!("Claude process cleanup failed: {error:#}")), false),
+    };
+    let _ = super::runtime::emit(events, owner, super::runtime::Payload::Terminated { failure, reaped }).await;
+}
+
+/// What Claude is told when it asks with no turn open.
+const BETWEEN_TURNS: &str = "The person can't be asked while the chat is between turns. Finish without this tool, or report what you need.";
+const CAN_USE_TOOL: &str = "can_use_tool";
+
+/// The kind of a control request, short enough for the log.
+fn control_subtype(request: &Value) -> String {
+    request.get("subtype").and_then(Value::as_str).unwrap_or_default().chars().take(MAX_UNKNOWN_KIND_CHARS).collect()
+}
+
+/// The answer that refuses a tool, with why, for the agent to read.
+fn denied(request_id: &str, why: &str) -> Value {
+    serde_json::json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":{"behavior":"deny","message":why}}})
 }
 
 /// Ends the runtime for a turn its process did not survive: the send's answer and the stopped
@@ -597,11 +639,7 @@ pub(super) async fn run(
                     }
                     None => Ok(()),
                 };
-                let (failure, reaped) = match cleanup {
-                    Ok(()) => (None, true),
-                    Err(error) => (Some(format!("Claude process cleanup failed: {error:#}")), false),
-                };
-                let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure, reaped }).await;
+                end_stopped(cleanup, owner, &events).await;
                 return;
             }
             command = requests.recv() => {
@@ -675,6 +713,10 @@ pub(super) async fn run(
                                 end_failed_turn(token, error, false, owner, &events).await;
                                 return;
                             }
+                            Err(TurnFailure::Stopped { cleanup }) => {
+                                end_stopped(cleanup, owner, &events).await;
+                                return;
+                            }
                         }
                     }
                     super::runtime::Rpc::Answer { .. } | super::runtime::Rpc::AnswerInput { .. } | super::runtime::Rpc::Interrupt { .. } | super::runtime::Rpc::Steer { .. } => {
@@ -691,6 +733,10 @@ pub(super) async fn run(
                 match tend(current, outcome, transcript.as_deref(), &mut channels).await {
                     Tended::Kept(current) => kept = Some(*current),
                     Tended::Closed => {}
+                    Tended::Stopped(cleanup) => {
+                        end_stopped(cleanup, owner, &events).await;
+                        return;
+                    }
                     Tended::Failed(error) => {
                         tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude turn ended its process");
                         let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("{error:#}")), reaped: true }).await;
@@ -781,6 +827,11 @@ enum TurnFailure {
     Active {
         token: Option<u64>,
         error: anyhow::Error,
+    },
+    /// A person stopped the chat, so this is no failure of its turn; `cleanup` is how its process
+    /// went.
+    Stopped {
+        cleanup: Result<()>,
     },
 }
 
@@ -929,13 +980,23 @@ async fn run_turn(
                 tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process could not take the message; starting a new one");
                 report_stopped(&tasks, session, owner, events).await;
                 drop(client);
-                (start().await?, Vec::new())
+                let client = start().await?;
+                let listed = client.listed.clone();
+                (client, listed)
             }
         },
-        None => (start().await?, Vec::new()),
+        None => {
+            let client = start().await?;
+            let listed = client.listed.clone();
+            (client, listed)
+        }
     };
     let mut channels = Channels { session, owner, events, requests, stop };
     if let Err(failure) = drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await {
+        if matches!(failure, TurnFailure::Stopped { .. }) {
+            report_stopped(&tasks, session, owner, events).await;
+            return Err(TurnFailure::Stopped { cleanup: client.stop().await });
+        }
         return Err(failure.explained(&mut client).await);
     }
     Ok((client, choice, tasks))
@@ -971,7 +1032,7 @@ async fn drive_turn(
         tokio::select! {
             biased;
             _ = stop.recv() => {
-                return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude conversation stopped during a turn") });
+                return Err(TurnFailure::Stopped { cleanup: Ok(()) });
             }
             command = requests.recv() => {
                 let Some(command) = command else {
@@ -982,8 +1043,10 @@ async fn drive_turn(
                         let crate::conversation::ProviderRequestId::Text(request_id) = request else {
                             return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude approval ID is not textual") });
                         };
+                        // Claude took it back while the person answered.
                         let Some(input) = approvals.remove(&request_id) else {
-                            return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude approval is stale") });
+                            tracing::info!(conversation = owner.conversation.0, "an answer came to a request Claude no longer waits on");
+                            continue;
                         };
                         use crate::conversation::ApprovalDecision;
                         let (behavior, message) = match decision {
@@ -999,7 +1062,11 @@ async fn drive_turn(
                     }
                     super::runtime::Rpc::Interrupt { session: target, turn } => {
                         if target != session || turn != turn_id {
-                            return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude interruption targets a stale turn") });
+                            super::runtime::emit(events, owner, super::runtime::Payload::Response {
+                                token: command.token,
+                                result: Err(super::transport::RpcError::adapter_failure(-32001).because("that turn is over")),
+                            }).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                            continue;
                         }
                         let request_id = format!("interrupt-{}", command.token);
                         interrupts.insert(request_id.clone(), command.token);
@@ -1011,7 +1078,7 @@ async fn drive_turn(
                     super::runtime::Rpc::Send { .. } => {
                         super::runtime::emit(events, owner, super::runtime::Payload::Response {
                             token: command.token,
-                            result: Err(super::transport::RpcError::adapter_failure(-32001)),
+                            result: Err(super::transport::RpcError::adapter_failure(-32001).because("it is in the middle of a turn").never_sent()),
                         }).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     }
                     _ => return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Unsupported Claude command during an active turn") }),
@@ -1055,13 +1122,12 @@ async fn drive_turn(
                     continue;
                 }
                 if let OutputFrame::ControlRequest { request_id, request } = &frame {
-                    let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or_default();
-                    if subtype != "can_use_tool" {
+                    let subtype = control_subtype(request);
+                    if subtype != CAN_USE_TOOL {
                         // A request this adapter cannot read is refused, never granted: Claude
                         // gets an error answer and carries on with its turn, as it does when an
                         // SDK host lacks a handler. Ending the turn here broke every chat each
                         // time a Claude Code release added a request kind.
-                        let subtype: String = subtype.chars().take(MAX_UNKNOWN_KIND_CHARS).collect();
                         tracing::warn!(conversation = owner.conversation.0, subtype = %subtype, "refused a Claude control request this adapter does not know");
                         client.write(&unsupported_control_response(request_id, &subtype))
                             .await
@@ -1071,17 +1137,30 @@ async fn drive_turn(
                     let tool_name = request.get("tool_name").and_then(Value::as_str).unwrap_or_default();
                     let input = request.get("input").filter(|input| input.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
                     if tool_name == "AskUserQuestion" {
-                        client.write(&serde_json::json!({"type":"control_response","response":{"subtype":"success","request_id":request_id,"response":{"behavior":"deny","message":"Ask the user in your response; chat accepts free-text replies."}}}))
+                        client.write(&denied(request_id, "Ask the user in your response; chat accepts free-text replies."))
                             .await
                             .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                         continue;
                     }
-                    if approvals.len() >= MAX_PENDING_TOOLS || approvals.insert(request_id.clone(), input.clone()).is_some() {
-                        return Err(TurnFailure::Active { token: pending_token, error: anyhow::anyhow!("Claude approval request queue overflow or ID reuse") });
+                    if approvals.len() >= MAX_PENDING_TOOLS || approvals.contains_key(request_id) {
+                        tracing::warn!(conversation = owner.conversation.0, open = approvals.len(), "denied a Claude request: too many are open, or its id is taken");
+                        client.write(&denied(request_id, "Too many requests are waiting for the person. Wait for them, then ask again."))
+                            .await
+                            .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                        continue;
                     }
+                    approvals.insert(request_id.clone(), input.clone());
                     let (request, command_hash) = approval_request(turn_id, request_id, request, tool_name, &input);
                     let asked = ProviderEvent::ApprovalRequested { request: Box::new(request), command_hash };
                     super::runtime::emit(events, owner, super::runtime::Payload::Event(asked)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    continue;
+                }
+                if let OutputFrame::ControlCancelled { request_id } = &frame {
+                    if approvals.remove(request_id).is_some() {
+                        let request = crate::conversation::ProviderRequestId::Text(request_id.clone());
+                        let withdrawn = ProviderEvent::RequestWithdrawn { request };
+                        super::runtime::emit(events, owner, super::runtime::Payload::Event(withdrawn)).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    }
                     continue;
                 }
                 if let OutputFrame::ControlResponse { response } = &frame
@@ -1124,7 +1203,22 @@ async fn drive_turn(
                         }
                     }
                 }
-                if finished { return Ok(()); }
+                if finished {
+                    // A stop Claude had no time to answer came as the turn ended anyway.
+                    for token in std::mem::take(&mut interrupts).into_values() {
+                        super::runtime::emit(events, owner, super::runtime::Payload::Response {
+                            token,
+                            result: Ok(serde_json::json!({})),
+                        }).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    }
+                    // What a background helper asked has nobody to ask once the turn is over (ADR 0005).
+                    for request_id in std::mem::take(&mut approvals).into_keys() {
+                        client.write(&denied(&request_id, BETWEEN_TURNS))
+                            .await
+                            .map_err(|error| TurnFailure::Active { token: pending_token, error })?;
+                    }
+                    return Ok(());
+                }
             }
         }
     }

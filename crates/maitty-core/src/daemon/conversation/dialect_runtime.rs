@@ -21,6 +21,8 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 /// How long a process whose input was closed is given to exit by itself before it is stopped.
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long an agent may take to open a conversation: a slow start, not a person signing in.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(120);
 /// The error code for a command the dialect itself refused, as JSON-RPC names a server error.
 const REFUSED_BY_ADAPTER: i64 = -32000;
 
@@ -173,6 +175,8 @@ struct Runner<'a> {
     /// The latest process ended by itself.
     exited: bool,
     waiting: Waiting,
+    /// When an agent that has not opened the conversation is given up on.
+    open_by: tokio::time::Instant,
 }
 
 impl Runner<'_> {
@@ -199,6 +203,9 @@ impl Runner<'_> {
             Rpc::Answer { request, decision, .. } => (Asking::Answer { request, decision }, None),
             Rpc::AnswerInput { request, answers } => (Asking::AnswerInput { request, answers }, None),
         };
+        if asked == Some(Asked::Open) {
+            self.open_by = tokio::time::Instant::now() + OPEN_TIMEOUT;
+        }
         if let Some(asked) = asked {
             let slot = self.waiting.slot(asked);
             anyhow::ensure!(slot.is_none(), "Provider is still answering the same kind of command");
@@ -222,9 +229,9 @@ impl Runner<'_> {
                         self.respond(token, Err(answer)).await?;
                         Ok(Outcome::Continue)
                     }
-                    // An answer has nobody waiting on it, so a refused one cannot be reported
-                    // back: the request it was for would stay open for ever.
-                    None => Err(error.context("Provider adapter refused an answer")),
+                    // The request it answers is already gone, or the agent offered no such choice; a
+                    // turn left waiting by the second can still be stopped.
+                    None => Ok(Outcome::Continue),
                 }
             }
         }
@@ -318,9 +325,15 @@ impl Runner<'_> {
                     let command = command.context("Provider command sender closed")?;
                     self.on_command(command).await?
                 }
+                () = tokio::time::sleep_until(self.open_by), if self.waiting.open.is_some() => {
+                    bail!("The agent did not open the chat within {} seconds. It may be waiting for you to sign in: run it in a terminal once", OPEN_TIMEOUT.as_secs());
+                }
                 line = next_line(&mut self.process) => match line? {
                     Some(line) => {
                         let steps = self.dialect.on_line(&line)?;
+                        if !line.trim_start().starts_with('{') {
+                            tracing::debug!(conversation = self.owner.conversation.0, bytes = line.len(), "skipped an agent's line that is no frame");
+                        }
                         self.carry_out(steps).await?
                     }
                     None => {
@@ -365,6 +378,7 @@ pub(super) async fn run(
         said: super::agent_stderr::Tail::default(),
         exited: false,
         waiting: Waiting::default(),
+        open_by: tokio::time::Instant::now() + OPEN_TIMEOUT,
     };
     let result = tokio::select! {
         biased;

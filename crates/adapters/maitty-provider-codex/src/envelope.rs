@@ -117,7 +117,13 @@ impl<'de> serde::Deserialize<'de> for EnvelopeObject {
     }
 }
 
-/// Reads one line strictly: a frame that could be read two ways is refused.
+/// Whether the line is an object at all, rather than something else printed on the output.
+pub fn is_frame(line: &str) -> bool {
+    line.trim_start().starts_with('{')
+}
+
+/// Reads one line: a frame that could be read two ways is refused, and what a newer Codex adds to
+/// one is not looked at (ADR 0005).
 pub fn decode(line: &str) -> Result<Envelope> {
     // Parse errors deliberately omit source text and serde's input-derived details.
     let EnvelopeObject(object) =
@@ -145,10 +151,9 @@ pub fn decode(line: &str) -> Result<Envelope> {
         })
         .transpose()?;
     if let Some(method) = method {
-        if object.keys().any(|k| {
-            !["jsonrpc", "id", "method", "params"].contains(&k.as_str())
-                && !(k == "emittedAtMs" && id.is_none())
-        }) {
+        // A field a newer Codex adds changes nothing about what the frame is; an answer inside a
+        // request would.
+        if object.contains_key("result") || object.contains_key("error") {
             let keys: Vec<_> = object
                 .keys()
                 .take(8)
@@ -164,12 +169,6 @@ pub fn decode(line: &str) -> Result<Envelope> {
                 keys.join(", ")
             );
         }
-        if object
-            .get("emittedAtMs")
-            .is_some_and(|value| !value.is_null() && value.as_i64().is_none())
-        {
-            bail!("Invalid Codex notification timestamp");
-        }
         let params = object.get("params").cloned().unwrap_or(Value::Null);
         if !params.is_null() && !params.is_object() && !params.is_array() {
             bail!("Invalid Codex params");
@@ -180,11 +179,7 @@ pub fn decode(line: &str) -> Result<Envelope> {
         });
     }
     let id = id.context("Codex response has no request ID")?;
-    if object
-        .keys()
-        .any(|k| !["jsonrpc", "id", "result", "error"].contains(&k.as_str()))
-        || object.contains_key("result") == object.contains_key("error")
-    {
+    if object.contains_key("result") == object.contains_key("error") {
         bail!("Ambiguous Codex response envelope");
     }
     let result = if let Some(result) = object.get("result") {
@@ -195,9 +190,6 @@ pub fn decode(line: &str) -> Result<Envelope> {
             .context("Invalid Codex error response")?;
         if !error.get("code").is_some_and(|c| c.as_i64().is_some())
             || !error.get("message").is_some_and(Value::is_string)
-            || error
-                .keys()
-                .any(|k| !["code", "message", "data"].contains(&k.as_str()))
         {
             bail!("Invalid Codex error response");
         }
@@ -241,5 +233,29 @@ mod tests {
                 ..
             } if error.code == -32600 && !error.is_thread_not_materialized()
         ));
+    }
+
+    #[test]
+    fn what_a_newer_codex_adds_to_a_frame_does_not_refuse_it() {
+        let notification = decode(r#"{"method":"x","params":{},"traceId":"t","emittedAtMs":"soon"}"#).unwrap();
+        assert!(matches!(notification, Envelope::Notification { method, .. } if method == "x"));
+        let request = decode(r#"{"id":1,"method":"x","params":{},"emittedAtMs":5}"#).unwrap();
+        assert!(matches!(request, Envelope::Request { method, .. } if method == "x"));
+        let answer = decode(r#"{"id":1,"result":{},"traceId":"t"}"#).unwrap();
+        assert!(matches!(answer, Envelope::Response { result: Ok(_), .. }));
+        let error = decode(r#"{"id":1,"error":{"code":-1,"message":"no","retryable":true}}"#).unwrap();
+        assert!(matches!(error, Envelope::Response { result: Err(error), .. } if error.code == -1));
+    }
+
+    #[test]
+    fn a_frame_that_reads_two_ways_is_still_refused() {
+        for line in [
+            r#"{"id":1,"method":"x","result":{}}"#,
+            r#"{"id":1,"result":{},"error":{"code":1,"message":""}}"#,
+            r#"{"id":1}"#,
+            r#"{"id":1,"id":2,"result":{}}"#,
+        ] {
+            assert!(decode(line).is_err(), "{line}");
+        }
     }
 }

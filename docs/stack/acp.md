@@ -20,7 +20,11 @@
   ([research](../research/acp-rust-package.md)).
 - Route by method name, then read the payload as that method's type. A kind the adapter does not
   name (an update, a content block, a tool kind, a stop reason) reads as `Other`: it is skipped or
-  shown as unsupported, never guessed at.
+  shown as a plain step named by its type, never guessed at.
+- A line that is no frame, an update that cannot be read and an update of another session are
+  skipped. Requests and responses stay strict: one that reads two ways ends the chat, and a permission
+  request that cannot be read, or that names another session, is refused and shown to nobody.
+- An agent that does not open the conversation in two minutes is given up on, with a hint to sign in.
 - One agent process per conversation, started and stopped by the daemon like any provider's.
   The dialect does no I/O.
 
@@ -33,7 +37,7 @@
   list. Maiker hands an agent no servers; the agent uses the ones in its own configuration.
 - A request from the agent for a method not offered (`fs/*`, `terminal/*`, `elicitation/create`,
   an extension method) is answered with JSON-RPC "method not found" and reported as
-  `UnsupportedRequest`. It never blocks the turn and is never answered as if allowed.
+  `RequestRefused`. It never blocks the turn and is never answered as if allowed.
 
 ## Permissions
 

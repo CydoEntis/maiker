@@ -5,10 +5,12 @@
 //! - `permission`: asks to run a command under request `perm-1` and goes on once answered;
 //! - `read a file`: asks for `fs/read_text_file`, which the daemon never offers;
 //! - `wait`: says nothing more until the turn is cancelled;
+//! - `permission left open`: asks, then ends its turn with the request still open;
 //! - `die`: exits in the middle of the turn;
 //! - anything else: answers "You said: <text>" and ends the turn.
 //!
-//! Started with `--version-2` it answers `initialize` with protocol version 2.
+//! Started with `--version-2` it answers `initialize` with protocol version 2; with `--silent`
+//! it answers nothing at all; with `--chatty` it prints lines that are not for the daemon.
 //!
 //! It has no JSON library (a fixture is one file built by `rustc` alone), so it reads only the
 //! lines the daemon writes: compact JSON with plain words in it.
@@ -53,12 +55,22 @@ fn result(out: &mut impl Write, id: &str, result: &str) {
 fn main() {
     let version = if std::env::args().any(|argument| argument == "--version-2") { 2 } else { 1 };
     let loads = std::env::args().any(|argument| argument == "--loads");
+    let silent = std::env::args().any(|argument| argument == "--silent");
+    let chatty = std::env::args().any(|argument| argument == "--chatty");
     let stdin = io::stdin();
     let mut out = io::stdout();
     // The prompt whose turn is still running, by its request id.
     let mut prompt: Option<String> = None;
     for line in stdin.lock().lines() {
         let line = line.unwrap();
+        if silent {
+            continue;
+        }
+        if chatty {
+            say(&mut out, "[info] loading plugins");
+            say(&mut out, r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a-child-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"child"}}}}"#);
+            say(&mut out, r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-acp-session"}}"#);
+        }
         let method = text(&line, "method");
         match (method, id(&line)) {
             (Some("initialize"), Some(id)) => {
@@ -77,6 +89,10 @@ fn main() {
                 if said.contains("permission") {
                     update(&mut out, r#"{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"cargo test","kind":"execute","status":"pending"}"#);
                     say(&mut out, &format!(r#"{{"jsonrpc":"2.0","id":"perm-1","method":"session/request_permission","params":{{"sessionId":"{SESSION}","toolCall":{{"toolCallId":"call-1","title":"cargo test","kind":"execute"}},"options":[{{"optionId":"allow","name":"Allow","kind":"allow_once"}},{{"optionId":"reject","name":"Reject","kind":"reject_once"}}]}}}}"#));
+                    if said.contains("left open") {
+                        result(&mut out, id, r#"{"stopReason":"end_turn"}"#);
+                        prompt = None;
+                    }
                 } else if said.contains("read a file") {
                     say(&mut out, &format!(r#"{{"jsonrpc":"2.0","id":77,"method":"fs/read_text_file","params":{{"sessionId":"{SESSION}","path":"/tmp/x"}}}}"#));
                 } else if !said.contains("wait") {

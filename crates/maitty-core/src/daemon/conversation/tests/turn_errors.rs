@@ -63,7 +63,7 @@ async fn a_turn_that_starts_or_ends_well_clears_the_last_turns_error_but_not_an_
             report(d, turn(&thread, "turn/started", "turn-d", "inProgress", None));
             report(d, Payload::Notification {
                 method: "item/completed".into(),
-                params: json!({"threadId": thread, "turnId": "turn-d", "item": {"type": "somethingNew", "id": "x"}}),
+                params: json!({"threadId": thread, "turnId": "turn-d", "item": {"type": "agentMessage", "id": "x"}}),
             });
             let unreadable = d.conversation_states[&id].shown_error().map(str::to_owned);
             assert!(unreadable.as_deref().is_some_and(|error| error.contains("history is incomplete")), "{unreadable:?}");
@@ -74,6 +74,43 @@ async fn a_turn_that_starts_or_ends_well_clears_the_last_turns_error_but_not_an_
             let state = &d.conversation_states[&id];
             assert_eq!((state.effective_status(), state.shown_error().map(str::to_owned)), (Status::Blocked, unreadable));
             assert!(!state.history_ready);
+
+            d.dispose_conversation(id).unwrap();
+            d.handle(Ev::Conversation(next(rx).await));
+            stopped(f.pids().await).await;
+        })
+    })
+    .await;
+}
+
+/// A newer Codex reports an item this project has no row of its own for: the chat goes on.
+#[tokio::test]
+async fn an_item_type_nobody_knows_does_not_lock_a_codex_chat() {
+    with_fixture(move |session| {
+        Box::pin(async move {
+            let TestSession { fixture: f, daemon: d, events: rx } = session;
+            d.start_conversation(f.launch("normal")).unwrap();
+            let ready = next(rx).await;
+            let owner = ready.owner;
+            d.handle(Ev::Conversation(ready));
+            d.handle(Ev::Conversation(next(rx).await));
+            let id = f.record.id;
+            let thread = f.record.binding.session_id.clone();
+            let report = |d: &mut Daemon, payload: Payload| d.handle(Ev::Conversation(Event { owner, payload }));
+
+            report(d, turn(&thread, "turn/started", "turn-a", "inProgress", None));
+            for item in [
+                json!({"type": "somethingNew", "id": "x", "private": "never kept"}),
+                json!({"type": "webSearch", "id": "y", "query": "rust"}),
+                json!({"type": "userMessage", "id": "z", "content": [{"type": "text", "text": "look "}, {"type": "localImage", "path": "a.png"}]}),
+            ] {
+                report(d, Payload::Notification { method: "item/completed".into(), params: json!({"threadId": thread, "turnId": "turn-a", "item": item}) });
+            }
+            report(d, Payload::Notification { method: "item/completed".into(), params: json!({"threadId": "another-thread"}) });
+            report(d, turn(&thread, "turn/completed", "turn-a", "completed", None));
+
+            assert_eq!(d.conversation_states[&id].shown_error(), None);
+            assert_eq!(d.conversation_states[&id].status, Status::Done);
 
             d.dispose_conversation(id).unwrap();
             d.handle(Ev::Conversation(next(rx).await));

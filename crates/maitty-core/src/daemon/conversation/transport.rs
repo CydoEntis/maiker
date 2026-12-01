@@ -565,10 +565,13 @@ impl Connection {
                         notifications,
                     ));
                 }
-                Envelope::Notification { method, params }
-                    if notifications.len() < MAX_STARTUP_NOTIFICATIONS =>
-                {
-                    notifications.push(Envelope::Notification { method, params })
+                Envelope::Notification { method, params } => {
+                    // Past the limit they are about the app-server, not about this chat's turns.
+                    if notifications.len() < MAX_STARTUP_NOTIFICATIONS {
+                        notifications.push(Envelope::Notification { method, params });
+                    } else {
+                        tracing::debug!(%method, "skipped a Codex notification while starting");
+                    }
                 }
                 _ => bail!(
                     "Codex effective configuration response was rejected, mismatched or interrupted by an unsupported startup request"
@@ -606,16 +609,22 @@ impl Connection {
             .send(request.to_string())
             .await
             .context("Write Codex initialize")?;
-        let result = match self.next().await? {
-            Envelope::Response {
-                id: RequestId::Integer(INITIALIZE_ID),
-                result: Ok(value),
-            } => value,
-            Envelope::Response {
-                id: RequestId::Integer(INITIALIZE_ID),
-                result: Err(_),
-            } => bail!("Codex rejected initialize"),
-            _ => bail!("Codex initialize response does not match pending request"),
+        let result = loop {
+            match self.next().await? {
+                Envelope::Response {
+                    id: RequestId::Integer(INITIALIZE_ID),
+                    result: Ok(value),
+                } => break value,
+                Envelope::Response {
+                    id: RequestId::Integer(INITIALIZE_ID),
+                    result: Err(_),
+                } => bail!("Codex rejected initialize"),
+                // A warning about its configuration, say: nothing to wait for.
+                Envelope::Notification { method, .. } => {
+                    tracing::debug!(%method, "skipped a Codex notification before it answered");
+                }
+                _ => bail!("Codex initialize response does not match pending request"),
+            }
         };
         let home = result
             .get("codexHome")
@@ -654,6 +663,16 @@ impl Connection {
     }
 
     pub(super) async fn next(&mut self) -> Result<Envelope> {
+        loop {
+            let line = self.line().await?;
+            if maitty_provider_codex::envelope::is_frame(&line) {
+                return decode(&line);
+            }
+            tracing::debug!(bytes = line.len(), "skipped a Codex line that is no frame");
+        }
+    }
+
+    async fn line(&mut self) -> Result<String> {
         // A descendant can retain a pipe after its owning provider exits.
         let frame = tokio::select! {
             frame = self.output.next() => frame,
@@ -662,10 +681,9 @@ impl Connection {
                 bail!("Codex stdout closed: provider process exited");
             }
         };
-        let line = frame
+        frame
             .context("Codex stdout closed")?
-            .map_err(|_| anyhow::anyhow!("Codex stdout frame invalid or exceeds size limit"))?;
-        decode(&line)
+            .map_err(|_| anyhow::anyhow!("Codex stdout frame invalid or exceeds size limit"))
     }
 
     pub(super) async fn stop(&mut self) -> Result<()> {
