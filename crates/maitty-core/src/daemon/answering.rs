@@ -3,10 +3,10 @@
 //! everything waits on that loop.
 
 use crate::gitfs::{self, Head};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, mpsc};
-use std::time::Duration;
+use std::sync::{Condvar, LazyLock, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 /// How long something the daemon notices by itself (output, a hook, a scan) waits for a folder.
 /// What is missed is read again by the next git poll.
@@ -20,9 +20,13 @@ pub(super) struct Seen {
     pub head: Option<Head>,
 }
 
-/// The folders being looked at that have not answered yet. Each has a thread waiting on it, so a
-/// second look at one is refused at once instead of starting another.
-static WAITED_ON: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+/// The folders that outlived a look, and when that look began. Each has a thread waiting on it, so
+/// another look starts none: it waits for that answer, for as long as it would have waited had it
+/// begun with it. So a person's start still waits for a disk a notice gave up on, and only the
+/// first look at a drive that is away waits at all.
+static WAITED_ON: LazyLock<Mutex<HashMap<PathBuf, Instant>>> = LazyLock::new(Mutex::default);
+/// One of them answered.
+static ANSWERED: Condvar = Condvar::new();
 
 /// What is at `dir`; `None` when it does not answer within `within`.
 pub(super) fn look(dir: &Path, within: Duration) -> Option<Seen> {
@@ -31,9 +35,13 @@ pub(super) fn look(dir: &Path, within: Duration) -> Option<Seen> {
 
 fn look_with(dir: &Path, within: Duration, read: impl Fn(&Path) -> Seen + Send + 'static) -> Option<Seen> {
     // Two looks at once are two answers; only one that outlived its wait keeps others from asking.
-    if waited_on().contains(dir) {
-        return None;
+    let mut waiting = waited_on();
+    while let Some(began) = waiting.get(dir) {
+        let left = within.checked_sub(began.elapsed())?;
+        waiting = ANSWERED.wait_timeout(waiting, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
     }
+    drop(waiting);
+    let began = Instant::now();
     let (tell, answer) = mpsc::channel();
     let asked = dir.to_path_buf();
     let spawned = std::thread::Builder::new().name("look-at-folder".into()).spawn({
@@ -41,6 +49,7 @@ fn look_with(dir: &Path, within: Duration, read: impl Fn(&Path) -> Seen + Send +
         move || {
             let _ = tell.send(read(&dir));
             waited_on().remove(&dir);
+            ANSWERED.notify_all();
         }
     });
     if let Err(error) = spawned {
@@ -56,13 +65,13 @@ fn look_with(dir: &Path, within: Duration, read: impl Fn(&Path) -> Seen + Send +
     if let Ok(seen) = answer.try_recv() {
         return Some(seen);
     }
-    waited_on.insert(asked);
+    waited_on.insert(asked, began);
     drop(waited_on);
     tracing::warn!("{} does not answer", dir.display());
     None
 }
 
-fn waited_on() -> std::sync::MutexGuard<'static, HashSet<PathBuf>> {
+fn waited_on() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Instant>> {
     WAITED_ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -176,9 +185,11 @@ mod tests {
             }
         };
         assert_eq!(look_with(dir, Duration::from_millis(50), hang.clone()), None);
-        assert_eq!(look_with(dir, ASKED_WITHIN, hang), None, "refused at once, not waited for again");
-        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(look_with(dir, ASKED_WITHIN, hang), None);
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "waited for the look that is out, not asked again");
+        let again = Instant::now();
         assert!(folder(dir.to_path_buf()).unwrap_err().to_string().contains("does not answer"));
+        assert!(again.elapsed() < ASKED_WITHIN, "refused at once, not waited for again");
         release.send(()).unwrap();
         let seen = std::iter::repeat_with(|| {
             std::thread::sleep(Duration::from_millis(10));
@@ -187,5 +198,16 @@ mod tests {
         .take(500)
         .find_map(|seen| seen);
         assert_eq!(seen, Some(THERE));
+    }
+
+    #[test]
+    fn a_start_waits_for_a_slow_folder_that_a_notice_gave_up_on() {
+        let dir = Path::new("/a/disk/that/spins/up");
+        let slow = |_: &Path| {
+            std::thread::sleep(Duration::from_millis(300));
+            THERE
+        };
+        assert_eq!(look_with(dir, Duration::from_millis(10), slow), None);
+        assert_eq!(look_with(dir, ASKED_WITHIN, |_| THERE), Some(THERE));
     }
 }
