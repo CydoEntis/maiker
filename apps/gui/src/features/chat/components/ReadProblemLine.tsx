@@ -7,7 +7,7 @@ import { errorMessage } from '@/lib/error-message'
 const NEEDS_RESUME = /chat resume is disabled|history is incomplete/i
 /** The service stopped the chat's agent because its saved past could not be read; starting it again may read it. */
 const READ_FAILED = /saved conversation could not be read/i
-/** The service refused the saved past for its length; no Reconnect can change that (`TOO_LONG` in the daemon). */
+/** A service of 0.89.0 or older (another machine's) refused the saved past for its length; no Reconnect can change that. */
 const TOO_LONG = /too long to open as a chat/i
 const TOO_LONG_REASON = 'Its saved history is longer than Maiker can open as a chat (over 16 MB). Nothing was lost: the transcript is still on your computer and the agent’s own record is intact. Open this session in the agent’s terminal to carry on, or start a new chat.'
 

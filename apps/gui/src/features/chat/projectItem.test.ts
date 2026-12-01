@@ -23,3 +23,14 @@ describe('a slash command run in a Claude terminal', () => {
     expect(projectItem('claude', tool('/opt run', 'x', { command: '/opt run' }), base)[0]).toMatchObject({ kind: 'command' })
   })
 })
+
+describe('the line in place of the start of a long chat', () => {
+  it('is a note with what the daemon says of it, whichever agent the chat is with', () => {
+    const base = fields('s1')
+    const line = { Tool: { kind: 'startNotShown', label: '', output: 'The start of this chat is too long to show here.' } }
+
+    for (const provider of ['claude', 'codex'] as const) {
+      expect(projectItem(provider, line, base)).toEqual([{ ...base, kind: 'note', text: 'The start of this chat is too long to show here.' }])
+    }
+  })
+})
