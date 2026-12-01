@@ -230,6 +230,46 @@ async fn a_message_with_another_model_starts_a_new_claude_process() {
     chat.stop().await;
 }
 
+/// The turn the old process ended stays the last one that ended until the message's own does: a
+/// turn made up for the news would show the chat as done, and run its checks, with the message out.
+#[tokio::test]
+async fn replacing_a_process_that_runs_a_task_says_so_in_the_turn_that_ended() {
+    let mut chat = Waiting::new(Some("task-keeps-running")).await;
+
+    chat.requests.send(message(5, Some("opus"))).await.unwrap();
+    let (mut told, mut started) = (None, None);
+    loop {
+        match receive_claude_payload(&mut chat.received, chat.owner).await {
+            Payload::Event(ProviderEvent::Item(item)) if format!("{:?}", item.content).contains("<task-id>a-task</task-id>") => {
+                assert!(started.is_none(), "said before the message's turn starts");
+                told = Some(item.turn);
+            }
+            Payload::Event(ProviderEvent::TurnStarted { turn, .. }) => {
+                assert_eq!(started.replace(turn), None, "only the message starts a turn");
+            }
+            Payload::Event(ProviderEvent::TurnCompleted { turn, .. }) => {
+                assert_eq!(Some(turn), started, "only the message's turn ends");
+                break;
+            }
+            Payload::Event(_) | Payload::Response { result: Ok(_), .. } => {}
+            _ => panic!("unexpected Claude turn payload"),
+        }
+    }
+    let told = told.expect("the stopped task is said");
+    assert_ne!(Some(&told), started.as_ref());
+    assert_eq!(pids(&fake_log(&chat.executable).await, "start").len(), 2);
+    // Stopping the chat ends the new process's task as well, in the turn that process ended.
+    chat.stop.send(()).await.unwrap();
+    loop {
+        match receive_claude_payload(&mut chat.received, chat.owner).await {
+            Payload::Event(ProviderEvent::Item(item)) => assert_eq!(Some(item.turn), started),
+            Payload::Terminated { failure: None, reaped: true } => break,
+            _ => panic!("unexpected payload as the chat stops"),
+        }
+    }
+    chat.task.await.unwrap();
+}
+
 #[tokio::test]
 async fn a_dead_waiting_claude_process_is_never_used_and_says_nothing() {
     let mut chat = Waiting::new(None).await;

@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 /// Longest string kept in a chat answer, in characters: a message, a tool's output, a diff.
-pub const CHAT_TEXT_MAX: usize = 256 * 1024;
+pub const CHAT_TEXT_MAX: usize = maitty_shared::protocol::CHAT_MESSAGE_MAX_BYTES;
 
 /// `reply` made safe, or why it is refused. Only the answers a chat asks for pass: a history
 /// page, a send's receipt (delivered or queued) and a bare acknowledgement. Anything else, a

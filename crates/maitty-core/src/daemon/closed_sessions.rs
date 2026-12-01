@@ -303,8 +303,8 @@ impl Daemon {
         let Some(chat) = self.conversations.iter().find(|c| c.id == id) else {
             return;
         };
-        let cwd = chat.binding.worktree.clone().unwrap_or_else(|| chat.binding.cwd.clone());
-        let head = crate::gitfs::head(&cwd);
+        let cwd = chat.working_folder().to_path_buf();
+        let head = self.chat_heads.of(&cwd);
         let (worktree, repo) = worktree_of(head.as_ref());
         let closed = ClosedSession {
             agent: chat.binding.provider.agent_name().into(),

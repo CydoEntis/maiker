@@ -293,6 +293,8 @@ struct Kept {
     /// The arguments the next message would start a process with; a message that needs others
     /// gets a new process.
     arguments: Vec<OsString>,
+    /// The last turn it ended.
+    turn: String,
     tasks: Vec<BackgroundTask>,
     /// The session's transcript and its length when this process last ended a turn. Claude Code
     /// reads it only at start-up, so one that has grown since was written by another process (the
@@ -304,8 +306,9 @@ struct Kept {
 }
 
 impl Kept {
-    async fn after_turn(client: Client, arguments: Vec<OsString>, tasks: Vec<BackgroundTask>, transcript: Option<&Path>) -> Self {
-        let mut kept = Self { client, arguments, tasks, transcript: None, expires: tokio::time::Instant::now() };
+    async fn after_turn(ended: Ended, arguments: Vec<OsString>, transcript: Option<&Path>) -> Self {
+        let Ended { client, turn, tasks } = ended;
+        let mut kept = Self { client, arguments, turn, tasks, transcript: None, expires: tokio::time::Instant::now() };
         kept.idle(transcript).await;
         kept
     }
@@ -377,9 +380,12 @@ async fn next_kept(kept: &mut Option<Kept>) -> Option<Result<OutputFrame>> {
 }
 
 /// Says in the chat that tasks were stopped because their process was closed, in the words Claude
-/// Code uses when a task ends, so each shows as stopped rather than as still running.
+/// Code uses when a task ends, so each shows as stopped rather than as still running. It is the
+/// last word of `turn`, which has ended: a turn of its own would report the chat as done while the
+/// message its process was closed for is still on its way.
 async fn report_stopped(
     tasks: &[BackgroundTask],
+    turn: &str,
     session: &str,
     owner: super::runtime::Owner,
     events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
@@ -387,20 +393,20 @@ async fn report_stopped(
     if tasks.is_empty() {
         return;
     }
-    let (turn_id, item) = match (session_id(), session_id()) {
-        (Ok(turn_id), Ok(item)) => (turn_id, item),
-        (Err(error), _) | (_, Err(error)) => {
+    let item = match session_id() {
+        Ok(item) => item,
+        Err(error) => {
             tracing::warn!(error = %format!("{error:#}"), "Could not say in the chat that background tasks were stopped");
             return;
         }
     };
-    let turn = TurnProjector::unprompted(session.to_owned(), turn_id);
+    let turn = TurnProjector::unprompted(session.to_owned(), turn.to_owned());
     let text = tasks
         .iter()
         .map(|task| task_notification_text(&task.id, Some(task), "stopped", None))
         .collect::<Vec<_>>()
         .join("\n");
-    for event in turn.begin().into_iter().chain(turn.note(item, text)).chain(turn.close()) {
+    for event in turn.note(item, text) {
         if let Err(error) = super::runtime::emit(events, owner, super::runtime::Payload::Event(event)).await {
             tracing::warn!(error = %format!("{error:#}"), "Could not say in the chat that background tasks were stopped");
             return;
@@ -417,7 +423,7 @@ async fn close_kept(
     events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
 ) {
     tracing::debug!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
-    report_stopped(&kept.tasks, session, owner, events).await;
+    report_stopped(&kept.tasks, &kept.turn, session, owner, events).await;
     let mut client = kept.client;
     if let Err(error) = client.stop().await {
         // The client is dropped next, and its guard ends the process tree.
@@ -518,6 +524,7 @@ async fn tend(
     }
     match drive_turn(channels, &mut kept.client, &mut projector, &turn_id, None, &mut kept.tasks).await {
         Ok(()) => {
+            kept.turn = turn_id;
             kept.idle(transcript).await;
             Tended::Kept(kept)
         }
@@ -526,7 +533,7 @@ async fn tend(
         }
         Err(TurnFailure::Startup { failure, .. }) => Tended::Failed(failure.error),
         Err(TurnFailure::Stopped { .. }) => {
-            report_stopped(&kept.tasks, session, owner, events).await;
+            report_stopped(&kept.tasks, &turn_id, session, owner, events).await;
             Tended::Stopped(kept.client.stop().await)
         }
     }
@@ -635,7 +642,7 @@ pub(super) async fn run(
             _ = stop.recv() => {
                 let cleanup = match kept.take() {
                     Some(kept) => {
-                        report_stopped(&kept.tasks, &session, owner, &events).await;
+                        report_stopped(&kept.tasks, &kept.turn, &session, owner, &events).await;
                         let mut client = kept.client;
                         client.stop().await
                     }
@@ -685,11 +692,11 @@ pub(super) async fn run(
                             command.token,
                             Message { session: target, text, choice },
                         ).await {
-                            Ok((client, choice, tasks)) => {
+                            Ok((ended, choice)) => {
                                 awaiting_first_message = false;
                                 // It bets the next message keeps this model and effort.
                                 let arguments = command_arguments_for_turn(&session, true, &settings, &choice);
-                                kept = Some(Kept::after_turn(client, arguments, tasks, transcript.as_deref()).await);
+                                kept = Some(Kept::after_turn(ended, arguments, transcript.as_deref()).await);
                             }
                             Err(TurnFailure::BeforeStart { token, error }) => {
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
@@ -863,6 +870,13 @@ struct TurnContext<'a> {
     kept: &'a mut Option<Kept>,
 }
 
+/// A process whose turn ended, with what it still runs.
+struct Ended {
+    client: Client,
+    turn: String,
+    tasks: Vec<BackgroundTask>,
+}
+
 /// A person's message for a session, with the model and effort picked for it.
 struct Message {
     session: String,
@@ -874,7 +888,7 @@ async fn run_turn(
     context: TurnContext<'_>,
     token: u64,
     message: Message,
-) -> std::result::Result<(Client, TurnChoice, Vec<BackgroundTask>), TurnFailure> {
+) -> std::result::Result<(Ended, TurnChoice), TurnFailure> {
     let TurnContext {
         launch,
         settings,
@@ -918,7 +932,7 @@ async fn run_turn(
     let args = arguments().await;
     let reused = match kept.take() {
         Some(mut current) => match current.refusal(&args).await {
-            None => Some((current.client, current.tasks)),
+            None => Some(Ended { client: current.client, turn: current.turn, tasks: current.tasks }),
             Some(reason) => {
                 close_kept(current, &reason, session, owner, events).await;
                 None
@@ -974,13 +988,13 @@ async fn run_turn(
         }
     };
     let (mut client, mut tasks) = match reused {
-        Some((mut client, tasks)) => match client.write(&input).await {
+        Some(Ended { mut client, turn: last_turn, tasks }) => match client.write(&input).await {
             Ok(()) => (client, tasks),
             Err(error) => {
                 // It went away while it waited, before the message reached it: nothing was sent,
                 // so the message goes to a new process instead of failing.
                 tracing::warn!(error = %format!("{error:#}"), "the chat's Claude process could not take the message; starting a new one");
-                report_stopped(&tasks, session, owner, events).await;
+                report_stopped(&tasks, &last_turn, session, owner, events).await;
                 drop(client);
                 let client = start().await?;
                 let listed = client.listed.clone();
@@ -996,12 +1010,12 @@ async fn run_turn(
     let mut channels = Channels { session, owner, events, requests, stop };
     if let Err(failure) = drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await {
         if matches!(failure, TurnFailure::Stopped { .. }) {
-            report_stopped(&tasks, session, owner, events).await;
+            report_stopped(&tasks, &turn_id, session, owner, events).await;
             return Err(TurnFailure::Stopped { cleanup: client.stop().await });
         }
         return Err(failure.explained(&mut client).await);
     }
-    Ok((client, choice, tasks))
+    Ok((Ended { client, turn: turn_id, tasks }, choice))
 }
 
 /// What a turn talks to besides its process: the conversation's identity and channels.

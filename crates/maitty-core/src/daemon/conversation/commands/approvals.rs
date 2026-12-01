@@ -152,12 +152,9 @@ impl Daemon {
             .iter()
             .find(|conversation| conversation.id == id)
             .ok_or_else(|| anyhow::anyhow!("No such conversation"))?;
-        let folder = conversation
-            .binding
-            .worktree
-            .as_deref()
-            .unwrap_or(&conversation.binding.cwd);
-        Ok(crate::gitfs::head(folder).map_or_else(|| folder.to_path_buf(), |head| head.main_root))
+        // Read now, not the one last listed: what was approved for a project holds only there.
+        let folder = conversation.working_folder();
+        Ok(crate::daemon::answering::asked_head(folder)?.map_or_else(|| folder.to_path_buf(), |head| head.main_root))
     }
 
     /// Answers a command request at once when its project approved exactly that command before.

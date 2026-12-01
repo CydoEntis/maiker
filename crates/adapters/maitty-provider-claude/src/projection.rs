@@ -91,18 +91,6 @@ impl TurnProjector {
         ]
     }
 
-    /// Ends a turn that will see no result from Claude: one that only says what became of tasks
-    /// whose process was closed.
-    pub fn close(&self) -> Vec<ProviderEvent> {
-        vec![ProviderEvent::TurnCompleted {
-            turn: self.turn_id.clone(),
-            state: ItemState::Completed,
-            error: None,
-            started_at_ms: Some(whole_seconds(self.started_at_ms)),
-            completed_at_ms: Some(whole_seconds(now_ms())),
-        }]
-    }
-
     #[cfg(test)]
     fn acknowledged(&self) -> bool {
         self.acknowledged
@@ -715,7 +703,6 @@ mod tests {
         }
         assert!(!events.iter().any(|event| matches!(event, ProviderEvent::Delivered { .. } | ProviderEvent::TurnStarted { .. })));
         assert!(matches!(events.last(), Some(ProviderEvent::TurnCompleted { state: ItemState::Completed, .. })));
-        assert!(matches!(turn.close().as_slice(), [ProviderEvent::TurnCompleted { turn, .. }] if turn == "turn-2"));
     }
 
     fn parsed(line: serde_json::Value) -> OutputFrame {

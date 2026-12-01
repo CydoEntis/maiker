@@ -233,7 +233,7 @@ dropped.
 not a database or a replacement for provider-native context. `Cache::for_session`
 derives `<data>/session-<socket>.history/` from the existing session snapshot path.
 Conversation directories and immutable page filenames use numeric Maiker IDs;
-native IDs never become paths. Pages hold at most 128 entries / 256 KiB.
+native IDs never become paths. Pages hold at most 128 entries / 256 KiB, or one larger entry.
 
 A synced, atomically replaced `manifest.json` commits the revision, a SHA-256
 binding fingerprint, completeness and the exact page list with lengths/digests.

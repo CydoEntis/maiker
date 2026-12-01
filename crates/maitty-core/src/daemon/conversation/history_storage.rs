@@ -1,4 +1,4 @@
-use super::history::{History, IncompleteReason, MAX_READ_BYTES, MAX_READ_ENTRIES};
+use super::history::{History, IncompleteReason, MAX_ENTRY_BYTES, MAX_READ_BYTES, MAX_READ_ENTRIES};
 use crate::conversation::{ConversationId, NativeBinding};
 use crate::daemon::persist::{create_private, private_dir};
 use anyhow::{Context, Result, bail};
@@ -341,7 +341,8 @@ impl Cache {
         for page in manifest.pages {
             let bytes = match bounded_read(
                 &dir.join(format!("{}.json", page.number)),
-                MAX_READ_BYTES as u64,
+                // A list of one entry, with its brackets.
+                MAX_ENTRY_BYTES as u64 + 2,
             ) {
                 Err(error) if is_not_found(&error) => return Err(Unreadable::Corrupt.into()),
                 result => result.context("reading a history page")?,

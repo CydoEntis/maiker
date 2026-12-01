@@ -96,6 +96,17 @@ impl Daemon {
         Ok(())
     }
 
+    /// The folders whose checkout the list of chats shows.
+    pub(in crate::daemon) fn chat_folders(&self) -> Vec<std::path::PathBuf> {
+        let folders: BTreeSet<_> = self
+            .conversations
+            .iter()
+            .filter(|c| c.execution == ExecutionKind::Structured)
+            .map(|c| c.working_folder().to_path_buf())
+            .collect();
+        folders.into_iter().collect()
+    }
+
     pub(in crate::daemon) fn conversation_summaries(&self) -> Vec<ConversationSummary> {
         let mut summaries: Vec<_> = self
             .conversations
@@ -108,11 +119,7 @@ impl Daemon {
                     .find(|term| term.conversation_id == Some(c.id));
                 // Read for a chat session only: a native record has its pane, which carries this.
                 let checkout = (c.execution == ExecutionKind::Structured)
-                    .then(|| {
-                        crate::gitfs::head(
-                            c.binding.worktree.as_deref().unwrap_or(&c.binding.cwd),
-                        )
-                    })
+                    .then(|| self.chat_heads.of(c.working_folder()))
                     .flatten();
                 ConversationSummary {
                     id: c.id,

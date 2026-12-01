@@ -85,6 +85,19 @@ jobs:
           scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
           scripts/start-package.ps1 (Resolve-Path target/release/bundle/nsis/*-setup.exe).Path
 
+      # The way people who have Maiker get it: over the last desktop app that was released.
+      - name: Update the released Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $older = Join-Path $env:RUNNER_TEMP 'older'
+          gh release download --pattern latest.json --dir $older -R $env:GITHUB_REPOSITORY
+          $version = (Get-Content (Join-Path $older 'latest.json') -Raw | ConvertFrom-Json).version
+          gh release download "v$version" --pattern '*-setup.exe' --dir $older -R $env:GITHUB_REPOSITORY
+          scripts/start-package.ps1 (Resolve-Path target/release/bundle/nsis/*-setup.exe).Path -Over (Resolve-Path "$older/*-setup.exe").Path
+
       - name: Collect GUI installers
         shell: bash
         run: |

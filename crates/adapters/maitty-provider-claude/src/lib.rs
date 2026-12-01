@@ -18,7 +18,7 @@ pub use projection::{MAX_PENDING_TOOLS, TurnProjector};
 pub use usage::UsageReader;
 
 /// The largest line written to Claude Code.
-pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
+pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 /// `origin.kind` of the result of a turn Claude Code started itself to read a background task's end.
 const TASK_NEWS_ORIGIN: &str = "task-notification";
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.

@@ -149,13 +149,36 @@ export PATH
     )
 }
 
+/// The folders a Windows launcher may name by variable, the most exact first.
+const NAMED_FOLDERS: [&str; 3] = ["LOCALAPPDATA", "APPDATA", "USERPROFILE"];
+
+/// `exe` as a batch file can name it, or `None` when it cannot. cmd reads the file in the OEM code
+/// page, which no other letter survives, so a path in the folder of a person named José starts with
+/// the variable that holds the folder (`folder` looks it up): cmd puts its value in as it is.
+fn batch_path(exe: &str, folder: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if exe.contains(['"', '\r', '\n']) {
+        return None;
+    }
+    let literal = |path: &str| path.replace('%', "%%");
+    if exe.is_ascii() {
+        return Some(literal(exe));
+    }
+    NAMED_FOLDERS.iter().find_map(|name| {
+        let value = folder(name)?;
+        let value = value.trim_end_matches('\\');
+        let rest = exe.get(value.len()..)?;
+        let inside = !value.is_empty() && exe[..value.len()].eq_ignore_ascii_case(value) && rest.starts_with('\\');
+        (inside && rest.is_ascii()).then(|| format!("%{name}%{}", literal(rest)))
+    })
+}
+
 /// The Windows launcher for `agent`: a batch file that hands everything to `<app>
 /// agent-launch`, which does what `unix_script` does. `%*` passes the arguments exactly as
 /// they were typed, so the quoting the user wrote reaches the agent. None when the path
-/// cannot be written in a batch file safely (cmd reads it in the OEM code page).
-pub fn windows_script(agent: &str, exe: &str) -> Option<String> {
-    let safe = exe.is_ascii() && !exe.contains(['"', '\r', '\n']);
-    safe.then(|| format!("@echo off\r\nrem {MARKER}: written by {APP_COMMAND}.\r\n\"{}\" agent-launch {agent} %*\r\nexit /b %ERRORLEVEL%\r\n", exe.replace('%', "%%")))
+/// cannot be written in a batch file safely.
+pub fn windows_script(agent: &str, exe: &str, folder: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let exe = batch_path(exe, folder)?;
+    Some(format!("@echo off\r\nrem {MARKER}: written by {APP_COMMAND}.\r\n\"{exe}\" agent-launch {agent} %*\r\nexit /b %ERRORLEVEL%\r\n"))
 }
 
 fn launcher_name(agent: &str) -> String {
@@ -168,7 +191,7 @@ fn launcher_name(agent: &str) -> String {
 
 fn launcher_text(agent: &str, exe: &str, dir: &Path) -> Option<String> {
     if cfg!(windows) {
-        windows_script(agent, exe)
+        windows_script(agent, exe, |name| std::env::var(name).ok())
     } else {
         Some(unix_script(agent, exe, &dir.display().to_string()))
     }
@@ -326,6 +349,7 @@ mod tests {
         let s = windows_script(
             "claude",
             concat!(r"C:\Users\a b\", env!("APP_COMMAND"), r".exe"),
+            |_| None,
         )
         .unwrap();
         assert!(
@@ -338,19 +362,44 @@ mod tests {
         );
         assert!(s.starts_with("@echo off\r\n"));
         assert!(
-            windows_script("claude", concat!(r"C:\100%\", env!("APP_COMMAND"), r".exe"))
+            windows_script("claude", concat!(r"C:\100%\", env!("APP_COMMAND"), r".exe"), |_| None)
                 .unwrap()
                 .contains(concat!(r"C:\100%%\", env!("APP_COMMAND"), r".exe")),
             "a percent sign is doubled in a batch file"
         );
-        assert!(
-            windows_script(
-                "claude",
-                concat!(r"C:\Users\é\", env!("APP_COMMAND"), r".exe")
-            )
-            .is_none(),
-            "cmd reads batch files in the OEM code page"
-        );
+    }
+
+    #[test]
+    fn a_windows_launcher_names_a_folder_with_other_letters_by_its_variable() {
+        let folder = |name: &str| match name {
+            "LOCALAPPDATA" => Some(r"C:\Users\José\AppData\Local".to_owned()),
+            "USERPROFILE" => Some(r"C:\Users\José".to_owned()),
+            _ => None,
+        };
+        let path = |exe| batch_path(exe, folder);
+        assert_eq!(path(r"C:\Users\José\AppData\Local\a 100%\x.exe").as_deref(), Some(r"%LOCALAPPDATA%\a 100%%\x.exe"));
+        assert_eq!(path(r"c:\users\José\bin\x.exe").as_deref(), Some(r"%USERPROFILE%\bin\x.exe"));
+        assert_eq!(path(r"C:\Users\Joséphine\x.exe"), None, "another folder that starts the same");
+        assert_eq!(path(r"C:\Users\José\é\x.exe"), None, "cmd reads batch files in the OEM code page");
+        assert_eq!(path(r"D:\é\x.exe"), None);
+    }
+
+    /// What cmd makes of the variable, with a real folder of that name.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_runs_the_launcher_of_a_program_in_a_folder_with_other_letters() {
+        let scratch = maitty_test_support::TempFolder::new("shim-letters");
+        let home = scratch.path().join("José");
+        std::fs::create_dir_all(&home).unwrap();
+        let program = home.join("program.cmd");
+        std::fs::write(&program, "@echo got %*\r\n").unwrap();
+        let value = home.display().to_string();
+        let script = windows_script("codex", &program.display().to_string(), |name| (name == "LOCALAPPDATA").then(|| value.clone())).unwrap();
+        assert!(script.is_ascii(), "{script}");
+        let launcher = scratch.path().join("codex.cmd");
+        std::fs::write(&launcher, script).unwrap();
+        let ran = std::process::Command::new(&launcher).arg("hi").env("LOCALAPPDATA", &home).output().unwrap();
+        assert!(String::from_utf8_lossy(&ran.stdout).contains("got agent-launch codex hi"), "{ran:?}");
     }
 
     #[test]

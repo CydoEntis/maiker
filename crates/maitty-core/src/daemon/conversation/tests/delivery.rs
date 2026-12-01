@@ -82,6 +82,35 @@ async fn structured_delivery_stays_uncertain_after_provider_disconnect_and_resta
 }
 
 #[tokio::test]
+async fn the_longest_message_is_sent_and_a_longer_one_is_refused_in_words() {
+    use crate::protocol::{CHAT_MESSAGE_MAX_BYTES, ClientMsg, Command};
+    let mut s = conversation_fixture("conversation").await;
+    let outcome = AssertUnwindSafe(async {
+        let (id, generation) = create(&mut s).await;
+        let send = |operation, bytes| {
+            ClientMsg::Command(Command::ConversationSend {
+                id,
+                generation,
+                operation,
+                text: "x".repeat(bytes),
+                choice: None,
+                send_anyway: false,
+            })
+        };
+        let refused = exchange(&mut s, 175, send(1, CHAT_MESSAGE_MAX_BYTES + 1), None).await;
+        assert!(matches!(refused, ServerMsg::Error(ref why) if why.contains("too long to send")), "{refused:?}");
+        let sent = exchange(&mut s, 176, send(1, CHAT_MESSAGE_MAX_BYTES), None).await;
+        assert!(matches!(sent, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))), "{sent:?}");
+    })
+    .catch_unwind()
+    .await;
+    s.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[tokio::test]
 async fn structured_failed_ack_persistence_never_returns_an_acknowledged_retry() {
     let mut s = conversation_fixture("conversation").await;
     let outcome=AssertUnwindSafe(async {

@@ -17,8 +17,11 @@ impl Daemon {
         self.durable_conversation()?;
         choice.validate().map_err(anyhow::Error::msg)?;
         crate::hidden::check(&text).map_err(anyhow::Error::msg)?;
-        if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES || operation == 0 {
-            bail!("A bounded nonempty prompt and nonzero monotonic operation ID are required");
+        if text.len() > CHAT_MESSAGE_MAX_BYTES {
+            bail!("This message is too long to send: the most is 1 MB. Save the text as a file and attach it instead");
+        }
+        if text.trim().is_empty() || operation == 0 {
+            bail!("A nonempty message and nonzero monotonic operation ID are required");
         }
         let c = self
             .conversations

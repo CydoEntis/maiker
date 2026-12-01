@@ -4,6 +4,13 @@ use std::collections::BTreeMap;
 
 pub(in crate::daemon) const MAX_READ_ENTRIES: usize = 128;
 pub(in crate::daemon) const MAX_READ_BYTES: usize = 256 * 1024;
+/// The largest entry a page carries whole, which it then carries alone: room for the longest
+/// message a chat takes, however its characters are escaped. A larger one is shown cut.
+pub(in crate::daemon) const MAX_ENTRY_BYTES: usize = 8 * 1024 * 1024;
+/// How much of a text too large for an entry is kept: no escaping makes it larger than one.
+const CUT_TEXT_BYTES: usize = 1024 * 1024;
+const LABEL_CUT_BYTES: usize = 1024;
+const CUT_NOTE: &str = "\n[The rest is too long to show]";
 
 pub(crate) use crate::conversation::history::*;
 #[derive(Clone)]
@@ -397,25 +404,17 @@ impl History {
         for (taken, index) in wanted.iter().take(max_entries).enumerate() {
             page.entries.push(self.entries[*index].clone());
             page.next = wanted.get(taken + 1).map(|following| more_from(*following));
-            if serde_json::to_vec(&page)
-                .map_err(|_| ReadError::EntryTooLarge)?
-                .len()
-                > max_bytes
-            {
-                page.entries.pop();
-                if page.entries.is_empty() {
-                    return Err(ReadError::EntryTooLarge);
+            if encoded_len(&page)? > max_bytes {
+                // One large entry is a page of its own: refused, it would keep the whole chat from
+                // being read.
+                if page.entries.len() == 1 {
+                    shown_entry(&mut page.entries[0])?;
+                } else {
+                    page.entries.pop();
+                    page.next = Some(more_from(*index));
                 }
-                page.next = Some(more_from(*index));
                 break;
             }
-        }
-        if serde_json::to_vec(&page)
-            .map_err(|_| ReadError::EntryTooLarge)?
-            .len()
-            > max_bytes
-        {
-            return Err(ReadError::EntryTooLarge);
         }
         Ok(page)
     }
@@ -441,6 +440,36 @@ impl History {
             cursor.generation = generation;
         }
         Ok(page)
+    }
+}
+
+fn encoded_len(value: &impl Serialize) -> Result<usize, ReadError> {
+    serde_json::to_vec(value)
+        .map(|bytes| bytes.len())
+        .map_err(|_| ReadError::EntryTooLarge)
+}
+
+/// Makes `entry` what a page shows of it: whole, or with its texts cut when it is too large for that.
+fn shown_entry(entry: &mut Entry) -> Result<(), ReadError> {
+    if encoded_len(entry)? <= MAX_ENTRY_BYTES {
+        return Ok(());
+    }
+    match &mut entry.content {
+        Content::Message { text, .. } | Content::Reasoning { text } => cut(text),
+        Content::Tool { output, label, input, .. } => {
+            cut(output);
+            label.truncate(label.floor_char_boundary(LABEL_CUT_BYTES));
+            *input = None;
+        }
+        Content::TurnStatus | Content::Unsupported { .. } => {}
+    }
+    Ok(())
+}
+
+fn cut(text: &mut String) {
+    if text.len() > CUT_TEXT_BYTES {
+        text.truncate(text.floor_char_boundary(CUT_TEXT_BYTES));
+        text.push_str(CUT_NOTE);
     }
 }
 

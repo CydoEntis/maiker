@@ -119,7 +119,7 @@ impl Index {
                 .entry(path.clone())
                 .and_modify(|repo| repo.last_used = repo.last_used.max(session.last_active))
                 .or_insert_with(|| IndexedRepository {
-                    branch: gitfs::main_branch(&session.root),
+                    branch: super::answering::head(&session.root).map(|head| head.branch),
                     path,
                     last_used: session.last_active,
                 });

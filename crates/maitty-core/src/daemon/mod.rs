@@ -201,6 +201,8 @@ pub enum Ev {
     Diffs(HashMap<PathBuf, (u32, u32, u32)>),
     /// What each pane's folder has checked out, with the folder it was read for.
     Heads(Vec<(TermId, PathBuf, Option<crate::gitfs::Head>)>),
+    /// The folders chats were in when the poll began, and what those that answered have checked out.
+    ChatHeads(Vec<PathBuf>, Vec<(PathBuf, Option<crate::gitfs::Head>)>),
     /// Panes whose output a background save could not write.
     OutputsUnsaved(Vec<TermId>),
     Prs(Vec<(pr::Place, pr::Read)>),
@@ -528,6 +530,7 @@ struct Daemon {
     pr_lists: pr_list::Lists,
     last_secret_files: Instant,
     git_busy: bool,
+    chat_heads: answering::ChatHeads,
     /// Lines added and removed against HEAD, by checkout (`git::diff_counts`).
     diff_counts: HashMap<PathBuf, (u32, u32, u32)>,
     last_git: Instant,
@@ -1541,6 +1544,7 @@ impl Daemon {
             pr_lists: pr_list::Lists::default(),
             last_secret_files: Instant::now(),
             git_busy: false,
+            chat_heads: Default::default(),
             diff_counts: HashMap::new(),
             last_git: crate::clock::ago(GIT_POLL_EVERY),
             last_save: Instant::now(),
@@ -2039,7 +2043,11 @@ impl Daemon {
     }
 
     fn poll_git(&mut self) {
-        if self.git_busy || self.workspaces.is_empty() || self.last_git.elapsed() < GIT_POLL_EVERY {
+        if self.git_busy || self.last_git.elapsed() < GIT_POLL_EVERY {
+            return;
+        }
+        let chats = self.chat_folders();
+        if self.workspaces.is_empty() && chats.is_empty() {
             return;
         }
         let panes: Vec<(TermId, PathBuf)> = self.terms.values().map(|t| (t.id, t.cwd.clone())).collect();
@@ -2075,6 +2083,11 @@ impl Daemon {
                 Some((term, cwd, seen.head))
             });
             let _ = tx.blocking_send(Ev::Heads(heads.collect()));
+            let read = chats
+                .iter()
+                .filter_map(|folder| Some((folder.clone(), answering::look(folder, answering::ASKED_WITHIN)?.head)))
+                .collect();
+            let _ = tx.blocking_send(Ev::ChatHeads(chats, read));
             check_stale::report(&stale_probes, &tx);
             conversation::checks::report_stale(&conversation_stale_probes, &tx);
             let mut res: Vec<(WsId, Option<GitInfo>)> = dirs
@@ -2591,6 +2604,7 @@ impl Daemon {
                     }
                 }
             }
+            Ev::ChatHeads(folders, read) => self.dirty |= self.chat_heads.polled(&folders, read),
             Ev::OutputsUnsaved(terms) => self.outputs_unsaved(&terms),
             Ev::Diffs(counts) => {
                 if self.diff_counts != counts {
@@ -2614,7 +2628,7 @@ impl Daemon {
                 if !set_up
                     && let Ok((path, _)) = &result
                     && !self.adopted.as_ref().is_some_and(|a| same_path(a, path))
-                    && let Some(job) = self.hook_job(path, true)
+                    && let Some(job) = self.creation_hook(path)
                 {
                     let name = path
                         .file_name()
@@ -2724,7 +2738,7 @@ impl Daemon {
                 self.pending_ops -= 1;
                 match result {
                     Ok(path) => {
-                        if let Some(top) = crate::gitfs::head(&path).map(|h| h.top) {
+                        if let Some(top) = answering::head(&path).map(|h| h.top) {
                             self.worktree_hook(&top, true);
                             self.made_worktrees.push(top);
                         }
