@@ -384,7 +384,8 @@ async fn a_claude_that_cannot_run_is_refused_with_what_it_said() {
     let outcome = AssertUnwindSafe(async {
         let root = session.fixture.directory.path().to_path_buf();
         tokio::task::spawn_blocking(move || {
-            std::fs::write(fake_claude_executable(&root).with_extension("broken"), "'node' is not recognized").unwrap();
+            // Beside the program `start_claude_with` places: placing it here too would put it over itself.
+            std::fs::write(root.join("fake-claude.broken"), "'node' is not recognized").unwrap();
         })
         .await
         .unwrap();
