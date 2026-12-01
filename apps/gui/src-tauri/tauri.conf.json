@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Maiker",
-  "version": "0.89.1",
+  "version": "0.89.2",
   "identifier": "com.cydoentis.maitty",
   "build": {
     "frontendDist": "../dist",
