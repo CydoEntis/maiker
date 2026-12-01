@@ -9,7 +9,7 @@
 //! can change it. Nothing is persisted; the provider's file is the record.
 
 use super::follow_transcript::{Format, Note, Transcript};
-use super::history::{Completeness, Content, Cursor, History, IncompleteReason, MAX_READ_BYTES};
+use super::history::{Completeness, Content, Cursor, Entry, History, IncompleteReason, ItemState, MAX_READ_BYTES, SourceId, Update};
 use crate::conversation::{ConversationId, Provider};
 use crate::daemon::{Daemon, Ev};
 use crate::protocol::{Status, Surface, TermId};
@@ -36,6 +36,14 @@ const MAX_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
 /// How much of the end of a long file is read the first time; the chat then says the start is
 /// missing.
 const MAX_FIRST_READ_BYTES: u64 = 16 * 1024 * 1024;
+/// The same for a chat's own saved past, which is read once and whole. Less is read when so much
+/// holds more than `MAX_ENTRIES`.
+const MAX_SAVED_READ_BYTES: u64 = 64 * 1024 * 1024;
+/// Where reading less ends: no file holds `MAX_ENTRIES` in this much.
+const MIN_SAVED_READ_BYTES: u64 = 256 * 1024;
+/// The name of the line a chat opens with when the start of its past is not shown. The desktop app
+/// draws it as a note (`START_NOT_SHOWN_ITEM` in `projectItem.ts`).
+const START_NOT_SHOWN_ITEM: &str = "startNotShown";
 /// A line longer than this is dropped. As long as the agent may send live, so a picture's tool result shows in both.
 const MAX_LINE_BYTES: usize = maitty_provider::MAX_OUTPUT_FRAME_BYTES;
 /// A followed history stops growing here and says it is cut off.
@@ -364,7 +372,14 @@ impl Daemon {
             tokio::task::spawn_blocking(move || {
                 let result = match home {
                     Some(home) => {
-                        read_new(provider, &session, hint.as_deref(), offset, parser, &home)
+                        let source = Source {
+                            provider,
+                            session: &session,
+                            hint: hint.as_deref(),
+                            roots: &[&home],
+                            first_read: MAX_FIRST_READ_BYTES,
+                        };
+                        read_new(source, offset, parser)
                     }
                     None => Err(ReadFailure::Refused("The home folder is unknown")),
                 };
@@ -495,6 +510,8 @@ impl Daemon {
                     receipt: None,
                     history: page,
                     error: follower.error(),
+                    // A pane's agent asks for a sign-in in its own terminal.
+                    signed_out: false,
                     checks: Vec::new(),
                     approvals: Vec::new(),
                     answered_approvals: Vec::new(),
@@ -596,26 +613,30 @@ fn resolve_path(
     provider: Provider,
     session: &str,
     hint: Option<&Path>,
-    home: &Path,
+    roots: &[&Path],
     find: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<PathBuf, ReadFailure> {
-    match hint.map(|path| checked_path(path, provider, session, home)) {
+    match hint.map(|path| checked_path_in(path, provider, session, roots)) {
         Some(Ok(path)) => Ok(path),
         // A file the hooks named is the only one that may be read; it is never looked for.
         Some(Err(failure)) if crate::daemon::providers::adapter(provider).find_transcript.is_none() => Err(failure),
-        _ => checked_path(&find().ok_or(ReadFailure::NotFound)?, provider, session, home),
+        _ => checked_path_in(&find().ok_or(ReadFailure::NotFound)?, provider, session, roots),
     }
 }
 
-fn read_new(
+/// Where a transcript may be read from, and how much of a long one the first read takes.
+#[derive(Clone, Copy)]
+struct Source<'a> {
     provider: Provider,
-    session: &str,
-    hint: Option<&Path>,
-    offset: Option<u64>,
-    mut parser: Transcript,
-    home: &Path,
-) -> Result<Chunk, ReadFailure> {
-    let path = resolve_path(provider, session, hint, home, || find_by_session(provider, session))?;
+    session: &'a str,
+    hint: Option<&'a Path>,
+    roots: &'a [&'a Path],
+    first_read: u64,
+}
+
+fn read_new(source: Source<'_>, offset: Option<u64>, mut parser: Transcript) -> Result<Chunk, ReadFailure> {
+    let Source { provider, session, hint, roots, first_read } = source;
+    let path = resolve_path(provider, session, hint, roots, || find_by_session(provider, session))?;
     let mut file = std::fs::File::open(&path).map_err(|_| ReadFailure::Io)?;
     let len = file.metadata().map_err(|_| ReadFailure::Io)?.len();
     let mut restarted = false;
@@ -631,7 +652,7 @@ fn read_new(
     };
     let mut skip_partial_line = false;
     if offset.is_none() || restarted {
-        let tail_from = len.saturating_sub(MAX_FIRST_READ_BYTES);
+        let tail_from = len.saturating_sub(first_read);
         if tail_from > 0 {
             from = tail_from;
             start_missing = true;
@@ -698,22 +719,39 @@ fn read_new(
 
 /// A saved session's history, read whole from the transcript its agent wrote: what a chat opened
 /// on a session that began outside this app shows before its first message here. A file longer
-/// than the first read keeps only its end and says so in its completeness. Runs on a blocking
-/// thread.
+/// than is kept shows only its end, below a line that says so: its agent goes on from the whole of
+/// it either way. `roots` are the folders it may be in. Runs on a blocking thread.
 pub(in crate::daemon) fn saved_history(
     id: ConversationId,
     provider: Provider,
     session: &str,
     path: &Path,
-    home: &Path,
+    roots: &[&Path],
 ) -> Result<History, ReadFailure> {
+    let mut source = Source { provider, session, hint: Some(path), roots, first_read: MAX_SAVED_READ_BYTES };
+    loop {
+        let history = saved_end(id, source)?;
+        // The limit on entries keeps the first ones, and it is the last ones a person goes on from.
+        let too_many = history.completeness == Completeness::Incomplete(IncompleteReason::MissingPages);
+        if !too_many || source.first_read <= MIN_SAVED_READ_BYTES {
+            return Ok(history);
+        }
+        source.first_read /= 2;
+    }
+}
+
+fn saved_end(id: ConversationId, source: Source<'_>) -> Result<History, ReadFailure> {
+    let Source { provider, session, .. } = source;
     let mut history = History::new(id);
     let mut parser = Transcript::new(format_of(provider), session);
     let mut offset = None;
     loop {
-        let chunk = read_new(provider, session, Some(path), offset, parser, home)?;
+        let chunk = read_new(source, offset, parser)?;
         let ended = offset == Some(chunk.offset);
-        apply_notes(id, session, &mut history, chunk.notes, chunk.start_missing);
+        if chunk.start_missing {
+            history.apply(start_not_shown(id)).map_err(|_| ReadFailure::Io)?;
+        }
+        apply_notes(id, session, &mut history, chunk.notes, false);
         offset = Some(chunk.offset);
         parser = chunk.parser;
         if ended {
@@ -721,6 +759,24 @@ pub(in crate::daemon) fn saved_history(
             return Ok(history);
         }
     }
+}
+
+/// What stands in place of the start of a long chat's past.
+fn start_not_shown(id: ConversationId) -> Update {
+    Update::UpsertItem(Entry {
+        source: SourceId { conversation: id, turn: START_NOT_SHOWN_ITEM.into(), item: START_NOT_SHOWN_ITEM.into() },
+        content: Content::Tool {
+            kind: START_NOT_SHOWN_ITEM.into(),
+            label: String::new(),
+            output: "The start of this chat is too long to show here. The agent still has all of it.".into(),
+            input: None,
+            exit_code: None,
+            duration_ms: None,
+        },
+        state: ItemState::Completed,
+        started_at_ms: None,
+        completed_at_ms: None,
+    })
 }
 
 /// The user's home folder, the only place a followed transcript may be read from.
@@ -746,10 +802,23 @@ pub(super) fn checked_path(
     session: &str,
     home: &Path,
 ) -> Result<PathBuf, ReadFailure> {
+    checked_path_in(path, provider, session, &[home])
+}
+
+/// The same for a file that may be in any of `roots`: home, and for a chat's own transcript the
+/// folder its agent was started to keep its files in.
+fn checked_path_in(
+    path: &Path,
+    provider: Provider,
+    session: &str,
+    roots: &[&Path],
+) -> Result<PathBuf, ReadFailure> {
     let real = std::fs::canonicalize(path).map_err(|_| ReadFailure::NotFound)?;
-    let home = std::fs::canonicalize(home)
-        .map_err(|_| ReadFailure::Refused("The home folder is unknown"))?;
-    if !real.starts_with(&home) {
+    let roots: Vec<PathBuf> = roots.iter().filter_map(|root| std::fs::canonicalize(root).ok()).collect();
+    if roots.is_empty() {
+        return Err(ReadFailure::Refused("The home folder is unknown"));
+    }
+    if !roots.iter().any(|root| real.starts_with(root)) {
         return Err(ReadFailure::Refused(
             "The transcript is outside the home folder",
         ));

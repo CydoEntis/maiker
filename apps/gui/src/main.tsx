@@ -15,13 +15,19 @@ import './material.css'
 import './tokens.css'
 import { Root } from './Root.tsx'
 import ErrorBoundary from './components/ErrorBoundary.tsx'
+import { watchProblems } from './features/problems/watchProblems.ts'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('The app root element is missing')
 
+watchProblems()
+
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: true },
+    // 'always': what is asked is the Maiker service on this computer. The library's own default pauses every read and
+    // change while the computer has no internet, and a start would wait for it to come back.
+    queries: { retry: 1, refetchOnWindowFocus: true, networkMode: 'always' },
+    mutations: { networkMode: 'always' },
   },
 })
 

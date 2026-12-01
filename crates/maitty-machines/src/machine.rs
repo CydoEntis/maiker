@@ -111,7 +111,7 @@ impl Machine {
 
     /// This machine with a proxy that starts the daemon when none runs there. The daemon
     /// exits when nothing is attached, so a first connection or an asked-for retry has to be
-    /// able to start it; a redial after a lost line must not (`attach_only`).
+    /// able to start it; a redial of one a person stopped must not (`attach_only`).
     pub fn starting(&self) -> Machine {
         let mut machine = self.clone();
         match &mut machine.route {

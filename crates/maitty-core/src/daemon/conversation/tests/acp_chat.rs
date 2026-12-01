@@ -66,7 +66,7 @@ async fn read_until(session: &mut TestSession, id: ConversationId, wanted: &str)
 }
 
 async fn say(session: &mut TestSession, client: u64, id: ConversationId, generation: u64, operation: u64, text: &str) {
-    let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None });
+    let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None, send_anyway: false });
     let sent = exchange(session, client, message, None).await;
     assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
 }
@@ -282,6 +282,93 @@ async fn a_saved_acp_conversation_whose_agent_cannot_load_one_is_refused_saying_
 
             assert!(matches!(&refused, ServerMsg::Error(why) if why.contains("did not continue the saved conversation")), "{refused:?}");
             assert!(session.daemon.conversations.is_empty(), "no chat is left behind for the window to show");
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_request_the_daemon_does_not_offer_is_refused_and_the_chat_goes_on() {
+    let session = acp_session(&[]).await;
+    checked(session, |session| {
+        Box::pin(async move {
+            let target = by_name(session);
+            let (id, generation) = started(session, 640, target).await;
+
+            say(session, 641, id, generation, 1, "read a file").await;
+            let texts = read_until(session, id, "I may not read files here.").await;
+
+            assert!(texts.iter().any(|text| text == "I may not read files here."), "{texts:?}");
+            let state = &session.daemon.conversation_states[&id];
+            assert_eq!((state.blocked, state.shown_error()), (false, None));
+            say(session, 660, id, generation, 2, "hello").await;
+            assert!(read_until(session, id, "You said: hello").await.contains(&"You said: hello".to_owned()));
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn lines_that_are_not_for_the_chat_do_not_end_it() {
+    let session = acp_session(&["--chatty"]).await;
+    checked(session, |session| {
+        Box::pin(async move {
+            let target = by_name(session);
+            let (id, generation) = started(session, 642, target).await;
+
+            say(session, 643, id, generation, 1, "hello").await;
+            let texts = read_until(session, id, "You said: hello").await;
+
+            assert_eq!(texts, ["hello", "You said: hello"], "another session's words are not this chat's");
+            assert!(session.daemon.conversation_runtimes.owns(id));
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_permission_left_open_goes_with_its_turn() {
+    let session = acp_session(&[]).await;
+    checked(session, |session| {
+        Box::pin(async move {
+            let target = by_name(session);
+            let (id, generation) = started(session, 644, target).await;
+            say(session, 645, id, generation, 1, "permission left open").await;
+
+            handle_until(session, "the turn ends", |d| {
+                let state = &d.conversation_states[&id];
+                !state.completed_turns.is_empty() && state.approvals.is_empty()
+            })
+            .await;
+
+            let state = &session.daemon.conversation_states[&id];
+            assert_eq!((state.status, state.blocked), (crate::protocol::Status::Done, false));
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_start_its_agent_never_answers_can_be_ended() {
+    let session = acp_session(&["--silent"]).await;
+    checked(session, |session| {
+        Box::pin(async move {
+            let (client, _replies) = mpsc::channel(64);
+            session.daemon.handle(Ev::Connected(646, client, false, crate::protocol::Surface::Terminal, true));
+            let target = by_name(session);
+            session.daemon.handle(Ev::Msg(646, start(target)));
+            handle_until(session, "the agent is asked to open", |d| {
+                d.conversation_requests.values().any(|p| matches!(p, super::super::commands::Pending::Opening { .. }))
+                    && d.conversation_runtimes.owns(d.pending_starts[0].id)
+            })
+            .await;
+            let (id, generation) = (session.daemon.pending_starts[0].id, session.daemon.pending_starts[0].generation);
+
+            session.daemon.conversation_end(646, id, generation).unwrap();
+
+            assert!(session.daemon.pending_starts.is_empty() && session.daemon.conversation_requests.is_empty());
+            handle_until(session, "its agent is stopped", |d| !d.conversation_runtimes.owns(id)).await;
+            assert!(!session.daemon.conversation_states.contains_key(&id), "the row is gone and stays gone");
         })
     })
     .await;

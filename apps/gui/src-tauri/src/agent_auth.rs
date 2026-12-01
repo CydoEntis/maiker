@@ -73,7 +73,7 @@ fn program(agent: &str) -> Result<Account, String> {
 
 /// Runs the agent with fixed words and gives back whether it succeeded and what it printed.
 async fn run(executable: PathBuf, words: &'static [&'static str]) -> Result<(bool, String), String> {
-    let mut command = tokio::process::Command::new(executable);
+    let mut command = tokio::process::Command::from(maitty_desktop_client::host_command(executable));
     command
         .args(words)
         // Claude Code will not start inside another Claude Code session, and this app may have been started from one.

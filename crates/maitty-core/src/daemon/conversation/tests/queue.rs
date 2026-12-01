@@ -21,6 +21,7 @@ pub(super) async fn send(
             operation,
             text: text.into(),
             choice: None,
+            send_anyway: false,
         }),
         None,
     )
@@ -52,7 +53,7 @@ pub(super) async fn read(
 pub(super) fn queued(read: &crate::conversation::ReadResult) -> Vec<(u64, String)> {
     read.queued
         .iter()
-        .map(|QueuedMessage { operation, text }| (*operation, text.clone()))
+        .map(|QueuedMessage { operation, text, .. }| (*operation, text.clone()))
         .collect()
 }
 
@@ -191,7 +192,7 @@ async fn a_message_sent_during_a_turn_waits_in_the_daemon_and_is_delivered_once_
 }
 
 #[tokio::test]
-async fn a_message_for_a_conversation_that_started_over_is_not_delivered_into_the_new_one() {
+async fn a_message_for_a_conversation_that_started_over_is_kept_and_not_delivered_into_the_new_one() {
     let mut session = conversation_fixture("conversation-cancel").await;
     let outcome = AssertUnwindSafe(async {
         let (id, generation) = create(&mut session).await;
@@ -199,11 +200,31 @@ async fn a_message_for_a_conversation_that_started_over_is_not_delivered_into_th
         let held = send(&mut session, 421, id, generation, 2, "stale soon").await;
         assert!(matches!(held, ServerMsg::Reply(Reply::ConversationQueued(_))));
 
+        assert!(!read(&mut session, 422, id).await.queued[0].held);
+
         session.daemon.conversations.iter_mut().find(|c| c.id == id).unwrap().generation += 1;
+        let generation = generation + 1;
         session.daemon.deliver_queued();
 
-        assert!(session.daemon.conversation_queues[&id].is_empty());
+        let after = read(&mut session, 423, id).await;
+        assert_eq!(queued(&after), [(2, "stale soon".to_string())], "kept for the person");
+        assert!(after.queued[0].held);
         assert_eq!(turns_started(&session).await, 1);
+
+        // It does not hold back what is sent to the new runtime, nor go out with it.
+        let client = 424;
+        let (replies, _kept) = mpsc::channel(8);
+        session.daemon.handle(Ev::Connected(client, replies, false, crate::protocol::Surface::Terminal, true));
+        session.daemon.conversation_states.get_mut(&id).unwrap().status = crate::protocol::Status::Working;
+        session.daemon.conversation_send(client, id, generation, 3, "new".into(), Default::default()).unwrap();
+        let queue: Vec<_> = read(&mut session, 425, id).await.queued.into_iter().map(|m| (m.operation, m.held)).collect();
+        assert_eq!(queue, [(2, true), (3, false)]);
+
+        let refused = exchange(&mut session, 426, ClientMsg::Command(Command::ConversationSendNow { id, generation, operation: 2 }), None).await;
+        assert!(matches!(refused, ServerMsg::Error(ref e) if e.contains("take it back")), "{refused:?}");
+        let taken = exchange(&mut session, 427, ClientMsg::Command(Command::ConversationDequeue { id, generation, operation: 2 }), None).await;
+        assert!(matches!(taken, ServerMsg::Reply(Reply::Ok)), "{taken:?}");
+        assert_eq!(queued(&read(&mut session, 428, id).await), [(3, "new".to_string())]);
     })
     .catch_unwind()
     .await;

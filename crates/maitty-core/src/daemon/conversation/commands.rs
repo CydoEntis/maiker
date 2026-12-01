@@ -35,6 +35,7 @@ struct Outgoing {
 }
 
 /// A message waiting for the running turn to end.
+#[derive(Clone)]
 pub(in crate::daemon) struct QueuedSend {
     generation: u64,
     operation: u64,
@@ -94,6 +95,14 @@ fn recorded_history(id: ConversationId, cached: Option<&History>) -> Result<(His
 /// dropped and a failure is only recorded on the conversation and logged.
 pub(in crate::daemon) const DAEMON_REQUESTER: ClientId = ClientId::MAX;
 
+/// What was picked with a message: its model and effort, and whether it goes even though the one
+/// before it may have arrived.
+#[derive(Default)]
+pub(in crate::daemon) struct SendChoice {
+    pub turn: TurnChoice,
+    pub send_anyway: bool,
+}
+
 pub(in crate::daemon) enum Pending {
     Validating {
         client: ClientId,
@@ -131,12 +140,15 @@ pub(in crate::daemon) enum Pending {
     Submit {
         client: ClientId,
         receipt: Receipt,
+        /// The receipt this one took the place of, put back if the message never leaves.
+        previous: Option<Operation>,
         text: String,
         choice: TurnChoice,
     },
     Sending {
         client: ClientId,
         receipt: Receipt,
+        previous: Option<Operation>,
     },
     Cancelling {
         client: ClientId,
@@ -256,8 +268,84 @@ impl Daemon {
         }
         Ok(())
     }
+    /// A message that is known not to have reached its agent: its receipt goes, so the chat is not
+    /// left unsure of it and the same message can be sent again.
+    pub(super) fn undelivered(&mut self, receipt: &Receipt, previous: Option<Operation>) {
+        let held = self.conversation_operations.len();
+        self.conversation_operations.retain(|operation| operation.receipt != *receipt);
+        if self.conversation_operations.len() < held {
+            self.conversation_operations.extend(previous);
+        }
+        self.dirty = true;
+    }
+
+    /// Puts the message `receipt` names, which its agent was never handed, at the front of the queue
+    /// under its own number, so it goes out once the conversation is free. Whether it was held.
+    pub(super) fn put_back(&mut self, receipt: &Receipt) -> bool {
+        let id = receipt.conversation;
+        let state = self.conversation_states.entry(id).or_default();
+        let Some(message) = state
+            .delivering
+            .take_if(|message| message.generation == receipt.generation && message.operation == receipt.operation)
+        else {
+            return false;
+        };
+        self.conversation_queues.entry(id).or_default().insert(0, message);
+        self.dirty = true;
+        true
+    }
+
+    /// A message met a turn its agent opened by itself in the same moment: it waits for the end of
+    /// it, as one sent during a turn does, instead of failing. Whether it waits.
+    pub(super) fn waits_for_own_turn(&mut self, client: ClientId, receipt: &Receipt, previous: Option<Operation>) -> bool {
+        let id = receipt.conversation;
+        if !self.conversation_states.get(&id).is_some_and(|state| state.active_turn.is_some()) {
+            return false;
+        }
+        self.undelivered(receipt, previous);
+        if !self.put_back(receipt) {
+            return false;
+        }
+        if client != NO_CLIENT {
+            self.send(
+                client,
+                ServerMsg::Reply(Reply::ConversationQueued(QueuedReceipt {
+                    conversation: id,
+                    generation: receipt.generation,
+                    operation: receipt.operation,
+                })),
+            );
+        }
+        true
+    }
+
+    /// Whether the message `receipt` names is on its way to the agent right now, which is not the
+    /// same as nobody knowing what became of it.
+    pub(super) fn submission_in_flight(&self, receipt: &Receipt) -> bool {
+        self.conversation_requests.values().any(|pending| match pending {
+            Pending::Submit { receipt: sending, .. }
+            | Pending::Sending { receipt: sending, .. }
+            | Pending::Receipt { receipt: sending, .. } => {
+                sending.conversation == receipt.conversation
+                    && sending.generation == receipt.generation
+                    && sending.operation == receipt.operation
+            }
+            _ => false,
+        })
+    }
+
     pub(in crate::daemon) fn conversation_fail(&mut self, pending: Pending, error: String) {
         let id = pending.conversation();
+        let error = crate::daemon::failure::coded(&error);
+        // Nothing was handed over yet: the record of it was still being saved.
+        if let Pending::Submit { client, receipt, previous, .. } = &pending {
+            let (client, receipt, previous) = (*client, receipt.clone(), previous.clone());
+            self.undelivered(&receipt, previous);
+            // Nobody else holds its text: a window that sent one itself still has it.
+            if client == NO_CLIENT {
+                self.put_back(&receipt);
+            }
+        }
         if let Pending::Cancelling { turn_id, .. } = &pending
             && let Some(state) = self.conversation_states.get_mut(&id)
             && state.cancelling.as_deref() == Some(turn_id)

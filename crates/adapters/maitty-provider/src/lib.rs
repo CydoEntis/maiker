@@ -138,6 +138,9 @@ pub enum ProviderEvent {
     },
     /// The provider reported a problem. When it will retry, the turn goes on.
     Problem { message: String, will_retry: bool },
+    /// The provider answered that nobody is signed in to it, or that the sign-in is no longer good.
+    /// The turn it failed still ends by itself.
+    SignedOut,
     /// The provider waits for a person: an approval or questions. `command_hash` is what a
     /// remembered answer to a command holds to, from the command exactly as sent.
     ApprovalRequested {
@@ -150,6 +153,11 @@ pub enum ProviderEvent {
         request: ProviderRequestId,
         method: String,
     },
+    /// The provider asked something its adapter does not offer, and the adapter has refused it: the
+    /// provider carries on, and nobody waits.
+    RequestRefused { method: String },
+    /// The provider no longer waits for an answer to something it asked.
+    RequestWithdrawn { request: ProviderRequestId },
     /// The files a pending change touches, as a person is shown them. `None` when the provider
     /// described them incompletely: such a change must not be approved.
     FileChanges {

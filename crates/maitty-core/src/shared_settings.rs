@@ -20,6 +20,7 @@ const THEME_NAME_MAX_BYTES: usize = 64;
 /// The shared settings as the loaded config has them.
 pub fn read(cfg: &Config) -> SharedSettings {
     SharedSettings {
+        config_problem: cfg.problem.clone().unwrap_or_default(),
         default_agent: cfg.sessions.agent.clone(),
         new_session_view: cfg.ui.new_session_view,
         sidebar_side: if cfg.ui.sidebar_position == "right" {

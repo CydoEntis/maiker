@@ -2,7 +2,8 @@
 //! non-interactive ssh session (or a service manager) keeps a minimal PATH, and a plain pane
 //! is interactive but not a login shell, so an agent installed through `.profile` or
 //! `.zprofile` would be found by neither. The daemon asks `$SHELL -ilc` once at start. The
-//! client never does: it has no use for the daemon host's PATH.
+//! client never does: it has no use for the daemon host's PATH. Windows has no login shell to ask:
+//! there the system's own PATH is read each time it is needed, since the daemon outlives many installs.
 // The parsing and merging are pure and tested everywhere; only unix runs a shell.
 #![cfg_attr(not(unix), allow(dead_code))]
 
@@ -37,6 +38,7 @@ enum Family {
 /// Run the probe once, off the event loop. A failure only logs: the daemon starts either way.
 pub(crate) async fn resolve_at_start() {
     if !cfg!(unix) {
+        RESOLVED.get_or_init(|| None);
         return;
     }
     let done = tokio::task::spawn_blocking(|| {
@@ -55,16 +57,18 @@ pub(crate) async fn resolve_at_start() {
     }
 }
 
-/// The login PATH merged with the daemon's own, when the probe worked.
-pub(crate) fn resolved() -> Option<&'static OsStr> {
-    RESOLVED.get()?.as_deref()
+/// The login PATH merged with the daemon's own, when the probe worked; on Windows the system's PATH
+/// as it is now, merged the same way.
+pub(crate) fn resolved() -> Option<OsString> {
+    let at_start = RESOLVED.get()?;
+    if cfg!(windows) { maitty_host_programs::path_now() } else { at_start.clone() }
 }
 
-/// What to search for a program: the resolved PATH, else this process's own.
+/// What to search for a program: the resolved PATH, else this process's own, then the folders
+/// installers use.
 pub(crate) fn effective_path() -> Option<OsString> {
-    resolved()
-        .map(OsStr::to_os_string)
-        .or_else(|| std::env::var_os("PATH"))
+    let path = resolved().or_else(maitty_host_programs::path_now);
+    maitty_host_programs::with_installers(path.as_deref())
 }
 
 fn resolve(
@@ -344,7 +348,11 @@ mod tests {
     #[test]
     fn nothing_is_resolved_until_the_daemon_starts() {
         assert!(resolved().is_none());
-        assert_eq!(effective_path(), std::env::var_os("PATH"));
+        let own: Vec<_> = std::env::split_paths(&std::env::var_os("PATH").unwrap()).collect();
+        let searched: Vec<_> = std::env::split_paths(&effective_path().unwrap()).collect();
+        assert!(own.iter().all(|folder| searched.contains(folder)));
+        assert_eq!(searched[0], own[0], "this process's own comes first");
+        assert!(maitty_host_programs::installer_dirs().iter().all(|folder| searched.contains(folder)));
     }
 
     #[test]

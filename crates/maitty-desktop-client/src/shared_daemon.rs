@@ -3,7 +3,6 @@
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const APP_COMMAND: &str = env!("APP_COMMAND");
 /// The commands the app had before, newest first.
@@ -73,7 +72,7 @@ pub(crate) fn is_older(daemon: &str, app: &str) -> bool {
 
 /// What `<executable> --version` prints after the program name, if it runs.
 fn installed_version(executable: &Path) -> Option<String> {
-    let mut command = Command::new(executable);
+    let mut command = crate::host_command(executable);
     command.arg("--version");
     // Asked at every start and update: without this a console window flashes each time.
     #[cfg(windows)]
@@ -176,65 +175,14 @@ fn put_folder_on_path(target: &Path) -> Result<()> {
             .parent()
             .and_then(Path::to_str)
             .context("the install folder is not plain text")?;
-        let read = windows_user_path()?;
-        if let Some(updated) = path_with(&read, directory) {
-            set_windows_user_path(&updated)?;
+        let read = maitty_host_programs::user_path::read().context("reading your PATH")?;
+        let read = read.to_str().context("your PATH is not plain text, so it is left alone")?;
+        if let Some(updated) = path_with(read, directory) {
+            maitty_host_programs::user_path::write(updated.as_ref()).context("writing your PATH")?;
         }
     }
     #[cfg(not(windows))]
     let _ = target;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn windows_powershell(script: &str) -> Result<std::process::Output> {
-    use std::os::windows::process::CommandExt;
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(0x0800_0000)
-        .output()
-        .context("running PowerShell")?;
-    anyhow::ensure!(
-        output.status.success(),
-        "PowerShell said: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Ok(output)
-}
-
-#[cfg(windows)]
-fn windows_user_path() -> Result<String> {
-    // As stored: `%VARIABLE%` entries unexpanded, so writing it back keeps them working.
-    let output = windows_powershell(
-        "[string](Get-Item 'HKCU:\\Environment').GetValue('Path','','DoNotExpandEnvironmentNames')",
-    )?;
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-/// The new value reaches PowerShell as an environment variable, never as part of the script.
-#[cfg(windows)]
-fn set_windows_user_path(value: &str) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-    let path_variable = maitty_shared::brand::env_name("NEW_USER_PATH");
-    let changed_variable = maitty_shared::brand::env_name("PATH_CHANGED");
-    // An expandable string keeps `%VARIABLE%` entries working; setting and clearing a
-    // variable tells running programs the environment changed.
-    let script = format!(
-        "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path -Type ExpandString -Value $env:{path_variable}; \
-         [Environment]::SetEnvironmentVariable('{changed_variable}','1','User'); \
-         [Environment]::SetEnvironmentVariable('{changed_variable}',$null,'User')"
-    );
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .env(&path_variable, value)
-        .creation_flags(0x0800_0000)
-        .output()
-        .context("running PowerShell")?;
-    anyhow::ensure!(
-        output.status.success(),
-        "PowerShell said: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
     Ok(())
 }
 
@@ -256,13 +204,24 @@ fn replace_file(source: &Path, target: &Path) -> Result<()> {
             .context("making the daemon executable")?;
     }
     #[cfg(windows)]
-    if target.exists() {
+    let aside = if target.exists() {
         let aside = free_aside(directory);
         std::fs::rename(target, &aside)
             .with_context(|| format!("moving the old {} aside", target.display()))?;
+        Some(aside)
+    } else {
+        None
+    };
+    let put = std::fs::rename(&staged, target).with_context(|| format!("installing {}", target.display()));
+    // The old one goes back: agents' hooks and terminals need a program by this name until the next try.
+    #[cfg(windows)]
+    if put.is_err()
+        && let Some(aside) = aside
+        && let Err(error) = std::fs::rename(&aside, target)
+    {
+        tracing::error!("putting {} back: {error}", target.display());
     }
-    std::fs::rename(&staged, target)
-        .with_context(|| format!("installing {}", target.display()))
+    put
 }
 
 /// A free name for the old file. One moved aside earlier is removed when nothing runs it; a daemon

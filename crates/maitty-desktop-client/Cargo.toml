@@ -9,6 +9,7 @@ build = "build.rs"
 anyhow = "1"
 directories = "6"
 interprocess = { version = "2", features = ["tokio"] }
+maitty-host-programs = { path = "../maitty-host-programs" }
 maitty-ipc-transport = { path = "../maitty-ipc-transport" }
 maitty-shared = { path = "../maitty-shared" }
 serde = { version = "1", features = ["derive"] }

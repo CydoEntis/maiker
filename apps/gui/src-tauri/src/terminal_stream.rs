@@ -277,6 +277,15 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_side_answer)
     }
 
+    /// Where a problem report asks for a machine's service log: `daemon`, taking only a log from it.
+    pub fn log_daemon(
+        &self,
+        machine: Option<u16>,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_service_log)
+    }
+
     /// Where the start of a chat goes: `daemon`, taking only the new conversation's number and
     /// generation from another machine.
     pub fn start_daemon(
@@ -1749,6 +1758,7 @@ mod tests {
             update_machines: true,
             helpers: maitty_shared::settings_view::HelpersMay::Ask,
             helpers_at_once: 4,
+            config_problem: String::new(),
         };
         let mut streams = Streams::default();
         let now = Instant::now();

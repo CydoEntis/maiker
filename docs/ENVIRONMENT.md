@@ -179,8 +179,8 @@ Each `[[machines]]` entry is connected when the app starts, and kept connected: 
 drops is redialled at once and then at growing intervals (states and timings:
 [API_PATTERNS](API_PATTERNS.md#project-specific-connections-to-other-machines)). The machine's daemon must
 already be running only after the first connection: maiker starts it there on a machine's first
-connection and when you retry, because it exits when nothing is attached; a redial after a lost
-connection only attaches and never starts it (`--remote host` always starts it). The window says, in a toast, when a machine
+connection, when you retry, and when it comes back after a lost connection, because it exits when nothing
+is attached; a redial of one you stopped while connected only attaches and never starts it (`--remote host` always starts it). The window says, in a toast, when a machine
 is reconnecting, connected again, unreachable (with why), needs a login (make plain `ssh` to it
 work without a prompt) or needs maiker updated or installed there. Typing sent to a machine while
 it was down is dropped, and the toast on reconnect says how much. A machine added or removed in the
@@ -304,7 +304,7 @@ when nothing supported uses it.
 | Variable | Purpose | Set by |
 | --- | --- | --- |
 | `AGENT_INSTALL_DIR`, `AGENT_NO_PATH`, `AGENT_VERSION`, `AGENT_FROM` | the installers' settings (folder, leave PATH alone, a release tag, a folder of release files); `install.ps1` and `install.sh` read them under the old prefix too | user / CI |
-| `AGENT_LOG` | log filter for the daemon (`tracing` directives, default `info`) | developer |
+| `AGENT_LOG` | log filter for the daemon and the desktop app (`tracing` directives, default `info`; the app's libraries only warnings). Logs in the data folder: `daemon.log` (a new one from 8 MiB at a start) and `app.log` (a new one from 1 MiB), each with the one before as `.1` | developer |
 | `AGENT_CONFIG` | use this config file instead of the default | user |
 | `AGENT_DATA_DIR` | absolute directory for saved state, logs and approval settings; validated and captured at startup | developer / user |
 | `AGENT_SOCKET` | name of a separate server (like `tmux -L`); used for nested test servers | user |
@@ -348,6 +348,7 @@ only for these keys. Secrets, `[[machines]]` and `[keys]` are not reachable that
 | Bypass Permissions | `permissions.bypass.<agent>` | | the agents switched off (`claude`, `codex`, `gemini`); each is written as `true` or `false`, and an agent not listed is on |
 | update remote machines | `updates.machines` | | `true` (default) or `false`: after this computer updates, each machine is updated once its agents are idle |
 | when an agent wants helpers | `sessions.helpers` | | `ask` (default), `always`, `never` |
+| (what of the file could not be used) | | | read-only `config_problem`: not empty when `config.toml` or `config.local.toml` does not parse or cannot be read. What can be used stands (`config/salvage.rs`): a wrong setting is its default, a section that does not parse goes whole. Where the lost part may have held agents or machines back, or is not known, every agent asks before it acts, nothing is granted and no machine is updated. The desktop app says so in a toast, the TUI in its notice line |
 | helpers working at once | `sessions.helpers_at_once` | `[mcp] helpers_at_once` (a number, read only while the `[sessions]` key is unset) | `"2"`, `"4"` (default), `"8"`; more wait for a free slot. A stored `"3"`, offered before, reads as `"4"` (the file is not rewritten); an old `[mcp]` number reads as the nearest choice (the smaller on a tie; `0`, once no limit, as `"8"`) |
 
 A change edits the one key in place (comments and other keys stay), swaps the file in

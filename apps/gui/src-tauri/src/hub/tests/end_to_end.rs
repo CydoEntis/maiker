@@ -607,6 +607,7 @@ async fn the_window_is_told_when_a_chat_of_this_computers_daemon_changes() {
         operation: 1,
         text: "hello fake Claude".into(),
         choice: None,
+        send_anyway: false,
     });
     host.until("the window is told the chat changed", |h| {
         h.changed.iter().any(|(conversation, _)| *conversation == id.0)

@@ -9,7 +9,8 @@
 
 - Install an update only on a click, or when **Install updates when idle** is on (the default) and the
   app is idle: no agent working or waiting on an answer, no keyboard input for 5 minutes, and the window
-  unfocused or minimized (`features/updates/idle.ts`). The GUI checks on launch, hourly after that (never while an update is downloading or ready),
+  unfocused or minimized (`features/updates/idle.ts`). An install whose update the system asks permission for
+  (`.deb`, `.rpm`, `.msi`) always waits for the click (`installsUnattended`): nobody is there to answer. The GUI checks on launch, hourly after that (never while an update is downloading or ready),
   and when asked in Settings › General › Updates; it offers the version and what changed, and the user chooses.
   When the service is newer than the app, the app cannot reconnect: the "Update Maiker to reconnect" card
   fetches the update itself, and idle installs stay on even though the service is unreachable.
@@ -72,5 +73,5 @@ installers are. The file says why the app is held; delete it to release the desk
 Don't rebuild the release that manifest points at while the hold is on: its signatures are a copy,
 and rebuilt bundles would no longer match them.
 
-CI builds the installers on a push to `dev`, without `createUpdaterArtifacts` because it has no private key. On Windows
+CI builds no installer: the release workflow does, and `test-build.yml` on demand, without `createUpdaterArtifacts` because it has no private key. On Windows
 the installer runs in `passive` mode and closes the app while it installs.

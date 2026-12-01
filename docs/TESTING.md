@@ -125,14 +125,15 @@ not installed.
 
 ### The built desktop package
 
-`scripts/start-package.sh <package.deb>` (Linux) and `scripts/start-package.ps1 <package.msi>` (Windows) unpack a
-built package without installing it, start the app with data, config, socket and installed command of its own, and
-stop everything they started. A release runs each on its own platform before anything is published (`release.yml`),
+`scripts/start-package.sh` (a `.deb`, `.rpm` or AppImage) and `scripts/start-package.ps1` (an `.msi` or
+`-setup.exe`) take a built package, unpack it without installing it (a `-setup.exe` is installed and uninstalled, on
+a CI machine only), start the app with data, config, socket and installed command of its own, and
+stop everything they started. A release runs them on every package before anything is published (`release.yml`),
 and `test-build.yml` runs them on a branch.
 
 They prove that the packaged app is still running after 15 seconds and that the service it ships was installed and
-runs. They do not prove that the window drew anything, that an agent or a pane works, that the installer or the
-updater works, or anything about the `.rpm`, the AppImage and the Windows `.exe` installer.
+runs. They do not prove that the window drew anything, that an agent or a pane works, that the updater
+works, or that a package manager accepts the package.
 
 ## Project-specific: layout and fixtures
 

@@ -229,7 +229,8 @@ const QueuedReceiptSchema = z.object({
   generation: z.number().int().nonnegative(),
   operation: z.number().int().nonnegative(),
 })
-const QueuedMessageSchema = z.object({ operation: z.number().int().nonnegative(), text: z.string() })
+// `held`: its agent stopped, so the daemon never sends it by itself; absent from an older daemon.
+const QueuedMessageSchema = z.object({ operation: z.number().int().nonnegative(), text: z.string(), held: z.boolean().default(false) })
 const CreatedConversationSchema = z.object({
   id: z.number().int().nonnegative(),
   generation: z.number().int().nonnegative(),
@@ -539,6 +540,8 @@ const ChatPageSchema = z.object({
   status: StatusSchema,
   receipt: ConversationReceiptSchema.nullable(),
   error: z.string().nullable(),
+  // The latest turn failed because nobody is signed in to the agent; absent from an older daemon, which does not say.
+  signed_out: z.boolean().default(false),
   cancelling: z.boolean(),
   history: z.object({
     entries: z.array(z.unknown()),
@@ -702,7 +705,7 @@ export async function resizeTerminal(conversation: Pick<Conversation, 'id'> & { 
 export type QueuedReceipt = z.infer<typeof QueuedReceiptSchema>
 
 /** The model and reasoning effort picked in the composer, sent with a message. Only what was picked is present. */
-export type MessageChoice = { readonly model?: string; readonly effort?: string }
+export type MessageChoice = { readonly model?: string; readonly effort?: string; /** The person sends it although a message before it may have arrived. */ readonly sendAnyway?: boolean }
 
 /**
  * Sends a message. A conversation that is mid-turn does not refuse it: the daemon holds it and sends it
@@ -710,7 +713,11 @@ export type MessageChoice = { readonly model?: string; readonly effort?: string 
  */
 export async function submitMessage(conversation: Pick<Conversation, 'id' | 'generation'>, operation: number, text: string, choice?: MessageChoice): Promise<ConversationReceipt | QueuedReceipt> {
   // What was picked rides together, so the host command stays within the argument limit; nothing picked sends none.
-  const picked = { ...(choice?.model === undefined ? {} : { model: choice.model }), ...(choice?.effort === undefined ? {} : { effort: choice.effort }) }
+  const picked = {
+    ...(choice?.model === undefined ? {} : { model: choice.model }),
+    ...(choice?.effort === undefined ? {} : { effort: choice.effort }),
+    ...(choice?.sendAnyway === true ? { sendAnyway: true } : {}),
+  }
   return invokeParsed('send_conversation', z.union([ConversationReceiptSchema, QueuedReceiptSchema]), {
     ...chatArgs(conversation.id),
     generation: conversation.generation,

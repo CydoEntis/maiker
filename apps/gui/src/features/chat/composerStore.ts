@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { AttachmentKind } from '@/api/attachments'
-import { readComposerDrafts, writeComposerDrafts, type SavedDraft } from '@/data/composerDrafts'
+import { isRemoteKey } from '@/api/conversationKey'
+import { readComposerDrafts, writeComposerDrafts, type DraftKey, type SavedDraft } from '@/data/composerDrafts'
 import { forgetOperations } from './sendOperation'
 import { MAX_QUOTES, sameQuote, type Quote } from './quoteMessage'
 
@@ -45,7 +46,16 @@ const touched = new Map<number, number>()
 const SAVE_AFTER_MS = 300
 let saveTimer: number | null = null
 
+/** Other machines' drafts from earlier, by session id, until their chat is opened and says which conversation it is. */
+const unclaimed = new Map<string, SavedDraft>()
+/** The session each other machine's conversation is, which is what its draft is kept under. */
+const remoteSession = new Map<number, string>()
+
 for (const [conversation, saved] of readComposerDrafts(Date.now())) {
+  if (typeof conversation === 'string') {
+    unclaimed.set(conversation, saved)
+    continue
+  }
   stored.set(conversation, { draft: saved.text, attachments: NO_ATTACHMENTS, quotes: NO_QUOTES, note: null })
   touched.set(conversation, saved.at)
 }
@@ -54,9 +64,10 @@ function saveSoon(): void {
   if (saveTimer !== null) window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
     saveTimer = null
-    const drafts = new Map<number, SavedDraft>()
+    const drafts = new Map<DraftKey, SavedDraft>(unclaimed)
     for (const [conversation, state] of stored) {
-      if (state.draft.trim() !== '') drafts.set(conversation, { text: state.draft, at: touched.get(conversation) ?? Date.now() })
+      const key = isRemoteKey(conversation) ? remoteSession.get(conversation) : conversation
+      if (key !== undefined && state.draft.trim() !== '') drafts.set(key, { text: state.draft, at: touched.get(conversation) ?? Date.now() })
     }
     writeComposerDrafts(drafts)
   }, SAVE_AFTER_MS)
@@ -151,6 +162,7 @@ const lastConversation = new Map<string, number>()
  * to the new number, unless something was already written there.
  */
 export function followComposer(sessionId: string, conversation: number): void {
+  if (isRemoteKey(conversation)) claimRemote(sessionId, conversation)
   const before = lastConversation.get(sessionId)
   lastConversation.set(sessionId, conversation)
   if (before === undefined || before === conversation) return
@@ -163,10 +175,26 @@ export function followComposer(sessionId: string, conversation: number): void {
   for (const listener of listeners) listener()
 }
 
+function claimRemote(sessionId: string, conversation: number): void {
+  if (remoteSession.get(conversation) === sessionId) return
+  remoteSession.set(conversation, sessionId)
+  const saved = unclaimed.get(sessionId)
+  unclaimed.delete(sessionId)
+  if (saved !== undefined && !stored.has(conversation)) {
+    stored.set(conversation, { ...EMPTY, draft: saved.text })
+    touched.set(conversation, saved.at)
+    for (const listener of listeners) listener()
+  }
+  // What was written before its session was known is kept from here on.
+  saveSoon()
+}
+
 /** For tests: the store belongs to the window's lifetime. */
 export function forgetComposers(): void {
   stored.clear()
   touched.clear()
+  unclaimed.clear()
+  remoteSession.clear()
   if (saveTimer !== null) window.clearTimeout(saveTimer)
   saveTimer = null
   lastConversation.clear()

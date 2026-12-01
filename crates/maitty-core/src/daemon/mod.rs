@@ -6,6 +6,7 @@
 
 mod agent_commands;
 mod agent_sign_in;
+mod answering;
 mod approvals;
 mod branch_agent;
 mod check;
@@ -23,6 +24,7 @@ pub(crate) use contain::children_die_with_us as contain_children;
 mod conversation;
 mod discard;
 mod extensions;
+mod failure;
 mod folder_git;
 mod folders;
 mod git;
@@ -125,6 +127,12 @@ const EXIT_WHEN_UNUSED_FOR: Duration = Duration::from_secs(30);
 /// or reboot kills agents and shells a moment before the server: a server still running
 /// after this saw a real exit, one killed within it keeps every session for the next start.
 const LOSS_HOLD: Duration = Duration::from_secs(15);
+/// The longest that hold lasts while one thing after another ends. A shutdown is over well before
+/// it; agents that come and go all day must not keep the session from ever being saved.
+const LOSS_HOLD_AT_MOST: Duration = Duration::from_secs(60);
+/// The most events handled before the clock and the windows get their turn: a pane that prints
+/// faster than it is read never empties the queue.
+const EVENTS_AT_ONCE: usize = 1024;
 
 pub(crate) enum ConversationFileResponse {
     Entries(Vec<crate::conversation::ConversationFileEntry>),
@@ -191,6 +199,10 @@ pub enum Ev {
     Git(Vec<(WsId, Option<GitInfo>)>),
     /// Lines added and removed per checkout, read beside the git poll.
     Diffs(HashMap<PathBuf, (u32, u32, u32)>),
+    /// What each pane's folder has checked out, with the folder it was read for.
+    Heads(Vec<(TermId, PathBuf, Option<crate::gitfs::Head>)>),
+    /// Panes whose output a background save could not write.
+    OutputsUnsaved(Vec<TermId>),
     Prs(Vec<(pr::Place, pr::Read)>),
     WorktreeCreated {
         client: ClientId,
@@ -555,6 +567,7 @@ struct Daemon {
     conversations: Vec<crate::conversation::Conversation>,
     pending_starts: Vec<crate::conversation::PendingStart>,
     conversation_operations: Vec<crate::conversation::Operation>,
+    refusals: failure::Refusals,
     /// Chat conversations that were running when the previous daemon went away, with the
     /// generation they were fenced to, and not started since: asleep until a client first reads
     /// one (`wake_conversation`) or a person resumes it. Each is started by the daemon once.
@@ -666,8 +679,12 @@ struct Daemon {
     repo_index: repo_index::Index,
     /// The last automatic workspace move, for undo.
     auto_undo: Option<AutoUndo>,
+    /// Saved panes this start could not bring back; the saved file they came from is kept.
+    panes_not_restored: usize,
     /// When a pane's process or a pane's agent last ended on its own (see `LOSS_HOLD`).
     last_loss: Option<Instant>,
+    /// When the run of losses `last_loss` belongs to began (see `LOSS_HOLD_AT_MOST`).
+    losing_since: Option<Instant>,
     /// Background parts that panicked and are off until the daemon restarts (`Daemon::guarded`).
     broken_parts: BTreeSet<&'static str>,
 }
@@ -694,7 +711,7 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    rt.block_on(async move {
+    let ran = rt.block_on(async move {
         // The lock is what stops two racing starts; the connect check still catches a running
         // daemon of an older version, which does not take the lock.
         let _daemon_lock = ipc::lock_daemon()?;
@@ -709,7 +726,7 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             );
         }
         let listener = ipc::listen()?;
-        tracing::info!("daemon listening on {}", ipc::socket_id());
+        tracing::info!("daemon {} (protocol {PROTOCOL_VERSION}) listening on {}", env!("APP_VERSION"), ipc::socket_id());
         // Lets `<app> kill-server` from another version stop it (it can't talk to this one).
         let _ = std::fs::write(ipc::pid_file(), std::process::id().to_string());
         // A previous daemon that was killed could not stop its providers: this one holds the socket
@@ -756,7 +773,10 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         machine_updates::start_after_update(&cfg, &crate::config::data_dir());
         // Before the daemon ties its children to itself (`Daemon::new`), so a host it starts
         // is not one of them.
-        let pane_host = if cfg.restore.keep_running {
+        // Also reached when it runs though the setting is off: it holds agents from before, and
+        // resuming their conversations beside them would be two writers on one.
+        let host_runs = tokio::task::spawn_blocking(|| crate::pane_host::running_host().is_some());
+        let pane_host = if cfg.restore.keep_running || host_runs.await.unwrap_or(false) {
             let tx = tx.clone();
             tokio::task::spawn_blocking(move || open_pane_host(tx)).await.unwrap_or_else(|e| {
                 tracing::warn!("opening the pane host: {e}");
@@ -782,17 +802,23 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             Err(e) => tracing::warn!("chat allowed commands: {e:#}; every command asks again"),
         }
         d.drop_saved_outputs();
-        if d.cfg.restore.enabled
-            && let Some(saved) = persist::load()
-        {
-            d.restore_startup(saved);
+        let accepted = d.cfg.restore.enabled
+            && persist::load().is_some_and(|saved| d.restore_startup(saved));
+        d.end_unclaimed_hosted(accepted);
+        if let Err(e) = d.initialize_conversation_cache().await {
+            // Nothing is read from or written to the cache then, so what is on disk stays as it is.
+            tracing::error!("chat history cache: {e:#}; chats read their history from their agent");
         }
-        d.end_unclaimed_hosted();
-        d.initialize_conversation_cache().await?;
         d.resume_conversations();
         d.run(rx).await;
         Ok(())
-    })
+    });
+    // Nobody reads a daemon's error output: the log is where a start that failed is explained.
+    if let Err(error) = &ran {
+        let error: &anyhow::Error = error;
+        tracing::error!("the service stopped: {error:#}");
+    }
+    ran
 }
 
 /// Reach the pane host, starting it if none runs. Without it panes start in the daemon, as
@@ -823,6 +849,19 @@ fn open_pane_host(tx: mpsc::Sender<Ev>) -> Option<(crate::pane_host::Link, Vec<c
     }
 }
 
+/// One git poll's answer, sent when it is dropped: a poll that panicked must not be the last one.
+struct GitPoll {
+    tx: mpsc::Sender<Ev>,
+    read: Vec<(WsId, Option<GitInfo>)>,
+}
+
+impl Drop for GitPoll {
+    fn drop(&mut self) {
+        // Fails only when the daemon is gone.
+        let _ = self.tx.blocking_send(Ev::Git(std::mem::take(&mut self.read)));
+    }
+}
+
 /// What a caught panic said, for the log.
 fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
     panic
@@ -832,13 +871,24 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "no message".into())
 }
 
+/// The daemon's log, in its data folder, and the one before it.
+const LOG_FILE: &str = "daemon.log";
+const OLD_LOG_FILE: &str = "daemon.log.1";
+/// From this size a starting daemon begins a new log.
+const LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
 fn init_logging() {
     let dir = crate::config::data_dir();
     let _ = std::fs::create_dir_all(&dir);
+    let log = dir.join(LOG_FILE);
+    // One another daemon holds open may not move (Windows); it is moved another time.
+    if std::fs::metadata(&log).is_ok_and(|held| held.len() > LOG_MAX_BYTES) {
+        let _ = std::fs::rename(&log, dir.join(OLD_LOG_FILE));
+    }
     if let Ok(file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("daemon.log"))
+        .open(log)
     {
         let _ = tracing_subscriber::fmt()
             .with_writer(Mutex::new(file))
@@ -1518,6 +1568,7 @@ impl Daemon {
             conversations: Vec::new(),
             pending_starts: Vec::new(),
             conversation_operations: Vec::new(),
+            refusals: failure::Refusals::default(),
             resumable_conversations: Vec::new(),
             cut_conversations: std::collections::BTreeSet::new(),
             turns_to_continue: BTreeMap::new(),
@@ -1581,9 +1632,9 @@ impl Daemon {
             },
             unreaped: HashMap::new(),
             codex_busy: false,
-            last_codex: Instant::now() - Duration::from_secs(3600),
+            last_codex: crate::clock::ago(Duration::from_secs(3600)),
             effort_busy: false,
-            last_effort: Instant::now() - Duration::from_secs(3600),
+            last_effort: crate::clock::ago(Duration::from_secs(3600)),
             next_once: false,
             next_starter: None,
             starting_in_made_worktree: false,
@@ -1596,7 +1647,9 @@ impl Daemon {
             hook_drops_file: crate::hook_drops::file(),
             lost_reports_read: Instant::now(),
             repo_index: repo_index::Index::default(),
+            panes_not_restored: 0,
             last_loss: None,
+            losing_since: None,
             auto_undo: None,
             broken_parts: BTreeSet::new(),
         }
@@ -1638,8 +1691,9 @@ impl Daemon {
             tokio::select! {
                 Some(ev) = rx.recv() => {
                     self.handle_guarded(ev);
-                    // Drain whatever else is queued before broadcasting state once.
-                    while let Ok(ev) = rx.try_recv() {
+                    // Drain what else is queued before broadcasting state once.
+                    for _ in 1..EVENTS_AT_ONCE {
+                        let Ok(ev) = rx.try_recv() else { break };
                         self.handle_guarded(ev);
                     }
                 }
@@ -1951,6 +2005,9 @@ impl Daemon {
                 ));
                 return;
             }
+            if let ServerMsg::Error(error) = &msg {
+                self.refusals.note(error);
+            }
             c.push(msg);
         }
     }
@@ -1985,11 +2042,7 @@ impl Daemon {
         if self.git_busy || self.workspaces.is_empty() || self.last_git.elapsed() < GIT_POLL_EVERY {
             return;
         }
-        for t in self.terms.values_mut() {
-            if t.refresh_head() {
-                self.dirty = true;
-            }
-        }
+        let panes: Vec<(TermId, PathBuf)> = self.terms.values().map(|t| (t.id, t.cwd.clone())).collect();
         self.git_busy = true;
         self.last_git = Instant::now();
         self.probe_repo_checks(self.terms.keys().copied().collect::<Vec<_>>());
@@ -2013,6 +2066,15 @@ impl Daemon {
         let stale_probes = self.stale_probes();
         let conversation_stale_probes = self.conversation_stale_probes();
         tokio::task::spawn_blocking(move || {
+            // Sent however this ends: without it git is never asked again.
+            let mut done = GitPoll { tx: tx.clone(), read: Vec::new() };
+            // Off the loop: a folder on a network drive that went away answers when it likes.
+            // One that does not answer is left as it was, and does not keep the rest waiting.
+            let heads = panes.into_iter().filter_map(|(term, cwd)| {
+                let seen = answering::look(&cwd, answering::ASKED_WITHIN)?;
+                Some((term, cwd, seen.head))
+            });
+            let _ = tx.blocking_send(Ev::Heads(heads.collect()));
             check_stale::report(&stale_probes, &tx);
             conversation::checks::report_stale(&conversation_stale_probes, &tx);
             let mut res: Vec<(WsId, Option<GitInfo>)> = dirs
@@ -2042,7 +2104,8 @@ impl Daemon {
                     g.ahead = git::ahead_of(dir, &base);
                 }
             }
-            let _ = tx.blocking_send(Ev::Git(res));
+            done.read = res;
+            drop(done);
             let diffs: HashMap<PathBuf, (u32, u32, u32)> = checkouts
                 .into_iter()
                 .filter_map(|dir| git::diff_counts(&dir).map(|counts| (dir, counts)))
@@ -2129,7 +2192,7 @@ impl Daemon {
                 self.clients.insert(id, c);
                 if attach {
                     if let Err(error) = self.may(id, Grant::Read, None) {
-                        self.send(id, ServerMsg::Error(error.to_string()));
+                        self.send(id, ServerMsg::Error(format!("{error:#}")));
                         if let Some(client) = self.clients.get_mut(&id) {
                             client.rejected = true;
                             client.attach = false;
@@ -2301,7 +2364,7 @@ impl Daemon {
                     return;
                 }
                 if self.terms.contains_key(&tid) {
-                    self.last_loss = Some(Instant::now());
+                    self.note_loss();
                     self.await_pane_exit(tid);
                     self.remove_term(tid, RemovalReason::Exited);
                 }
@@ -2309,12 +2372,13 @@ impl Daemon {
             Ev::ProcessExited(tid, failed) => {
                 self.pane_process_exited(tid, failed);
                 if self.terms.contains_key(&tid) {
-                    self.last_loss = Some(Instant::now());
+                    self.note_loss();
                     self.remove_term(tid, RemovalReason::Exited);
                 }
             }
             Ev::Scan(found) => {
                 let mut started = Vec::new();
+                let mut agent_ended = false;
                 let mut ended_mid_turn = Vec::new();
                 for f in found {
                     let Some(t) = self.terms.get_mut(&f.term) else {
@@ -2350,7 +2414,7 @@ impl Daemon {
                         self.dirty = true;
                     }
                     if !t.cwd_reported
-                        && let Some(c) = f.cwd.filter(|c| c.is_dir() && *c != t.cwd)
+                        && let Some(c) = f.cwd.filter(|c| *c != t.cwd && answering::is_dir(c))
                     {
                         t.cwd = c;
                         t.refresh_head();
@@ -2425,7 +2489,7 @@ impl Daemon {
                     if t.agent != f.agent {
                         if t.agent.is_none() && f.agent.is_some() {
                             // Where the agent really runs, even if the shell never said.
-                            if let Some(c) = f.agent_cwd.clone().filter(|c| c.is_dir()) {
+                            if let Some(c) = f.agent_cwd.clone().filter(|c| answering::is_dir(c)) {
                                 t.cwd = c;
                                 t.refresh_head();
                                 // The shell's process folder is stale (PowerShell never moves
@@ -2456,7 +2520,7 @@ impl Daemon {
                         if f.agent.is_none() {
                             t.session = None;
                             t.summary.clear();
-                            self.last_loss = Some(Instant::now());
+                            agent_ended = true;
                             // An agent that left without saying so (killed, crashed, a resume that
                             // found nothing) leaves the same bare shell as one that said it: the
                             // pane it was started as ends with it, unless an agent is back or
@@ -2485,6 +2549,9 @@ impl Daemon {
                         self.dirty = true;
                     }
                 }
+                if agent_ended {
+                    self.note_loss();
+                }
                 for (term, agent, was) in ended_mid_turn {
                     let doing = if was == Status::Blocked { "waiting for you" } else { "working" };
                     tracing::warn!("pane {term}: {agent} exited while it was {doing}");
@@ -2512,6 +2579,19 @@ impl Daemon {
                     }
                 }
             }
+            Ev::Heads(heads) => {
+                for (id, cwd, head) in heads {
+                    // A pane that moved meanwhile has read its own.
+                    if let Some(t) = self.terms.get_mut(&id)
+                        && t.cwd == cwd
+                        && t.head != head
+                    {
+                        t.head = head;
+                        self.dirty = true;
+                    }
+                }
+            }
+            Ev::OutputsUnsaved(terms) => self.outputs_unsaved(&terms),
             Ev::Diffs(counts) => {
                 if self.diff_counts != counts {
                     self.diff_counts = counts;
@@ -2984,7 +3064,7 @@ impl Daemon {
                 _ => Ok(()),
             };
             if let Err(error) = allowed {
-                self.send(client, ServerMsg::Error(error.to_string()));
+                self.send(client, ServerMsg::Error(format!("{error:#}")));
                 return;
             }
         }
@@ -3000,7 +3080,7 @@ impl Daemon {
                     return;
                 };
                 if let Err(error) = self.may(client, Grant::Read, Some(term)) {
-                    self.send(client, ServerMsg::Error(error.to_string()));
+                    self.send(client, ServerMsg::Error(format!("{error:#}")));
                     return;
                 }
                 if let Some(t) = self.terms.get(&term).filter(|t| t.owner == surface) {
@@ -3136,7 +3216,7 @@ impl Daemon {
                     }
                     Query::ConversationRead { id, cursor, limit } => {
                         if let Err(error) = self.conversation_read(client, id, cursor, limit) {
-                            self.send(client, ServerMsg::Error(error.to_string()));
+                            self.send(client, ServerMsg::Error(format!("{error:#}")));
                         }
                         return;
                     }
@@ -3255,7 +3335,7 @@ impl Daemon {
                         let screen = self.conversation_terminal_screen(id, generation);
                         match screen {
                             Ok(screen) => ServerMsg::Reply(Reply::Text(screen)),
-                            Err(error) => ServerMsg::Error(error.to_string()),
+                            Err(error) => ServerMsg::Error(format!("{error:#}")),
                         }
                     }
                     Query::ConversationTerminalReplay { id, generation } => {
@@ -3277,7 +3357,7 @@ impl Daemon {
                         }
                         match self.conversation_terminal_replay(id, generation) {
                             Ok(replay) => ServerMsg::Reply(Reply::TerminalReplay(replay)),
-                            Err(error) => ServerMsg::Error(error.to_string()),
+                            Err(error) => ServerMsg::Error(format!("{error:#}")),
                         }
                     }
                     Query::TerminalScreen { .. } | Query::TerminalReplay { .. }
@@ -3721,6 +3801,20 @@ impl Daemon {
                         tokio::task::spawn_blocking(move || {
                             let chats = conversation::saved::importable(&stores, &held);
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
+                        });
+                        return;
+                    }
+                    Query::ServiceLog if self.client_is_agent(client) => {
+                        ServerMsg::Error("Only a human client can read the service log".into())
+                    }
+                    Query::ServiceLog => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let file = crate::config::data_dir().join(LOG_FILE);
+                            // A log that cannot be read is said where the log would be.
+                            let text = failure::log_end(&file, crate::protocol::SERVICE_LOG_MAX_BYTES)
+                                .unwrap_or_else(|error| format!("(the log could not be read: {error})"));
+                            let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::Text(text) });
                         });
                         return;
                     }
@@ -4402,7 +4496,7 @@ impl Daemon {
             &self.cfg,
             SpawnSpec {
                 id,
-                host: self.pane_host.as_ref().filter(|link| link.alive()),
+                host: self.pane_host.as_ref().filter(|link| self.cfg.restore.keep_running && link.alive()),
                 cmd,
                 direct: None,
                 cwd,
@@ -4645,12 +4739,16 @@ impl Daemon {
     }
 }
 
-/// Strip Windows' verbatim prefix (`\\?\C:\...`) that `canonicalize` adds; shells choke on it.
+/// Strip Windows' verbatim prefix (`\\?\C:\...`, `\\?\UNC\server\share`) that `canonicalize` adds; shells
+/// and agents choke on it, and answer with the folder spelled without it.
 pub(crate) fn clean_path(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
+    if let Some(share) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
     match s.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
-        _ => p,
+        Some(rest) => PathBuf::from(rest),
+        None => p,
     }
 }
 
@@ -4673,6 +4771,17 @@ mod wire_size_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_is_spelled_as_a_shell_and_an_agent_spell_it() {
+        for (verbatim, plain) in [
+            (r"\\?\C:\work", r"C:\work"),
+            (r"\\?\UNC\server\share\work", r"\\server\share\work"),
+            ("/home/me/UNC", "/home/me/UNC"),
+        ] {
+            assert_eq!(super::clean_path(verbatim.into()), std::path::Path::new(plain));
+        }
+    }
+
     #[test]
     fn an_older_client_is_not_sent_what_it_cannot_read_and_a_newer_ones_unknown_request_is_skipped()
     {

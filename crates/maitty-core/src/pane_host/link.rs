@@ -1,14 +1,16 @@
 //! The daemon's end of the pane host (ADR 0022): one connection, read and written on threads
-//! of its own so the daemon's loop never waits on the host except for a spawn's answer.
+//! of its own so the daemon's loop never waits on the host except for a spawn's answer. Output
+//! goes to the loop from a thread of its own (`Delivery`): the loop takes none while it waits for
+//! that answer, and the thread that hears the answer must not wait for the loop.
 
 use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame};
 use anyhow::{Context, Result, bail};
 use interprocess::local_socket::ConnectOptions;
 use interprocess::local_socket::prelude::*;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::Duration;
 
 /// How long a spawn waits for the host's answer before it gives up on the host.
@@ -36,6 +38,92 @@ pub struct Keep {
     pub process: String,
 }
 
+/// Output held for the loop past which the host is read no further, unless a spawn waits for an
+/// answer behind it.
+const MAX_HELD_BYTES: usize = 8 * 1024 * 1024;
+
+/// What the host said, on its way to the daemon's loop, in order.
+#[derive(Default)]
+struct Delivery {
+    held: Mutex<Held>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Held {
+    events: VecDeque<Event>,
+    bytes: usize,
+    /// Spawns waiting for an answer.
+    asking: usize,
+    /// Nothing more comes.
+    ended: bool,
+}
+
+impl Delivery {
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn wait<'a>(&self, held: MutexGuard<'a, Held>) -> MutexGuard<'a, Held> {
+        self.changed.wait(held).unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn push(&self, event: Event) {
+        let mut held = self.lock();
+        while held.bytes > MAX_HELD_BYTES && held.asking == 0 {
+            held = self.wait(held);
+        }
+        held.bytes += event.bytes();
+        held.events.push_back(event);
+        self.changed.notify_all();
+    }
+
+    /// The next event, or `None` when nothing more comes.
+    fn next(&self) -> Option<Event> {
+        let mut held = self.lock();
+        loop {
+            if let Some(event) = held.events.pop_front() {
+                held.bytes -= event.bytes();
+                self.changed.notify_all();
+                return Some(event);
+            }
+            if held.ended {
+                return None;
+            }
+            held = self.wait(held);
+        }
+    }
+
+    fn end(&self) {
+        self.lock().ended = true;
+        self.changed.notify_all();
+    }
+
+    /// A spawn waits for its answer for as long as this is kept.
+    fn asking(&self) -> Asking<'_> {
+        self.lock().asking += 1;
+        self.changed.notify_all();
+        Asking(self)
+    }
+}
+
+struct Asking<'a>(&'a Delivery);
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.lock().asking -= 1;
+    }
+}
+
+impl Event {
+    fn bytes(&self) -> usize {
+        match self {
+            Event::Output(_, data) => data.len(),
+            Event::OutputEnded(_) | Event::Exited(..) => 0,
+        }
+    }
+}
+
 type Answers = Arc<Mutex<HashMap<PaneId, mpsc::Sender<std::result::Result<Option<u32>, String>>>>>;
 
 pub struct Link {
@@ -44,6 +132,7 @@ pub struct Link {
     /// The panes this daemon has on the host, so a lost host ends each of them.
     live: Arc<Mutex<BTreeSet<PaneId>>>,
     alive: Arc<AtomicBool>,
+    delivery: Arc<Delivery>,
 }
 
 impl Link {
@@ -97,16 +186,26 @@ impl Link {
                 alive.store(false, Ordering::SeqCst);
             })?;
         }
+        let delivery: Arc<Delivery> = Arc::default();
+        {
+            let delivery = delivery.clone();
+            std::thread::Builder::new().name("pane-host-deliver".into()).spawn(move || {
+                while let Some(event) = delivery.next() {
+                    on_event(event);
+                }
+            })?;
+        }
         {
             let (answers, live, alive) = (answers.clone(), live.clone(), alive.clone());
+            let delivery = delivery.clone();
             std::thread::Builder::new().name("pane-host-read".into()).spawn(move || {
                 loop {
                     match read_frame::<FromHost>(&mut input) {
                         Ok(Some(FromHost::Spawned { id, pid })) => answer(&answers, id, Ok(pid)),
                         Ok(Some(FromHost::SpawnFailed { id, error })) => answer(&answers, id, Err(error)),
-                        Ok(Some(FromHost::Output { id, data })) => on_event(Event::Output(id, data)),
-                        Ok(Some(FromHost::OutputEnded { id })) => on_event(Event::OutputEnded(id)),
-                        Ok(Some(FromHost::Exited { id, failed })) => on_event(Event::Exited(id, failed)),
+                        Ok(Some(FromHost::Output { id, data })) => delivery.push(Event::Output(id, data)),
+                        Ok(Some(FromHost::OutputEnded { id })) => delivery.push(Event::OutputEnded(id)),
+                        Ok(Some(FromHost::Exited { id, failed })) => delivery.push(Event::Exited(id, failed)),
                         Ok(Some(other)) => tracing::warn!("pane host: unexpected {}", other.kind()),
                         Ok(None) => break,
                         Err(error) => {
@@ -118,17 +217,19 @@ impl Link {
                 // The host is gone, and every pane it held went with it.
                 alive.store(false, Ordering::SeqCst);
                 tracing::warn!("lost the pane host; its panes have ended");
-                let gone: Vec<PaneId> = std::mem::take(&mut *live.lock().unwrap_or_else(|p| p.into_inner())).into_iter().collect();
-                for id in gone {
-                    on_event(Event::Exited(id, true));
-                    on_event(Event::OutputEnded(id));
-                }
+                // First: the daemon's loop may be waiting for one.
                 for (_, waiting) in answers.lock().unwrap_or_else(|p| p.into_inner()).drain() {
                     let _ = waiting.send(Err("the pane host went away".into()));
                 }
+                let gone: Vec<PaneId> = std::mem::take(&mut *live.lock().unwrap_or_else(|p| p.into_inner())).into_iter().collect();
+                for id in gone {
+                    delivery.push(Event::Exited(id, true));
+                    delivery.push(Event::OutputEnded(id));
+                }
+                delivery.end();
             })?;
         }
-        Ok((Link { out, answers, live, alive }, panes))
+        Ok((Link { out, answers, live, alive, delivery }, panes))
     }
 
     pub fn alive(&self) -> bool {
@@ -141,6 +242,7 @@ impl Link {
             bail!("the pane host is gone");
         }
         let (tx, rx) = mpsc::channel();
+        let _asking = self.delivery.asking();
         self.answers.lock().unwrap_or_else(|p| p.into_inner()).insert(id, tx);
         let env = cmd
             .iter_full_env_as_str()
@@ -164,7 +266,11 @@ impl Link {
                 Ok(pid)
             }
             Ok(Err(error)) => bail!("{error}"),
-            Err(_) => bail!("the pane host did not start the pane"),
+            Err(_) => {
+                // It may start it yet, and nothing here would show it.
+                self.send(ToHost::Forget { id });
+                bail!("the pane host did not start the pane")
+            }
         }
     }
 

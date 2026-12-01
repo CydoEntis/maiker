@@ -171,7 +171,7 @@ impl Daemon {
                         .any(|excluded| key.eq_ignore_ascii_case(excluded))
                 })
                 .map(|(key, value)| match crate::login_path::resolved() {
-                    Some(path) if key.eq_ignore_ascii_case("PATH") => (key, path.to_os_string()),
+                    Some(path) if key.eq_ignore_ascii_case("PATH") => (key, path),
                     _ => (key, value),
                 })
                 // What the config sets for the agent wins over what the daemon inherited.
@@ -190,7 +190,7 @@ impl Daemon {
         let token = self.conversation_token(Pending::Validating { client, id })?;
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let result = launch.admit().await.map_err(|e| e.to_string());
+            let result = launch.admit().await.map_err(|e| format!("{e:#}"));
             // A closed daemon has no consumer for the completed admission.
             let _ = tx
                 .send(crate::daemon::Ev::ConversationValidated { token, result })
@@ -297,7 +297,9 @@ fn own_agent(provider: Provider) -> Result<(PathBuf, PathBuf)> {
 
 /// `codex` on `search`, the PATH a terminal pane's shell starts with.
 fn codex_from(search: &std::ffi::OsStr) -> Option<PathBuf> {
-    crate::shim::find_on_path(CODEX_PROGRAM, search, Path::new(""), &[])
+    let found = crate::shim::find_on_path(CODEX_PROGRAM, search, Path::new(""), &[]);
+    // npm leaves only a `codex.cmd` on PATH, which is no app server to start.
+    if cfg!(windows) { found.or_else(|| maitty_host_programs::npm_codex(search)) } else { found }
 }
 
 impl Daemon {
@@ -398,14 +400,14 @@ impl Daemon {
             },
         );
         if let Err(error) = self.conversation_persist(token) {
-            self.send(client, ServerMsg::Error(error.to_string()));
+            self.send(client, ServerMsg::Error(format!("{error:#}")));
         }
     }
 
     pub(super) fn conversation_persist(&mut self, token: u64) -> Result<()> {
         if let Err(error) = self.persist_barrier(token) {
             if let Some(pending) = self.conversation_requests.remove(&token) {
-                self.conversation_fail(pending, error.to_string());
+                self.conversation_fail(pending, format!("{error:#}"));
             }
             return Err(error);
         }

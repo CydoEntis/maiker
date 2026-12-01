@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { recallStep, type Recalled } from '../promptRecall'
 import { toast } from '@/lib/toast'
-import { ProblemLine } from '@/components/ui/feedback'
+import { FeedbackButton, ProblemLine } from '@/components/ui/feedback'
 import { pasteFromHost, pickFromClipboard, unsupportedMessage } from '@/features/terminal/clipboardImage'
 import { chatAgentOf, type ChatAgent } from '@/features/workspace/model/chatView'
 import { abilitiesOf } from '@/features/workspace/model/agentAbilities'
@@ -19,6 +19,7 @@ import { permissionWords, placeChipsShown, workingLock } from '../boxRow'
 import { usePlaceActions } from '../place/placeActions'
 import { PermissionMenu } from './PermissionMenu'
 import { SessionBar, type SessionPlace } from './SessionBar'
+import { HeldMessages } from './HeldMessages'
 import { QueuedMessages } from './QueuedMessages'
 import { MAX_SHOWN, SlashPicker } from './SlashPicker'
 import { FilePicker } from './FilePicker'
@@ -155,7 +156,7 @@ const TRAY_FIRST_CONTROL = '[aria-keyshortcuts]:not([disabled])'
  * offline the box still takes typing but does not send.
  */
 export function Composer({ agent, composer, conversation, commandsFrom, problem = null, question = null, facts, waiting = false, files, sent = NO_MESSAGES, helpers = null, dock = DOCK_CLOSED, queueNote = null, place, ran = true, ended, hint = 'Reply…' }: Props) {
-  const { setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, sending, disabledReason, draftable, error } = composer
+  const { setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow, sendingNow, submit, stop, running, stoppable, sending, disabledReason, draftable, error } = composer
   const storedDraft = useComposerDraft(composer.conversationKey ?? NO_CONVERSATION)
   const restoreNote = useComposerSlice(composer.conversationKey ?? NO_CONVERSATION, (state) => state.note)
   const draft = composer.draft ?? storedDraft
@@ -212,7 +213,7 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
   const placeholder = disabledReason ?? (running ? `Queue a message for when ${agentLabel(agent)} finishes` : planning ? 'Reply to the plan…' : hint)
   const empty = draft.trim() === '' && attachments.length === 0
   // With nothing typed while a turn runs, the round button stops the agent instead of sending.
-  const stopping = running && empty && !off
+  const stopping = stoppable && empty && (!off || !running)
   const busy = sending || waiting
   const chips = placeChipsShown(place, ran)
   // The context bar sits in the box's row; with the chips out it moves to the right end of their row, where there is room.
@@ -368,9 +369,17 @@ export function Composer({ agent, composer, conversation, commandsFrom, problem 
     <div ref={box} className="mx-composer">
       <div className="mx-composer-column">
         {/* One line above the box: the chat's own problem first, since a send it refuses fails for that reason. */}
-        {problem ?? (error !== null && <ProblemLine tone="error" urgent title="Your message did not send" reason={`${error}. It is still in the box; send it again to retry.`} />)}
+        {problem ?? (error !== null && <ProblemLine tone="error" urgent title={error.title} reason={error.reason} actions={error.sendAnyway && <FeedbackButton kind="primary" disabled={sending || disabledReason !== null} onClick={error.sendAnyway}>Send anyway</FeedbackButton>} />)}
         <div ref={tray} className="mx-question-slot">{question}</div>
         {helpers}
+        <HeldMessages
+          agent={agent}
+          held={composer.held}
+          onSend={composer.sendHeld}
+          onEdit={(id) => { editQueued(id); text.current?.focus() }}
+          onRemove={removeQueued}
+          disabledReason={disabledReason ?? (sending ? 'A message is on its way' : null)}
+        />
         <QueuedMessages
           agent={agent}
           queue={queue}

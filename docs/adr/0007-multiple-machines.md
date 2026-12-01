@@ -13,8 +13,10 @@ People run agents on more than one computer and want one window over all of them
   each machine's daemon stays the only owner of its sessions (0001). The local daemon is mandatory.
 - A new session goes to the machine chosen on the new chat page; the page starts on the
   focused session's machine, and on this computer when nothing is focused.
-- A dropped machine's agents stay in the sidebar, greyed, with the reason. Reconnecting only
-  attaches; it never starts a daemon the user stopped.
+- A dropped machine's agents stay in the sidebar, greyed, with the reason. Reconnecting starts the
+  daemon again when the machine rebooted or it crashed, and only attaches when it said goodbye on the
+  line, because then a person stopped it. A refused login is tried three times and then waits for a person,
+  so a server does not block this computer.
 - All reach goes through the shared `crates/maitty-machines` crate: the machine list, one hardened
   ssh line (no prompts, no agent forwarding, the host after `--`, fixed remote scripts, quoted
   arguments), failure classes, and the connection supervisor. It never depends on `maitty-core`,

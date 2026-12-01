@@ -291,27 +291,21 @@ pub(super) fn trust_once(
     }
     // Write beside and swap, so a reader never sees half a file; check it's still the
     // version we read right before swapping.
-    // A name of its own per write, so another process's daemon (a test, a second socket)
-    // never swaps in this one's half-written copy.
-    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp = file.with_extension(format!(
-        concat!("json.", env!("APP_COMMAND"), "-{}-{}-tmp"),
-        std::process::id(),
-        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
     let Ok(s) = serde_json::to_string_pretty(&v) else {
         return Trust::Done;
     };
-    if std::fs::write(&tmp, s).is_err() {
-        return Trust::Done;
-    }
+    let staged = match crate::config::Staged::beside(&file, s) {
+        Ok(staged) => staged,
+        Err(e) => {
+            tracing::warn!("couldn't update {}: {e}", file.display());
+            return Trust::Done;
+        }
+    };
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-        let _ = std::fs::remove_file(&tmp);
         return Trust::Raced;
     }
-    if let Err(e) = std::fs::rename(&tmp, &file) {
+    if let Err(e) = staged.swap_in() {
         tracing::warn!("couldn't update {}: {e}", file.display());
-        let _ = std::fs::remove_file(&tmp);
     }
     Trust::Done
 }

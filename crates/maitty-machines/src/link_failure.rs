@@ -109,7 +109,7 @@ pub enum FailureClass {
 }
 
 impl FailureClass {
-    /// A login ssh could not finish alone: dials wait for a person instead of carrying on.
+    /// A login ssh could not finish alone: after a few dials the rest wait for a person.
     pub fn is_login(&self) -> bool {
         matches!(
             self,
@@ -442,6 +442,20 @@ pub fn sentence_here(failure: &FailureClass, subject: &Subject<'_>) -> String {
     sentence(failure, subject, ClientOs::this())
 }
 
+/// `sentence_here` for a machine whose line the app looks after. A login that is refused is not
+/// tried for ever, so a person has to say when it is worth another try.
+pub fn sentence_while_down(failure: &FailureClass, subject: &Subject<'_>) -> String {
+    let said = sentence_here(failure, subject);
+    if failure.is_login() {
+        format!(
+            "{said} {APP_NAME} stops after a few refusals, so {} does not block this computer: reconnect once it is fixed.",
+            subject.name
+        )
+    } else {
+        said
+    }
+}
+
 /// Text from another machine, made safe to put on screen: no control characters (so no escape
 /// sequence), trimmed and cut short.
 pub fn clean(text: &str) -> String {
@@ -561,7 +575,7 @@ mod tests {
         assert_eq!(class(Some(255), strict), FailureClass::HostKeyUnknown);
         // An ssh too old for `accept-new` that could not ask says only the last line.
         assert_eq!(class(Some(255), "Host key verification failed.\r\n"), FailureClass::HostKeyUnknown);
-        assert!(FailureClass::HostKeyUnknown.is_login(), "it waits for a person, it is not redialled");
+        assert!(FailureClass::HostKeyUnknown.is_login(), "it waits for a person");
     }
 
     #[test]

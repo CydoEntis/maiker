@@ -20,10 +20,11 @@ import { chatAgentOf, type ChatAgent } from '../model/chatView'
 import { abilitiesOf, hasAbility } from '../model/agentAbilities'
 import { useFolderBranches, useFolderSync, useInstalledAgents } from '../model/newChatHost'
 import type { BusyBranches, NewSessionProject } from '../model/newSession'
+import { nameFromMessage } from '../model/newSession'
 import { nameForTask, slugFromTask, suggestBranchName } from '../model/worktreeName'
 import { carriesCredentials, cloneTargetOf, explainCloneFailure, parseRepoAddress, type CloneProblem, type RepoAddress } from '../model/repoAddress'
 import { readLastWho, rememberWho } from '../model/lastWho'
-import { discardDraft, parkDraft, parkedDraft } from '../model/newSessionDraft'
+import { discardDraft, parkDraft, parkedDraft, turnDraftPage } from '../model/newSessionDraft'
 import { FolderMark, Icon } from './glyphs'
 import { type ChipItem } from './NewChatMenus'
 import { NEW_SESSION } from '../model/sidebar'
@@ -34,6 +35,7 @@ import { failedStartLabel, useBackgroundStarts } from '../useBackgroundStarts'
 import type { PickedFolder } from '../model/folderPick'
 import { CopyDetails, FeedbackButton, InlineNote } from '@/components/ui/feedback'
 import { copyText } from '@/lib/clipboard'
+import { toast } from '@/lib/toast'
 import { AcpAgentsDialog, type OtherAgent } from './AcpAgentsDialog'
 import { IconButton } from '@/components/ui/icon-button'
 
@@ -215,6 +217,15 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const { attachments } = useComposerState(NEW_CHAT_DRAFT)
   // A new session runs where the folder is, so files are copied to this computer and named by path in the first message.
   const attach = useAttachmentIntake({ conversation: NEW_CHAT_DRAFT, blocked: remote ? `Files stay on this computer, not on ${targetLabel}` : starting ? 'The session is starting' : null })
+  const open = useRef(true)
+  useEffect(() => {
+    open.current = true
+    turnDraftPage()
+    return () => {
+      open.current = false
+      turnDraftPage()
+    }
+  }, [])
   // Files meant for a session that was never started are not kept for the next one.
   useEffect(() => () => {
     updateComposer(NEW_CHAT_DRAFT, (state) => { revokePreviews(state.attachments); return { ...state, attachments: [] } })
@@ -337,6 +348,14 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
       // Another machine's branches are not read again, so the name it took is kept here and the next start gets another.
       .then(() => { const made = request.branch; if (remote && made !== null) setTakenNames((now) => new Set([...now, made.name])) })
       .catch((failure: unknown) => {
+        if (!open.current) {
+          // Nobody is looking at the page: it is said where they are, and what was sent waits for the next draft unless
+          // another is already being written.
+          revokePreviews(sentAttachments)
+          if (parkedDraft() === '') parkDraft(request.message)
+          toast.failed(`Could not start ${failedStartLabel({ name: nameFromMessage(request.message), agent: null })}`, failure)
+          return
+        }
         // The box is locked while the session starts, so nothing was typed since: the message and its files go back as they were.
         setMessage(task)
         updateComposer(NEW_CHAT_DRAFT, (state) => ({ ...state, attachments: sentAttachments }))
@@ -546,8 +565,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   }
   const composer: ChatComposer = {
     draft: message, setDraft: setMessage, attachments, attach, attachable: !remote,
-    queue: NO_QUEUE, removeQueued: nothing, editQueued: nothing, moveQueuedUp: nothing, clearQueued: nothing,
-    submit: () => { start() }, stop: nothing, running: false, sending: starting, disabledReason: blocked, draftable: !starting,
+    queue: NO_QUEUE, held: NO_QUEUE, sendHeld: nothing, removeQueued: nothing, editQueued: nothing, moveQueuedUp: nothing, clearQueued: nothing,
+    submit: () => { start() }, stop: nothing, running: false, stoppable: false, sending: starting, disabledReason: blocked, draftable: !starting,
     error: null, sendText: refused, sendReply: refused, echo: null,
   }
   const notes = (

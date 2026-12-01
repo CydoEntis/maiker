@@ -4,7 +4,7 @@
 //! never through a shell.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The file manager's program and its arguments.
 #[derive(Debug, PartialEq, Eq)]
@@ -66,7 +66,7 @@ fn launch_for(os: System, path: &Path) -> Launch {
 }
 
 fn spawn(launch: &Launch) -> Result<(), String> {
-    let mut command = Command::new(launch.program);
+    let mut command = maitty_desktop_client::host_command(launch.program);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -89,12 +89,17 @@ fn spawn(launch: &Launch) -> Result<(), String> {
         .map_err(|error| format!("Could not open the file manager ({}): {error}", launch.program))
 }
 
+/// Shows a file of this app's own, or one already checked.
+pub fn show(path: &Path) -> Result<(), String> {
+    spawn(&launch_for(THIS_OS, path))
+}
+
 /// Show `path` in the file manager. Local paths only. Rejects with the reason.
 #[tauri::command]
 pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = checked_path(&path, THIS_OS)?;
-        spawn(&launch_for(THIS_OS, &path))
+        show(&path)
     })
     .await
     .map_err(|error| format!("Could not open the file manager: {error}"))?

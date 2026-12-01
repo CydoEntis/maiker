@@ -4,6 +4,7 @@
 
 use super::state::{Backoff, ConnectionState, Event, next};
 use super::{Command, LinkEvent, Opener};
+use crate::connections::LineEnd;
 use crate::link_failure::{FailureClass, classify};
 use crate::{Machine, MachineId, open_remote};
 use maitty_ipc_transport::{Reader, Writer};
@@ -30,6 +31,11 @@ impl Timing {
 /// starting an ssh process, and a whole state, as fast as they end.
 const STEADY_LINE: Duration = Duration::from_secs(30);
 
+/// How many logins in a row may be refused before a person has to ask for the next: servers block
+/// an address that keeps being refused, its own ssh included. More than one, because a machine
+/// that is still starting refuses logins for a moment.
+const LOGIN_DIALS: u32 = 3;
+
 /// The failures counted after a line that was up for `lasted` ended.
 fn failures_after_line(failures: u32, lasted: Duration) -> u32 {
     if lasted >= STEADY_LINE {
@@ -48,17 +54,17 @@ enum Pause {
     Closed,
 }
 
-/// Whether a dial may start the daemon on the far side. It exits when nothing is attached, so
-/// a machine that never connected has none to attach to; but after a line was lost the daemon
-/// is gone only if a person stopped it, and a redial must not bring it back.
+/// Whether a dial may start the daemon on the far side. It is gone after a reboot, a crash, or
+/// when it exited with nothing attached, and a redial brings it back; one that said goodbye on
+/// the line was stopped by a person, and only a person's retry brings that one back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MayStart(bool);
 
 impl MayStart {
     const FIRST: MayStart = MayStart(true);
 
-    fn line_ended(&mut self) {
-        self.0 = false;
+    fn line_ended(&mut self, how: LineEnd) {
+        self.0 = how != LineEnd::Stopped;
     }
 
     fn retried(&mut self) {
@@ -91,12 +97,14 @@ pub(super) async fn supervise(
     };
     link.report();
     let mut failures = 0u32;
+    let mut refused_logins = 0u32;
     let mut may_start = MayStart::FIRST;
     loop {
         match pause(timing.backoff.delay(failures, link.state.failure()), &mut commands).await {
             Pause::Elapsed => {}
             Pause::Retry => {
                 failures = 0;
+                refused_logins = 0;
                 may_start.retried();
                 link.apply(Event::Retry);
             }
@@ -114,17 +122,16 @@ pub(super) async fn supervise(
                     return;
                 }
                 link.apply(Event::ConnectOk);
+                refused_logins = 0;
                 let up_since = Instant::now();
                 match line_end(&mut commands).await {
-                    Some(End::Stalled) => {
+                    Some(End::Line(how)) => {
                         failures = failures_after_line(failures, up_since.elapsed());
-                        may_start.line_ended();
-                        link.apply(Event::WatchdogFired);
-                    }
-                    Some(End::Closed) => {
-                        failures = failures_after_line(failures, up_since.elapsed());
-                        may_start.line_ended();
-                        link.apply(Event::LineDropped);
+                        may_start.line_ended(how);
+                        link.apply(match how {
+                            LineEnd::Stalled => Event::WatchdogFired,
+                            LineEnd::Closed | LineEnd::Stopped => Event::LineDropped,
+                        });
                     }
                     Some(End::Refused(why)) => {
                         link.apply(Event::Refused(why));
@@ -140,7 +147,20 @@ pub(super) async fn supervise(
             }
             Err(class) => {
                 failures = failures.saturating_add(1);
+                let is_login = class.is_login();
                 link.apply(Event::ConnectFailed(class));
+                if is_login {
+                    refused_logins += 1;
+                }
+                if is_login && refused_logins >= LOGIN_DIALS {
+                    if !held_until_retry(&mut commands).await {
+                        return;
+                    }
+                    failures = 0;
+                    refused_logins = 0;
+                    may_start.retried();
+                    link.apply(Event::Retry);
+                }
             }
         }
     }
@@ -205,8 +225,7 @@ async fn pause(delay: Duration, commands: &mut mpsc::UnboundedReceiver<Command>)
 }
 
 enum End {
-    Closed,
-    Stalled,
+    Line(LineEnd),
     Refused(String),
 }
 
@@ -214,15 +233,14 @@ enum End {
 async fn line_end(commands: &mut mpsc::UnboundedReceiver<Command>) -> Option<End> {
     loop {
         match commands.recv().await? {
-            Command::LineEnded { stalled: true } => return Some(End::Stalled),
-            Command::LineEnded { stalled: false } => return Some(End::Closed),
+            Command::LineEnded(how) => return Some(End::Line(how)),
             Command::Refuse(why) => return Some(End::Refused(why)),
             Command::Retry => {}
         }
     }
 }
 
-/// After a refusal no dial is made until a person asks. False: nobody is listening any more.
+/// After a refusal, or a login refused too often, no dial is made until a person asks. False: nobody is listening any more.
 async fn held_until_retry(commands: &mut mpsc::UnboundedReceiver<Command>) -> bool {
     loop {
         match commands.recv().await {
@@ -253,11 +271,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_dial_or_a_retry_may_start_the_daemon_and_a_redial_after_a_lost_line_only_attaches() {
+    fn every_dial_may_start_the_daemon_but_the_redial_of_one_that_said_goodbye() {
         let base = attached();
         let mut may_start = MayStart::FIRST;
         assert_eq!(may_start.machine_for_dial(&base), base.starting());
-        may_start.line_ended();
+        for lost in [LineEnd::Closed, LineEnd::Stalled] {
+            may_start.line_ended(lost);
+            assert_eq!(may_start.machine_for_dial(&base), base.starting(), "{lost:?}");
+        }
+        may_start.line_ended(LineEnd::Stopped);
         assert_eq!(may_start.machine_for_dial(&base), base);
         may_start.retried();
         assert_eq!(may_start.machine_for_dial(&base), base.starting());

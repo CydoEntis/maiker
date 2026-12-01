@@ -11,7 +11,7 @@ import type { SignInView } from './useAgentSignIn'
  * Signed in or the reason it did not end. The window shows what the daemon read from the command's output and nothing
  * more; no password or token passes through it.
  */
-export function SignInCard({ view, onCancel, onClose, onRetry }: { view: SignInView; onCancel: () => void; onClose: () => void; onRetry: () => void }) {
+export function SignInCard({ view, onCancel, onClose, onRetry, signedInNote = 'Sessions already running keep their old sign-in until they are restarted.' }: { view: SignInView; onCancel: () => void; onClose: () => void; onRetry: () => void; /** What being signed in means where the card shows. */ signedInNote?: string }) {
   const { agent, state, problem } = view
   const label = SIGN_IN_LABELS[agent]
   const failed = problem !== null || state.kind === 'failed'
@@ -38,7 +38,7 @@ export function SignInCard({ view, onCancel, onClose, onRetry }: { view: SignInV
             {agent === 'claude' && link !== null && <p className="mx-aside-wait">If the page ends by showing a code to paste back, sign in from a terminal instead.</p>}
           </>
         )}
-        {problem === null && state.kind === 'signed-in' && <p role="status">Signed in to {label}. Sessions already running keep their old sign-in until they are restarted.</p>}
+        {problem === null && state.kind === 'signed-in' && <p role="status">Signed in to {label}. {signedInNote}</p>}
         {problem === null && state.kind === 'failed' && <p role="alert">{failureWords(agent, state.failure)}</p>}
       </CardBody>
       <CardFoot>

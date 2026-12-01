@@ -94,7 +94,7 @@ fn allow_in(file: &Path, dir: &Path, cmds: &[&str]) -> anyhow::Result<()> {
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(&list)?)
         .with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, file).with_context(|| format!("saving {}", file.display()))
+    crate::config::replace(&tmp, file).with_context(|| format!("saving {}", file.display()))
 }
 
 /// The settings for a checkout: its own `.<app>.toml` (or an older name), else the main

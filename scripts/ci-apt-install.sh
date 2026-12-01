@@ -61,8 +61,9 @@ fi
 
 attempt update
 # Kept packages that installed only in part leave some waiting for a package the runner does not
-# have, and apt then refuses every install that does not bring it.
-attempt install -y --fix-broken "$@"
+# have, and apt then refuses every install that names packages until a repair that names none.
+attempt install -y --fix-broken
+attempt install -y "$@"
 
 if [ -n "$keep" ]; then
   mkdir -p "$keep"

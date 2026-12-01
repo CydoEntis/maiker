@@ -56,18 +56,43 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The settings to send after the preferences went from `before` to `after`: the keys this window's
- * user changed that the daemon does not already have. Keys that did not change are never sent, so
+ * user changed that the daemon does not already have (all of them while what it has is not known). Keys that did not change are never sent, so
  * a stand-in this window holds (its own agent for the shared "last used") cannot overwrite the other app's choice.
  */
-export function changesToSend(before: SettingsPreferences, after: SettingsPreferences, shared: SharedSettings): Array<[SharedSettingKey, SharedSettings[SharedSettingKey]]> {
+export function changesToSend(before: SettingsPreferences, after: SettingsPreferences, shared: SharedSettings | null): Array<[SharedSettingKey, SharedSettings[SharedSettingKey]]> {
   const was = sharedFrom(before)
   const now = sharedFrom(after)
   const changes: Array<[SharedSettingKey, SharedSettings[SharedSettingKey]]> = []
   for (const key of Object.keys(now) as SharedSettingKey[]) {
     const value = now[key]
-    if (value !== undefined && !same(value, was[key]) && !same(value, shared[key])) changes.push([key, value])
+    if (value !== undefined && !same(value, was[key]) && !same(value, shared?.[key])) changes.push([key, value])
   }
   return changes
+}
+
+const entriesOf = (settings: Partial<SharedSettings>) => Object.entries(settings) as Array<[SharedSettingKey, SharedSettings[SharedSettingKey]]>
+
+function send(key: SharedSettingKey, value: SharedSettings[SharedSettingKey]): void {
+  void setSharedSetting(key, value).catch((error: unknown) => { toast.failed('Could not save a shared setting', error) })
+}
+
+const CONFIG_PROBLEM_TOAST = 'config-problem'
+
+/**
+ * Says that config.toml cannot be used whole, once per problem, and takes it back when it can. Until then the service runs
+ * without the part that is wrong, and may ask before agents act, so this is not a change to let pass unseen.
+ */
+export function tellConfigProblem(problem: string, told: string): void {
+  if (problem === told) return
+  if (problem === '') {
+    toast.dismiss(CONFIG_PROBLEM_TOAST)
+    return
+  }
+  toast.warning('Part of your settings file could not be used', {
+    id: CONFIG_PROBLEM_TOAST,
+    description: 'The rest of your settings apply. Open the details to see what to fix.',
+    details: problem,
+  })
 }
 
 /**
@@ -78,6 +103,8 @@ export function changesToSend(before: SettingsPreferences, after: SettingsPrefer
  */
 export function useSharedSettings(preferences: SettingsPreferences, update: Update, connected: boolean) {
   const known = useRef<SharedSettings | null>(null)
+  /** Changed here while the daemon could not be told: sent with its first answer, which must not undo them. */
+  const unsent = useRef<Partial<SharedSettings>>({})
   const before = useRef(preferences)
 
   useEffect(() => {
@@ -85,8 +112,14 @@ export function useSharedSettings(preferences: SettingsPreferences, update: Upda
     let stop: (() => void) | undefined
     let stopped = false
     void listenSharedSettings((shared) => {
+      tellConfigProblem(shared.config_problem, known.current?.config_problem ?? '')
       known.current = shared
-      update((current) => applyShared(current, shared))
+      const held = unsent.current
+      unsent.current = {}
+      update((current) => applyShared(current, { ...shared, ...held }))
+      for (const [key, value] of entriesOf(held)) {
+        if (!same(value, shared[key])) send(key, value)
+      }
     }).then((unlisten) => {
       if (stopped) unlisten()
       else stop = unlisten
@@ -103,10 +136,11 @@ export function useSharedSettings(preferences: SettingsPreferences, update: Upda
     const was = before.current
     before.current = preferences
     const shared = known.current
-    if (shared === null) return
-    for (const [key, value] of changesToSend(was, preferences, shared)) {
-      // The daemon's answer lands in `known`, so each change is sent once.
-      void setSharedSetting(key, value).catch((error: unknown) => { toast.failed('Could not save a shared setting', error) })
+    if (shared === null) {
+      unsent.current = { ...unsent.current, ...Object.fromEntries(changesToSend(was, preferences, null)) }
+      return
     }
+    // The daemon's answer lands in `known`, so each change is sent once.
+    for (const [key, value] of changesToSend(was, preferences, shared)) send(key, value)
   }, [preferences])
 }

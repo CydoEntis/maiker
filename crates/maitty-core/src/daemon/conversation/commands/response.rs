@@ -63,24 +63,30 @@ impl Daemon {
                 }
                 return Ok(());
             }
-            // The same for an interrupt that only served to send a message now: the turn ended
-            // before the provider heard it. Nothing is stopped, the message keeps its place at
-            // the front, and the ordinary delivery sends it once the turn is over.
+            // The same for an interrupt: the turn ended before the provider heard it. Nothing is
+            // stopped, and a message it was to make way for keeps its place at the front, so the
+            // ordinary delivery sends it once the turn is over.
             Err(error)
-                if matches!(pending, Pending::Cancelling { for_send_now: true, .. }) =>
+                if matches!(pending, Pending::Cancelling { .. }) =>
             {
-                if let Pending::Cancelling { client, id, turn_id, .. } = pending {
+                if let Pending::Cancelling { client, id, turn_id, for_send_now, .. } = pending {
                     if let Some(state) = self.conversation_states.get_mut(&id)
                         && state.cancelling.as_deref() == Some(turn_id.as_str())
                     {
                         state.cancelling = None;
                     }
                     let reason = format!(
-                        "Codex did not take the interrupt (RPC error {}); the turn may have just ended, and the message goes out next",
-                        error.code
+                        "{} did not take the interrupt (RPC error {}); the turn may have just ended{}",
+                        self.conversation_agent(id),
+                        error.code,
+                        if for_send_now { ", and the message goes out next" } else { "" }
                     );
                     tracing::info!(conversation = id.0, "{reason}");
-                    self.send(client, ServerMsg::Error(reason));
+                    // A stop that came as its turn ended did what was asked: only a turn that still
+                    // runs is worth a word.
+                    if for_send_now || self.conversation_active_turn(id) == Some(turn_id.as_str()) {
+                        self.send(client, ServerMsg::Error(reason));
+                    }
                 }
                 self.dirty = true;
                 return Ok(());
@@ -91,7 +97,6 @@ impl Daemon {
                     Pending::Opening { .. } => "thread/resume",
                     Pending::Hydration { .. } => "thread/turns/list",
                     Pending::Sending { .. } => "turn/start",
-                    Pending::Cancelling { .. } => "turn/interrupt",
                     _ => "unknown",
                 };
                 let id = pending.conversation();
@@ -114,8 +119,24 @@ impl Daemon {
                     (Pending::Opening { .. }, true) => {
                         format!("The agent did not open a conversation (error {}); nothing was sent again", error.code)
                     }
-                    _ => format!("{who} rejected {stage} (RPC error {}); no fallback or automatic resend was attempted", error.code),
+                    _ => match &error.reason {
+                        Some(reason) => format!("{who} could not take it: {reason}"),
+                        None => format!("{who} rejected {stage} (RPC error {}); no fallback or automatic resend was attempted", error.code),
+                    },
                 };
+                if error.not_sent
+                    && let Pending::Sending { client, receipt, previous, .. } = &pending
+                {
+                    let (client, receipt, previous) = (*client, receipt.clone(), previous.clone());
+                    if self.waits_for_own_turn(client, &receipt, previous.clone()) {
+                        self.dirty = true;
+                        return Ok(());
+                    }
+                    self.undelivered(&receipt, previous);
+                    if client == NO_CLIENT {
+                        self.put_back(&receipt);
+                    }
+                }
                 self.conversation_fail(pending, reason);
                 return Ok(());
             }
@@ -225,6 +246,7 @@ impl Daemon {
             Pending::Sending {
                 client,
                 mut receipt,
+                ..
             } => {
                 let turn_id = maitty_provider_codex::requests::started_turn(&value)?;
                 if let Some(conversation) = self
@@ -235,6 +257,9 @@ impl Daemon {
                     conversation.awaiting_first_user_message = false;
                 }
                 receipt.delivery = Delivery::Acknowledged { turn_id };
+                if let Some(state) = self.conversation_states.get_mut(&id) {
+                    state.delivering = None;
+                }
                 let operation = self
                     .conversation_operations
                     .iter_mut()
@@ -281,13 +306,14 @@ impl Daemon {
                             && conversation.generation == generation
                             && conversation.state == RecoveryState::Running
                     })
-                    || !self.conversation_operations.iter().any(|operation| {
-                        operation.receipt.conversation == id
-                            && operation.receipt.generation == generation
-                            && matches!(&operation.receipt.delivery, Delivery::Acknowledged { turn_id: acknowledged } if acknowledged == &turn_id)
-                    })
                 {
-                    bail!("Codex interrupt acknowledgement is stale or invalid");
+                    // The turn's own end says what became of it; this answer only said it was heard.
+                    tracing::warn!(conversation = id.0, "an interrupt was answered oddly");
+                    if let Some(state) = self.conversation_states.get_mut(&id)
+                        && state.cancelling.as_deref() == Some(turn_id.as_str())
+                    {
+                        state.cancelling = None;
+                    }
                 }
             }
             Pending::Hydration {

@@ -28,11 +28,13 @@ export const SharedSettingsSchema = z.object({
   helpers: z.enum(['ask', 'always', 'never']).default('ask'),
   /** `[sessions] helpers_at_once`: how many helpers one session has working at once; absent from an older daemon, which reads as the default. */
   helpers_at_once: z.number().int().positive().default(HELPERS_AT_ONCE_DEFAULT),
+  /** Why the daemon could not use config.toml: the settings above then stand in for it. Empty when it could, and from an older daemon. */
+  config_problem: z.string().default(''),
 })
 export type SharedSettings = z.infer<typeof SharedSettingsSchema>
 
 /** The names a setting is changed by. */
-export type SharedSettingKey = keyof SharedSettings
+export type SharedSettingKey = Exclude<keyof SharedSettings, 'config_problem'>
 
 /** Asks for the settings; they arrive through `listenSharedSettings`. Does nothing outside the desktop app. */
 export async function requestSharedSettings(): Promise<void> {

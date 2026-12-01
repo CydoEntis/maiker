@@ -1,5 +1,5 @@
 use crate::{OutputFrame, bounded_content_text};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use maitty_provider::tool_input::{bound_input, command_label};
 use maitty_provider::{Item, ProviderEvent};
 use maitty_shared::conversation::history::{Content, ItemState, Role};
@@ -13,6 +13,8 @@ struct ProjectedTool {
     /// The complete input, known once the tool block ends; kept for the completion event.
     input: Value,
     partial_input: String,
+    /// More input came than is kept: the step is shown by its name alone.
+    cut: bool,
     command: String,
 }
 
@@ -33,6 +35,8 @@ pub struct TurnProjector {
     started_messages: BTreeSet<String>,
     tools_by_block: BTreeMap<u64, ProjectedTool>,
     tools_by_id: BTreeMap<String, ProjectedTool>,
+    /// The messages and tool calls that arrived as a stream, which Claude Code then repeats whole.
+    streamed: BTreeSet<String>,
 }
 
 impl TurnProjector {
@@ -56,6 +60,7 @@ impl TurnProjector {
             started_messages: BTreeSet::new(),
             tools_by_block: BTreeMap::new(),
             tools_by_id: BTreeMap::new(),
+            streamed: BTreeSet::new(),
         }
     }
 
@@ -134,10 +139,15 @@ impl TurnProjector {
         ]
     }
 
-    /// What one line of Claude's output says about the turn, in the order it happened.
+    /// What one line of Claude's output says about the turn, in the order it happened. What only
+    /// draws the turn is read leniently (ADR 0005): a step that cannot be read is left out or shown
+    /// without its detail. Only whose turn it is, and that it was delivered, are held to.
     pub fn project(&mut self, frame: OutputFrame) -> Result<Vec<ProviderEvent>> {
         let mut events = Vec::new();
-        let answers = matches!(frame, OutputFrame::MessageStarted { .. } | OutputFrame::Result { .. });
+        let answers = matches!(
+            frame,
+            OutputFrame::MessageStarted { .. } | OutputFrame::Assistant { .. } | OutputFrame::Result { .. }
+        );
         if answers && self.takes_answer_as_receipt() {
             self.command_unreplayed = true;
             events.extend(self.receipt(self.submitted_text.clone()));
@@ -152,25 +162,28 @@ impl TurnProjector {
             }
             OutputFrame::UserReplay { .. } => {}
             OutputFrame::MessageStarted { message_id, .. } => {
+                // A message that was cut off and asked for again leaves its calls unfinished, and
+                // the next one numbers its blocks from the start.
+                self.tools_by_block.clear();
+                self.streamed.insert(message_id.clone());
                 self.active_message_id = Some(message_id);
             }
             OutputFrame::TextDelta { text, .. } => {
-                let message_id = self
-                    .active_message_id
-                    .clone()
-                    .context("Claude text arrived outside a message")?;
-                if self.started_messages.insert(message_id.clone()) {
-                    events.push(self.started(message_id.clone(), answer(String::new())));
+                if let Some(message_id) = self.active_message_id.clone() {
+                    events.extend(self.says(message_id, text));
                 }
-                self.assistant_text
-                    .entry(message_id.clone())
-                    .or_default()
-                    .push_str(&text);
-                events.push(ProviderEvent::TextDelta {
-                    turn: self.turn_id.clone(),
-                    item: message_id,
-                    text,
-                });
+            }
+            OutputFrame::Assistant { message_id, texts, tools } => {
+                if !self.streamed.contains(&message_id) {
+                    for text in texts {
+                        events.extend(self.says(message_id.clone(), text));
+                    }
+                }
+                for tool in tools {
+                    if self.streamed.insert(tool.id.clone()) {
+                        events.push(self.calls(ProjectedTool::new(tool.id, tool.name, tool.input)));
+                    }
+                }
             }
             OutputFrame::ToolUse {
                 block_index,
@@ -179,67 +192,35 @@ impl TurnProjector {
                 input,
             } => {
                 if self.tools_by_block.len() >= MAX_PENDING_TOOLS {
-                    bail!("Claude emitted too many unfinished tool calls");
+                    return Ok(events);
                 }
-                self.tools_by_block.insert(
-                    block_index,
-                    ProjectedTool {
-                        id,
-                        name,
-                        initial_input: input,
-                        input: Value::Null,
-                        partial_input: String::new(),
-                        command: String::new(),
-                    },
-                );
+                self.streamed.insert(id.clone());
+                self.tools_by_block.insert(block_index, ProjectedTool::new(id, name, input));
             }
             OutputFrame::ToolInputDelta {
                 block_index,
                 partial_json,
             } => {
-                let tool = self
-                    .tools_by_block
-                    .get_mut(&block_index)
-                    .context("Claude tool input delta has no matching tool call")?;
-                let size = tool
-                    .partial_input
-                    .len()
-                    .checked_add(partial_json.len())
-                    .filter(|size| *size <= MAX_TOOL_INPUT_BYTES)
-                    .context("Claude tool input exceeds size limit")?;
-                tool.partial_input.reserve(size - tool.partial_input.len());
-                tool.partial_input.push_str(&partial_json);
+                // Blocks that are not calls of ours (a tool the API runs itself) stream input too.
+                if let Some(tool) = self.tools_by_block.get_mut(&block_index) {
+                    tool.take_input(&partial_json);
+                }
             }
             OutputFrame::ContentBlockEnded { block_index } => {
-                if let Some(mut tool) = self.tools_by_block.remove(&block_index) {
-                    let input = if tool.partial_input.is_empty() {
-                        tool.initial_input.clone()
-                    } else {
-                        serde_json::from_str(&tool.partial_input)
-                            .context("Claude tool input is invalid JSON")?
-                    };
-                    tool.input = input.clone();
-                    tool.command = input
-                        .get("command")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| {
-                            format!("{} {}", tool.name, bounded_content_text(Some(&input)))
-                        });
-                    events.push(self.started(tool.id.clone(), tool.step(String::new())));
-                    self.tools_by_id.insert(tool.id.clone(), tool);
+                if let Some(tool) = self.tools_by_block.remove(&block_index) {
+                    events.push(self.calls(tool));
                 }
             }
             OutputFrame::ToolResults(results) => {
                 for result in results {
-                    let tool = self
-                        .tools_by_id
-                        .remove(&result.id)
-                        .context("Claude returned a result for an unknown tool call")?;
+                    let Some(tool) = self.tools_by_id.remove(&result.id) else {
+                        continue;
+                    };
                     let (output, state) = crate::tool_outcome(result.output, result.is_error);
                     events.push(self.ended(result.id, tool.step(output), state));
                 }
             }
+            OutputFrame::SignedOut => events.push(ProviderEvent::SignedOut),
             OutputFrame::ControlRequest { .. } => {
                 bail!("Claude control request reached the turn projection")
             }
@@ -286,6 +267,7 @@ impl TurnProjector {
             }
             OutputFrame::Initialized { .. }
             | OutputFrame::ControlResponse { .. }
+            | OutputFrame::ControlCancelled { .. }
             | OutputFrame::Other
             | OutputFrame::Limits(_)
             | OutputFrame::BackgroundTasks(_)
@@ -293,6 +275,25 @@ impl TurnProjector {
             | OutputFrame::Unknown { .. } => {}
         }
         Ok(events)
+    }
+
+    /// More of what a message says.
+    fn says(&mut self, message_id: String, text: String) -> Vec<ProviderEvent> {
+        let mut events = Vec::new();
+        if self.started_messages.insert(message_id.clone()) {
+            events.push(self.started(message_id.clone(), answer(String::new())));
+        }
+        self.assistant_text.entry(message_id.clone()).or_default().push_str(&text);
+        events.push(ProviderEvent::TextDelta { turn: self.turn_id.clone(), item: message_id, text });
+        events
+    }
+
+    /// A tool call whose input has all arrived.
+    fn calls(&mut self, mut tool: ProjectedTool) -> ProviderEvent {
+        tool.finish_input();
+        let started = self.started(tool.id.clone(), tool.step(String::new()));
+        self.tools_by_id.insert(tool.id.clone(), tool);
+        started
     }
 
     fn started(&self, id: String, content: Content) -> ProviderEvent {
@@ -319,6 +320,43 @@ impl TurnProjector {
 }
 
 impl ProjectedTool {
+    fn new(id: String, name: String, initial_input: Value) -> Self {
+        Self {
+            id,
+            name,
+            initial_input,
+            input: Value::Null,
+            partial_input: String::new(),
+            cut: false,
+            command: String::new(),
+        }
+    }
+
+    /// Takes in more of the streamed input, up to what a step keeps. The call itself is Claude
+    /// Code's to run and its approval carries the input in full, so this only decides what is shown.
+    fn take_input(&mut self, partial_json: &str) {
+        if self.cut || self.partial_input.len() + partial_json.len() > MAX_TOOL_INPUT_BYTES {
+            self.cut = true;
+            self.partial_input = String::new();
+            return;
+        }
+        self.partial_input.push_str(partial_json);
+    }
+
+    fn finish_input(&mut self) {
+        self.input = if self.cut {
+            Value::Null
+        } else if self.partial_input.is_empty() {
+            std::mem::take(&mut self.initial_input)
+        } else {
+            serde_json::from_str(&self.partial_input).unwrap_or_default()
+        };
+        self.command = match self.input.get("command").and_then(Value::as_str) {
+            Some(command) => command.to_owned(),
+            None => format!("{} {}", self.name, bounded_content_text(Some(&self.input))),
+        };
+    }
+
     /// The tool call as a step of the turn, with what it has printed so far.
     fn step(&self, output: String) -> Content {
         Content::Tool {
@@ -678,5 +716,140 @@ mod tests {
         assert!(!events.iter().any(|event| matches!(event, ProviderEvent::Delivered { .. } | ProviderEvent::TurnStarted { .. })));
         assert!(matches!(events.last(), Some(ProviderEvent::TurnCompleted { state: ItemState::Completed, .. })));
         assert!(matches!(turn.close().as_slice(), [ProviderEvent::TurnCompleted { turn, .. }] if turn == "turn-2"));
+    }
+
+    fn parsed(line: serde_json::Value) -> OutputFrame {
+        crate::parse_output_frame(&line.to_string()).unwrap()
+    }
+
+    fn tool_start(block_index: u64, id: &str) -> OutputFrame {
+        OutputFrame::ToolUse { block_index, id: id.into(), name: "Write".into(), input: json!({}) }
+    }
+
+    fn tool_result(id: &str) -> OutputFrame {
+        OutputFrame::ToolResults(vec![crate::ToolResult { id: id.into(), output: "done".into(), is_error: false }])
+    }
+
+    #[test]
+    fn a_tool_call_too_long_to_keep_is_a_step_without_its_detail() {
+        let mut projector = projector();
+        projector.project(tool_start(0, "tool-1")).unwrap();
+        let piece = "x".repeat(MAX_TOOL_INPUT_BYTES / 2 + 1);
+        for partial_json in [format!("{{\"content\":\"{piece}"), format!("{piece}\"}}")] {
+            projector.project(OutputFrame::ToolInputDelta { block_index: 0, partial_json }).unwrap();
+        }
+
+        let started = projector.project(OutputFrame::ContentBlockEnded { block_index: 0 }).unwrap();
+
+        assert!(matches!(&item(&started[0]).content, Content::Tool { label, input: None, .. } if label == "Write "));
+        let completed = projector.project(tool_result("tool-1")).unwrap();
+        assert_eq!(item(&completed[0]).state, ItemState::Completed);
+    }
+
+    #[test]
+    fn a_tool_call_whose_input_is_not_json_is_a_step_without_its_detail() {
+        let mut projector = projector();
+        projector.project(tool_start(0, "tool-1")).unwrap();
+        projector.project(OutputFrame::ToolInputDelta { block_index: 0, partial_json: "{\"a\":".into() }).unwrap();
+
+        let started = projector.project(OutputFrame::ContentBlockEnded { block_index: 0 }).unwrap();
+
+        assert!(matches!(&item(&started[0]).content, Content::Tool { label, input: None, .. } if label == "Write "));
+    }
+
+    #[test]
+    fn input_and_results_of_calls_nobody_saw_start_are_left_out() {
+        let mut projector = projector();
+        for frame in [
+            OutputFrame::ToolInputDelta { block_index: 3, partial_json: "{}".into() },
+            OutputFrame::ContentBlockEnded { block_index: 3 },
+            tool_result("tool-9"),
+            OutputFrame::TextDelta { block_index: 0, text: "outside a message".into() },
+        ] {
+            assert_eq!(projector.project(frame).unwrap(), []);
+        }
+    }
+
+    #[test]
+    fn a_call_cut_off_by_a_retried_answer_does_not_reach_into_the_next_message() {
+        let mut projector = projector();
+        projector.project(tool_start(0, "tool-1")).unwrap();
+        projector.project(OutputFrame::ToolInputDelta { block_index: 0, partial_json: "{\"a\":".into() }).unwrap();
+
+        projector.project(OutputFrame::MessageStarted { message_id: "message-2".into(), model: "model".into() }).unwrap();
+
+        assert_eq!(projector.project(OutputFrame::ContentBlockEnded { block_index: 0 }).unwrap(), []);
+    }
+
+    #[test]
+    fn calls_past_the_pending_limit_are_left_out_rather_than_ending_the_turn() {
+        let mut projector = projector();
+        for index in 0..=MAX_PENDING_TOOLS as u64 {
+            projector.project(tool_start(index, &format!("tool-{index}"))).unwrap();
+        }
+        assert_eq!(projector.project(OutputFrame::ContentBlockEnded { block_index: MAX_PENDING_TOOLS as u64 }).unwrap(), []);
+        assert_eq!(projector.project(OutputFrame::ContentBlockEnded { block_index: 0 }).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_answer_that_was_never_streamed_is_read_whole() {
+        let mut projector = projector();
+        let assistant = |content: serde_json::Value| {
+            parsed(json!({"type":"assistant","message":{"id":"message-1","model":"claude","content":content}}))
+        };
+
+        let text = projector.project(assistant(json!([{"type":"text","text":"Looking."}]))).unwrap();
+        let call = projector
+            .project(assistant(json!([{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"pwd"}}])))
+            .unwrap();
+
+        assert!(matches!(&text[1], ProviderEvent::TextDelta { item, text, .. } if item == "message-1" && text == "Looking."));
+        assert!(matches!(&item(&call[0]).content, Content::Tool { label, .. } if label == "pwd"));
+        assert_eq!(item(&projector.project(tool_result("tool-1")).unwrap()[0]).state, ItemState::Completed);
+    }
+
+    #[test]
+    fn an_answer_that_was_streamed_is_not_read_twice() {
+        let mut projector = projector();
+        projector.project(OutputFrame::MessageStarted { message_id: "message-1".into(), model: "claude".into() }).unwrap();
+        projector.project(OutputFrame::TextDelta { block_index: 0, text: "Looking.".into() }).unwrap();
+        projector.project(tool_start(1, "tool-1")).unwrap();
+
+        let whole = parsed(json!({"type":"assistant","message":{"id":"message-1","model":"claude","content":[
+            {"type":"text","text":"Looking."},{"type":"tool_use","id":"tool-1","name":"Write","input":{}}]}}));
+        assert_eq!(projector.project(whole).unwrap(), []);
+
+        assert_eq!(projector.project(OutputFrame::ContentBlockEnded { block_index: 1 }).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn words_claude_code_puts_in_its_agents_mouth_are_not_an_answer() {
+        // An error it reports is the turn's reason, and a helper's message is the helper's own.
+        for frame in [
+            json!({"type":"assistant","error":"overloaded","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Overloaded"}]}}),
+            json!({"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"m","model":"claude","content":[{"type":"text","text":"helper"}]}}),
+        ] {
+            assert_eq!(projector().project(parsed(frame)).unwrap(), []);
+        }
+        // Nor is the one that says nobody is signed in, which is said as that alone.
+        let signed_out = json!({"type":"assistant","error":"authentication_failed","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Please run /login"}]}});
+        assert_eq!(projector().project(parsed(signed_out)).unwrap(), [ProviderEvent::SignedOut]);
+    }
+
+    #[test]
+    fn stream_lines_missing_a_field_or_not_json_are_left_out() {
+        for line in [
+            "npm warn deprecated".to_owned(),
+            "[]".to_owned(),
+            json!({"no":"type"}).to_string(),
+            json!({"type":"stream_event"}).to_string(),
+            json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}).to_string(),
+            json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta"}}}).to_string(),
+            json!({"type":"stream_event","event":{"type":"message_start","message":{}}}).to_string(),
+            json!({"type":"user","message":{"content":[{"type":"tool_result"}]}}).to_string(),
+        ] {
+            let frame = crate::parse_output_frame(&line);
+            assert!(matches!(frame, Ok(OutputFrame::Other | OutputFrame::Unknown { .. })), "{line}: {frame:?}");
+        }
     }
 }

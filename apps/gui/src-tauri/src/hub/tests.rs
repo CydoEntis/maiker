@@ -18,6 +18,7 @@ fn quick(connect: Duration) -> Timing {
             first: Duration::from_millis(10),
             most: Duration::from_millis(40),
             most_refused: Duration::from_millis(40),
+            refused_login: Duration::from_millis(40),
         },
     }
 }
@@ -175,7 +176,7 @@ async fn killing_the_ssh_process_shows_reconnecting_then_connected_and_the_pane_
 }
 
 #[tokio::test]
-async fn a_failed_login_needs_login_with_the_fix_and_the_retries_are_quiet() {
+async fn a_failed_login_needs_login_with_the_fix_and_stops_after_quiet_retries() {
     let sandbox = Sandbox::new();
     let mut watch = Watch::new(
         &[machine("box", &sandbox, "auth-fail")],
@@ -198,7 +199,11 @@ async fn a_failed_login_needs_login_with_the_fix_and_the_retries_are_quiet() {
     };
     tokio::time::timeout(WAIT, more)
         .await
-        .expect("it keeps dialling");
+        .expect("it tries a few times alone");
+    // Many times the wait between dials, so a fourth would have been made.
+    let quiet = async { loop { watch.step().await } };
+    let _ = tokio::time::timeout(Duration::from_millis(500), quiet).await;
+    assert_eq!(sandbox.calls_made(), 3, "a server blocks an address that keeps being refused");
     assert_eq!(watch.kinds(BOX), ["connecting", "needs-login"]);
 }
 
@@ -228,7 +233,7 @@ fn a_refused_key_is_told_as_the_shared_sentence_with_the_command_for_the_machine
     let failure = FailureClass::KeyRefused("dev@10.0.0.5: Permission denied (publickey).".into());
     let told = describe(MachineId(2), "build", &ConnectionState::NeedsLogin { failure: failure.clone() }, Some(&route));
     let subject = maitty_machines::link_failure::Subject::of(&route);
-    assert_eq!(told.why, Some(maitty_machines::link_failure::sentence_here(&failure, &subject)));
+    assert_eq!(told.why, Some(maitty_machines::link_failure::sentence_while_down(&failure, &subject)));
     assert_eq!(told.failure, Some("key-refused"));
     assert_eq!(told.said.as_deref(), Some("dev@10.0.0.5: Permission denied (publickey)."));
     assert!(told.fix_command.is_some_and(|command| command.contains("dev@10.0.0.5")));

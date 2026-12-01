@@ -1051,6 +1051,7 @@ mod tests {
                 update_machines: true,
                 helpers: Default::default(),
                 helpers_at_once: 4,
+                config_problem: String::new(),
             }),
             ServerMsg::Raise,
             ServerMsg::ConversationChanged {

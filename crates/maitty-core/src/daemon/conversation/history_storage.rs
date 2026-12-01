@@ -250,7 +250,8 @@ impl Cache {
         if self.policy.epoch.load(Ordering::SeqCst) != ticket.epoch {
             return Ok(false);
         }
-        std::fs::rename(&temporary, dir.join("manifest.json"))
+        drop(file);
+        crate::config::replace(&temporary, &dir.join("manifest.json"))
             .context("committing history manifest")?;
         #[cfg(unix)]
         std::fs::File::open(&dir)?

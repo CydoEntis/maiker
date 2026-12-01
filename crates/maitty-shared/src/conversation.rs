@@ -198,6 +198,10 @@ pub struct ReadResult {
     pub receipt: Option<Receipt>,
     pub history: history::Page,
     pub error: Option<String>,
+    /// The latest turn failed because nobody is signed in to its agent, or the sign-in is no longer
+    /// good. False from a daemon that does not say; never read out of the error's words.
+    #[serde(default)]
+    pub signed_out: bool,
     pub checks: Vec<crate::protocol::CheckInfo>,
     pub approvals: Vec<ApprovalRequest>,
     /// The most recent approvals a person already answered, oldest first, so the answer
@@ -221,6 +225,9 @@ pub struct QueuedMessage {
     /// The sender's operation number, which names the message for `ConversationDequeue`.
     pub operation: u64,
     pub text: String,
+    /// The agent it waited for stopped, so it never goes out by itself: a person sends it or takes it back.
+    #[serde(default)]
+    pub held: bool,
 }
 
 /// The answer to a send that was queued instead of delivered.

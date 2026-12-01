@@ -153,8 +153,12 @@ Host commands that run or write something take only the agent's name, a machine,
   Signing in is the agent's own command in a terminal session.
 - **`start_github_sign_in(machine)`**: a terminal session whose first command is the constant
   `GITHUB_SIGN_IN_COMMAND`. The host reads no code, password or token.
-- **`export_daemon_log`**, **`prepare_diagnostics`/`save_diagnostics`**: the webview supplies nothing.
-  Diagnostics read only files the host names and never sessions, conversations, settings,
+- **`log_problem`**: the words of an error the window showed, as one cleaned, cut line at a limited
+  rate in `app.log`. Never a message, a prompt or an agent's output.
+- **`export_daemon_log`**, **`prepare_diagnostics`/`save_diagnostics`**: the webview supplies at most
+  the words of the problem a report is about and its machine's number. A report goes nowhere by
+  itself: it is shown, then the person copies or saves it. It may hold another machine's service log
+  (`vet_service_log`), cleaned like the rest. Diagnostics read only files the host names and never sessions, conversations, settings,
   `config.local.toml` or the environment; everything passes `diagnostics/redact.rs`. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
   goes to a path from the host's own dialog; an export never replaces a file.
@@ -280,8 +284,8 @@ A repo-supplied command (`.maiker/checks.toml`) never runs until you approve it:
 - **`maiker update`** replaces the program only when `sha256sums.txt` is signed by the built-in release
   key, the download matches, and its `--version` names the release. Releases before 0.71.0, the
   installers and the fetch for another machine are checked by checksum only.
-- **Reconnecting never starts a daemon** (`proxy --attach-only`); only the first connection and a
-  person's retry may. `--on`, MCP and `doctor` are attach-only. Typing for a down machine is dropped.
+- **Reconnecting never starts a daemon that said goodbye** (`proxy --attach-only`), as one a person
+  stopped does; only their retry may. One that went without a word (a reboot, a crash) is started again. `--on`, MCP and `doctor` are attach-only. Typing for a down machine is dropped.
 - **ssh's words are untrusted.** They are cleaned and cut before display, and failures are classified
   by exit status and fixed tokens (`link_failure::classify`). Maiker never sees, asks for, stores or
   logs a password. Fix commands come from `link_failure::fix_command`, only for a plain target. A
@@ -344,7 +348,10 @@ that take a machine's name or a pane number, never a program or path; `target`, 
 
 No user accounts. Access to the daemon is access to its local socket (a named pipe on Windows, a
 per-user Unix socket elsewhere, `maitty-<user>-<label>.sock`), which stays limited to the user who
-started it. Status reports (`maiker hook`) are accepted only from a process inside the pane or one
+started it. On Windows the service has the ordinary user's rights, also when a client raised to
+administrator starts it (`maitty_host_programs::ordinary`): the pipe of a raised one is never opened to
+ordinary programs, since any of them could then run commands as administrator. `maiker daemon` run by hand as
+administrator stays raised, and so does one started where there is no desktop to take the rights from. Status reports (`maiker hook`) are accepted only from a process inside the pane or one
 carrying that pane's `AGENT_PANE_TOKEN`. Remote work goes over the user's own `ssh`.
 
 With `restore.keep_running` on, the pane host's socket (`<socket_id>-panes`) is limited to the user
@@ -579,6 +586,10 @@ starts nothing and changes no posture.
   environment policy and reserved-variable conflicts before a thread starts.
 
 ### Conversation history and secrets
+
+Of an agent's stderr only the last 20 lines are kept, in memory, cut, cleaned and masked
+(`conversation/agent_stderr.rs`); they go in the error a person is shown and in the log when the
+agent fails.
 
 Everything stored and served as history passes `redact_entry` (`maitty-provider/src/redact.rs`) on the
 way into the store and when a cache loads. It changes only Maiker's copy; the agent sees what it sent.

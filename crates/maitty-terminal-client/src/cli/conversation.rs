@@ -151,6 +151,7 @@ pub(crate) fn run(cmd: Cmd) -> Result<()> {
             operation,
             text: text.join(" "),
             choice: None,
+            send_anyway: false,
         }),
         Cmd::Read {
             conversation,

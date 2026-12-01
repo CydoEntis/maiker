@@ -57,14 +57,14 @@ fn read(
     offset: Option<u64>,
     parser: Transcript,
 ) -> Result<Chunk, ReadFailure> {
-    read_new(
-        Provider::Claude,
-        SESSION,
-        Some(path),
-        offset,
-        parser,
-        home.dir.path(),
-    )
+    let source = Source {
+        provider: Provider::Claude,
+        session: SESSION,
+        hint: Some(path),
+        roots: &[home.dir.path()],
+        first_read: MAX_FIRST_READ_BYTES,
+    };
+    read_new(source, offset, parser)
 }
 
 fn fresh() -> Transcript {
@@ -234,6 +234,79 @@ fn a_transcript_outside_the_home_folder_is_refused() {
     ));
 }
 
+/// What the entries of a saved history say, in order.
+fn texts(history: &History) -> Vec<String> {
+    history
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.content {
+            Content::Message { text, .. } => Some(text.clone()),
+            Content::Tool { kind, .. } if kind == START_NOT_SHOWN_ITEM => Some(kind.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn saved(path: &Path, roots: &[&Path]) -> Result<History, ReadFailure> {
+    saved_history(ConversationId(1), Provider::Claude, SESSION, path, roots)
+}
+
+#[test]
+fn a_saved_chat_longer_than_is_read_shows_its_end_below_a_line_that_says_so() {
+    let home = Home::new();
+    let path = home.transcript(SESSION);
+    // One long line: a screenshot, as a transcript holds it.
+    let picture = format!("{}\n", json!({ "type": "attachment", "data": "x".repeat(1024 * 1024) }));
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    std::io::Write::write_all(&mut file, claude_prompt("first").as_bytes()).unwrap();
+    for _ in 0..=MAX_SAVED_READ_BYTES / (1024 * 1024) {
+        std::io::Write::write_all(&mut file, picture.as_bytes()).unwrap();
+    }
+    std::io::Write::write_all(&mut file, claude_prompt("last").as_bytes()).unwrap();
+    drop(file);
+
+    let history = saved(&path, &[home.dir.path()]).ok().unwrap();
+
+    assert_eq!(texts(&history), [START_NOT_SHOWN_ITEM, "last"]);
+    assert_eq!(history.completeness, Completeness::Complete, "it can be continued");
+}
+
+#[test]
+fn a_saved_chat_of_more_entries_than_are_kept_shows_the_last_of_them() {
+    let home = Home::new();
+    let path = home.transcript(SESSION);
+    let padding = "x".repeat(300);
+    let lines: String = (0..MAX_ENTRIES + 100)
+        .map(|n| claude_reply(&format!("reply {n} {padding}")))
+        .chain([claude_prompt("last")])
+        .collect();
+    std::fs::write(&path, lines).unwrap();
+
+    let history = saved(&path, &[home.dir.path()]).ok().unwrap();
+
+    let texts = texts(&history);
+    assert_eq!(texts.first().map(String::as_str), Some(START_NOT_SHOWN_ITEM));
+    assert_eq!(texts.last().map(String::as_str), Some("last"));
+    assert_eq!(history.completeness, Completeness::Complete);
+}
+
+#[test]
+fn a_saved_chat_may_be_in_the_folder_its_agent_keeps_its_files_in_and_nowhere_else() {
+    let home = Home::new();
+    let config = Home::new();
+    let path = config.transcript(SESSION);
+    std::fs::write(&path, claude_prompt("hello")).unwrap();
+
+    let history = saved(&path, &[home.dir.path(), config.dir.path()]).ok().unwrap();
+    assert_eq!(texts(&history), ["hello"]);
+    assert!(matches!(saved(&path, &[home.dir.path()]), Err(ReadFailure::Refused(_))));
+    let gone = home.dir.path().join("gone");
+    assert!(
+        saved(&path, &[&gone, config.dir.path()]).is_ok(),
+        "a folder that is not there keeps nothing out"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_out_of_the_home_folder_is_refused() {
@@ -260,14 +333,14 @@ fn a_codex_rollout_is_matched_by_the_end_of_its_name() {
     std::fs::write(&good, "").unwrap();
     std::fs::write(&wrong, "").unwrap();
     let codex = |path: &Path| {
-        read_new(
-            Provider::Codex,
-            SESSION,
-            Some(path),
-            None,
-            Transcript::new(Format::Codex, SESSION),
-            home.dir.path(),
-        )
+        let source = Source {
+            provider: Provider::Codex,
+            session: SESSION,
+            hint: Some(path),
+            roots: &[home.dir.path()],
+            first_read: MAX_FIRST_READ_BYTES,
+        };
+        read_new(source, None, Transcript::new(Format::Codex, SESSION))
     };
 
     assert!(codex(&good).is_ok());
@@ -289,14 +362,14 @@ fn a_gemini_transcript_is_matched_by_the_start_of_the_session_id_in_its_name() {
         std::fs::write(file, "").unwrap();
     }
     let gemini = |path: &Path| {
-        read_new(
-            Provider::Gemini,
-            SESSION,
-            Some(path),
-            None,
-            Transcript::new(Format::Gemini, SESSION),
-            home.dir.path(),
-        )
+        let source = Source {
+            provider: Provider::Gemini,
+            session: SESSION,
+            hint: Some(path),
+            roots: &[home.dir.path()],
+            first_read: MAX_FIRST_READ_BYTES,
+        };
+        read_new(source, None, Transcript::new(Format::Gemini, SESSION))
     };
 
     assert!(gemini(&good).is_ok());
@@ -486,12 +559,12 @@ fn a_codex_hint_that_is_not_this_sessions_file_falls_back_to_finding_it_by_its_s
     std::fs::write(&other, "{}\n").unwrap();
     std::fs::write(&mine, "{}\n").unwrap();
 
-    let found = resolve_path(Provider::Codex, SESSION, Some(&other), dir, || Some(mine.clone()));
+    let found = resolve_path(Provider::Codex, SESSION, Some(&other), &[dir], || Some(mine.clone()));
 
     assert_eq!(found.ok(), Some(std::fs::canonicalize(&mine).unwrap()));
     // A hint for a file not written yet is not a reason to give up either.
     let missing = dir.join("rollout-not-yet.jsonl");
-    let found = resolve_path(Provider::Codex, SESSION, Some(&missing), dir, || Some(mine.clone()));
+    let found = resolve_path(Provider::Codex, SESSION, Some(&missing), &[dir], || Some(mine.clone()));
     assert_eq!(found.ok(), Some(std::fs::canonicalize(&mine).unwrap()));
 }
 
@@ -502,7 +575,7 @@ fn a_claude_hint_that_is_not_this_sessions_file_stays_an_error() {
     let other = dir.join("99999999-aaaa-bbbb-cccc-dddddddddddd.jsonl");
     std::fs::write(&other, "{}\n").unwrap();
 
-    let found = resolve_path(Provider::Claude, SESSION, Some(&other), dir, || None);
+    let found = resolve_path(Provider::Claude, SESSION, Some(&other), &[dir], || None);
 
     assert!(matches!(found, Err(ReadFailure::Refused(_))));
 }

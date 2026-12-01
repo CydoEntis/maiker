@@ -109,6 +109,10 @@ pub struct SharedSettings {
     /// as the default.
     #[serde(default = "helpers_at_once_unsaid")]
     pub helpers_at_once: u8,
+    /// Why the daemon could not use the person's config; the rest is then what stands in for it, not
+    /// what they chose. Empty when it could, and absent from an older daemon.
+    #[serde(default)]
+    pub config_problem: String,
 }
 
 fn on() -> bool {

@@ -1,10 +1,11 @@
+use maitty_shared::conversation::ConversationId;
 use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox, StartTarget};
 mod host_env;
 mod ipc;
 mod service_repair;
 mod shared_daemon;
 use anyhow::{Context, Result, bail};
-pub use host_env::host_command;
+pub use host_env::{host_command, run_program};
 pub use ipc::data_dir;
 pub use service_repair::{local_service_report, repair_local_service};
 pub use shared_daemon::{ensure_shared_daemon, shared_daemon_path};
@@ -687,20 +688,10 @@ fn uncommitted_changes(checkout: &std::path::Path) -> std::result::Result<maitty
     Ok(maitty_shared::handoff::Changed { files, committed_unknown: Some("only uncommitted files are listed here".into()) })
 }
 
-/// Runs git with fixed arguments in `dir`; its output, or the first line it complained with.
+/// Runs git with fixed arguments in `dir`; its output, or the line it complained with.
 fn run_git(dir: &std::path::Path, args: &[&str]) -> std::result::Result<String, String> {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|error| format!("could not run git: {error}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("git failed").trim().to_string())
-    }
+    const LIMIT: Duration = Duration::from_secs(20);
+    run_program("git", dir, args, LIMIT)
 }
 
 /// The files that more than one of these checkouts (name, folder) changed since their branches parted. Git runs
@@ -1078,6 +1069,15 @@ pub async fn send_when_ready(
     }
 }
 
+/// `send_when_ready` on another machine's daemon, on a line of its own, so that an answer comes back:
+/// a message handed to the machine's long line is lost without a word when that line is already dead.
+pub async fn send_when_ready_there(term: u32, text: String, there: Daemon) -> Result<Value> {
+    match request(held_message(text)?.message(term), there).await? {
+        Reply::Ok => Ok(Value::Null),
+        _ => bail!("The machine gave an answer this app does not understand (reply to a held message). Update Maiker on both computers to the same version."),
+    }
+}
+
 /// Sends a held message to this computer's daemon, named by `operation` when that daemon
 /// honours it, so a retry is acknowledged instead of typed twice.
 async fn send_named(
@@ -1126,6 +1126,14 @@ pub async fn rename_terminal_session(
     match reply {
         Reply::Ok => Ok(Value::Null),
         _ => bail!("The Maiker service gave an answer this app does not understand (rename). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// `rename_terminal_session` on another machine's daemon, answered like `send_when_ready_there`.
+pub async fn rename_terminal_session_there(term: u32, name: String, there: Daemon) -> Result<Value> {
+    match request(PaneCommand::Rename(name).message(term), there).await? {
+        Reply::Ok => Ok(Value::Null),
+        _ => bail!("The machine gave an answer this app does not understand (rename). Update Maiker on both computers to the same version."),
     }
 }
 
@@ -1633,6 +1641,18 @@ fn pull_requests_message(folder: String, fresh: bool) -> ClientMsg {
     ClientMsg::Query(Query::PullRequests { folder, fresh, tag: 0 })
 }
 
+/// How long a report waits for a daemon's log: an older daemon never answers.
+const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The end of another machine's service log. This computer's is read from its file, which works
+/// when its service does not.
+pub async fn service_log(daemon: impl Into<Daemon>) -> Result<String> {
+    match request_within(ClientMsg::Query(Query::ServiceLog), daemon, SERVICE_LOG_TIMEOUT).await? {
+        Reply::Text(log) => Ok(log),
+        _ => bail!("the answer was not a log"),
+    }
+}
+
 /// The person's answer to a chat that asked to start helpers (ADR 0016). A service too old to
 /// read the command is refused in words here.
 pub async fn answer_chat_helpers(
@@ -1703,6 +1723,7 @@ pub async fn send_conversation(
     operation: u64,
     text: String,
     choice: Option<maitty_shared::conversation::TurnChoice>,
+    send_anyway: bool,
     daemon: impl Into<Daemon>,
 ) -> Result<Value> {
     let reply = request(
@@ -1712,6 +1733,7 @@ pub async fn send_conversation(
             operation,
             text,
             choice: choice.filter(|picked| !picked.is_empty()),
+            send_anyway,
         }),
         daemon,
     )
@@ -2293,8 +2315,16 @@ pub async fn create_conversation(
     branch: Option<String>,
     daemon_executable: PathBuf,
 ) -> Result<Value> {
-    let settings = chat_launch_settings(cwd, provider, permissions)?;
-    start_conversation(StartTarget::Create(settings), branch, daemon_executable).await
+    let target = match chat_program(provider) {
+        Err(error) if matches!(provider, Provider::Claude | Provider::Codex) => {
+            // An app opened from the desktop may lack the PATH a login shell has; the service asked one.
+            tracing::info!("the service looks for the agent this app did not find: {error:#}");
+            let (sandbox, approval_policy) = permissions.launch_policy();
+            StartTarget::Agent { provider, cwd: project_folder(cwd)?, sandbox, approval_policy }
+        }
+        _ => StartTarget::Create(chat_launch_settings(cwd, provider, permissions)?),
+    };
+    start_conversation(target, branch, daemon_executable).await
 }
 
 /// Open a saved Claude Code or Codex conversation as a chat session the daemon owns: the agent's own
@@ -2333,20 +2363,35 @@ fn check_saved_session_name(session: &str) -> Result<()> {
 /// The longest name an agent gives a saved session, as the daemon's saved list allows.
 const MAX_SAVED_SESSION_NAME: usize = 128;
 
-fn chat_launch_settings(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<LaunchSettings> {
+/// The folder a chat starts in, as it is on disk.
+fn project_folder(cwd: PathBuf) -> Result<PathBuf> {
     let cwd = cwd
         .canonicalize()
         .context("The project folder is not there. It may have been moved or deleted")?;
     if !cwd.is_dir() {
         bail!("The project path is a file, not a folder.");
     }
-    let (executable, config_root) = match provider {
-        Provider::Codex => (codex_app_server_executable()?, codex_config_dir()),
-        Provider::Claude => (claude_executable()?, claude_config_dir()?),
+    Ok(cwd)
+}
+
+/// The program that runs `provider`'s chats on this computer.
+fn chat_program(provider: Provider) -> Result<PathBuf> {
+    match provider {
+        Provider::Codex => codex_app_server_executable(),
+        Provider::Claude => claude_executable(),
         // Gemini runs in a terminal and its chat is read from the transcript; it has no structured runtime.
         Provider::Gemini => bail!("Gemini has no structured chat; start it in a terminal"),
         // The daemon picks an ACP agent's program from its own config; this start names a program itself.
         Provider::Acp => bail!("An agent run over ACP cannot be started from here yet"),
+    }
+}
+
+fn chat_launch_settings(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<LaunchSettings> {
+    let cwd = project_folder(cwd)?;
+    let executable = chat_program(provider)?;
+    let config_root = match provider {
+        Provider::Claude => claude_config_dir()?,
+        _ => codex_config_dir(),
     };
     let (sandbox, approval_policy) = permissions.launch_policy();
     Ok(LaunchSettings {
@@ -2568,32 +2613,33 @@ mod saved_session_tests {
     }
 }
 
+/// The folders a program of this computer is searched in: PATH as the system has it now, then where
+/// installers put programs.
+fn search_path() -> Result<std::ffi::OsString> {
+    let path = maitty_host_programs::path_now();
+    maitty_host_programs::with_installers(path.as_deref()).ok_or_else(|| anyhow::anyhow!("PATH is not set"))
+}
+
 pub fn claude_executable() -> Result<PathBuf> {
     #[cfg(windows)]
     {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-        windows_claude_from(&path, home.as_deref())
+        windows_claude_from(&search_path()?)
             .ok_or_else(|| anyhow::anyhow!("Claude Code is not installed: no claude.exe or claude.cmd on PATH"))
     }
     #[cfg(not(windows))]
     {
-        executable_on_path("claude")
+        executable_from_path("claude", &search_path()?)
     }
 }
 
-/// Where Claude Code is on Windows. Its native installer puts `claude.exe` in `~/.local/bin`, which
-/// a window started before PATH was updated does not see; an npm install leaves only `claude.cmd`.
-/// Either still runs it, so neither leaves the window without Claude Code's own model list.
+/// Where Claude Code is on Windows. Its native installer leaves a `claude.exe`, an npm install only
+/// a `claude.cmd`; either runs it, so neither leaves the window without Claude Code's own model list.
 #[cfg(any(windows, test))]
-fn windows_claude_from(path: &std::ffi::OsStr, home: Option<&std::path::Path>) -> Option<PathBuf> {
-    let on_path = |name: &str| std::env::split_paths(path).map(|directory| directory.join(name)).find(|file| file.is_file());
-    let native = on_path("claude.exe")
-        .or_else(|| home.map(|home| home.join(".local").join("bin").join("claude.exe")).filter(|file| file.is_file()));
-    match native {
+fn windows_claude_from(path: &std::ffi::OsStr) -> Option<PathBuf> {
+    match maitty_host_programs::find(&["claude.exe"], path) {
         Some(file) => Some(file.canonicalize().unwrap_or(file)),
         // A batch file runs through cmd, which cannot start one by a `\\?\` path, so it is not canonicalized.
-        None => on_path("claude.cmd"),
+        None => maitty_host_programs::find(&["claude.cmd"], path),
     }
 }
 
@@ -2614,29 +2660,18 @@ pub fn codex_app_server_executable() -> Result<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        executable_on_path("codex")
+        executable_from_path("codex", &search_path()?)
     }
 }
 
 #[cfg(windows)]
 fn windows_codex_app_server_executable() -> Result<PathBuf> {
-    match executable_on_path("codex") {
-        Ok(executable) => Ok(executable),
-        Err(error) => {
-            if let Some(executable) = windows_npm_codex_binary(windows_npm_search_roots(
-                std::env::var_os("PATH")
-                    .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-                std::env::var_os("NVM_SYMLINK").map(PathBuf::from),
-                std::env::var_os("APPDATA").map(PathBuf::from),
-                std::env::var_os("ProgramFiles").map(PathBuf::from),
-            )) {
-                return Ok(executable);
-            }
-            Err(error
-                .context("Codex executable not found on PATH or in common Windows npm locations"))
-        }
-    }
+    let path = search_path()?;
+    executable_from_path("codex", &path).or_else(|error| {
+        maitty_host_programs::npm_codex(&path)
+            .and_then(|executable| executable.canonicalize().ok())
+            .ok_or_else(|| error.context("Codex executable not found on PATH or in common Windows npm locations"))
+    })
 }
 
 fn codex_config_dir() -> PathBuf {
@@ -2649,11 +2684,6 @@ fn codex_config_dir() -> PathBuf {
         })
 }
 
-fn executable_on_path(tool: &str) -> Result<PathBuf> {
-    let path = std::env::var_os("PATH").ok_or_else(|| anyhow::anyhow!("PATH is not set"))?;
-    executable_from_path(tool, &path)
-}
-
 fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
     let extensions: &[&str] = if cfg!(windows) { &["exe"] } else { &[""] };
     for directory in std::env::split_paths(path) {
@@ -2664,7 +2694,7 @@ fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
                 format!("{tool}.{extension}")
             };
             let candidate = directory.join(name);
-            if !candidate.is_file() {
+            if !maitty_host_programs::is_program(&candidate) {
                 continue;
             }
             #[cfg(unix)]
@@ -2685,153 +2715,6 @@ fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
     bail!("{tool} is not installed as a native executable on PATH")
 }
 
-#[cfg(windows)]
-fn windows_npm_search_roots(
-    path_entries: impl IntoIterator<Item = PathBuf>,
-    nvm_symlink: Option<PathBuf>,
-    app_data: Option<PathBuf>,
-    program_files: Option<PathBuf>,
-) -> Vec<PathBuf> {
-    let mut roots = path_entries.into_iter().collect::<Vec<_>>();
-    if let Some(nvm_symlink) = nvm_symlink {
-        roots.push(nvm_symlink);
-    }
-    if let Some(app_data) = app_data {
-        roots.push(app_data.join("npm"));
-    }
-    if let Some(program_files) = program_files {
-        roots.push(program_files.join("nodejs"));
-    }
-    roots
-}
-
-#[cfg(windows)]
-fn windows_npm_codex_binary(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    const PLATFORM_BINARY: &str = "vendor/x86_64-pc-windows-msvc/bin/codex.exe";
-    const PACKAGE_LAYOUTS: &[&str] = &[
-        "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64",
-        "node_modules/@openai/codex-win32-x64",
-        "node_modules/@openai/codex",
-    ];
-
-    for path in paths {
-        for ancestor in path.ancestors() {
-            for layout in PACKAGE_LAYOUTS {
-                let executable = ancestor.join(layout).join(PLATFORM_BINARY);
-                if executable.is_file() {
-                    return executable.canonicalize().ok();
-                }
-            }
-        }
-    }
-    None
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    use super::{windows_npm_codex_binary, windows_npm_search_roots};
-    use std::path::PathBuf;
-
-    #[test]
-    fn finds_codex_in_the_nested_windows_npm_package() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-app-server-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let prefix = root.join("npm");
-        let executable = prefix.join(
-            "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let resolved = windows_npm_codex_binary([PathBuf::from(&prefix)]).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_nvm_symlink_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-nvm-path-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let nvm_symlink = root.join("nodejs");
-        let executable = nvm_symlink.join(
-            "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], Some(nvm_symlink.clone()), None, None);
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_the_standard_npm_root_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-npm-root-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let app_data = root.join("roaming");
-        let executable = app_data.join(
-            "npm/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], None, Some(app_data), None);
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn finds_codex_under_the_system_node_root_when_node_is_not_on_path() {
-        let root = std::env::temp_dir().join(format!(
-            "{}-codex-system-node-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let program_files = root.join("program-files");
-        let executable = program_files.join(
-            "nodejs/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
-        );
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::write(&executable, b"").unwrap();
-
-        let roots = windows_npm_search_roots([], None, None, Some(program_files));
-        let resolved = super::windows_npm_codex_binary(roots).unwrap();
-
-        assert_eq!(resolved, executable.canonicalize().unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
-
 /// How long one request may take, connecting included. The slowest answers (a diff of a large
 /// tree, a new checkout) take seconds; a daemon that says nothing for this long is stuck, and the
 /// window must be told so instead of waiting on it for ever.
@@ -2848,8 +2731,26 @@ const MAX_IDLE_REMOTE_CONNECTIONS: usize = 2;
 
 /// One line to a daemon: what it reads, what it writes.
 pub type Connection = (ipc::Reader, ipc::Writer);
-/// Kept lines, each with when it was last used.
-type IdleConnections = std::sync::Mutex<Vec<(Connection, std::time::Instant)>>;
+/// Kept lines, the one used last at the end.
+type IdleConnections = std::sync::Mutex<Vec<Kept>>;
+
+struct Kept {
+    connection: Connection,
+    since: std::time::Instant,
+    /// The chat whose history this line reads. The daemon follows one chat on each line: asked for
+    /// another, it starts the first one over, and every read of it begins from nothing.
+    reads: Option<ConversationId>,
+}
+
+/// The kept line to ask `about` on: the one that reads that chat, else one that reads none. A line of
+/// another chat's is taken only when there is no room for one more; `None` opens a new one.
+fn take_kept(idle: &mut Vec<Kept>, keep_at_most: usize, about: Option<ConversationId>) -> Option<Kept> {
+    idle.retain(|kept| kept.since.elapsed() < KEPT_FOR);
+    let same = idle.iter().rposition(|kept| kept.reads == about);
+    let free = || idle.iter().rposition(|kept| kept.reads.is_none());
+    let any = || (about.is_none() || idle.len() >= keep_at_most).then(|| idle.len().checked_sub(1)).flatten();
+    same.or_else(free).or_else(any).map(|at| idle.remove(at))
+}
 
 /// A kept line unused for longer is closed rather than tried. An open chat asks every few seconds,
 /// so a line that sat this long most likely outlived a sleep or a network change, and a line to
@@ -2978,6 +2879,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::GitIdentities { .. }
         | Query::SavedConversations { .. }
         | Query::ImportableChats { .. }
+        | Query::ServiceLog
         | Query::List
         | Query::HelperRead { .. }
         | Query::Specialists { .. }
@@ -3023,37 +2925,34 @@ where
     Opening: std::future::Future<Output = Result<Connection>>,
 {
     let reusable = matches!(message, ClientMsg::Query(query) if safe_to_ask_twice(query));
-    let keep = |connection: Connection| {
+    let about = match message {
+        ClientMsg::Query(Query::ConversationRead { id, .. }) => Some(*id),
+        _ => None,
+    };
+    let keep = |connection: Connection, read_before: Option<ConversationId>| {
         if let Ok(mut idle) = idle.lock()
             && idle.len() < keep_at_most
         {
-            idle.push((connection, std::time::Instant::now()));
+            idle.push(Kept { connection, since: std::time::Instant::now(), reads: about.or(read_before) });
         }
     };
     let kept = if reusable {
-        idle.lock().ok().and_then(|mut idle| {
-            // The newest is last; one that sat too long is dropped, and so is every older one.
-            let fresh = idle.pop().filter(|(_, since)| since.elapsed() < KEPT_FOR);
-            if fresh.is_none() {
-                idle.clear();
-            }
-            fresh.map(|(connection, _)| connection)
-        })
+        idle.lock().ok().and_then(|mut idle| take_kept(&mut idle, keep_at_most, about))
     } else {
         None
     };
     // The daemon refusing a question is an answer on a line that works: the line is kept and the
     // refusal returned, not asked again on a new one (on another machine, a new ssh process).
     if let Some(mut kept) = kept
-        && let Ok(Ok(answer)) = tokio::time::timeout(kept_wait, ask_answer(&mut kept, message)).await
+        && let Ok(Ok(answer)) = tokio::time::timeout(kept_wait, ask_answer(&mut kept.connection, message)).await
     {
-        keep(kept);
+        keep(kept.connection, kept.reads);
         return answer.map_err(|refused| anyhow::anyhow!(refused));
     }
     let mut fresh = open().await?;
     let answer = ask_answer(&mut fresh, message).await?;
     if reusable {
-        keep(fresh);
+        keep(fresh, None);
     }
     answer.map_err(|refused| anyhow::anyhow!(refused))
 }
@@ -3112,6 +3011,44 @@ mod kept_connection_tests {
 
     fn question() -> ClientMsg {
         ClientMsg::Query(Query::Settings)
+    }
+
+    fn kept(connection: Connection, since: std::time::Instant) -> super::Kept {
+        super::Kept { connection, since, reads: None }
+    }
+
+    fn read_of(chat: u64) -> ClientMsg {
+        ClientMsg::Query(Query::ConversationRead { id: super::ConversationId(chat), cursor: None, limit: 1 })
+    }
+
+    #[tokio::test]
+    async fn each_chat_is_read_on_a_line_of_its_own() {
+        let idle = IdleConnections::default();
+        let opened = Arc::new(AtomicUsize::new(0));
+        for message in [read_of(1), read_of(2), question(), read_of(1), read_of(2), read_of(1)] {
+            let opened = opened.clone();
+            let reply = ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &message, || async move {
+                opened.fetch_add(1, Ordering::SeqCst);
+                Ok(daemon_answering(usize::MAX))
+            })
+            .await;
+            assert!(matches!(reply, Ok(Reply::Ok)));
+        }
+        assert_eq!(opened.load(Ordering::SeqCst), 2, "one line for each chat, and the question on either");
+        let mut reads: Vec<_> = idle.lock().unwrap().iter().filter_map(|kept| kept.reads.map(|id| id.0)).collect();
+        reads.sort_unstable();
+        assert_eq!(reads, [1, 2], "a question in between leaves a chat its line");
+    }
+
+    #[tokio::test]
+    async fn no_more_lines_are_kept_than_allowed_however_many_chats_are_read() {
+        let idle = IdleConnections::default();
+        for chat in 0..10 {
+            ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &read_of(chat), || async { Ok(daemon_answering(usize::MAX)) })
+                .await
+                .unwrap();
+        }
+        assert_eq!(idle.lock().unwrap().len(), MAX_IDLE_CONNECTIONS);
     }
 
     #[tokio::test]
@@ -3202,7 +3139,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_kept_line_that_went_quiet_is_given_up_quickly_and_the_question_asked_on_a_new_one() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((silent_line(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(silent_line(), std::time::Instant::now()));
         let wait = std::time::Duration::from_millis(50);
 
         let reply = super::ask_reusing_within(&idle, MAX_IDLE_CONNECTIONS, &question(), || async { Ok(daemon_answering(1)) }, wait).await;
@@ -3215,7 +3152,7 @@ mod kept_connection_tests {
     async fn a_kept_line_that_sat_too_long_is_not_tried() {
         let idle = IdleConnections::default();
         let long_ago = std::time::Instant::now().checked_sub(super::KEPT_FOR * 2).expect("a clock that far back");
-        idle.lock().unwrap().push((silent_line(), long_ago));
+        idle.lock().unwrap().push(kept(silent_line(), long_ago));
         let opened = Arc::new(AtomicUsize::new(0));
         let counted = opened.clone();
 
@@ -3249,7 +3186,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_refusal_on_a_kept_line_is_the_answer_and_opens_no_new_line() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((daemon_refusing(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(daemon_refusing(), std::time::Instant::now()));
         let opened = Arc::new(AtomicUsize::new(0));
         for _ in 0..3 {
             let counted = opened.clone();
@@ -3267,7 +3204,7 @@ mod kept_connection_tests {
     async fn a_push_never_goes_out_on_a_kept_line_so_it_is_never_sent_twice() {
         use maitty_shared::protocol::GitRequest;
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((silent_line(), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(silent_line(), std::time::Instant::now()));
         let push = ClientMsg::Query(Query::Git { term: 1, request: GitRequest::Push, tag: 0 });
         let wait = std::time::Duration::from_millis(50);
 
@@ -3280,7 +3217,7 @@ mod kept_connection_tests {
     #[tokio::test]
     async fn a_command_never_goes_out_on_a_kept_connection_and_leaves_none_behind() {
         let idle = IdleConnections::default();
-        idle.lock().unwrap().push((daemon_answering(0), std::time::Instant::now()));
+        idle.lock().unwrap().push(kept(daemon_answering(0), std::time::Instant::now()));
         let command = ClientMsg::Command(Command::SelectWorkspace { ws: 1 });
 
         let reply = ask_reusing(&idle, MAX_IDLE_CONNECTIONS, &command, || async { Ok(daemon_answering(1)) }).await;
@@ -3545,19 +3482,18 @@ mod windows_claude_tests {
     #[test]
     fn claude_is_found_on_path_then_in_its_installers_folder_then_as_an_npm_batch_file() {
         let root = folder("claude-lookup");
-        let (on_path, home) = (root.join("bin"), root.join("home"));
-        let installed = home.join(".local").join("bin");
+        let (on_path, installed) = (root.join("bin"), root.join("home").join(".local").join("bin"));
         std::fs::create_dir_all(&on_path).unwrap();
         std::fs::create_dir_all(&installed).unwrap();
-        let path = std::env::join_paths([&on_path]).unwrap();
+        let path = std::env::join_paths([&on_path, &installed]).unwrap();
 
-        assert_eq!(windows_claude_from(&path, Some(&home)), None);
+        assert_eq!(windows_claude_from(&path), None);
         std::fs::write(on_path.join("claude.cmd"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), Some(on_path.join("claude.cmd")));
+        assert_eq!(windows_claude_from(&path), Some(on_path.join("claude.cmd")));
         std::fs::write(installed.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), installed.join("claude.exe").canonicalize().ok());
+        assert_eq!(windows_claude_from(&path), installed.join("claude.exe").canonicalize().ok());
         std::fs::write(on_path.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path, Some(&home)), on_path.join("claude.exe").canonicalize().ok());
+        assert_eq!(windows_claude_from(&path), on_path.join("claude.exe").canonicalize().ok());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

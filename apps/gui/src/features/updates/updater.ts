@@ -36,6 +36,16 @@ export async function checkForUpdate(): Promise<UpdateHandle | null> {
   }
 }
 
+/** The installs whose updates the system asks permission for: a password or a "Do you want to allow" question. */
+const ASKS_PERMISSION = ['deb', 'rpm', 'msi']
+
+/** Whether an update installs without a question from the system, so it may be installed with nobody there to answer. */
+export async function installsUnattended(): Promise<boolean> {
+  if (!isTauri()) return false
+  const { getBundleType } = await import('@tauri-apps/api/app')
+  return !ASKS_PERMISSION.includes(await getBundleType())
+}
+
 /** Restarts the window only. The daemon and every session in it keep running. */
 export async function restartApp(): Promise<void> {
   const { relaunch } = await import('@tauri-apps/plugin-process')

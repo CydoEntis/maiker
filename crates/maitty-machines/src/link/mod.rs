@@ -1,5 +1,5 @@
 //! Keeping each configured machine's connection up. One supervisor task per machine dials
-//! through ssh (attach only), hands the line to the window, and dials again when it ends; the
+//! through ssh, hands the line to the window, and dials again when it ends; the
 //! window learns of it through `LinkEvent`s and tells the supervisors through `LinkControl`.
 //! Nothing here is shared with the draw loop, and with no configured machine nothing starts.
 
@@ -9,6 +9,7 @@ mod supervisor;
 pub use state::{Backoff, ConnectionState, Event, RECONNECT_DIALS, next};
 pub use supervisor::Timing;
 
+use crate::connections::LineEnd;
 use crate::{Dial, Machine, MachineDef, MachineId};
 use maitty_ipc_transport::{Reader, Writer};
 use std::collections::BTreeMap;
@@ -44,8 +45,8 @@ impl LinkEvent {
 /// What the window tells a supervisor.
 #[derive(Debug)]
 pub(super) enum Command {
-    /// The line it was handed ended; `stalled` when a frame stopped arriving.
-    LineEnded { stalled: bool },
+    /// The line it was handed ended.
+    LineEnded(LineEnd),
     /// The window will not take this machine (a different daemon answers at its name): stop
     /// until a person asks.
     Refuse(String),
@@ -103,8 +104,8 @@ impl LinkControl {
     }
 
     /// The machine's line ended. False when nothing supervises it.
-    pub fn line_ended(&self, machine: MachineId, stalled: bool) -> bool {
-        self.tell(machine, Command::LineEnded { stalled })
+    pub fn line_ended(&self, machine: MachineId, how: LineEnd) -> bool {
+        self.tell(machine, Command::LineEnded(how))
     }
 
     pub fn refuse(&self, machine: MachineId, why: String) -> bool {

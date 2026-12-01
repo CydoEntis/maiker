@@ -1,7 +1,7 @@
 //! One conversation with an ACP agent: one process, opened with `initialize` and a session, then
 //! one `session/prompt` per turn.
 
-use crate::envelope::{self, Incoming, METHOD_NOT_FOUND};
+use crate::envelope::{self, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND};
 use crate::updates::{Projector, label};
 use crate::wire::{
     CancelNotification, ClientCapabilities, InitializeRequest, InitializeResponse,
@@ -31,6 +31,8 @@ const SESSION_CANCEL: &str = "session/cancel";
 const SESSION_UPDATE: &str = "session/update";
 const REQUEST_PERMISSION: &str = "session/request_permission";
 
+/// ACP's error for a request that needs a sign-in first.
+const AUTH_REQUIRED: i64 = -32000;
 /// The most of an agent's own error message a person is shown.
 const MAX_ERROR_CHARS: usize = 500;
 /// The most permission requests kept open at once. An agent that asks for more is not trusted.
@@ -172,10 +174,18 @@ impl AcpDialect {
             // The session keeps the name it was asked for by.
             (Sent::LoadSession { session }, Ok(_)) => Ok(self.opened(session, None)),
             (Sent::Prompt, Ok(result)) => {
-                let ended: PromptResponse = read(result, SESSION_PROMPT)?;
-                Ok(self.turn_ended(stop_state(ended.stop_reason)))
+                let reason = read::<PromptResponse>(result, SESSION_PROMPT).map_or(StopReason::Other, |ended| ended.stop_reason);
+                Ok(self.turn_ended(stop_state(reason)))
             }
-            (Sent::Prompt, Err((_, message))) => Ok(self.turn_ended((ItemState::Failed, Some(error_text(&message))))),
+            (Sent::Prompt, Err((code, message))) => {
+                let signed_out = (code == AUTH_REQUIRED).then_some(Step::Emit(ProviderEvent::SignedOut));
+                let ended = self.turn_ended((ItemState::Failed, Some(error_text(&message))));
+                Ok(signed_out.into_iter().chain(ended).collect())
+            }
+            (_, Err((AUTH_REQUIRED, _))) => {
+                let reason = "The agent is not signed in. Run it in a terminal, sign in there, then start the chat again".to_owned();
+                Ok(self.refuse_open(ProviderEvent::Invalid { asked: Asked::Open, reason }))
+            }
             (_, Err((code, _))) => Ok(self.refuse_open(ProviderEvent::Refused { asked: Asked::Open, code })),
         }
     }
@@ -244,12 +254,18 @@ impl AcpDialect {
         if method != SESSION_UPDATE {
             return Ok(Vec::new());
         }
-        let notice: SessionNotification = read(params, SESSION_UPDATE)?;
+        // An update asks for nothing: one that cannot be read, or that is about another session (a
+        // helper's), is skipped (ADR 0005).
+        let Ok(notice) = read::<SessionNotification>(params, SESSION_UPDATE) else {
+            return Ok(Vec::new());
+        };
         // Before the session is open the agent may replay a saved one; that is not this turn's.
         let (Some(session), Some(turn)) = (&self.session, &mut self.turn) else {
             return Ok(Vec::new());
         };
-        ensure!(notice.session_id == *session, "The agent reported on another session");
+        if notice.session_id != *session {
+            return Ok(Vec::new());
+        }
         Ok(turn.projector.update(notice.update).into_iter().map(Step::Emit).collect())
     }
 
@@ -259,18 +275,26 @@ impl AcpDialect {
             // they had been.
             return Ok(vec![
                 Step::Write(envelope::error(&id, METHOD_NOT_FOUND, "Method not found")?),
-                Step::Emit(ProviderEvent::UnsupportedRequest { request: id, method: label(method) }),
+                Step::Emit(ProviderEvent::RequestRefused { method: label(method) }),
             ]);
         }
-        let asked: RequestPermissionRequest = read(params, REQUEST_PERMISSION)?;
-        let (Some(session), Some(turn)) = (&self.session, &self.turn) else {
-            // Nothing is running that a person could allow anything for.
-            let cancelled = RequestPermissionResponse { outcome: Outcome::Cancelled };
-            return Ok(vec![Step::Write(envelope::response(&id, &cancelled)?)]);
+        // One that cannot be read is never shown, and never allowed.
+        let Ok(asked) = read::<RequestPermissionRequest>(params, REQUEST_PERMISSION) else {
+            return Ok(vec![
+                Step::Write(envelope::error(&id, INVALID_PARAMS, "Invalid params")?),
+                Step::Emit(ProviderEvent::RequestRefused { method: label(method) }),
+            ]);
         };
-        ensure!(asked.session_id == *session, "The agent asked on another session");
         ensure!(!self.permissions.contains_key(&id), "The agent asked twice under one id");
-        ensure!(self.permissions.len() < MAX_OPEN_PERMISSIONS, "The agent has too many requests open");
+        let turn = match (&self.session, &self.turn) {
+            (Some(session), Some(turn)) if asked.session_id == *session && self.permissions.len() < MAX_OPEN_PERMISSIONS => turn,
+            // Nothing is running that a person could allow anything for, it is another session's,
+            // or the person has more to answer than one turn may ask.
+            _ => {
+                let cancelled = RequestPermissionResponse { outcome: Outcome::Cancelled };
+                return Ok(vec![Step::Write(envelope::response(&id, &cancelled)?)]);
+            }
+        };
         // The first option of each kind is the one an answer sends back, so it is the one named.
         let mut choices = Vec::new();
         let mut choice_labels = Vec::new();
@@ -357,6 +381,9 @@ impl ProviderDialect for AcpDialect {
     }
 
     fn on_line(&mut self, line: &str) -> Result<Vec<Step>> {
+        if !envelope::is_frame(line) {
+            return Ok(Vec::new());
+        }
         match envelope::decode(line)? {
             Incoming::Response { id, result } => self.answered(id, result),
             Incoming::Notification { method, params } => self.notified(&method, params),

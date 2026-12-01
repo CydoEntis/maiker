@@ -1,5 +1,6 @@
 mod acp_agents;
 mod add_machine;
+mod app_log;
 mod browse;
 mod file_get;
 mod file_send;
@@ -907,11 +908,10 @@ async fn send_when_agent_ready(
 ) -> Result<serde_json::Value, String> {
     // Another machine's line does not say which daemon version it reaches, so its sends stay unnamed.
     if routing::is_remote(machine) {
-        let command =
-            maitty_desktop_client::held_message(text).map_err(|error| format!("{error:#}"))?;
-        return wire
-            .command(machine, term, command)
-            .map(|()| serde_json::Value::Null);
+        let there = wire.daemon(machine, || daemon_executable(&app))?;
+        return maitty_desktop_client::send_when_ready_there(term, text, there)
+            .await
+            .map_err(|error| format!("{error:#}"));
     }
     maitty_desktop_client::send_when_ready(term, text, operation, daemon_executable(&app)?)
         .await
@@ -927,9 +927,10 @@ async fn rename_terminal_session(
     name: String,
 ) -> Result<serde_json::Value, String> {
     if routing::is_remote(machine) {
-        return wire
-            .command(machine, term, PaneCommand::Rename(name))
-            .map(|()| serde_json::Value::Null);
+        let there = wire.daemon(machine, || daemon_executable(&app))?;
+        return maitty_desktop_client::rename_terminal_session_there(term, name, there)
+            .await
+            .map_err(|error| format!("{error:#}"));
     }
     maitty_desktop_client::rename_terminal_session(term, name, daemon_executable(&app)?)
         .await
@@ -1084,6 +1085,16 @@ async fn close_session_with_undo(
         .map_err(|error| format!("{error:#}"))
 }
 
+/// What was picked with a message: its model and effort, and whether it goes even though the one
+/// before it may have arrived. One argument, as a command takes only so many.
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+struct PickedForSend {
+    model: Option<String>,
+    effort: Option<String>,
+    send_anyway: bool,
+}
+
 #[tauri::command]
 async fn send_conversation(
     app: tauri::AppHandle,
@@ -1092,17 +1103,21 @@ async fn send_conversation(
     generation: u64,
     operation: u64,
     text: String,
-    choice: Option<maitty_shared::conversation::TurnChoice>,
+    choice: Option<PickedForSend>,
 ) -> Result<serde_json::Value, String> {
-    let choice = choice.unwrap_or_default();
-    choice.validate().map_err(str::to_owned)?;
+    let PickedForSend { model, effort, send_anyway } = choice.unwrap_or_default();
+    let turn = maitty_shared::conversation::TurnChoice { model, effort };
+    turn.validate().map_err(str::to_owned)?;
     let wire = app.state::<terminal_stream::Wire>();
+    // What led up to a problem, without a word of the message.
+    tracing::info!("sending to chat {id}, generation {generation}, message {operation}, send anyway: {send_anyway}");
     maitty_desktop_client::send_conversation(
         id,
         generation,
         operation,
         text,
-        Some(choice),
+        Some(turn),
+        send_anyway,
         wire.daemon(machine, || daemon_executable(&app))?,
     )
     .await
@@ -1436,6 +1451,7 @@ pub fn run() {
         .manage(add_machine::AddProbe::default())
         .manage(file_send::Transfers::default())
         .setup(|app| {
+            app_log::start(&app.package_info().version.to_string());
             // The development server's origin is let in only by a debug build.
             let dev_origin = cfg!(debug_assertions)
                 .then(|| app.config().build.dev_url.as_ref().map(|url| url.origin().ascii_serialization()))
@@ -1450,12 +1466,12 @@ pub fn run() {
             // ready and does not do that work on whichever thread it runs on.
             // The app works without its tray item, so one the system refuses is only said.
             if let Err(error) = tray::start(app.handle()) {
-                eprintln!("adding the tray item: {error}");
+                tracing::warn!("adding the tray item: {error}");
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(error) = daemon_executable(&handle) {
-                    eprintln!("preparing the daemon: {error}");
+                    tracing::error!("preparing the service: {error}");
                 }
             });
             Ok(())
@@ -1500,6 +1516,7 @@ pub fn run() {
             open_link::open_link,
             daemon_log::open_daemon_log,
             daemon_log::export_daemon_log,
+            app_log::log_problem,
             diagnostics::prepare_diagnostics,
             diagnostics::save_diagnostics,
             highlight::highlight_file,

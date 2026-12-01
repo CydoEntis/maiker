@@ -1,7 +1,7 @@
 //! Telling a chat conversation the daemon resumed after a restart to carry on.
 
-use super::commands::DAEMON_REQUESTER;
-use crate::conversation::{ConversationId, TurnChoice};
+use super::commands::{DAEMON_REQUESTER, SendChoice};
+use crate::conversation::ConversationId;
 use crate::daemon::{ClientId, Daemon, term};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -87,7 +87,7 @@ impl Daemon {
                     generation,
                     operation,
                     MESSAGE.into(),
-                    TurnChoice::default(),
+                    SendChoice::default(),
                 )
             });
         if let Err(error) = sent {

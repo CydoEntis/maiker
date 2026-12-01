@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { conversationKey } from '@/api/conversationKey'
+import { readComposerDrafts } from '@/data/composerDrafts'
 import { followComposer, forgetComposers, peekComposer, updateComposer } from './composerStore'
 
 beforeEach(() => { forgetComposers() })
@@ -49,5 +51,21 @@ describe('the note a restore leaves for the next message', () => {
   it('is kept on its own when it is set in an empty box', () => {
     updateComposer(7, (state) => ({ ...state, note: 'restored' }))
     expect(peekComposer(7).note).toBe('restored')
+  })
+})
+
+describe("another machine's unsent text", () => {
+  it('is kept by its session, not by the number its machine has in this run', () => {
+    vi.useFakeTimers()
+    try {
+      const key = conversationKey(1, 12) ?? 0
+      followComposer('build/c12', key)
+      updateComposer(key, (state) => ({ ...state, draft: 'there' }))
+      vi.runAllTimers()
+      expect([...readComposerDrafts(Date.now()).keys()]).toEqual(['build/c12'])
+    } finally {
+      vi.useRealTimers()
+      localStorage.clear()
+    }
   })
 })

@@ -32,6 +32,33 @@ describe('updater', () => {
     }
   })
 
+  it('keeps the update being fetched when a check that began before it answers', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = newer(() => new Promise(() => undefined))
+      let answer: (found: UpdateHandle | null) => void = () => undefined
+      check.mockResolvedValueOnce(first).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      const { result } = renderHook(() => useUpdater())
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60 * 1000) })
+      act(() => { result.current.download() })
+      expect(result.current.state.status).toBe('downloading')
+
+      await act(async () => { answer(newer()); await Promise.resolve() })
+      expect(result.current.state.status).toBe('downloading')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('looks once while a look is under way', async () => {
+    check.mockImplementation(() => new Promise(() => undefined))
+    const { result } = renderHook(() => useUpdater())
+    act(() => { result.current.check() })
+    await act(async () => { await Promise.resolve() })
+    expect(check).toHaveBeenCalledOnce()
+  })
+
   it('does not replace a downloaded update when the hour passes', async () => {
     vi.useFakeTimers()
     try {

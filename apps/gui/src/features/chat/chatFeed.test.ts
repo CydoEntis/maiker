@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { afterFailure, createFeed, looksTheSame, syncFeed, UNREADABLE_APPROVAL_ERROR } from './chatFeed'
+import { afterFailure, createFeed, looksTheSame, syncFeed, UNREADABLE_APPROVAL_ERROR, type ReadPage } from './chatFeed'
 import { FAKE_CONVERSATION, FakeDaemonHistory } from './fakeDaemonHistory'
 import { selectChatEvents } from './projection'
 import { conversationKey } from '@/api/conversationKey'
@@ -57,6 +57,30 @@ describe('reading a conversation', () => {
     // The cursor went stale with the change; the feed read from the start and kept what it knew.
     expect(daemon.reads.at(-1)?.next_position ?? null).not.toBeNull()
     expect(kinds(second)).toEqual([...before, 'message:turn-1:m3'])
+  })
+
+  it('starts over within the read when the chat changes while its pages are read', async () => {
+    const daemon = conversationOf(3, 2)
+    let pages = 0
+    const read: ReadPage = (cursor) => {
+      pages += 1
+      // The agent says more between the first page and the second.
+      if (pages === 2) daemon.upsert(daemon.message(T1, 'more', 'Assistant', 'and more'))
+      return daemon.read(cursor)
+    }
+    const feed = await syncFeed(newFeed(), read, now)
+    expect(kinds(feed)).toContain('message:turn-1:more')
+  })
+
+  it('gives up on a chat that changes under every page', async () => {
+    const daemon = conversationOf(3, 2)
+    let pages = 0
+    const read: ReadPage = (cursor) => {
+      pages += 1
+      if (cursor !== null) daemon.upsert(daemon.message(T1, `more-${String(pages)}`, 'Assistant', 'and more'))
+      return daemon.read(cursor)
+    }
+    await expect(syncFeed(newFeed(), read, now)).rejects.toThrow(/stale/i)
   })
 
   it('tracks pending approvals and marks one answered when the daemon stops listing it', async () => {

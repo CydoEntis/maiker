@@ -60,6 +60,9 @@ struct Pane {
     history: Vec<u8>,
     /// False once the history overflowed: it no longer starts at a replay.
     complete: bool,
+    /// A view was given a replay of it: after a lost line it is asked for again, whatever became
+    /// of the history meanwhile.
+    watched: bool,
     /// A fresh replay has been asked for after output was dropped and has not come yet.
     replay_wanted: bool,
 }
@@ -383,7 +386,7 @@ impl Streams {
             .iter_mut()
             .filter(|((m, _), _)| *m == machine)
             .filter_map(|((_, term), pane)| {
-                let watched = pane.complete;
+                let watched = pane.watched;
                 pane.history.clear();
                 pane.complete = false;
                 pane.replay_wanted = false;
@@ -559,6 +562,7 @@ impl Streams {
         if replay {
             pane.history.clear();
             pane.complete = true;
+            pane.watched = true;
             pane.replay_wanted = false;
         }
         // Output before a replay is not kept: without the replay it starts nowhere a view can use.

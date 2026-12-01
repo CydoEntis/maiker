@@ -1,3 +1,4 @@
+mod agent_stderr;
 pub(super) mod allowed;
 mod branch_start;
 pub(super) mod checks;
@@ -46,6 +47,8 @@ pub(super) struct State {
     /// it. Kept apart from `error` so the next turn that starts, or ends well, clears it without
     /// hiding a problem that outlives turns.
     pub(super) turn_error: Option<String>,
+    /// The latest turn failed because nobody is signed in to the agent. Goes with `turn_error`.
+    pub(super) signed_out: bool,
     pub(super) blocked: bool,
     pub(super) history_ready: bool,
     pub(super) history_revision: u64,
@@ -64,6 +67,14 @@ pub(super) struct State {
     pub(super) unsupported_requests:
         std::collections::BTreeMap<crate::conversation::ProviderRequestId, String>,
     pub(super) cancelling: Option<String>,
+    /// The turn the conversation's own runtime reported started and not yet ended. A turn an agent
+    /// starts by itself has no receipt, so this is the only thing that names it.
+    pub(super) active_turn: Option<String>,
+    /// The message being handed to the agent, until the agent has it: what goes back to the queue
+    /// when it turns out it never left.
+    pub(super) delivering: Option<commands::QueuedSend>,
+    /// The requests in `approvals` a helper of this conversation made, in a turn of its own.
+    pub(super) helper_requests: std::collections::BTreeSet<crate::conversation::ProviderRequestId>,
     /// Permissions a person changed since the agent last started a turn: handed to it with the
     /// next message, then cleared.
     pub(super) new_permissions: Option<crate::conversation::Permissions>,
@@ -118,6 +129,44 @@ impl State {
         });
     }
 
+    /// Takes a request off the conversation: it was answered, taken back, or its turn is over.
+    pub(super) fn drop_request(&mut self, request: &crate::conversation::ProviderRequestId) {
+        self.approvals.remove(request);
+        self.command_hashes.remove(request);
+        self.helper_requests.remove(request);
+        if let Some(message) = self.unsupported_requests.remove(request)
+            && self.error.as_ref() == Some(&message)
+        {
+            self.error = None;
+        }
+        self.blocked = !self.approvals.is_empty() || !self.unsupported_requests.is_empty();
+    }
+
+    /// Takes off what was asked in `turn`, which is over, so nobody waits for an answer to it.
+    pub(super) fn drop_requests_of(&mut self, turn: &str) {
+        let gone: Vec<_> = self
+            .approvals
+            .iter()
+            .filter(|(_, request)| request.turn_id.as_deref() == Some(turn))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for request in gone {
+            self.drop_request(&request);
+        }
+    }
+
+    /// What the conversation does once a request is off it.
+    pub(super) fn status_after_request(&self) -> crate::protocol::Status {
+        use crate::protocol::Status;
+        match (self.blocked, &self.active_turn) {
+            (true, _) => Status::Blocked,
+            (false, Some(_)) => Status::Working,
+            // Not reported started yet, or a provider that never says: an answer keeps it going.
+            (false, None) if matches!(self.status, Status::Working | Status::Blocked) => Status::Working,
+            (false, None) => self.status,
+        }
+    }
+
     /// The problem a reader is shown: one that outlives turns first, since it is what needs
     /// fixing, else why the latest turn failed.
     pub(super) fn shown_error(&self) -> Option<&str> {
@@ -128,6 +177,7 @@ impl State {
     pub(super) fn clear_errors(&mut self) {
         self.error = None;
         self.turn_error = None;
+        self.signed_out = false;
     }
 
     pub(super) fn effective_status(&self) -> crate::protocol::Status {

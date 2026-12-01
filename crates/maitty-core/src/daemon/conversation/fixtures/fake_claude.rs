@@ -15,6 +15,14 @@ fn log(line: &str) {
     }
 }
 
+/// How many processes this executable started so far, this one among them.
+fn starts() -> usize {
+    std::env::current_exe()
+        .ok()
+        .and_then(|executable| std::fs::read_to_string(executable.with_extension("log")).ok())
+        .map_or(0, |log| log.lines().filter(|line| line.starts_with("start ")).count())
+}
+
 fn main() {
     // A test names another version, or a help without a flag, in a file beside the executable.
     let beside = |extension: &str| {
@@ -23,6 +31,10 @@ fn main() {
             .and_then(|executable| std::fs::read_to_string(executable.with_extension(extension)).ok())
     };
     if std::env::args().any(|argument| argument == "--version") {
+        if let Some(why) = beside("broken") {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
         println!("{}", beside("version").unwrap_or_else(|| "Claude Code 2.1.312".into()));
         return;
     }
@@ -60,6 +72,11 @@ fn main() {
         line.trim_end(),
         r#"{"request":{"hooks":null,"subtype":"initialize"},"request_id":"claude-initialize","type":"control_request"}"#
     );
+    // One that cannot start: it says why on its error output and is gone before any message.
+    if scenario == "dies-starting" || (scenario == "dies-starting-once" && starts() == 1) {
+        eprintln!("Invalid API key");
+        std::process::exit(3);
+    }
     let session_id = std::env::args()
         .skip_while(|argument| argument != "--session-id")
         .nth(1)
@@ -73,6 +90,21 @@ fn main() {
     // As Claude Code 2.1.332 does when it resumes a session whose last process ended with a background task running.
     if scenario == "resumed-cut-task" {
         writeln!(output, "{}", r#"{"type":"system","subtype":"task_notification","task_id":"cut","status":"stopped","summary":"Background shell command didn't finish before the previous session ended"}"#).unwrap();
+    }
+    // Everything else Claude Code may say before it answers, a question among it.
+    if scenario == "early-frames" {
+        for frame in [
+            "npm warn a line that is not a frame",
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#,
+            r#"{"isReplay":true,"message":{"content":[{"text":"earlier","type":"text"}]},"type":"user"}"#,
+            r#"{"request_id":"early-request","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}},"type":"control_request"}"#,
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(&mut line).unwrap();
+        assert!(line.contains(r#""request_id":"early-request""#) && !line.contains("allow"), "{line}");
     }
     // Claude Code 2.1.325 and later send `init` only after the message; this fake sends it early,
     // except in the scenario that has the late one name another session.
@@ -126,6 +158,17 @@ fn turn(
             .collect();
         told.sort();
         let _ = std::fs::write(executable.with_extension("identity"), told.join("\n"));
+    }
+    // One that dies with the message in hand, which it may or may not have acted on.
+    if scenario == "dies-with-the-message" {
+        eprintln!("Segmentation fault");
+        std::process::exit(4);
+    }
+    // One that takes the message and says nothing more.
+    if scenario == "hangs-with-the-message" {
+        line.clear();
+        let _ = input.read_line(line);
+        return;
     }
     // Claude Code keeps the message in the session's transcript, which the daemon watches.
     if let (Some(config), Ok(cwd)) = (std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::current_dir()) {
@@ -296,6 +339,15 @@ fn turn(
         return;
     }
 
+    // Nobody is signed in: Claude Code answers in the model's place, then fails the turn.
+    if scenario == "signed-out" {
+        writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
+        writeln!(output, r#"{{"error":"authentication_failed","message":{{"content":[{{"text":"Not logged in","type":"text"}}],"id":"m","model":"<synthetic>","role":"assistant"}},"parent_tool_use_id":null,"session_id":"{session_id}","type":"assistant"}}"#).unwrap();
+        writeln!(output, r#"{{"is_error":true,"result":"Not logged in","session_id":"{session_id}","subtype":"success","type":"result"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
     // A turn Claude fails on its own: with its reason as the result text, or with none at all.
     if scenario == "fail-with-reason" || scenario == "fail-silently" {
         writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
@@ -347,6 +399,71 @@ fn turn(
             writeln!(output, "{frame}").unwrap();
         }
         output.flush().unwrap();
+        return;
+    }
+
+    // The turn Claude starts by itself for a helper's news asks for a tool, or runs until stopped.
+    if scenario == "own-turn-approval" || scenario == "own-turn-interrupt" {
+        let task = r#"{"task_id":"a-helper","task_type":"local_agent","description":"Find call sites"}"#;
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            format!(r#"{{"type":"system","subtype":"background_tasks_changed","tasks":[{task}]}}"#),
+            format!(r#"{{"is_error":false,"result":"launched","session_id":"{session_id}","type":"result"}}"#),
+            r#"{"type":"system","subtype":"task_notification","task_id":"a-helper","status":"completed"}"#.to_owned(),
+            r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#.to_owned(),
+            r#"{"event":{"message":{"id":"news-message","model":"fake-model"},"type":"message_start"},"type":"stream_event"}"#.to_owned(),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        if scenario == "own-turn-approval" {
+            writeln!(output, "{}", r#"{"request_id":"own-request","request":{"input":{"command":"echo hello"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#).unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        let error = if scenario == "own-turn-approval" {
+            assert!(line.contains(r#""request_id":"own-request""#) && line.contains(r#""behavior":"allow""#), "{line}");
+            false
+        } else {
+            let request_id = line.split(r#""request_id":""#).nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+            writeln!(output, r#"{{"response":{{"request_id":"{request_id}","response":{{}},"subtype":"success"}},"type":"control_response"}}"#).unwrap();
+            true
+        };
+        writeln!(output, r#"{{"is_error":{error},"result":"read it","session_id":"{session_id}","type":"result"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
+    // A stop that reaches Claude as the turn ends: the result comes first, then the answer to it.
+    if scenario == "interrupt-late-answer" {
+        writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        let request_id = line.split(r#""request_id":""#).nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+        writeln!(output, r#"{{"is_error":false,"result":"done","session_id":"{session_id}","type":"result"}}"#).unwrap();
+        writeln!(output, r#"{{"response":{{"request_id":"{request_id}","response":{{}},"subtype":"success"}},"type":"control_response"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
+    // Two requests: one Claude takes back itself, one it leaves open as its turn ends (a helper in
+    // the background asked it).
+    if scenario == "approvals-left-open" {
+        for frame in [
+            r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#.to_owned(),
+            r#"{"request_id":"taken-back","request":{"input":{"command":"one"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#.to_owned(),
+            r#"{"request_id":"left-open","request":{"input":{"command":"two"},"subtype":"can_use_tool","tool_name":"Bash"},"type":"control_request"}"#.to_owned(),
+            r#"{"request_id":"taken-back","type":"control_cancel_request"}"#.to_owned(),
+            format!(r#"{{"is_error":false,"result":"done","session_id":"{session_id}","type":"result"}}"#),
+        ] {
+            writeln!(output, "{frame}").unwrap();
+        }
+        output.flush().unwrap();
+        line.clear();
+        input.read_line(line).unwrap();
+        assert!(line.contains(r#""request_id":"left-open""#) && line.contains(r#""behavior":"deny""#), "{line}");
+        log("left-open denied");
         return;
     }
 

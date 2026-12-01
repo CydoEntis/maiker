@@ -1,11 +1,13 @@
-# Starts the desktop app from a built .msi, without installing it, and checks that it starts and
+# Starts the desktop app from a built .msi or -setup.exe and checks that it starts and
 # that the service shipped inside it runs. What it proves and what it does not: docs/TESTING.md.
 #
-#   scripts/start-package.ps1 <package.msi>
+#   scripts/start-package.ps1 <package.msi | package-setup.exe>
 #
 # A folder is taken as a package already unpacked. Everything the app starts and writes is its own
 # (data, config, socket, installed command, web view profile) and is gone when this ends, however
-# it ends. The unpacked package and nothing else is read from the .msi: it is never installed.
+# it ends. An .msi is unpacked and never installed. A setup.exe has no such way: it is installed, into
+# this check's own folder, and uninstalled again. That also registers it for the user, so only a CI
+# machine may do it: on a person's own computer it would take the place of their Maiker.
 param([Parameter(Mandatory)][string]$Package)
 $ErrorActionPreference = 'Stop'
 
@@ -18,6 +20,7 @@ $stopSeconds = 10
 $root = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $work = Join-Path $root "start-package-$PID"
 $app = $null
+$uninstaller = $null
 
 # The processes running a file of this check's own: the app and its service.
 function Get-Ours {
@@ -29,6 +32,15 @@ try {
     $source = (Resolve-Path $Package).Path
     if (Test-Path $source -PathType Container) {
         Copy-Item (Join-Path $source '*') (Join-Path $work 'package') -Recurse
+    } elseif ($source -like '*.exe') {
+        if (-not $env:CI) { throw 'A setup.exe is only tried on a CI machine: it would register itself in place of your Maiker.' }
+        # `/D` is last and unquoted, whatever is in the path: the installer reads the rest of the line.
+        $install = Start-Process $source -ArgumentList '/S', "/D=$work\package" -PassThru
+        $null = $install.Handle
+        if (-not $install.WaitForExit($unpackSeconds * 1000)) { $install.Kill(); throw "Installing took longer than $unpackSeconds seconds." }
+        if ($install.ExitCode -ne 0) { throw "The installer failed (exit code $($install.ExitCode))." }
+        $uninstaller = Join-Path $work 'package\uninstall.exe'
+        if (-not (Test-Path $uninstaller)) { throw 'The installer put no uninstaller in the folder it was given.' }
     } else {
         # An admin image: the files as they would be installed, and nothing registered.
         $unpack = Start-Process msiexec.exe -ArgumentList '/a', "`"$source`"", '/qn', "TARGETDIR=`"$work\package`"" -PassThru
@@ -38,7 +50,7 @@ try {
         if ($unpack.ExitCode -ne 0) { throw "msiexec could not unpack the package (exit code $($unpack.ExitCode))." }
     }
 
-    $programs = @(Get-ChildItem (Join-Path $work 'package') -Recurse -Filter *.exe | Where-Object { $_.BaseName -ne 'maikerd' })
+    $programs = @(Get-ChildItem (Join-Path $work 'package') -Recurse -Filter *.exe | Where-Object { $_.BaseName -notin 'maikerd', 'uninstall' })
     if ($programs.Count -ne 1) { throw "Expected one program in the package beside its service, found: $($programs.Name -join ', ')" }
 
     $start = New-Object Diagnostics.ProcessStartInfo $programs[0].FullName
@@ -72,6 +84,11 @@ try {
 } finally {
     # The app first, with its web view; its service outlives it by design and is ended by its file.
     if ($app -and -not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F 2>&1 | Out-Null }
+    if ($uninstaller -and (Test-Path $uninstaller)) {
+        Get-Ours | Stop-Process -Force -ErrorAction SilentlyContinue
+        $uninstall = Start-Process $uninstaller -ArgumentList '/S' -PassThru
+        $null = $uninstall.WaitForExit($unpackSeconds * 1000)
+    }
     $deadline = (Get-Date).AddSeconds($stopSeconds)
     do {
         $left = @(Get-Ours)

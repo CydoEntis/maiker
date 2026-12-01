@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from '@/lib/toast'
 
 const host = vi.hoisted(() => ({
   installed: ['claude', 'codex', 'gemini'] as string[],
@@ -42,7 +43,7 @@ import { NewChatPage, type NewChatRequest } from './NewChatPage'
 import type { BusyBranches } from '../model/newSession'
 import type { NewChatSeed, RepoCloner } from './NewChatPage'
 import type { PickedFolder } from '../model/folderPick'
-import { discardDraft, parkedDraft } from '../model/newSessionDraft'
+import { discardDraft, parkDraft, parkedDraft } from '../model/newSessionDraft'
 
 const PROJECTS = [{ folder: '/dev/growth', name: 'growth', color: 'teal', sessions: 6 }, { folder: '/dev/api', name: 'api', color: 'blue', sessions: 2 }]
 const HERE = [{ machine: 0, label: 'This computer', local: true }]
@@ -839,5 +840,28 @@ describe('starting from a checkout: sync with origin, branch names and worktree 
     expect(screen.getByRole('button', { name: /Copy details/ })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Pick another branch' }))
     expect(await screen.findByRole('textbox', { name: 'Find or switch branch' })).toBeInTheDocument()
+  })
+})
+
+describe('a start whose page was left', () => {
+  it('says that it failed, and keeps its message unless another is being written', async () => {
+    const failed = vi.spyOn(toast, 'failed').mockReturnValue('1')
+    let fail: (reason: Error) => void = () => undefined
+    const first = dialog(vi.fn(() => new Promise<void>((_, reject) => { fail = reject })))
+    await pickedProject('growth')
+    await userEvent.type(box(), 'fix the build{Enter}')
+    first.unmount()
+    fail(new Error('no daemon'))
+    await waitFor(() => { expect(failed).toHaveBeenCalledTimes(1) })
+    expect(parkedDraft()).toBe('fix the build')
+
+    const second = dialog(vi.fn(() => new Promise<void>((_, reject) => { fail = reject })))
+    await userEvent.type(box(), '{Enter}')
+    second.unmount()
+    parkDraft('something newer')
+    fail(new Error('no daemon'))
+    await waitFor(() => { expect(failed).toHaveBeenCalledTimes(2) })
+    expect(parkedDraft()).toBe('something newer')
+    failed.mockRestore()
   })
 })

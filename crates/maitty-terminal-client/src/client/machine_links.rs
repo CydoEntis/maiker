@@ -2,7 +2,7 @@
 //! state of each machine, and count the typing a down machine could not take.
 
 use super::link::{ConnectionState, LinkEvent};
-use crate::link_failure::{FailureClass, Subject, sentence_here};
+use crate::link_failure::{FailureClass, Subject, sentence_while_down};
 use super::*;
 use maitty_settings::config::MachineDef;
 
@@ -91,7 +91,7 @@ impl App {
             Some(def) => Subject::of_def(def),
             None => Subject { name, target: None, port: None },
         };
-        sentence_here(failure, &subject)
+        sentence_while_down(failure, &subject)
     }
 
     fn tell_connected(&mut self, machine: MachineId, name: &str) {

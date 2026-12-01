@@ -45,6 +45,20 @@ type Input = {
   paneWorking?: boolean
 }
 
+/** A send or a change to the queue that failed: what, and why. `sendAnyway` is there when only the person can decide to go on. */
+export type ComposerError = { readonly title: string; readonly reason: string; readonly sendAnyway?: () => void }
+
+/** The daemon holds the chat: a message before may or may not have arrived, and it never sends past that by itself. */
+const UNCERTAIN = /delivery (is|remains) uncertain/i
+
+/** A failure as it is held: with the message kept back because the one before it may have arrived. */
+type Failure = { readonly title: string; readonly reason: string; readonly held?: { readonly text: string; readonly fromBox: boolean } }
+
+const failed = (title: string, failure: unknown): Failure => ({ title, reason: errorMessage(failure, 'The service did not say why.') })
+const NOT_SENT = 'Your message did not go through'
+const HELD = 'Your last message may have arrived'
+const HELD_REASON = 'The agent stopped before it answered that message, so it may have started on it. Send anyway only if doing the same thing twice is fine.'
+
 export type ChatComposer = {
   /** The conversation whose stored draft this is; the box reads the text itself with `useComposerDraft`, so typing does not redraw the chat. */
   conversationKey?: number
@@ -59,6 +73,9 @@ export type ChatComposer = {
   attachable?: boolean
   /** What the daemon holds for the running turn, oldest first. */
   queue: readonly QueuedItem[]
+  /** Messages whose agent stopped before they went, oldest first: they go only when the person sends one. */
+  held: readonly QueuedItem[]
+  sendHeld: (id: number) => void
   removeQueued: (id: number) => void
   /** Takes a queued message back into the message box, ahead of anything typed there, so it can be changed and sent again. */
   editQueued: (id: number) => void
@@ -79,14 +96,16 @@ export type ChatComposer = {
   submit: () => void
   /** Interrupts the running turn. */
   stop: () => void
+  /** There is a turn to stop: one that runs, or one that waits for an answer. */
+  stoppable: boolean
   running: boolean
   sending: boolean
   /** Why the composer is off, or `null` when it takes input. */
   disabledReason: string | null
   /** The box takes typing, even if it cannot send now (the daemon is offline). */
   draftable: boolean
-  /** The last send that failed, or `null`. Cleared by the next send. */
-  error: string | null
+  /** What last failed here, or `null`. Cleared by the next send. */
+  error: ComposerError | null
   /** Sends this text now, as `submit` would send the draft; true when it went. */
   sendText: (text: string) => Promise<boolean>
   /** Sends a message built elsewhere through the box's own send path, leaving the box's text and files alone; true when it went or was queued. */
@@ -125,17 +144,22 @@ export function messageIntoDraft(text: string): (state: ComposerState) => Compos
 export function useChatComposer({ link, agent, feed, online, refresh, paneWorking = false }: Input): ChatComposer {
   const attachments = useComposerSlice(link.conversation, (state) => state.attachments)
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Failure | null>(null)
   const [sendingNow, setSendingNow] = useState<ReadonlySet<number>>(NO_PENDING)
   const [echo, setEcho] = useState<SentEcho | null>(null)
   // A send that failed is tried again with the same operation number, so the daemon can tell it is the same message.
   const retry = useRef<{ text: string; operation: number } | null>(null)
   const running = feed.status === 'Working' || paneWorking
   const awaitingAnswer = hasPendingApproval(feed)
+  // A turn that waits for an answer is still a turn to stop.
+  const stoppable = running || (feed.status === 'Blocked' && awaitingAnswer)
   const disabledReason = !online ? OFFLINE_NOTE : awaitingAnswer ? PENDING_APPROVAL_NOTE : null
   const conversation = link.conversation
   const attach = useAttachmentIntake({ conversation, blocked: disabledReason, machine: link.machine ?? null })
-  const queue = useMemo<readonly QueuedItem[]>(() => feed.queued.map((message) => ({ id: message.operation, text: message.text })), [feed.queued])
+  const [queue, heldMessages] = useMemo<readonly [readonly QueuedItem[], readonly QueuedItem[]]>(() => {
+    const items = (held: boolean) => feed.queued.filter((message) => message.held === held).map((message) => ({ id: message.operation, text: message.text }))
+    return [items(false), items(true)]
+  }, [feed.queued])
 
   const setDraft = useCallback((text: string) => {
     updateComposer(conversation, (state) => (state.draft === text ? state : { ...state, draft: text }))
@@ -159,10 +183,11 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
     refresh()
   }), [link.conversation, eventsNow, refresh, showEcho])
 
-  const send = useCallback(async (text: string): Promise<boolean> => {
+  const send = useCallback(async (text: string, { anyway = false, fromBox = false }: { anyway?: boolean; fromBox?: boolean } = {}): Promise<boolean> => {
     setSending(true)
     setError(null)
-    const operation = retry.current?.text === text ? retry.current.operation : reserveOperation(conversation, feed)
+    // Sent anyway it is a new message: the number of the one in doubt stays that one's.
+    const operation = !anyway && retry.current?.text === text ? retry.current.operation : reserveOperation(conversation, feed)
     retry.current = { text, operation }
     // Drawn at once, as the agent's own history only has it once the turn has begun. A message that
     // is queued behind a running turn shows in the queue instead, so it is not drawn twice.
@@ -172,13 +197,17 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
       const held = { id: String(conversation), generation: link.generation }
       // A stopped chat starts again on its own session first, and answers once its past is read back.
       const target = link.stopped === true ? { ...held, generation: (await resumeChat(held)).generation } : held
-      await (picked === null ? submitMessage(target, operation, text) : submitMessage(target, operation, text, picked))
+      const choice = anyway ? { ...picked, sendAnyway: true } : picked
+      await (choice === null ? submitMessage(target, operation, text) : submitMessage(target, operation, text, choice))
       retry.current = null
       refresh()
       return true
     } catch (failure) {
-      const message = errorMessage(failure, 'Could not send the message')
-      setError(message)
+      const message = errorMessage(failure, '')
+      const why = failed(NOT_SENT, failure)
+      const uncertain = UNCERTAIN.test(message)
+      setError(uncertain ? { title: HELD, reason: HELD_REASON, held: { text, fromBox } }
+        : fromBox ? { ...why, reason: `${why.reason.replace(/\.$/, '')}. Your message is still in the box.` } : why)
       if (drawn !== null) setEcho((current) => (current?.id === drawn ? null : current))
       // A number the daemon has passed (another window sent in between) is not tried again; read, then pick a new one.
       if (STALE_OPERATION.test(message)) {
@@ -192,11 +221,11 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   }, [conversation, link.generation, link.stopped, agent, feed, refresh, running, showEcho])
 
   /** Sends a finished message by the one path every send takes; `settle` hears whether it went. */
-  const dispatch = useCallback((text: string, files: readonly DraftAttachment[], note: string | null, settle: (delivered: boolean) => void) => {
-    void send(withRestoreNote(note, buildAttachmentMessage(text, files))).then(settle)
+  const dispatch = useCallback((text: string, files: readonly DraftAttachment[], note: string | null, settle: (delivered: boolean) => void, how: { anyway?: boolean; fromBox?: boolean } = {}) => {
+    void send(withRestoreNote(note, buildAttachmentMessage(text, files)), how).then(settle)
   }, [send])
 
-  const submit = useCallback(() => {
+  const submitBox = useCallback((anyway: boolean) => {
     const { draft, attachments, quotes, note: boxNote } = peekComposer(conversation)
     const words = draft.trim()
     // A message may be only attachments; the block naming them is then the whole text. Quotes alone are not a message.
@@ -222,8 +251,17 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
         quotes: [...quotes, ...state.quotes.filter((held) => !quotes.some((back) => sameQuote(back, held)))].slice(0, MAX_QUOTES),
         note: note ?? state.note,
       }))
-    })
+    }, { anyway, fromBox: true })
   }, [disabledReason, sending, conversation, dispatch])
+  const submit = useCallback(() => { submitBox(false) }, [submitBox])
+  // The box goes as it is when this is pressed, so a change made meanwhile goes too.
+  const held = error?.held
+  const sendAnyway = useCallback(() => {
+    if (held === undefined) return
+    if (held.fromBox) submitBox(true)
+    else void send(held.text, { anyway: true })
+  }, [held, submitBox, send])
+  const sendText = useCallback((text: string) => send(text), [send])
 
   /**
    * Sends a message built elsewhere (a quick reply to several questions) by the same path as the box: queued behind a
@@ -248,7 +286,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
         refresh()
       })
       .catch((failure: unknown) => {
-        setError(errorMessage(failure, 'Could not send the queued message now'))
+        setError(failed('Could not send the queued message now', failure))
         settled()
         refresh()
       })
@@ -258,14 +296,14 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
     dequeueMessage({ id: String(conversation), generation: link.generation }, operation)
       .then(refresh)
       .catch((failure: unknown) => {
-        setError(errorMessage(failure, 'Could not remove the queued message'))
+        setError(failed('Could not remove the queued message', failure))
         // Most often it was sent a moment ago: show what the daemon has now.
         refresh()
       })
   }, [conversation, link.generation, refresh])
 
   const editQueued = useCallback((operation: number) => {
-    const message = queue.find((item) => item.id === operation)
+    const message = [...queue, ...heldMessages].find((item) => item.id === operation)
     if (message === undefined) return
     const intoDraft = messageIntoDraft(message.text)
     // The words go back in the box only once the daemon has let go of them, or a message sent a moment ago would be sent twice.
@@ -275,10 +313,27 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
         refresh()
       })
       .catch((failure: unknown) => {
-        setError(errorMessage(failure, 'Could not take the queued message back'))
+        setError(failed('Could not take the queued message back', failure))
         refresh()
       })
-  }, [queue, conversation, link.generation, refresh])
+  }, [queue, heldMessages, conversation, link.generation, refresh])
+
+  /** Sends a held message as a new one, once the daemon has let go of it; one that does not go is put in the box. */
+  const sendHeld = useCallback((operation: number) => {
+    const message = heldMessages.find((item) => item.id === operation)
+    if (message === undefined || disabledReason !== null || sending) return
+    void (async () => {
+      try {
+        await dequeueMessage({ id: String(conversation), generation: link.generation }, operation)
+      } catch (failure) {
+        setError(failed(NOT_SENT, failure))
+        refresh()
+        return
+      }
+      if (!(await send(message.text, { fromBox: true }))) updateComposer(conversation, messageIntoDraft(message.text))
+      refresh()
+    })()
+  }, [heldMessages, disabledReason, sending, conversation, link.generation, send, refresh])
 
   /**
    * The daemon's queue only takes a message at its end, so a message moves up by taking it and everything after the
@@ -310,7 +365,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
       for (const item of again) {
         if (!(await send(item.text))) updateComposer(conversation, messageIntoDraft(item.text))
       }
-      if (refused !== null) setError(errorMessage(refused, 'Could not move the queued message'))
+      if (refused !== null) setError(failed('Could not move the queued message', refused))
       refresh()
     })()
   }, [queue, disabledReason, sending, conversation, link.generation, send, refresh])
@@ -320,15 +375,15 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   }, [queue, removeQueued])
 
   const stop = useCallback(() => {
-    if (!running || feed.cancelling) return
+    if (!stoppable || feed.cancelling) return
     cancelTurn({ id: String(conversation), generation: link.generation })
       .then(refresh)
-      .catch((failure: unknown) => { setError(errorMessage(failure, 'Could not interrupt the turn')) })
-  }, [running, feed.cancelling, conversation, link.generation, refresh])
+      .catch((failure: unknown) => { setError(failed('Could not interrupt the turn', failure)) })
+  }, [stoppable, feed.cancelling, conversation, link.generation, refresh])
 
-  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, sending, disabledReason,
+  return { conversationKey: link.conversation, setDraft, attachments, attach, queue, held: heldMessages, sendHeld, removeQueued, editQueued, moveQueuedUp, clearQueued, sendQueuedNow: disabledReason === null ? sendQueuedNow : undefined, sendNowSteers: steersIntoTurn(link.steers), sendingNow, submit, stop, running, stoppable, sending, disabledReason,
     // Offline, the message cannot go but the person can still write it: a reconnect a few seconds later should not
     // cost them what they were typing, nor the box its focus.
     draftable: disabledReason === null || disabledReason === OFFLINE_NOTE,
-    error, sendText: send, sendReply, echo }
+    error: error === null ? null : { title: error.title, reason: error.reason, ...(held === undefined ? {} : { sendAnyway }) }, sendText, sendReply, echo }
 }

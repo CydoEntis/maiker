@@ -729,6 +729,24 @@ mod screen_tests {
     }
 
     #[test]
+    fn a_server_another_window_stopped_does_not_end_this_one() {
+        let (_, mut app) = super::design_tests::render_with(100, 30);
+        assert!(!app.snap.terms.is_empty());
+        app.on_server(ServerMsg::Bye);
+        assert!(app.quit.is_none(), "it waits for the service, as after a crash");
+
+        app.server_stop_asked = true;
+        app.on_server(ServerMsg::Bye);
+        assert!(app.quit.is_some(), "this window asked for it");
+
+        let (_, mut app) = super::design_tests::render_with(100, 30);
+        app.snap.terms.clear();
+        app.snap.conversations.clear();
+        app.on_server(ServerMsg::Bye);
+        assert!(app.quit.is_some(), "the last session was closed");
+    }
+
+    #[test]
     fn versions_distinguish_installed_window_and_running_daemon() {
         let (_, mut app) = super::design_tests::render_with(100, 30);
         app.installed_version = Some(Ok("9.9.9".into()));

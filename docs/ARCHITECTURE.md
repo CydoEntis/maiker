@@ -77,6 +77,7 @@ src/
   daemon/        the server
     mod.rs       the event loop, clients, snapshot, spawning panes
     commands.rs  commands from clients and the CLI
+    failure.rs   the code a failure is shown and logged under, the log line of each refused request, the end of the log
     status.rs    hook reports (checked on their own thread) and screen detection
     worktrees.rs making and trusting worktrees, spares, hooks, cleanup
     worktree_path.rs where a worktree's folder goes: `<home>/.maiker/worktrees/<project>/<name>`, safe and short names, one project folder per repository (ADR 0015)
@@ -91,6 +92,7 @@ src/
     check_stale.rs  a pass gone stale: the worktree's tree when a run starts, compared on the git poll
     closed_sessions.rs the agent sessions that closed for good or crashed, newest 50 (closed-sessions-<socket>.json): what a close or a failed exit records, read at start and written off the loop
     reopen.rs    reopening a closed session: its worktree made again when the folder is gone (recorded path, branch and repository only), then its conversation resumed in a new session
+    conversation/agent_stderr.rs  the last lines an agent wrote on its error output, masked, and the error they explain
     conversation/allowed.rs  commands you approved "always in this project" for a chat (chat-allowed-commands.json)
     helpers.rs   sessions starting helpers: the ask / always / never rule, the request a session's row shows, and the projects you said Always for (helper-projects.json)
     identity.rs  the daemon's random id, made on first start and kept in the data folder (daemon-id); sent in every snapshot
@@ -324,9 +326,9 @@ and Tailwind; its rules live in `docs/stack/tauri.md`, `typescript.md`,
 - **Desktop client:** `maitty-desktop-client` owns desktop IPC and GUI operations.
   The Tauri host consumes it and does not link `maitty-core` or the terminal
   client.
-- **Shared packages:** `maitty-shared`, `maitty-settings`, `maitty-machines`, and
-  `maitty-ipc-transport` hold the wire types, preferences, and transport framing
-  used across those boundaries. Provider packages own provider-specific
+- **Shared packages:** `maitty-shared`, `maitty-settings`, `maitty-machines`,
+  `maitty-host-programs` and `maitty-ipc-transport` hold the wire types, preferences,
+  program lookup and transport framing used across those boundaries. Provider packages own provider-specific
   protocol mapping; core owns their daemon-managed processes and sessions.
 
 The daemon owns every session and PTY. Both clients communicate with it over
@@ -347,6 +349,7 @@ crates/
   maitty-ipc-transport/           shared IPC framing and handshake
   maitty-agent-ask/               asking an agent's own program what it offers (Claude Code's models and slash commands, Codex's skills) and checking the pinned command lists against the installed agent (`pinned`); the host asks for this computer and a daemon for its machine, so the questions live once. Never depends on `maitty-core`
   maitty-machines/                the `[[machines]]` definition and its checks and edits, the ssh line, failure classes, dial, connection registry and link supervisors, the cleaning and policy for what another machine sends, the daemon-id store, the `~/.ssh/config` parser, the reader of this computer's machine list (`local_machines`: `config.local.toml`, as both apps read it), and the atomic state-file helpers (`write_atomic`, `read_state`, which `maitty-core` re-exports), shared by both apps
+  maitty-host-programs/           finding a program on this computer (the PATH as it is now, the folders installers use, Windows Store aliases left out) and reading and writing the Windows user PATH without changing what is in it, and starting the service as the ordinary user from a program raised to administrator (`ordinary`). No dependency on the other crates, so the daemon, both clients and the Tauri host share it
   maitty-highlight/               syntax highlighting for file previews, shared by both apps (STACK: syntect)
   maitty-test-support/            test-only helpers shared across crates: building and locating the fake-ssh shim, running a command with a time limit
   adapters/                       the provider contract (`maitty-provider`) and the Codex, Claude and ACP adapters

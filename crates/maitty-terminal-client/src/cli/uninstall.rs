@@ -180,39 +180,20 @@ fn moved_aside_in(dir: &Path) -> bool {
     })
 }
 
-#[cfg(windows)]
-const USER_PATH: &str = "[Environment]::GetEnvironmentVariable('Path', 'User')";
-
 /// Undo what the installer did to the user's PATH. A failure is said and is not the uninstall's.
 #[cfg(windows)]
 fn take_off_the_path(dir: &Path) {
     let Some(dir) = dir.to_str() else { return };
-    let powershell = |script: &str, value: Option<&str>| {
-        let mut command = crate::proc::system_tool("powershell");
-        command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
-        if let Some(value) = value {
-            command.env(NEW_PATH_ENV, value);
-        }
-        crate::proc::run(crate::proc::quiet(&mut command))
-    };
-    let changed = powershell(USER_PATH, None).and_then(|path| {
-        let path = path.trim();
+    let changed = maitty_host_programs::user_path::read().and_then(|path| {
+        let path = path.to_str().ok_or_else(|| std::io::Error::other("it is not plain text"))?;
         let without = path_without(path, dir);
-        if without == path {
-            return Ok(());
-        }
-        // The value travels in the environment, never in the script's text.
-        let write =
-            format!("[Environment]::SetEnvironmentVariable('Path', $env:{NEW_PATH_ENV}, 'User')");
-        powershell(&write, Some(&without)).map(|_| ())
+        if without == path { Ok(()) } else { maitty_host_programs::user_path::write(without.as_ref()) }
     });
     if let Err(why) = changed {
         println!("Note: could not take {dir} off your PATH ({why}); remove it in Windows' environment variables.");
     }
 }
 
-#[cfg(windows)]
-const NEW_PATH_ENV: &str = concat!(env!("APP_ENV"), "_UNINSTALL_PATH");
 #[cfg(windows)]
 const SWEEP_DIR_ENV: &str = concat!(env!("APP_ENV"), "_UNINSTALL_DIR");
 

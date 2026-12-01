@@ -30,7 +30,8 @@ jobs:
         include:
           - { os: windows-latest, platform: windows-x64 }
           - { os: macos-latest, platform: macos }
-          - { os: ubuntu-latest, platform: linux-x64 }
+          # Not latest: an AppImage carries this machine's libraries and runs on no older glibc than its.
+          - { os: ubuntu-24.04, platform: linux-x64 }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,14 +70,20 @@ jobs:
         run: pnpm desktop:build
 
       # A package that cannot start, or cannot find the service inside it, stops here.
-      - name: Start the Linux package
+      - name: Start the Linux packages
         if: runner.os == 'Linux'
-        run: scripts/start-package.sh target/release/bundle/deb/*.deb
+        run: |
+          scripts/ci-apt-install.sh rpm2cpio cpio
+          scripts/start-package.sh target/release/bundle/deb/*.deb
+          scripts/start-package.sh target/release/bundle/rpm/*.rpm
+          scripts/start-package.sh target/release/bundle/appimage/*.AppImage
 
-      - name: Start the Windows package
+      - name: Start the Windows packages
         if: runner.os == 'Windows'
         shell: pwsh
-        run: scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
+        run: |
+          scripts/start-package.ps1 (Resolve-Path target/release/bundle/msi/*.msi).Path
+          scripts/start-package.ps1 (Resolve-Path target/release/bundle/nsis/*-setup.exe).Path
 
       - name: Collect GUI installers
         shell: bash

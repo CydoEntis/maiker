@@ -28,15 +28,25 @@ const STALL: Duration = Duration::from_secs(15);
 #[derive(Debug, PartialEq, Eq)]
 pub struct NotConnected(pub MachineId);
 
+/// How a line that was up ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnd {
+    /// The other side, or the way to it, went away.
+    Closed,
+    /// A frame stopped arriving.
+    Stalled,
+    /// The daemon said goodbye first: a person stopped it. One that crashed, or whose machine
+    /// went down, says nothing.
+    Stopped,
+}
+
 /// What one turn of the loop takes from one machine.
 #[derive(Debug)]
 pub struct Burst {
     pub machine: MachineId,
     pub msgs: Vec<ServerMsg>,
     /// The connection ended after `msgs`.
-    pub lost: bool,
-    /// It ended because a frame stopped arriving, not because the other side closed it.
-    pub stalled: bool,
+    pub lost: Option<LineEnd>,
 }
 
 /// A message, or how the connection ended.
@@ -54,6 +64,8 @@ struct Entry {
     outbox: mpsc::UnboundedSender<ClientMsg>,
     tasks: [JoinHandle<()>; 2],
     lost: bool,
+    /// The daemon said goodbye on this line.
+    said_bye: bool,
 }
 
 impl Entry {
@@ -100,6 +112,7 @@ impl Connections {
                 tokio::spawn(write_until_lost(writer, outbox_rx)),
             ],
             lost: false,
+            said_bye: false,
         };
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(slot) => *slot = entry,
@@ -144,7 +157,10 @@ impl Connections {
         let mut next = Some(first);
         while let Some(item) = next.take() {
             match item {
-                Ok(m) => msgs.push(m),
+                Ok(m) => {
+                    entry.said_bye |= matches!(m, ServerMsg::Bye);
+                    msgs.push(m);
+                }
                 Err(how) => {
                     end = Some(how);
                     break;
@@ -158,8 +174,12 @@ impl Connections {
                 };
             }
         }
-        let lost = end.is_some();
-        if lost {
+        let lost = end.map(|how| match how {
+            _ if entry.said_bye => LineEnd::Stopped,
+            End::Closed => LineEnd::Closed,
+            End::Stalled => LineEnd::Stalled,
+        });
+        if lost.is_some() {
             entry.lost = true;
             entry.close();
         }
@@ -167,7 +187,6 @@ impl Connections {
             machine: entry.id,
             msgs,
             lost,
-            stalled: matches!(end, Some(End::Stalled)),
         }
     }
 
@@ -334,7 +353,7 @@ mod tests {
         drop(there_daemon);
 
         let lost = within(connections.recv_burst(8)).await;
-        assert_eq!((lost.machine, lost.lost), (MachineId(1), true));
+        assert_eq!((lost.machine, lost.lost), (MachineId(1), Some(LineEnd::Closed)));
         assert!(!connections.is_connected(MachineId(1)));
         assert!(connections.is_connected(MachineId::LOCAL));
 
@@ -425,7 +444,7 @@ mod tests {
             daemon
         });
         let burst = within(connections.recv_burst(8)).await;
-        assert!(!burst.lost, "bytes kept coming: {burst:?}");
+        assert!(burst.lost.is_none(), "bytes kept coming: {burst:?}");
         assert_eq!(said(&burst), [long.as_str()]);
         drop(trickle.await.unwrap());
     }
@@ -440,7 +459,7 @@ mod tests {
         daemon.write_all(&bytes[..500]).await.unwrap();
 
         let burst = within(connections.recv_burst(8)).await;
-        assert!(burst.lost && burst.stalled, "{burst:?}");
+        assert_eq!(burst.lost, Some(LineEnd::Stalled), "{burst:?}");
         assert!(!connections.is_connected(MachineId(1)));
         drop(daemon);
     }
@@ -474,12 +493,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_line_that_ends_after_a_goodbye_was_stopped_also_when_the_end_comes_later() {
+        let (halves, mut daemon) = link();
+        let mut connections = Connections::default();
+        connections.add(MachineId(1), halves);
+        ipc::send(&mut daemon.1, &ServerMsg::Bye).await.unwrap();
+        let goodbye = within(connections.recv_burst(8)).await;
+        assert_eq!((goodbye.msgs.len(), goodbye.lost), (1, None));
+        drop(daemon);
+        assert_eq!(within(connections.recv_burst(8)).await.lost, Some(LineEnd::Stopped));
+
+        let (again, again_daemon) = link();
+        connections.add(MachineId(1), again);
+        drop(again_daemon);
+        assert_eq!(
+            within(connections.recv_burst(8)).await.lost,
+            Some(LineEnd::Closed),
+            "a goodbye counts for its own line only"
+        );
+    }
+
+    #[tokio::test]
     async fn adding_a_machine_again_replaces_its_lost_connection() {
         let (first, first_daemon) = link();
         let mut connections = Connections::default();
         connections.add(MachineId::LOCAL, first);
         drop(first_daemon);
-        assert!(within(connections.recv_burst(8)).await.lost);
+        assert!(within(connections.recv_burst(8)).await.lost.is_some());
 
         let (second, mut second_daemon) = link();
         connections.add(MachineId::LOCAL, second);

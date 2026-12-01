@@ -1,5 +1,6 @@
-//! JSON-RPC 2.0 lines, read strictly: a line that is not exactly a request, a notification or a
-//! response is refused, never guessed at.
+//! JSON-RPC 2.0 lines, read strictly: a frame that is not exactly a request, a notification or a
+//! response is refused, never guessed at. A line that is no frame at all (`is_frame`) is nothing the
+//! agent said to its client, and is skipped.
 
 use anyhow::{Context, Result, bail, ensure};
 use maitty_shared::conversation::ProviderRequestId;
@@ -8,6 +9,7 @@ use serde_json::{Value, json};
 
 /// JSON-RPC's code for a method the receiver does not offer.
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const INVALID_PARAMS: i64 = -32602;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Incoming {
@@ -26,6 +28,14 @@ pub(crate) enum Incoming {
         id: i64,
         result: std::result::Result<Value, (i64, String)>,
     },
+}
+
+/// Whether the line means to be a frame, and is not a log line an agent printed on its output.
+pub(crate) fn is_frame(line: &str) -> bool {
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|value| value.as_object().map(|frame| frame.contains_key("jsonrpc") || frame.contains_key("id")))
+        .unwrap_or(false)
 }
 
 pub(crate) fn decode(line: &str) -> Result<Incoming> {
