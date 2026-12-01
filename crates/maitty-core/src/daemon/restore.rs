@@ -791,7 +791,10 @@ impl Daemon {
                     let cwd = pane
                         .cwd
                         .clone()
-                        .filter(|p| p.is_dir())
+                        .filter(|p| {
+                            // One that does not answer keeps its place; it may be back later.
+                            super::answering::look(p, super::answering::ASKED_WITHIN).is_none_or(|seen| seen.is_dir)
+                        })
                         .unwrap_or_else(|| sw.cwd.clone());
                     let began_as_agent = pane.began_as_agent
                         || pane.cmd.as_deref().is_some_and(|c| self.agent_in_cmd(c).is_some());

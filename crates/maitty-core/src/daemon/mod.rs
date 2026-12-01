@@ -6,6 +6,7 @@
 
 mod agent_commands;
 mod agent_sign_in;
+mod answering;
 mod approvals;
 mod branch_agent;
 mod check;
@@ -2068,9 +2069,10 @@ impl Daemon {
             // Sent however this ends: without it git is never asked again.
             let mut done = GitPoll { tx: tx.clone(), read: Vec::new() };
             // Off the loop: a folder on a network drive that went away answers when it likes.
-            let heads = panes.into_iter().map(|(term, cwd)| {
-                let head = crate::gitfs::head(&cwd);
-                (term, cwd, head)
+            // One that does not answer is left as it was, and does not keep the rest waiting.
+            let heads = panes.into_iter().filter_map(|(term, cwd)| {
+                let seen = answering::look(&cwd, answering::ASKED_WITHIN)?;
+                Some((term, cwd, seen.head))
             });
             let _ = tx.blocking_send(Ev::Heads(heads.collect()));
             check_stale::report(&stale_probes, &tx);
@@ -2412,7 +2414,7 @@ impl Daemon {
                         self.dirty = true;
                     }
                     if !t.cwd_reported
-                        && let Some(c) = f.cwd.filter(|c| c.is_dir() && *c != t.cwd)
+                        && let Some(c) = f.cwd.filter(|c| *c != t.cwd && answering::is_dir(c))
                     {
                         t.cwd = c;
                         t.refresh_head();
@@ -2487,7 +2489,7 @@ impl Daemon {
                     if t.agent != f.agent {
                         if t.agent.is_none() && f.agent.is_some() {
                             // Where the agent really runs, even if the shell never said.
-                            if let Some(c) = f.agent_cwd.clone().filter(|c| c.is_dir()) {
+                            if let Some(c) = f.agent_cwd.clone().filter(|c| answering::is_dir(c)) {
                                 t.cwd = c;
                                 t.refresh_head();
                                 // The shell's process folder is stale (PowerShell never moves

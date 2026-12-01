@@ -148,6 +148,38 @@ fn a_forgotten_pane_is_ended_and_gone_from_the_list() {
     }
 }
 
+/// The daemon's loop takes nothing while it waits for the answer, so a pane that prints without
+/// end must not stand between them.
+#[test]
+fn a_pane_starts_while_another_floods_a_daemon_that_takes_no_output() {
+    let host = host();
+    let stream = ConnectOptions::new().name(host.name.clone()).connect_sync().unwrap();
+    let (taken, take) = std::sync::mpsc::sync_channel::<Event>(1);
+    let (link, _) = Link::over(stream, move |event| {
+        let _ = taken.send(event);
+    })
+    .unwrap();
+    link.spawn(1, &flood(), 24, 80, 1024, &keep()).unwrap();
+    // Long enough for the flood to fill everything between the two that holds a limit.
+    std::thread::sleep(Duration::from_secs(1));
+    let started = Instant::now();
+    link.spawn(2, &echo_back(), 24, 80, 1024, &keep()).expect("the second pane starts");
+    assert!(started.elapsed() < Duration::from_secs(9), "it was not waited out: {:?}", started.elapsed());
+    for id in [1, 2] {
+        link.send(ToHost::Forget { id });
+    }
+    drop(take);
+}
+
+/// Prints without end.
+fn flood() -> portable_pty::CommandBuilder {
+    #[cfg(windows)]
+    let argv = ["powershell.exe", "-NoProfile", "-Command", "while ($true) { 'x' * 4000 }"];
+    #[cfg(not(windows))]
+    let argv = ["yes", "a line that is printed over and over again, faster than it is read"];
+    portable_pty::CommandBuilder::from_argv(argv.iter().map(Into::into).collect())
+}
+
 #[test]
 fn a_program_that_cannot_start_is_an_error_and_no_pane() {
     let host = host();

@@ -130,10 +130,7 @@ impl Daemon {
                 rows,
             } => self.conversation_terminal_resize(client, id, generation, cols, rows)?,
             Command::NewWorkspace { cwd, name, cmd } => {
-                let cwd = cwd
-                    .map(clean_path)
-                    .filter(|p| p.is_dir())
-                    .unwrap_or_else(home);
+                let cwd = named_folder(cwd)?.unwrap_or_else(home);
                 let (cols, rows) = self.guess_size();
                 let by = self.starting(client, &helpers::task_label(cmd.as_deref(), None))?;
                 let holds = self.holds_start(by, cmd.as_deref(), &cwd)?;
@@ -233,10 +230,7 @@ impl Daemon {
             }
             Command::NewShip { ws, cwd, cmd } => {
                 let fleet_cwd = self.ws_mut(ws)?.cwd.clone();
-                let cwd = cwd
-                    .map(clean_path)
-                    .filter(|p| p.is_dir())
-                    .unwrap_or(fleet_cwd);
+                let cwd = named_folder(cwd)?.unwrap_or(fleet_cwd);
                 // A fleet belongs to one app, so its new ship does too.
                 let owner = self
                     .workspace_panes(ws)
@@ -323,16 +317,10 @@ impl Daemon {
                     .ok_or_else(|| anyhow::anyhow!("no pane {term}"))?;
                 // New panes start where asked, else where the pane being split is.
                 let ws_cwd = self.ws_mut(ws)?.cwd.clone();
-                let cwd = cwd
-                    .map(clean_path)
-                    .filter(|c| c.is_dir())
-                    .or_else(|| {
-                        self.terms
-                            .get(&term)
-                            .map(|t| t.cwd.clone())
-                            .filter(|c| c.is_dir())
-                    })
-                    .unwrap_or(ws_cwd);
+                let cwd = match named_folder(cwd)? {
+                    Some(dir) => dir,
+                    None => named_folder(self.terms.get(&term).map(|t| t.cwd.clone()))?.unwrap_or(ws_cwd),
+                };
                 let (cols, rows) = self
                     .terms
                     .get(&term)
@@ -583,10 +571,8 @@ impl Daemon {
                     if let Some(problem) = branch_agent::branch_problem(&branch) {
                         anyhow::bail!("{problem}");
                     }
-                    let project = from
-                        .clone()
-                        .map(clean_path)
-                        .filter(|d| d.is_dir() && self.is_known_project(d))
+                    let project = named_folder(from.clone())?
+                        .filter(|d| self.is_known_project(d))
                         .ok_or_else(|| anyhow::anyhow!("that is not a project in the app"))?;
                     if crate::gitfs::head(&project).is_none() {
                         anyhow::bail!("{} is not in a git repository", project.display());
@@ -602,7 +588,7 @@ impl Daemon {
                     self.starting(client, &helpers::task_label(cmd.as_deref(), Some(&branch)))?;
                 // A request that names its repo needs no workspace: a service with only chats
                 // open has none, and a chat's helper still gets its worktree.
-                let dir = match from.map(clean_path).filter(|d| d.is_dir()) {
+                let dir = match named_folder(from)? {
                     Some(dir) => dir,
                     None => self.ws_mut(ws)?.cwd.clone(),
                 };
@@ -716,8 +702,8 @@ impl Daemon {
                 }
                 // The same limit as a chat on a branch: no checkout (and no setup hook) in a
                 // repository the app has never been shown, unless a person picked the folder.
-                let project = Some(clean_path(project))
-                    .filter(|dir| dir.is_absolute() && dir.is_dir() && self.may_name_checkout(client, dir))
+                let project = named_folder(Some(project))?
+                    .filter(|dir| dir.is_absolute() && self.may_name_checkout(client, dir))
                     .ok_or_else(|| {
                         anyhow::anyhow!(
                             "that is not a project in the app: open a session in it first"
@@ -1010,10 +996,7 @@ impl Daemon {
                 self.undo_auto(undo)?;
             }
             Command::Popup { cmd, cwd } => {
-                let cwd = cwd
-                    .map(clean_path)
-                    .filter(|p| p.is_dir())
-                    .unwrap_or_else(home);
+                let cwd = named_folder(cwd)?.unwrap_or_else(home);
                 let (cols, rows) = self.guess_size();
                 self.next_once = true;
                 // Most of the screen; the client sizes it exactly once it's drawn.
@@ -1497,4 +1480,12 @@ impl Daemon {
 fn names_follow_up(held: &str, asked: &str) -> bool {
     held == asked
         || (!asked.is_empty() && maitty_shared::hidden::sanitize(held, true).starts_with(asked))
+}
+
+/// The folder a command names, when there is one there. A folder that does not answer is an error.
+fn named_folder(named: Option<PathBuf>) -> anyhow::Result<Option<PathBuf>> {
+    match named.map(clean_path) {
+        Some(dir) => super::answering::folder(dir),
+        None => Ok(None),
+    }
 }

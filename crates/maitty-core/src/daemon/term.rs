@@ -902,7 +902,7 @@ impl Term {
             cmd.args(&args[1..]);
             cmd
         };
-        if spec.cwd.is_dir() {
+        if super::answering::look(spec.cwd, super::answering::ASKED_WITHIN).is_some_and(|seen| seen.is_dir) {
             cmd.cwd(spec.cwd);
         }
         if let Some(path) = crate::login_path::resolved() {
@@ -1169,7 +1169,7 @@ impl Term {
             summary: String::new(),
             said: String::new(),
             last_lines: String::new(),
-            head: crate::gitfs::head(cwd),
+            head: super::answering::head(cwd),
             subagents: Vec::new(),
             subagent_hooks_seen: false,
             subagent_activity: Vec::new(),
@@ -1534,7 +1534,7 @@ impl Term {
 
     /// Re-read the git branch for the current folder. Returns true if it changed.
     pub fn refresh_head(&mut self) -> bool {
-        let head = crate::gitfs::head(&self.cwd);
+        let head = super::answering::head(&self.cwd);
         let changed = head != self.head;
         self.head = head;
         changed
