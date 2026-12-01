@@ -56,6 +56,7 @@ async fn a_claude_chat_is_created_sent_a_message_and_read_back_through_the_daemo
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -72,6 +73,7 @@ async fn a_claude_chat_is_created_sent_a_message_and_read_back_through_the_daemo
                 operation: 2,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -156,6 +158,7 @@ async fn a_picked_model_and_effort_start_the_next_claude_message_and_a_bad_pick_
                 operation,
                 text: "hello fake Claude".into(),
                 choice: Some(choice),
+                send_anyway: false,
             })
         };
 
@@ -285,6 +288,7 @@ async fn a_saved_claude_session_opens_as_a_chat_with_its_history_and_takes_a_mes
                 // The fake echoes these words, which is how the daemon knows a send arrived.
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -394,6 +398,7 @@ async fn a_claude_version_no_one_listed_starts_a_chat_and_is_tagged_untested() {
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -446,6 +451,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             });
             let sent = exchange(&mut session, client + 1, message, None).await;
             assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -482,6 +488,7 @@ async fn a_newer_claude_codes_unknown_frames_do_not_end_the_turn() {
             operation: 1,
             text: "hello fake Claude".into(),
             choice: None,
+            send_anyway: false,
         });
         let sent = exchange(&mut session, 521, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -515,7 +522,7 @@ async fn a_turn_that_succeeds_after_a_failed_one_clears_its_error() {
     let outcome = AssertUnwindSafe(async {
         let (executable, id, generation) = start_claude_chat(&mut session, 500, "fail-with-reason").await;
         let send = |operation: u64, choice: Option<crate::conversation::TurnChoice>| {
-            ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: "hello fake Claude".into(), choice })
+            ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: "hello fake Claude".into(), choice, send_anyway: false })
         };
         let sent = exchange(&mut session, 501, send(1, None), None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -563,6 +570,7 @@ async fn a_background_helper_outlives_its_turn_and_its_news_is_read_in_a_turn_of
             operation: 1,
             text: "hello fake Claude".into(),
             choice: None,
+            send_anyway: false,
         });
         let sent = exchange(&mut session, 531, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");

@@ -59,6 +59,7 @@ async fn a_turn_starting_in_a_repo_with_a_changed_file_keeps_a_snapshot() {
                 operation: 1,
                 text: "Synthetic prompt".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )

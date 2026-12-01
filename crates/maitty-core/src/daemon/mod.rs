@@ -23,6 +23,7 @@ pub(crate) use contain::children_die_with_us as contain_children;
 mod conversation;
 mod discard;
 mod extensions;
+mod failure;
 mod folder_git;
 mod folders;
 mod git;
@@ -555,6 +556,7 @@ struct Daemon {
     conversations: Vec<crate::conversation::Conversation>,
     pending_starts: Vec<crate::conversation::PendingStart>,
     conversation_operations: Vec<crate::conversation::Operation>,
+    refusals: failure::Refusals,
     /// Chat conversations that were running when the previous daemon went away, with the
     /// generation they were fenced to, and not started since: asleep until a client first reads
     /// one (`wake_conversation`) or a person resumes it. Each is started by the daemon once.
@@ -709,7 +711,7 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             );
         }
         let listener = ipc::listen()?;
-        tracing::info!("daemon listening on {}", ipc::socket_id());
+        tracing::info!("daemon {} (protocol {PROTOCOL_VERSION}) listening on {}", env!("APP_VERSION"), ipc::socket_id());
         // Lets `<app> kill-server` from another version stop it (it can't talk to this one).
         let _ = std::fs::write(ipc::pid_file(), std::process::id().to_string());
         // A previous daemon that was killed could not stop its providers: this one holds the socket
@@ -832,13 +834,24 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "no message".into())
 }
 
+/// The daemon's log, in its data folder, and the one before it.
+const LOG_FILE: &str = "daemon.log";
+const OLD_LOG_FILE: &str = "daemon.log.1";
+/// From this size a starting daemon begins a new log.
+const LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
 fn init_logging() {
     let dir = crate::config::data_dir();
     let _ = std::fs::create_dir_all(&dir);
+    let log = dir.join(LOG_FILE);
+    // One another daemon holds open may not move (Windows); it is moved another time.
+    if std::fs::metadata(&log).is_ok_and(|held| held.len() > LOG_MAX_BYTES) {
+        let _ = std::fs::rename(&log, dir.join(OLD_LOG_FILE));
+    }
     if let Ok(file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("daemon.log"))
+        .open(log)
     {
         let _ = tracing_subscriber::fmt()
             .with_writer(Mutex::new(file))
@@ -1518,6 +1531,7 @@ impl Daemon {
             conversations: Vec::new(),
             pending_starts: Vec::new(),
             conversation_operations: Vec::new(),
+            refusals: failure::Refusals::default(),
             resumable_conversations: Vec::new(),
             cut_conversations: std::collections::BTreeSet::new(),
             turns_to_continue: BTreeMap::new(),
@@ -1950,6 +1964,9 @@ impl Daemon {
                     "Structured runtime identity is stale or rejected".into(),
                 ));
                 return;
+            }
+            if let ServerMsg::Error(error) = &msg {
+                self.refusals.note(error);
             }
             c.push(msg);
         }
@@ -3721,6 +3738,20 @@ impl Daemon {
                         tokio::task::spawn_blocking(move || {
                             let chats = conversation::saved::importable(&stores, &held);
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
+                        });
+                        return;
+                    }
+                    Query::ServiceLog if self.client_is_agent(client) => {
+                        ServerMsg::Error("Only a human client can read the service log".into())
+                    }
+                    Query::ServiceLog => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let file = crate::config::data_dir().join(LOG_FILE);
+                            // A log that cannot be read is said where the log would be.
+                            let text = failure::log_end(&file, crate::protocol::SERVICE_LOG_MAX_BYTES)
+                                .unwrap_or_else(|error| format!("(the log could not be read: {error})"));
+                            let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::Text(text) });
                         });
                         return;
                     }

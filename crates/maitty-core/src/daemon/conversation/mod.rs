@@ -1,3 +1,4 @@
+mod agent_stderr;
 pub(super) mod allowed;
 mod branch_start;
 pub(super) mod checks;

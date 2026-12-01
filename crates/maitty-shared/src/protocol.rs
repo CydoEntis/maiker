@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 133;
+pub const PROTOCOL_VERSION: u32 = 134;
 
 /// The first version that reads a value it does not know in `Status`, `SubagentState`,
 /// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
@@ -826,6 +826,10 @@ pub enum Command {
         /// picked them. Absent from a peer that predates it, which keeps the chat's own.
         #[serde(default)]
         choice: Option<crate::conversation::TurnChoice>,
+        /// The person accepts that the message before this one, which may or may not have reached
+        /// the agent, could be done twice. A daemon that predates it refuses the send as before.
+        #[serde(default)]
+        send_anyway: bool,
     },
     /// Take a message back out of the daemon's queue before it is delivered.
     ConversationDequeue {
@@ -1561,6 +1565,9 @@ pub enum Query {
     ImportableChats {
         tag: u64,
     },
+    /// The end of this daemon's own log, for a problem report (human clients only): at most
+    /// `SERVICE_LOG_MAX_BYTES`, from the start of a line. Answered with `Reply::Text`.
+    ServiceLog,
     /// Asks Claude Code about conversation `id` without adding to it (human clients only): the
     /// daemon starts a copy of the agent's session that is never saved and answers `ask` from it.
     /// The answer echoes `tag`.
@@ -2952,6 +2959,7 @@ impl ClientMsg {
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
+            ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3015,6 +3023,13 @@ pub const CHAT_FOLDER_SINCE: u32 = 132;
 /// The first version whose daemon reads `Command::ConversationFork`. An older one passes it over and
 /// never answers, so a client refuses in words instead of sending it.
 pub const CONVERSATION_FORK_SINCE: u32 = 133;
+
+/// The first version whose daemon reads `Query::ServiceLog`. An older one passes it over and never
+/// answers, so a report about that machine is made without its log.
+pub const SERVICE_LOG_SINCE: u32 = 134;
+
+/// The most of a daemon's log `Query::ServiceLog` answers with.
+pub const SERVICE_LOG_MAX_BYTES: u64 = 256 * 1024;
 
 /// The longest message `Command::ConversationFork` names its place by, in bytes.
 pub const FORK_MESSAGE_MAX_BYTES: usize = 256 * 1024;
@@ -3376,6 +3391,7 @@ mod tests {
             }),
             ClientMsg::Command(Command::ConversationMarkSeen { id }),
             ClientMsg::Command(Command::ConversationActiveAt { id, at: 1_780_000_000 }),
+            ClientMsg::Query(Query::ServiceLog),
             ClientMsg::Command(Command::ConversationFork {
                 id,
                 said: "Fix it".into(),
@@ -3444,6 +3460,7 @@ mod tests {
                     model: Some("opus".into()),
                     effort: Some("high".into()),
                 }),
+                send_anyway: false,
             }),
             ClientMsg::Command(Command::ConversationDequeue {
                 id,
@@ -3740,6 +3757,7 @@ mod tests {
             let since = match m {
                 ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
                 ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -3849,6 +3867,21 @@ mod tests {
         unreadable_before::<Command125, _>(&active);
         round_trips(&active);
         assert_eq!(ClientMsg::Command(active).introduced_in(), CHAT_ACTIVE_AT_SINCE);
+    }
+
+    /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the
+    /// question, and is never asked it; the answer is one it already reads.
+    #[test]
+    fn a_peer_from_before_the_service_log_still_talks_and_is_never_asked_for_it() {
+        #[derive(Serialize, Deserialize)]
+        enum Query133 {
+            ClosedSessions,
+        }
+        const { assert!(SERVICE_LOG_SINCE > COMPATIBLE_SINCE && SERVICE_LOG_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(SERVICE_LOG_SINCE - 1, 0));
+        unreadable_before::<Query133, _>(&Query::ServiceLog);
+        round_trips(&Query::ServiceLog);
+        assert_eq!(ClientMsg::Query(Query::ServiceLog).introduced_in(), SERVICE_LOG_SINCE);
     }
 
     /// 133 added `Command::ConversationFork`. A peer at 132 still talks to this build, cannot read the
@@ -4473,11 +4506,11 @@ mod tests {
         assert!(matches!(decode::<OldCommand>(&new).unwrap(), OldCommand::QueueFollowUp { term: 3, first: false, .. }));
     }
 
-    /// `choice` was added to `ConversationSend` as a defaulted field: a send from before it still
+    /// `choice` and `send_anyway` were added to `ConversationSend` as defaulted fields: a send from before it still
     /// decodes, as "nothing picked", and one that carries a choice round-trips.
     #[test]
     fn a_send_from_before_the_model_choice_still_decodes() {
-        #[derive(Serialize)]
+        #[derive(Serialize, Deserialize)]
         enum OldCommand {
             ConversationSend {
                 id: crate::conversation::ConversationId,
@@ -4488,17 +4521,21 @@ mod tests {
         }
         let id = crate::conversation::ConversationId(3);
         let bytes = encode(&OldCommand::ConversationSend { id, generation: 1, operation: 2, text: "hi".into() }).unwrap();
-        let Command::ConversationSend { choice, .. } = decode(&bytes).unwrap() else {
+        let Command::ConversationSend { choice, send_anyway, .. } = decode(&bytes).unwrap() else {
             panic!("expected a send")
         };
-        assert_eq!(choice, None);
+        assert_eq!((choice, send_anyway), (None, false));
 
         let picked = crate::conversation::TurnChoice { model: Some("opus".into()), effort: Some("high".into()) };
-        let sent = Command::ConversationSend { id, generation: 1, operation: 3, text: "hi".into(), choice: Some(picked.clone()) };
-        let Command::ConversationSend { choice, .. } = decode(&encode(&sent).unwrap()).unwrap() else {
+        let sent = Command::ConversationSend { id, generation: 1, operation: 3, text: "hi".into(), choice: Some(picked.clone()), send_anyway: true };
+        // A daemon from before either field reads the send without them.
+        let Ok(OldCommand::ConversationSend { operation: 3, .. }) = decode(&encode(&sent).unwrap()) else {
+            panic!("expected an old daemon to read the send")
+        };
+        let Command::ConversationSend { choice, send_anyway, .. } = decode(&encode(&sent).unwrap()).unwrap() else {
             panic!("expected a send")
         };
-        assert_eq!(choice, Some(picked));
+        assert_eq!((choice, send_anyway), (Some(picked), true));
     }
 
     /// `agent` and `prompt` were added to `NewWorktree` as defaulted fields: a peer that does not

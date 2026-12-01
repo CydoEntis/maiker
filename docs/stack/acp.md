@@ -94,7 +94,8 @@ still holds its record; otherwise it is blocked with the reason, and nothing is 
 - A frame is one line of UTF-8 JSON, bounded like every provider's (1 MiB to the agent, 32 MiB from it). An agent's text,
   titles and tool input are cleaned, bounded and masked by the contract's shared code before they
   are kept or shown ([SECURITY](../SECURITY.md)).
-- The agent's stderr is drained and never kept.
+- The agent's stderr is drained; only its last lines are kept, masked
+  ([SECURITY](../SECURITY.md#conversation-history-and-secrets)).
 
 ## Project-specific: configuration
 

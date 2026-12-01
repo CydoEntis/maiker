@@ -304,7 +304,7 @@ when nothing supported uses it.
 | Variable | Purpose | Set by |
 | --- | --- | --- |
 | `AGENT_INSTALL_DIR`, `AGENT_NO_PATH`, `AGENT_VERSION`, `AGENT_FROM` | the installers' settings (folder, leave PATH alone, a release tag, a folder of release files); `install.ps1` and `install.sh` read them under the old prefix too | user / CI |
-| `AGENT_LOG` | log filter for the daemon (`tracing` directives, default `info`) | developer |
+| `AGENT_LOG` | log filter for the daemon and the desktop app (`tracing` directives, default `info`; the app's libraries only warnings). Logs in the data folder: `daemon.log` (a new one from 8 MiB at a start) and `app.log` (a new one from 1 MiB), each with the one before as `.1` | developer |
 | `AGENT_CONFIG` | use this config file instead of the default | user |
 | `AGENT_DATA_DIR` | absolute directory for saved state, logs and approval settings; validated and captured at startup | developer / user |
 | `AGENT_SOCKET` | name of a separate server (like `tmux -L`); used for nested test servers | user |

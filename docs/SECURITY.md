@@ -153,8 +153,12 @@ Host commands that run or write something take only the agent's name, a machine,
   Signing in is the agent's own command in a terminal session.
 - **`start_github_sign_in(machine)`**: a terminal session whose first command is the constant
   `GITHUB_SIGN_IN_COMMAND`. The host reads no code, password or token.
-- **`export_daemon_log`**, **`prepare_diagnostics`/`save_diagnostics`**: the webview supplies nothing.
-  Diagnostics read only files the host names and never sessions, conversations, settings,
+- **`log_problem`**: the words of an error the window showed, as one cleaned, cut line at a limited
+  rate in `app.log`. Never a message, a prompt or an agent's output.
+- **`export_daemon_log`**, **`prepare_diagnostics`/`save_diagnostics`**: the webview supplies at most
+  the words of the problem a report is about and its machine's number. A report goes nowhere by
+  itself: it is shown, then the person copies or saves it. It may hold another machine's service log
+  (`vet_service_log`), cleaned like the rest. Diagnostics read only files the host names and never sessions, conversations, settings,
   `config.local.toml` or the environment; everything passes `diagnostics/redact.rs`. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
   goes to a path from the host's own dialog; an export never replaces a file.
@@ -579,6 +583,10 @@ starts nothing and changes no posture.
   environment policy and reserved-variable conflicts before a thread starts.
 
 ### Conversation history and secrets
+
+Of an agent's stderr only the last 20 lines are kept, in memory, cut, cleaned and masked
+(`conversation/agent_stderr.rs`); they go in the error a person is shown and in the log when the
+agent fails.
 
 Everything stored and served as history passes `redact_entry` (`maitty-provider/src/redact.rs`) on the
 way into the store and when a cache loads. It changes only Maiker's copy; the agent sees what it sent.

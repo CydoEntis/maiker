@@ -88,7 +88,7 @@ async fn a_codex_line_over_a_mebibyte_does_not_end_its_chat() {
     let mut session = conversation_fixture("conversation-large-output").await;
     let outcome = AssertUnwindSafe(async {
         let (id, generation) = create(&mut session).await;
-        let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation: 1, text: "Synthetic prompt".into(), choice: None });
+        let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation: 1, text: "Synthetic prompt".into(), choice: None, send_anyway: false });
         let sent = exchange(&mut session, 640, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
         handle_until(&mut session, "the turn ends", |daemon| daemon.conversation_states[&id].status == Status::Done).await;

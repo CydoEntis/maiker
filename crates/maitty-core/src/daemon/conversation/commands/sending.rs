@@ -10,7 +10,7 @@ impl Daemon {
         generation: u64,
         operation: u64,
         text: String,
-        choice: TurnChoice,
+        SendChoice { turn: choice, send_anyway }: SendChoice,
     ) -> Result<()> {
         self.refuse_if_followed(id)?;
         self.may(client, Grant::Write, None)?;
@@ -29,6 +29,8 @@ impl Daemon {
             bail!("Stale conversation generation");
         }
         let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+        // Only a person may accept that the message before this one could be done twice.
+        let accepts_uncertain = send_anyway && client != DAEMON_REQUESTER && !self.client_is_agent(client);
         // A message already waiting is the same send again (a retry), or a reused number. Looked
         // at first: a message sent now out of turn leaves a receipt with a higher number than one
         // still waiting, which must not make that one's retry look stale.
@@ -85,7 +87,10 @@ impl Daemon {
             if operation <= old.receipt.operation {
                 bail!("Operation ID is stale or reused with changed content");
             }
-            if old.receipt.delivery == Delivery::SubmissionUncertain {
+            if old.receipt.delivery == Delivery::SubmissionUncertain
+                && !self.submission_in_flight(&old.receipt)
+                && !accepts_uncertain
+            {
                 bail!("Previous submission delivery remains uncertain");
             }
         }
@@ -106,6 +111,19 @@ impl Daemon {
         }
         if !state.history_ready {
             bail!("Native history is incomplete; read it before submitting");
+        }
+        if accepts_uncertain {
+            // What became of it is no longer asked: it would hold back what waits behind it too.
+            let unsure = self
+                .conversation_operations
+                .iter()
+                .find(|o| o.receipt.conversation == id && o.receipt.delivery == Delivery::SubmissionUncertain)
+                .map(|o| o.receipt.clone())
+                .filter(|receipt| !self.submission_in_flight(receipt));
+            if let Some(unsure) = unsure {
+                self.conversation_operations.retain(|o| o.receipt != unsure);
+                tracing::info!("chat {}: a person sent again after a message that may or may not have arrived", id.0);
+            }
         }
         // The agent is mid-turn (or a send is in flight, or earlier messages are waiting): the
         // daemon holds the message, so it survives the window and goes out in order.
@@ -149,6 +167,7 @@ impl Daemon {
             operation,
             delivery: Delivery::SubmissionUncertain,
         };
+        let previous = self.conversation_operations.iter().find(|o| o.receipt.conversation == id).cloned();
         self.conversation_operations
             .retain(|o| o.receipt.conversation != id);
         self.conversation_operations.push(Operation {
@@ -158,6 +177,7 @@ impl Daemon {
         let token = self.conversation_token(Pending::Submit {
             client,
             receipt,
+            previous,
             text,
             choice,
         })?;

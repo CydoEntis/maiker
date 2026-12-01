@@ -114,8 +114,17 @@ impl Daemon {
                     (Pending::Opening { .. }, true) => {
                         format!("The agent did not open a conversation (error {}); nothing was sent again", error.code)
                     }
-                    _ => format!("{who} rejected {stage} (RPC error {}); no fallback or automatic resend was attempted", error.code),
+                    _ => match &error.reason {
+                        Some(reason) => format!("{who} could not take it: {reason}"),
+                        None => format!("{who} rejected {stage} (RPC error {}); no fallback or automatic resend was attempted", error.code),
+                    },
                 };
+                if error.not_sent
+                    && let Pending::Sending { receipt, previous, .. } = &pending
+                {
+                    let (receipt, previous) = (receipt.clone(), previous.clone());
+                    self.undelivered(&receipt, previous);
+                }
                 self.conversation_fail(pending, reason);
                 return Ok(());
             }
@@ -225,6 +234,7 @@ impl Daemon {
             Pending::Sending {
                 client,
                 mut receipt,
+                ..
             } => {
                 let turn_id = maitty_provider_codex::requests::started_turn(&value)?;
                 if let Some(conversation) = self

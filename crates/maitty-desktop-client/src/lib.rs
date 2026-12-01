@@ -1633,6 +1633,18 @@ fn pull_requests_message(folder: String, fresh: bool) -> ClientMsg {
     ClientMsg::Query(Query::PullRequests { folder, fresh, tag: 0 })
 }
 
+/// How long a report waits for a daemon's log: an older daemon never answers.
+const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The end of another machine's service log. This computer's is read from its file, which works
+/// when its service does not.
+pub async fn service_log(daemon: impl Into<Daemon>) -> Result<String> {
+    match request_within(ClientMsg::Query(Query::ServiceLog), daemon, SERVICE_LOG_TIMEOUT).await? {
+        Reply::Text(log) => Ok(log),
+        _ => bail!("the answer was not a log"),
+    }
+}
+
 /// The person's answer to a chat that asked to start helpers (ADR 0016). A service too old to
 /// read the command is refused in words here.
 pub async fn answer_chat_helpers(
@@ -1703,6 +1715,7 @@ pub async fn send_conversation(
     operation: u64,
     text: String,
     choice: Option<maitty_shared::conversation::TurnChoice>,
+    send_anyway: bool,
     daemon: impl Into<Daemon>,
 ) -> Result<Value> {
     let reply = request(
@@ -1712,6 +1725,7 @@ pub async fn send_conversation(
             operation,
             text,
             choice: choice.filter(|picked| !picked.is_empty()),
+            send_anyway,
         }),
         daemon,
     )
@@ -2978,6 +2992,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::GitIdentities { .. }
         | Query::SavedConversations { .. }
         | Query::ImportableChats { .. }
+        | Query::ServiceLog
         | Query::List
         | Query::HelperRead { .. }
         | Query::Specialists { .. }

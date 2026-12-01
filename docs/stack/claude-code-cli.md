@@ -27,7 +27,8 @@
   internally when its `canUseTool` callback is configured.
 - Correlate each submitted operation to Claude's own message and lifecycle
   evidence. Persist an uncertain receipt before sending; never replay a prompt
-  whose delivery is uncertain.
+  whose delivery is uncertain. A process that failed before any of the prompt was
+  written left nothing uncertain ([API_PATTERNS](../API_PATTERNS.md)).
 - Interrupt the exact active turn, then wait for provider completion and child
   tree cleanup before releasing conversation ownership. Client disconnects do
   not stop daemon-owned work.

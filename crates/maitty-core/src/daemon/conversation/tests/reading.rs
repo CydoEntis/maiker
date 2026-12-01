@@ -32,7 +32,7 @@ async fn structured_provider_errors_and_failed_turns_never_read_as_done() {
         let mut s = conversation_fixture(mode).await;
         let outcome=AssertUnwindSafe(async {
             let (id,generation)=create(&mut s).await;
-            let reply=exchange(&mut s,220,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic failure request".into(),choice:None }),None).await;
+            let reply=exchange(&mut s,220,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic failure request".into(),choice:None, send_anyway: false }),None).await;
             assert!(matches!(reply,ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))));
             while s.daemon.conversation_states[&id].shown_error().is_none() {let event=tokio::time::timeout(Duration::from_secs(10),s.events.recv()).await.unwrap().unwrap();s.daemon.handle(event);}
             let reply=exchange(&mut s,221,crate::protocol::ClientMsg::Query(crate::protocol::Query::ConversationRead {id,cursor:None,limit:128}),None).await;
@@ -120,17 +120,17 @@ async fn structured_local_ipc_create_send_read_reconnect_and_exact_identity() {
         s.daemon.initialize_conversation_cache().await.unwrap();
         let (id,generation)=create(&mut s).await;
         assert_eq!(s.daemon.conversations[0].binding.session_id,"exact-thread");
-        let sent=exchange(&mut s,101,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation,operation:1,text:"Synthetic prompt".into(),choice:None }),None).await;
+        let sent=exchange(&mut s,101,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation,operation:1,text:"Synthetic prompt".into(),choice:None, send_anyway: false }),None).await;
         assert!(matches!(sent,ServerMsg::Reply(crate::protocol::Reply::ConversationSent(crate::conversation::Receipt { delivery:crate::conversation::Delivery::Acknowledged {..},.. }))));
         wait_for_history_message(&mut s,id,"Synthetic stream complete").await;
-        let retry=exchange(&mut s,103,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation,operation:1,text:"Synthetic prompt".into(),choice:None }),None).await;
+        let retry=exchange(&mut s,103,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation,operation:1,text:"Synthetic prompt".into(),choice:None, send_anyway: false }),None).await;
         assert!(matches!(retry,ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))));
         let root=s.fixture.directory.path().to_owned();
         let (log,saved)=tokio::task::spawn_blocking(move||(std::fs::read_to_string(root.join("requests")).unwrap(),std::fs::read_to_string(root.join("data/session.json")).unwrap())).await.unwrap();
         assert_eq!(log.lines().count(),1);
         assert!(!saved.contains("Synthetic prompt"));
         assert!(saved.contains("turn-1"));
-        let stale=exchange(&mut s,104,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation:generation+1,operation:2,text:"Synthetic stale".into(),choice:None }),None).await;
+        let stale=exchange(&mut s,104,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id,generation:generation+1,operation:2,text:"Synthetic stale".into(),choice:None, send_anyway: false }),None).await;
         assert!(matches!(stale,ServerMsg::Error(ref e) if e.contains("Stale")));
     }).catch_unwind().await;
     s.cleanup().await;
@@ -259,7 +259,7 @@ async fn structured_output_false_reads_native_memory_without_a_detached_cache() 
         s.daemon.cfg.restore.output=false;
         s.daemon.initialize_conversation_cache().await.unwrap();
         let (id,generation)=create(&mut s).await;
-        let sent=exchange(&mut s,180,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic private prompt".into(),choice:None }),None).await;
+        let sent=exchange(&mut s,180,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic private prompt".into(),choice:None, send_anyway: false }),None).await;
         assert!(matches!(sent,ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))));
         let read=exchange(&mut s,181,crate::protocol::ClientMsg::Query(crate::protocol::Query::ConversationRead {id,cursor:None,limit:128}),None).await;
         assert!(matches!(read,ServerMsg::Reply(crate::protocol::Reply::ConversationRead(ref r)) if !r.history.entries.is_empty()));

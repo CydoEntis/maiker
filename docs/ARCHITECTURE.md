@@ -77,6 +77,7 @@ src/
   daemon/        the server
     mod.rs       the event loop, clients, snapshot, spawning panes
     commands.rs  commands from clients and the CLI
+    failure.rs   the code a failure is shown and logged under, the log line of each refused request, the end of the log
     status.rs    hook reports (checked on their own thread) and screen detection
     worktrees.rs making and trusting worktrees, spares, hooks, cleanup
     worktree_path.rs where a worktree's folder goes: `<home>/.maiker/worktrees/<project>/<name>`, safe and short names, one project folder per repository (ADR 0015)
@@ -91,6 +92,7 @@ src/
     check_stale.rs  a pass gone stale: the worktree's tree when a run starts, compared on the git poll
     closed_sessions.rs the agent sessions that closed for good or crashed, newest 50 (closed-sessions-<socket>.json): what a close or a failed exit records, read at start and written off the loop
     reopen.rs    reopening a closed session: its worktree made again when the folder is gone (recorded path, branch and repository only), then its conversation resumed in a new session
+    conversation/agent_stderr.rs  the last lines an agent wrote on its error output, masked, and the error they explain
     conversation/allowed.rs  commands you approved "always in this project" for a chat (chat-allowed-commands.json)
     helpers.rs   sessions starting helpers: the ask / always / never rule, the request a session's row shows, and the projects you said Always for (helper-projects.json)
     identity.rs  the daemon's random id, made on first start and kept in the data folder (daemon-id); sent in every snapshot

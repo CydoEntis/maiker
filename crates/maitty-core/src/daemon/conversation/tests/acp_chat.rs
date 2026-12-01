@@ -66,7 +66,7 @@ async fn read_until(session: &mut TestSession, id: ConversationId, wanted: &str)
 }
 
 async fn say(session: &mut TestSession, client: u64, id: ConversationId, generation: u64, operation: u64, text: &str) {
-    let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None });
+    let message = ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None, send_anyway: false });
     let sent = exchange(session, client, message, None).await;
     assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
 }

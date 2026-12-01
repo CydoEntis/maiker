@@ -20,6 +20,10 @@ const THREAD_NOT_MATERIALIZED_MESSAGE: &str =
 pub struct RpcError {
     pub code: i64,
     thread_not_materialized: bool,
+    /// Why an adapter failed a command, in the adapter's own words. A provider's are never here.
+    pub reason: Option<String>,
+    /// The command never reached the provider, so a message it carried was not delivered.
+    pub not_sent: bool,
 }
 
 impl RpcError {
@@ -28,7 +32,21 @@ impl RpcError {
         Self {
             code,
             thread_not_materialized: false,
+            reason: None,
+            not_sent: false,
         }
+    }
+
+    /// Says why, in the adapter's own words.
+    pub fn because(mut self, reason: impl std::fmt::Display) -> Self {
+        self.reason = Some(reason.to_string());
+        self
+    }
+
+    /// Marks the command as one the provider never got any of.
+    pub fn never_sent(mut self) -> Self {
+        self.not_sent = true;
+        self
     }
 
     /// Codex refused to list the turns of a thread that has had no message yet.
@@ -189,6 +207,8 @@ pub fn decode(line: &str) -> Result<Envelope> {
         Err(RpcError {
             code: error["code"].as_i64().context("Invalid Codex error code")?,
             thread_not_materialized: message == THREAD_NOT_MATERIALIZED_MESSAGE,
+            reason: None,
+            not_sent: false,
         })
     };
     Ok(Envelope::Response { id, result })

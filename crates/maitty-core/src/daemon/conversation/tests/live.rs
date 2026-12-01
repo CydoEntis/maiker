@@ -72,7 +72,7 @@ fn assistant_texts(page: &crate::conversation::ReadResult) -> Vec<String> {
 /// Returns how many requests were approved.
 async fn turn(session: &mut TestSession, client: u64, id: crate::conversation::ConversationId, generation: u64, operation: u64, text: &str) -> usize {
     let before = session.daemon.conversation_states.get(&id).map_or(0, |state| state.completed_turns.len());
-    let sent = exchange(session, client, ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None }), None).await;
+    let sent = exchange(session, client, ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: text.into(), choice: None, send_anyway: false }), None).await;
     assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "the message was not taken: {sent:?}");
     let mut approved = 0;
     let deadline = tokio::time::Instant::now() + LIVE_TURN;

@@ -6,7 +6,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::conversation::TurnChoice;
@@ -35,8 +34,9 @@ fn unsupported_control_response(request_id: &str, subtype: &str) -> Value {
     })
 }
 
-const STDERR_CHUNK_BYTES: usize = 8192;
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a failed process is given to exit and have its last words read.
+const LAST_WORDS_TIMEOUT: Duration = Duration::from_millis(500);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_REQUEST_ID: &str = "claude-initialize";
 /// How long a chat's process waits for the next message before it is closed: an hour, so a person
@@ -53,6 +53,7 @@ struct Client {
     input: Option<FramedWrite<tokio::process::ChildStdin, LinesCodec>>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    said: super::agent_stderr::Tail,
     usage: maitty_provider_claude::UsageReader,
     /// What the latest frame said was used.
     reported: Option<maitty_provider::SessionUsage>,
@@ -123,7 +124,8 @@ impl Client {
             )
             .await);
         };
-        let stderr_task = tokio::spawn(discard_stderr(stderr));
+        let said = super::agent_stderr::Tail::default();
+        let stderr_task = tokio::spawn(said.clone().drain(stderr));
         Ok(Self {
             process,
             input: Some(FramedWrite::new(
@@ -132,6 +134,7 @@ impl Client {
             )),
             output: FramedRead::new(stdout, LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES)),
             stderr_task: Some(stderr_task),
+            said,
             usage: Default::default(),
             reported: None,
             background: BTreeSet::new(),
@@ -209,6 +212,22 @@ impl Client {
         .context("Claude Code initialization timed out")?
     }
 
+    /// `error` with how the process ended and what it last said, when it ended. One that still
+    /// runs gets a short wait, since its output closes a moment before it exits.
+    async fn explain(&mut self, error: anyhow::Error) -> anyhow::Error {
+        let Ok(Ok(status)) = tokio::time::timeout(LAST_WORDS_TIMEOUT, self.process.child.wait()).await else {
+            self.said.log("Claude");
+            return error;
+        };
+        if let Some(mut task) = self.stderr_task.take()
+            && tokio::time::timeout(LAST_WORDS_TIMEOUT, &mut task).await.is_err()
+        {
+            // A program it started still holds the pipe: what was read so far is what there is.
+            self.stderr_task = Some(task);
+        }
+        self.said.explain("Claude", error.context(format!("Claude Code ended ({status})")))
+    }
+
     async fn stop(&mut self) -> Result<()> {
         if let Some(mut input) = self.input.take() {
             SinkExt::<String>::close(&mut input)
@@ -231,12 +250,6 @@ impl Client {
         }
         Ok(())
     }
-}
-
-async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<()> {
-    let mut chunk = [0; STDERR_CHUNK_BYTES];
-    while stderr.read(&mut chunk).await? != 0 {}
-    Ok(())
 }
 
 /// Where Claude Code keeps this session's transcript. `None` for a session id that is not a plain
@@ -491,9 +504,30 @@ async fn tend(
             kept.idle(transcript).await;
             Tended::Kept(kept)
         }
-        Err(TurnFailure::Active { error, .. } | TurnFailure::BeforeStart { error, .. }) => Tended::Failed(error),
+        Err(TurnFailure::Active { error, .. } | TurnFailure::BeforeStart { error, .. } | TurnFailure::Unsent { error, .. }) => {
+            Tended::Failed(kept.client.explain(error).await)
+        }
         Err(TurnFailure::Startup { failure, .. }) => Tended::Failed(failure.error),
     }
+}
+
+/// Ends the runtime for a turn its process did not survive: the send's answer and the stopped
+/// chat both say why.
+async fn end_failed_turn(
+    token: Option<u64>,
+    error: anyhow::Error,
+    not_sent: bool,
+    owner: super::runtime::Owner,
+    events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
+) {
+    let reason = format!("{error:#}");
+    tracing::warn!(conversation = owner.conversation.0, error = %reason, "Claude turn ended its process");
+    if let Some(token) = token {
+        let mut answer = super::transport::RpcError::adapter_failure(-32000).because(&reason);
+        answer.not_sent = not_sent;
+        let _ = super::runtime::emit(events, owner, super::runtime::Payload::Response { token, result: Err(answer) }).await;
+    }
+    let _ = super::runtime::emit(events, owner, super::runtime::Payload::Terminated { failure: Some(reason), reaped: true }).await;
 }
 
 pub(super) async fn run(
@@ -620,29 +654,25 @@ pub(super) async fn run(
                             Err(TurnFailure::BeforeStart { token, error }) => {
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
                                     token,
-                                    result: Err(super::transport::RpcError::adapter_failure(-32000)),
+                                    result: Err(super::transport::RpcError::adapter_failure(-32000).because(format!("{error:#}")).never_sent()),
                                 }).await;
                                 tracing::warn!(conversation = owner.conversation.0, error = %error, "Claude turn was rejected before launch");
                             }
                             Err(TurnFailure::Startup { token, failure }) => {
                                 let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
                                     token,
-                                    result: Err(super::transport::RpcError::adapter_failure(-32000)),
+                                    result: Err(super::transport::RpcError::adapter_failure(-32000).because(format!("{:#}", failure.error)).never_sent()),
                                 }).await;
-                                tracing::warn!(conversation = owner.conversation.0, error = %failure.error, "Claude CLI failed to start");
+                                tracing::warn!(conversation = owner.conversation.0, error = %format!("{:#}", failure.error), "Claude CLI failed to start");
                                 super::runtime::retain_failed_startup(failure, owner, &events, &mut stop).await;
                                 return;
                             }
+                            Err(TurnFailure::Unsent { token, error }) => {
+                                end_failed_turn(Some(token), error, true, owner, &events).await;
+                                return;
+                            }
                             Err(TurnFailure::Active { token, error }) => {
-                                if let Some(token) = token {
-                                    let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Response {
-                                        token,
-                                        result: Err(super::transport::RpcError::adapter_failure(-32000)),
-                                    }).await;
-                                }
-                                // The chat only says the process ended; the log keeps why.
-                                tracing::warn!(conversation = owner.conversation.0, error = %format!("{error:#}"), "Claude turn ended its process");
-                                let _ = super::runtime::emit(&events, owner, super::runtime::Payload::Terminated { failure: Some(format!("{error:#}")), reaped: true }).await;
+                                end_failed_turn(token, error, false, owner, &events).await;
                                 return;
                             }
                         }
@@ -682,6 +712,8 @@ pub(super) async fn probe_cli(
     environment: &[(OsString, OsString)],
 ) -> Result<CliTag> {
     let version = cli_output(executable, "--version", cwd, config_root, environment).await?;
+    // A report that has only the log still says which Claude Code it was.
+    tracing::info!("the chat's agent is {}", super::agent_stderr::one_line(&version));
     let help = cli_output(executable, "--help", cwd, config_root, environment).await?;
     check_cli(&version, &help)
 }
@@ -735,10 +767,25 @@ enum TurnFailure {
         token: u64,
         failure: super::transport::StartupFailure,
     },
+    /// The process started, and failed before any of the message was written to it.
+    Unsent {
+        token: u64,
+        error: anyhow::Error,
+    },
     Active {
         token: Option<u64>,
         error: anyhow::Error,
     },
+}
+
+impl TurnFailure {
+    /// An active turn's failure with what its process said as it ended.
+    async fn explained(self, client: &mut Client) -> Self {
+        match self {
+            Self::Active { token, error } => Self::Active { token, error: client.explain(error).await },
+            other => other,
+        }
+    }
 }
 
 struct TurnContext<'a> {
@@ -799,7 +846,14 @@ async fn run_turn(
     choice
         .validate()
         .map_err(|error| TurnFailure::BeforeStart { token, error: anyhow::Error::msg(error) })?;
-    let args = command_arguments_for_turn(session, !awaiting_first_message, settings, &choice);
+    // A first message that failed may have left Claude Code's file for this session: the id is then
+    // taken, and the session can only be resumed.
+    let resume = !awaiting_first_message
+        || match transcript_path(&settings.config_root, cwd, session) {
+            Some(transcript) => transcript_length(&transcript).await.is_ok(),
+            None => false,
+        };
+    let args = command_arguments_for_turn(session, resume, settings, &choice);
     let reused = match kept.take() {
         Some(mut current) => match current.refusal(&args).await {
             None => Some((current.client, current.tasks)),
@@ -833,11 +887,13 @@ async fn run_turn(
         let mut client = Client::spawn(executable, cwd, &settings.config_root, &launch.environment, identity, &args)
             .await
             .map_err(|failure| TurnFailure::Startup { token, failure })?;
-        let sent = match client.initialize(session).await {
-            Ok(()) => client.write(&input).await,
-            Err(error) => Err(error),
-        };
-        sent.map_err(|error| TurnFailure::Active { token: Some(token), error })?;
+        if let Err(error) = client.initialize(session).await {
+            return Err(TurnFailure::Unsent { token, error: client.explain(error).await });
+        }
+        // Part of it may have been read before a failed write, so this one is uncertain.
+        if let Err(error) = client.write(&input).await {
+            return Err(TurnFailure::Active { token: Some(token), error: client.explain(error).await });
+        }
         Ok::<_, TurnFailure>(client)
     };
     let (mut client, mut tasks) = match reused {
@@ -855,7 +911,9 @@ async fn run_turn(
         None => (start().await?, Vec::new()),
     };
     let mut channels = Channels { session, owner, events, requests, stop };
-    drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await?;
+    if let Err(failure) = drive_turn(&mut channels, &mut client, &mut projector, &turn_id, Some(token), &mut tasks).await {
+        return Err(failure.explained(&mut client).await);
+    }
     Ok((client, choice, tasks))
 }
 

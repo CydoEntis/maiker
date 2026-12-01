@@ -467,7 +467,7 @@ Commands print JSON. Start returns `conversation` and `generation`; use those
 values for send. Increment `--operation` for each new prompt. Repeating an
 acknowledged operation with identical text returns its receipt without sending
 again. Uncertain delivery refuses automatic resend; inspect native/provider
-evidence before deciding how to continue.
+evidence before deciding how to continue. In the desktop app, **Send anyway** sends past it.
 
 `start --session <exact-Thread.id>` resumes that exact native thread with the same
 explicit executable/config-root/cwd inputs. A missing thread fails. Reconnect

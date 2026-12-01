@@ -243,7 +243,7 @@ impl Daemon {
                     return Ok(());
                 }
                 let failed = failure.is_some();
-                let reason = failure.unwrap_or_else(|| "Provider runtime disconnected".into());
+                let reason = crate::daemon::failure::coded(&failure.unwrap_or_else(|| "Provider runtime disconnected".into()));
                 if failed {
                     self.broadcast(
                         |client| client.attach,

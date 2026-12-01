@@ -60,6 +60,11 @@ fn main() {
         line.trim_end(),
         r#"{"request":{"hooks":null,"subtype":"initialize"},"request_id":"claude-initialize","type":"control_request"}"#
     );
+    // One that cannot start: it says why on its error output and is gone before any message.
+    if scenario == "dies-starting" {
+        eprintln!("Invalid API key");
+        std::process::exit(3);
+    }
     let session_id = std::env::args()
         .skip_while(|argument| argument != "--session-id")
         .nth(1)
@@ -126,6 +131,11 @@ fn turn(
             .collect();
         told.sort();
         let _ = std::fs::write(executable.with_extension("identity"), told.join("\n"));
+    }
+    // One that dies with the message in hand, which it may or may not have acted on.
+    if scenario == "dies-with-the-message" {
+        eprintln!("Segmentation fault");
+        std::process::exit(4);
     }
     // Claude Code keeps the message in the session's transcript, which the daemon watches.
     if let (Some(config), Ok(cwd)) = (std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::current_dir()) {

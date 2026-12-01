@@ -16,11 +16,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
-const STDERR_CHUNK_BYTES: usize = 8192;
 /// How long a process whose input was closed is given to exit by itself before it is stopped.
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(2);
 /// The error code for a command the dialect itself refused, as JSON-RPC names a server error.
@@ -41,6 +39,7 @@ struct Process {
     input: Option<FramedWrite<tokio::process::ChildStdin, LinesCodec>>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    said: super::agent_stderr::Tail,
 }
 
 impl Process {
@@ -73,11 +72,13 @@ impl Process {
             let cleanup = child.stop().await;
             bail!("Provider pipes are unavailable (stopped: {})", cleanup.is_ok());
         };
+        let said = super::agent_stderr::Tail::default();
         Ok(Self {
             child,
             input: Some(FramedWrite::new(stdin, LinesCodec::new_with_max_length(super::transport::MAX_FRAME_BYTES))),
             output: FramedRead::new(stdout, LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES)),
-            stderr: Some(tokio::spawn(discard_stderr(stderr))),
+            stderr: Some(tokio::spawn(said.clone().drain(stderr))),
+            said,
         })
     }
 
@@ -126,12 +127,6 @@ impl Process {
     }
 }
 
-async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<()> {
-    let mut chunk = [0; STDERR_CHUNK_BYTES];
-    while stderr.read(&mut chunk).await? != 0 {}
-    Ok(())
-}
-
 /// The daemon's request tokens still waiting for the provider's answer, one of each kind.
 #[derive(Default)]
 struct Waiting {
@@ -173,6 +168,10 @@ struct Runner<'a> {
     owner: Owner,
     events: &'a mpsc::Sender<Ev>,
     process: Option<Process>,
+    /// What the latest process wrote to its error output, kept after it is gone.
+    said: super::agent_stderr::Tail,
+    /// The latest process ended by itself.
+    exited: bool,
     waiting: Waiting,
 }
 
@@ -219,7 +218,8 @@ impl Runner<'_> {
                 match asked {
                     Some(asked) => {
                         self.waiting.slot(asked).take();
-                        self.respond(token, Err(RpcError::adapter_failure(REFUSED_BY_ADAPTER))).await?;
+                        let answer = RpcError::adapter_failure(REFUSED_BY_ADAPTER).because(format!("{error:#}")).never_sent();
+                        self.respond(token, Err(answer)).await?;
                         Ok(Outcome::Continue)
                     }
                     // An answer has nobody waiting on it, so a refused one cannot be reported
@@ -241,6 +241,8 @@ impl Runner<'_> {
                     for line in plan.preamble {
                         process.write(line).await?;
                     }
+                    self.said = process.said.clone();
+                    self.exited = false;
                     self.process = Some(process);
                 }
                 Step::Write(line) => {
@@ -300,7 +302,7 @@ impl Runner<'_> {
             ProviderEvent::Invalid { asked, reason } => {
                 tracing::warn!(conversation = self.owner.conversation.0, reason = %reason, "Provider answer was not accepted");
                 let token = self.waiting.take(asked)?;
-                self.respond(token, Err(RpcError::adapter_failure(REFUSED_BY_ADAPTER))).await?;
+                self.respond(token, Err(RpcError::adapter_failure(REFUSED_BY_ADAPTER).because(reason))).await?;
             }
             ProviderEvent::Terminated { failure } => return Ok(Outcome::Ended(failure)),
             event => emit(self.events, self.owner, Payload::Event(event)).await?,
@@ -322,6 +324,7 @@ impl Runner<'_> {
                         self.carry_out(steps).await?
                     }
                     None => {
+                        self.exited = true;
                         if let Some(mut exited) = self.process.take() {
                             exited.stop().await?;
                         }
@@ -359,6 +362,8 @@ pub(super) async fn run(
         owner,
         events: &events,
         process: None,
+        said: super::agent_stderr::Tail::default(),
+        exited: false,
         waiting: Waiting::default(),
     };
     let result = tokio::select! {
@@ -381,6 +386,13 @@ pub(super) async fn run(
         (Err(error), Ok(())) => Some(format!("{error:#}")),
         (Err(error), Err(cleanup)) => Some(format!("{error:#}; cleanup failed: {cleanup:#}")),
     };
+    let failure = failure.map(|failure| {
+        if runner.exited {
+            return runner.said.explain("The agent", anyhow::anyhow!(failure)).to_string();
+        }
+        runner.said.log("The agent");
+        failure
+    });
     // A closed daemon channel needs no further notification.
     let _ = emit(&events, owner, Payload::Terminated { failure, reaped }).await;
 }

@@ -16,6 +16,7 @@ async fn structured_delivery_stays_uncertain_after_provider_disconnect_and_resta
                 operation: 1,
                 text: "Synthetic uncertain prompt".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -30,6 +31,7 @@ async fn structured_delivery_stays_uncertain_after_provider_disconnect_and_resta
                 operation: 1,
                 text: "Synthetic uncertain prompt".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -57,6 +59,7 @@ async fn structured_delivery_stays_uncertain_after_provider_disconnect_and_resta
                 operation: 2,
                 text: "Synthetic next prompt".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -97,7 +100,7 @@ async fn structured_failed_ack_persistence_never_returns_an_acknowledged_retry()
         }
         assert!(matches!(drive_reply(&mut s,&mut replies).await,ServerMsg::Error(_)));
         assert_eq!(s.daemon.conversation_operations[0].receipt.delivery,crate::conversation::Delivery::SubmissionUncertain);
-        let retry=exchange(&mut s,171,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic ack fault".into(),choice:None }),None).await;
+        let retry=exchange(&mut s,171,crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {id,generation,operation:1,text:"Synthetic ack fault".into(),choice:None, send_anyway: false }),None).await;
         assert!(matches!(retry,ServerMsg::Error(ref e) if e.contains("uncertain")));
     }).catch_unwind().await;
     s.cleanup().await;
@@ -215,6 +218,120 @@ async fn structured_newer_full_commit_releases_two_matching_conversation_barrier
     s.settle_background().await;
     second.cleanup().await;
     s.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+fn claude_message(id: crate::conversation::ConversationId, generation: u64, operation: u64, send_anyway: bool) -> crate::protocol::ClientMsg {
+    crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {
+        id,
+        generation,
+        operation,
+        text: "hello fake Claude".into(),
+        choice: None,
+        send_anyway,
+    })
+}
+
+/// The chat started again on its own session, as a person's next message does for a stopped one.
+async fn resumed(session: &mut TestSession, client: u64, id: crate::conversation::ConversationId) -> u64 {
+    let generation = session.daemon.conversations.iter().find(|c| c.id == id).unwrap().generation;
+    let start = crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationStart {
+        target: crate::conversation::StartTarget::Conversation { id, generation },
+        branch: None,
+    });
+    match exchange(session, client, start, None).await {
+        ServerMsg::Reply(crate::protocol::Reply::ConversationStarted { generation, .. }) => generation,
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn let_claude_work(executable: PathBuf) {
+    tokio::task::spawn_blocking(move || std::fs::write(executable.with_extension("scenario"), "").unwrap()).await.unwrap();
+}
+
+/// An agent that dies before any of the message reached it leaves no doubt about the message: the
+/// person is told why, and the same message goes out once the agent works again.
+#[tokio::test]
+async fn a_message_that_never_reached_its_agent_says_why_and_can_be_sent_again() {
+    let mut session = conversation_fixture("conversation-dies-starting").await;
+    let outcome = AssertUnwindSafe(async {
+        let (executable, id, generation) = start_claude_chat(&mut session, 700, "dies-starting").await;
+        let refused = exchange(&mut session, 701, claude_message(id, generation, 1, false), None).await;
+        let ServerMsg::Error(reason) = &refused else { panic!("{refused:?}") };
+        assert!(reason.contains("Claude said: Invalid API key"), "{reason}");
+        assert!(reason.contains("Claude Code ended") && reason.contains("(E-"), "{reason}");
+        assert!(session.daemon.conversation_operations.is_empty(), "nothing is unsure about a message that never left");
+        handle_until(&mut session, "the chat stops", |daemon| !daemon.conversation_runtimes.owns(id)).await;
+
+        let_claude_work(executable).await;
+        let generation = resumed(&mut session, 702, id).await;
+        let sent = exchange(&mut session, 703, claude_message(id, generation, 1, false), None).await;
+        assert!(matches!(sent, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))), "{sent:?}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// A message that may have arrived holds the chat until a person says to send anyway. Nobody else may.
+#[tokio::test]
+async fn only_a_person_may_send_past_a_message_that_may_have_arrived() {
+    let mut session = conversation_fixture("conversation-dies-with-message").await;
+    let outcome = AssertUnwindSafe(async {
+        let (executable, id, generation) = start_claude_chat(&mut session, 710, "dies-with-the-message").await;
+        let failed = exchange(&mut session, 711, claude_message(id, generation, 1, false), None).await;
+        assert!(matches!(&failed, ServerMsg::Error(reason) if reason.contains("Segmentation fault")), "{failed:?}");
+        handle_until(&mut session, "the chat stops", |daemon| !daemon.conversation_runtimes.owns(id)).await;
+
+        let_claude_work(executable).await;
+        let generation = resumed(&mut session, 712, id).await;
+        let held = exchange(&mut session, 713, claude_message(id, generation, 2, false), None).await;
+        assert!(matches!(&held, ServerMsg::Error(reason) if reason.contains("remains uncertain")), "{held:?}");
+        let daemons_own = session.daemon.conversation_send(
+            super::super::commands::DAEMON_REQUESTER,
+            id,
+            generation,
+            2, "hello fake Claude".into(),
+            super::super::commands::SendChoice { send_anyway: true, ..Default::default() },
+        );
+        assert!(daemons_own.is_err_and(|error| error.to_string().contains("remains uncertain")), "the daemon never resends by itself");
+
+        let sent = exchange(&mut session, 714, claude_message(id, generation, 2, true), None).await;
+        assert!(matches!(sent, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))), "{sent:?}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// A second message sent while the first is still on its way waits its turn: the first one's fate
+/// is not in doubt, it is only not answered yet. An agent that takes seconds to start made every
+/// quick second message fail.
+#[tokio::test]
+async fn a_message_sent_while_another_is_on_its_way_waits_behind_it() {
+    let mut session = conversation_fixture("conversation").await;
+    let outcome = AssertUnwindSafe(async {
+        let (id, generation) = create(&mut session).await;
+        let (client, mut replies) = mpsc::channel(8);
+        session.daemon.handle(Ev::Connected(720, client, false, crate::protocol::Surface::Terminal, true));
+        session.daemon.conversation_send(720, id, generation, 1, "Synthetic first".into(), Default::default()).unwrap();
+        session.daemon.conversation_send(720, id, generation, 2, "Synthetic second".into(), Default::default()).unwrap();
+        let queued = drive_reply(&mut session, &mut replies).await;
+        assert!(matches!(queued, ServerMsg::Reply(crate::protocol::Reply::ConversationQueued(ref q)) if q.operation == 2), "{queued:?}");
+        let sent = drive_reply(&mut session, &mut replies).await;
+        assert!(matches!(sent, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(ref r)) if r.operation == 1), "{sent:?}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }

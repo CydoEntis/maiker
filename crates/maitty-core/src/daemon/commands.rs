@@ -31,8 +31,9 @@ impl Daemon {
                 operation,
                 text,
                 choice,
+                send_anyway,
             } => {
-                self.conversation_send(client, id, generation, operation, text, choice.unwrap_or_default())?;
+                self.conversation_send(client, id, generation, operation, text, conversation::commands::SendChoice { turn: choice.unwrap_or_default(), send_anyway })?;
                 return Ok(false);
             }
             Command::ConversationApprove {

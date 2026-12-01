@@ -525,8 +525,16 @@ async fn run(
         _ = stop.recv() => Ok::<(), anyhow::Error>(()),
         result = work => result,
     };
+    let exited = matches!(connection.process.child.try_wait(), Ok(Some(_)));
     let cleanup = connection.stop().await;
     let reaped = cleanup.is_ok();
+    let result = result.map_err(|error| {
+        if exited {
+            return connection.said.explain("Codex", error);
+        }
+        connection.said.log("Codex");
+        error
+    });
     let failure = match (result, cleanup) {
         (Err(error), Ok(())) | (Ok(()), Err(error)) => Some(format!("{error:#}")),
         (Err(error), Err(cleanup)) => Some(format!("{error:#}; cleanup failed: {cleanup:#}")),

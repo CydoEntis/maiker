@@ -115,6 +115,7 @@ async fn turn_cancellation_uses_only_the_acknowledged_active_turn_id() {
                 operation: 1,
                 text: "Synthetic long turn".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -207,6 +208,7 @@ async fn turn_cancellation_uses_only_the_acknowledged_active_turn_id() {
                 operation: 2,
                 text: "Continue after stopping the previous turn".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -250,7 +252,7 @@ async fn a_launch_that_fails_before_it_has_an_identity_leaves_no_row() {
 
         let mut told = false;
         while let Ok(message) = replies.try_recv() {
-            told |= matches!(message, ServerMsg::Error(ref text) if text == "launch failed");
+            told |= matches!(message, ServerMsg::Error(ref text) if text.starts_with("launch failed (E-"));
         }
         assert!(told, "the new-chat page still gets the error");
         assert!(session.daemon.pending_starts.is_empty());

@@ -199,7 +199,8 @@ The background actor sends initialize ID integer `1`, validates that exact
 response and canonical `codexHome`, then sends `initialized` once. An integer
 ID and a string containing its digits are different IDs. A newline-delimited UTF-8
 frame is at most 1 MiB to Codex and 32 MiB from it (`MAX_OUTPUT_FRAME_BYTES`); daemon events use bounded channels.
-Drain stderr in fixed 8 KiB chunks without retaining its contents. Preflight
+Drain stderr in fixed 8 KiB chunks, keeping only its last lines, masked
+([SECURITY](../SECURITY.md#conversation-history-and-secrets)). Preflight
 commands time out after 20 seconds each; initialization times out after 10
 seconds. EOF, process exit, invalid envelopes, oversized frames and unsolicited
 responses fail visibly without retrying any mutation.

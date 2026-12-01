@@ -9,13 +9,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::AsyncReadExt;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 /// The longest line written to a provider.
 pub(super) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_PREFLIGHT_BYTES: usize = 8 * 1024 * 1024;
-const STDERR_CHUNK_BYTES: usize = 8192;
 const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const INITIALIZE_ID: i64 = 1;
@@ -265,7 +264,8 @@ impl Launch {
             )
             .await);
         };
-        let stderr_task = tokio::spawn(discard_stderr(stderr));
+        let said = super::agent_stderr::Tail::default();
+        let stderr_task = tokio::spawn(said.clone().drain(stderr));
         Ok(Connection {
             process,
             input: FramedWrite::new(stdin, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
@@ -274,6 +274,7 @@ impl Launch {
                 LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES),
             ),
             stderr_task: Some(stderr_task),
+            said,
             turn_steer,
         })
     }
@@ -301,6 +302,7 @@ impl Launch {
             .context("Codex version is not UTF-8")?
             .trim();
         let version = maitty_provider_codex::version_number(version).map_err(anyhow::Error::msg)?;
+        tracing::info!("the chat's agent is Codex {}", super::agent_stderr::one_line(version));
         // A passed check holds for this path and version, so the slow schema
         // generation is not repeated for every conversation. A changed version
         // is a different key and is checked in full.
@@ -448,12 +450,6 @@ pub(super) fn identify(command: &mut Command, identity: &crate::protocol::Struct
     }
 }
 
-async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<()> {
-    let mut chunk = [0_u8; STDERR_CHUNK_BYTES];
-    while stderr.read(&mut chunk).await? != 0 {}
-    Ok(())
-}
-
 impl Launch {
     async fn run_preflight(&self, command: Command) -> Result<Vec<u8>, StartupFailure> {
         let mut process = OwnedChild::spawn(command)
@@ -473,6 +469,8 @@ impl Launch {
             )
             .await);
         };
+        let said = super::agent_stderr::Tail::default();
+        let drained = said.clone();
         let run = async {
             let mut bytes = Vec::new();
             let read = async {
@@ -488,7 +486,8 @@ impl Launch {
             let ((), (), status) = tokio::try_join!(
                 read,
                 async {
-                    discard_stderr(stderr)
+                    drained
+                        .drain(stderr)
                         .await
                         .context("Drain preflight stderr")
                 },
@@ -508,7 +507,8 @@ impl Launch {
         let result = tokio::time::timeout(PREFLIGHT_TIMEOUT, run)
             .await
             .context("Codex compatibility preflight timed out")
-            .and_then(|r| r);
+            .and_then(|r| r)
+            .map_err(|error| said.explain("Codex", error));
         match process.stop().await {
             Ok(_) => result.map_err(StartupFailure::from),
             Err(cleanup) => Err(StartupFailure {
@@ -531,6 +531,7 @@ pub(super) struct Connection {
     input: FramedWrite<tokio::process::ChildStdin, LinesCodec>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    pub(super) said: super::agent_stderr::Tail,
     /// Whether this Codex's schema declares `turn/steer`.
     pub(super) turn_steer: bool,
 }

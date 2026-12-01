@@ -723,6 +723,17 @@ resend. Request correlation IDs do not establish provider idempotency.
 Explicit reads expose an uncertain receipt while acknowledgement persistence is
 pending; the staged in-memory native acknowledgement is not a durable receipt.
 
+A send whose agent failed before any of the message was written leaves no receipt: nothing is in
+doubt, so the same operation may be sent again. An uncertain receipt holds the conversation until a
+person sends past it (`ConversationSend.send_anyway`, the desktop app's **Send anyway**); the daemon's
+own sends and agents' are refused whatever they set, and Maiker never sets it by itself.
+
+A failure the daemon reports about a conversation names its cause: what the agent last wrote on its
+error output when it exited, and a short code (`(E-7F3A)`, `daemon/failure.rs`) that is on the same
+line of the log. Every refused request is logged, without the request's text.
+`Query::ServiceLog` answers a human client with the end of the daemon's log, for a problem report
+about a chat on another machine.
+
 Command execution, file-change, permission and user-input requests retain the exact provider
 request ID, method, generation and connection. File-change approval is enabled only after the
 matching patch notification arrives, so the GUI can show the requested files and diff before a

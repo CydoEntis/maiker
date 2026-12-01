@@ -134,6 +134,7 @@ impl Daemon {
             Pending::Submit {
                 client,
                 receipt,
+                previous,
                 text,
                 choice,
             } => {
@@ -149,6 +150,7 @@ impl Daemon {
                         !s.blocked && s.status != Status::Working && s.history_ready
                     });
                 if !valid {
+                    self.undelivered(&receipt, previous);
                     self.send(
                         client,
                         ServerMsg::Error(
@@ -166,13 +168,14 @@ impl Daemon {
                 let generation = receipt.generation;
                 let operation = receipt.operation;
                 self.conversation_requests
-                    .insert(token, Pending::Sending { client, receipt });
+                    .insert(token, Pending::Sending { client, receipt: receipt.clone(), previous: previous.clone() });
                 let state = self.conversation_states.entry(id).or_default();
                 state.set_status(id, Status::Working, "a message was sent");
                 state.clear_errors();
                 let permissions = state.new_permissions.take();
                 let sent = self.conversation_runtimes.request(id, generation, token, Rpc::Send { session: thread, text, message: format!("{}-{generation}-{operation}", id.0), choice, permissions }).map_err(|e| (token, e.to_string()));
                 if sent.is_err() {
+                    self.undelivered(&receipt, previous);
                     // Not handed over: the next message carries them.
                     self.conversation_states.entry(id).or_default().new_permissions = permissions;
                 }

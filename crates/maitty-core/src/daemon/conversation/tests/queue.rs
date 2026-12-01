@@ -21,6 +21,7 @@ pub(super) async fn send(
             operation,
             text: text.into(),
             choice: None,
+            send_anyway: false,
         }),
         None,
     )
