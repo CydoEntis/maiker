@@ -16,6 +16,7 @@ async fn command_approval_is_human_only_generation_bound_and_uses_exact_provider
                 operation: 1,
                 text: "Synthetic approval prompt".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -201,6 +202,7 @@ async fn an_approved_command_is_remembered_for_the_project_and_nothing_else_is()
             operation,
             text: "Synthetic approval prompt".into(),
             choice: None,
+            send_anyway: false,
         });
         assert!(matches!(exchange(&mut session, 400, send(1), None).await, ServerMsg::Reply(crate::protocol::Reply::ConversationSent(_))));
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -335,7 +337,7 @@ async fn a_file_change_request_cannot_be_remembered() {
         let sent = exchange(
             &mut session,
             410,
-            crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id, generation, operation: 1, text: "Synthetic file change request".into(), choice: None }),
+            crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend { id, generation, operation: 1, text: "Synthetic file change request".into(), choice: None, send_anyway: false }),
             None,
         )
         .await;
@@ -382,6 +384,7 @@ async fn file_change_approval_is_human_only_and_uses_exact_provider_id() {
                 operation: 1,
                 text: "Synthetic file change request".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -477,6 +480,7 @@ async fn a_file_change_approval_for_a_secret_file_keeps_the_path_and_omits_the_d
                 operation: 1,
                 text: "Synthetic secret file request".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -527,6 +531,7 @@ async fn file_change_approval_is_disabled_until_the_exact_diff_arrives() {
                 operation: 1,
                 text: "Synthetic file change without patch".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -582,6 +587,7 @@ async fn a_partial_malformed_file_diff_never_enables_approval() {
                 operation: 1,
                 text: "Synthetic malformed file diff".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -634,6 +640,7 @@ async fn permission_approval_grants_only_the_requested_profile_for_the_turn() {
                 operation: 1,
                 text: "Synthetic permission request".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -747,6 +754,7 @@ async fn user_input_requests_use_exact_ids_and_validated_ephemeral_answers() {
                 operation: 1,
                 text: "Synthetic input request".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -899,6 +907,7 @@ async fn structured_unknown_provider_request_remains_blocked_and_unanswered() {
                 operation: 1,
                 text: "Synthetic question".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -932,6 +941,7 @@ async fn structured_unknown_provider_request_remains_blocked_and_unanswered() {
                 operation: 2,
                 text: "Synthetic blocked followup".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )

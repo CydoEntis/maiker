@@ -156,6 +156,8 @@ pub struct Backoff {
     /// `most` for a machine refusing connections: sshd's penalties and fail2ban last for minutes,
     /// and dials meanwhile can make them last longer.
     pub most_refused: Duration,
+    /// The wait after a login the machine refused: each one counts against this computer there.
+    pub refused_login: Duration,
 }
 
 impl Backoff {
@@ -163,10 +165,14 @@ impl Backoff {
         first: Duration::from_millis(250),
         most: Duration::from_secs(30),
         most_refused: Duration::from_secs(5 * 60),
+        refused_login: Duration::from_secs(2 * 60),
     };
 
     /// The wait after `failures`, the last of which left the line down for `failure`.
     pub fn delay(&self, failures: u32, failure: Option<&FailureClass>) -> Duration {
+        if failures > 0 && failure.is_some_and(FailureClass::is_login) {
+            return self.refused_login;
+        }
         let Some(doublings) = failures.checked_sub(1) else {
             return Duration::ZERO;
         };
@@ -343,7 +349,7 @@ mod tests {
             NeedsLogin {
                 failure: FailureClass::HostKeyChanged { known_as: None }
             },
-            "a changed host key waits for a person, it is not redialled"
+            "a changed host key waits for a person"
         );
         assert_eq!(
             then(FailureClass::HostKeyUnknown),
@@ -452,6 +458,14 @@ mod tests {
         assert_eq!(Backoff::DEFAULT.delay(u32::MAX, None).as_millis(), 30000);
         let unreachable = unreachable("no answer");
         assert_eq!(Backoff::DEFAULT.delay(u32::MAX, Some(&unreachable)).as_millis(), 30000);
+    }
+
+    #[test]
+    fn a_refused_login_waits_two_minutes_and_a_retry_does_not() {
+        let refused = FailureClass::KeyRefused(SAID.into());
+        assert_eq!(Backoff::DEFAULT.delay(1, Some(&refused)).as_secs(), 120);
+        assert_eq!(Backoff::DEFAULT.delay(2, Some(&refused)).as_secs(), 120);
+        assert_eq!(Backoff::DEFAULT.delay(0, Some(&refused)), Duration::ZERO);
     }
 
     #[test]

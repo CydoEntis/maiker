@@ -1,4 +1,5 @@
 use std::io;
+use std::path::Path;
 use std::process::{Command, ExitStatus};
 use tokio::process::Child;
 
@@ -57,6 +58,9 @@ impl OwnedChild {
         crate::proc::quiet(&mut command);
         configure(&mut command);
         let command_program = command.get_program().to_os_string();
+        if cfg!(windows) && command.get_current_dir().is_some_and(|folder| batch_file_on_a_share(Path::new(&command_program), folder)) {
+            return Err(io::Error::other("This agent was installed as a .cmd file, which Windows cannot run in a network or WSL folder. Map the folder to a drive letter, or install the agent's own program."));
+        }
         let tree = Tree::new()?;
         let child = tokio::process::Command::from(command)
             .kill_on_drop(true)
@@ -118,6 +122,15 @@ impl Drop for OwnedChild {
             tracing::warn!("stopping provider process tree on disposal: {error}");
         }
     }
+}
+
+/// cmd runs a batch file, and starts in the Windows folder when its own is a `\\` path: the agent
+/// would work there, on files nobody chose.
+fn batch_file_on_a_share(program: &Path, folder: &Path) -> bool {
+    let batch = program
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat"));
+    batch && folder.to_string_lossy().replace('/', "\\").starts_with(r"\\")
 }
 
 /// The program's file name, as a person typed it (`claude`, not its full path).
@@ -354,4 +367,19 @@ fn suspended_thread(pid: u32) -> io::Result<u32> {
         return Err(context("enumerating provider startup threads", error));
     }
     found.ok_or_else(|| io::Error::other("provider startup thread was not found"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::batch_file_on_a_share;
+    use std::path::Path;
+
+    #[test]
+    fn only_a_batch_file_is_kept_out_of_a_network_folder() {
+        let refused = |program: &str, folder: &str| batch_file_on_a_share(Path::new(program), Path::new(folder));
+        assert!(refused("codex.CMD", r"\\server\share\work"));
+        assert!(refused("codex.cmd", "//wsl.localhost/Ubuntu/home/me"));
+        assert!(!refused("claude.exe", r"\\server\share\work"));
+        assert!(!refused("codex.cmd", r"C:\work"));
+    }
 }

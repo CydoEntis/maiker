@@ -32,6 +32,8 @@ export type ChatFeed = {
   readonly resume: HistoryCursor | null
   readonly status: ChatPage['status'] | null
   readonly error: string | null
+  /** The latest turn failed because nobody is signed in to the agent. */
+  readonly signedOut: boolean
   readonly cancelling: boolean
   readonly completeness: ChatPage['history']['completeness'] | null
   readonly receipt: ChatPage['receipt']
@@ -53,6 +55,7 @@ export function createFeed(provider: ChatProvider, conversation: number): ChatFe
     resume: null,
     status: null,
     error: null,
+    signedOut: false,
     cancelling: false,
     completeness: null,
     receipt: null,
@@ -94,6 +97,7 @@ export function applyPage(feed: ChatFeed, page: ChatPage, nowMs: number): ChatFe
     seen,
     status: page.status,
     error: page.error,
+    signedOut: page.signed_out,
     cancelling: page.cancelling,
     completeness: page.history.completeness,
     receipt: page.receipt,
@@ -114,6 +118,7 @@ export function looksTheSame(shown: ChatFeed, next: ChatFeed): boolean {
     && shown.generation === next.generation
     && shown.status === next.status
     && shown.error === next.error
+    && shown.signedOut === next.signedOut
     && shown.cancelling === next.cancelling
     && shown.loaded === next.loaded
     && JSON.stringify([shown.completeness, shown.receipt, shown.queued, shown.meta]) === JSON.stringify([next.completeness, next.receipt, next.queued, next.meta])
@@ -149,12 +154,28 @@ export type ReadPage = (cursor: HistoryCursor | null) => Promise<ChatPage>
 
 /** The most pages one sync reads; a conversation longer than this many pages is read over several syncs. */
 const MAX_PAGES_PER_SYNC = 400
+/** How often a sync starts over because the history changed under its paging, before it counts as failed. */
+const STALE_PAGING_TRIES = 3
 
 /**
  * Reads what is new since the last sync and returns the updated feed. Throws when the daemon cannot
  * be read; the feed it was given is untouched, so the caller keeps showing it and tries again.
  */
 export async function syncFeed(start: ChatFeed, read: ReadPage, now: () => number): Promise<ChatFeed> {
+  // A chat that changes while a long history is paged makes the next cursor stale: that is news, not a failure to read.
+  let from = start
+  for (let again = 0; again < STALE_PAGING_TRIES; again += 1) {
+    try {
+      return await readPages(from, read, now)
+    } catch (error) {
+      if (!isStaleCursor(error)) throw error
+      from = afterFailure(start)
+    }
+  }
+  return readPages(from, read, now)
+}
+
+async function readPages(start: ChatFeed, read: ReadPage, now: () => number): Promise<ChatFeed> {
   let from = start.resume
   let page: ChatPage
   try {

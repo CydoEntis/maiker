@@ -250,7 +250,7 @@ pub fn find_on_path(
     };
     std::env::split_paths(path)
         .filter(|d| !d.as_os_str().is_empty() && d != skip)
-        .find_map(|d| names.iter().map(|n| d.join(n)).find(|p| p.is_file()))
+        .find_map(|d| names.iter().map(|n| d.join(n)).find(|p| maitty_host_programs::is_program(p)))
 }
 
 /// Shell code for the rc of a pane's shell that keeps `dir` first on PATH, so a manager that

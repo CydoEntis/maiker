@@ -106,7 +106,9 @@ deprecated for paginated threads. Preserve pagination cursors and stable native
 IDs when reading turns/items. Never infer complete history from one page.
 Request `itemsView: "full"` and ascending order for turn replay; the default
 summary view does not provide complete history. Interruption acknowledgement is
-not turn completion. `serverRequest/resolved` invalidates its exact pending ID.
+not turn completion. `serverRequest/resolved` invalidates its exact pending ID. Fields a newer
+Codex adds to a frame, notifications before an answer and lines that are no frame are skipped; a
+frame that reads as two kinds is refused.
 Codex 0.164 rejects `thread/turns/list` on a thread before its first user
 message because the thread is not materialized yet. Mark a newly created,
 untouched thread as complete empty history without requesting a page. On an
@@ -199,8 +201,9 @@ The background actor sends initialize ID integer `1`, validates that exact
 response and canonical `codexHome`, then sends `initialized` once. An integer
 ID and a string containing its digits are different IDs. A newline-delimited UTF-8
 frame is at most 1 MiB to Codex and 32 MiB from it (`MAX_OUTPUT_FRAME_BYTES`); daemon events use bounded channels.
-Drain stderr in fixed 8 KiB chunks without retaining its contents. Preflight
-commands time out after 20 seconds each; initialization times out after 10
+Drain stderr in fixed 8 KiB chunks, keeping only its last lines, masked
+([SECURITY](../SECURITY.md#conversation-history-and-secrets)). Preflight
+commands time out after 60 seconds each; initialization times out after 30
 seconds. EOF, process exit, invalid envelopes, oversized frames and unsolicited
 responses fail visibly without retrying any mutation.
 

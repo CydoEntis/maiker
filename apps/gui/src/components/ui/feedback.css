@@ -29,6 +29,10 @@
 .mx-fb-btn:disabled { opacity: .5; cursor: default; }
 /* Copy details turns into Copied for 2s: both words hold the one slot, so the button never changes width. */
 .mx-fb-swap { display: inline-grid; }
+/* The error's code on its Report button: what a person reads out, and finds again in the log. */
+.mx-fb-code { margin-left: 6px; font: 400 11px var(--mono); color: var(--muted); }
+/* The report opens over whatever failed, the whole-window alert included. */
+.mx-app:has(.mx-preport) .mx-veil.is-window { z-index: 40; }
 .mx-fb-word { grid-area: 1 / 1; text-align: center; transition: opacity var(--t-fast) var(--ease); }
 .mx-fb-word[data-shown="false"] { opacity: 0; }
 
@@ -142,3 +146,20 @@
 @media (prefers-reduced-motion: reduce) { .mx-toast-bar { display: none; } }
 :root[data-reduced-motion="true"] :is(.mx-toast, .mx-toast-bar, .mx-veil, .mx-alert, .mx-problem-line, .mx-note) { animation: none; }
 :root[data-reduced-motion="true"] .mx-toast-bar { display: none; }
+
+/* ---- the report about a problem, and Settings › Problems ---- */
+.mx-preport { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mx-preport-problem { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 12px; background: var(--m-card); border: 1px solid var(--line); border-radius: var(--r-panel); overflow-wrap: anywhere; }
+.mx-preport-problem strong { font-size: 13px; font-weight: 600; color: var(--fg); }
+.mx-preport-problem span { font-size: 12.5px; color: var(--fg2); }
+.mx-preport-problem code, .mx-problems code { font: 400 11px var(--mono); color: var(--muted); }
+.mx-preport-note { margin: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.mx-preport-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.mx-preport-foot .mx-preport-note { margin-right: auto; }
+.mx-problems { margin: 0; padding: 0; list-style: none; max-height: 420px; overflow: auto; }
+.mx-problems li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--s-rule, var(--line)); }
+.mx-problems li:first-child { border-top: 0; }
+.mx-problems-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; }
+.mx-problems-words strong { font-size: 13px; font-weight: 500; color: var(--fg); }
+.mx-problems-when, .mx-problems-none { font-size: 12px; color: var(--muted); }
+.mx-problems-none { margin: 0; padding: 10px 0; }

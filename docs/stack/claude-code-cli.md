@@ -27,7 +27,8 @@
   internally when its `canUseTool` callback is configured.
 - Correlate each submitted operation to Claude's own message and lifecycle
   evidence. Persist an uncertain receipt before sending; never replay a prompt
-  whose delivery is uncertain.
+  whose delivery is uncertain. A process that failed before any of the prompt was
+  written left nothing uncertain ([API_PATTERNS](../API_PATTERNS.md)).
 - Interrupt the exact active turn, then wait for provider completion and child
   tree cleanup before releasing conversation ownership. Client disconnects do
   not stop daemon-owned work.
@@ -108,7 +109,13 @@ delivery receipt). A process with tasks running waits `BACKGROUND_TIME_LIMIT` (2
 the idle hour. When the process is closed while tasks run (a message needs other arguments, the
 transcript changed, the conversation stops, or that limit), the tasks end with it, so the daemon
 writes a `stopped` notification for each one first. A tool request that arrives between turns has nobody to ask, so it
-is refused (never granted) with a reason the helper reads.
+is refused (never granted) with a reason the helper reads; so is one still open when its turn ends.
+`control_cancel_request` takes a request back.
+
+**Output is for display.** What the projector cannot read (a tool's input over 64 KiB, a result of a
+call it never saw, a cut or unknown block) is shown without its detail or skipped, never an end of the
+chat. A reply that did not stream is read from its `assistant` frame. The session's identity, the
+replay of the message and control frames stay strict.
 
 **A task cut off by its process ending.** Seen with 2.1.332 on Linux, 2026-11-30: resuming that session, Claude Code sends
 the task's `task_notification` (`stopped`) before its initialize answer, then an `init` and a `result` whose `origin.kind`

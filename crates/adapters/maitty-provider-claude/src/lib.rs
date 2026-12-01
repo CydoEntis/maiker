@@ -23,10 +23,14 @@ pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const TASK_NEWS_ORIGIN: &str = "task-notification";
 /// How much of an unknown frame's type is kept for the log: the name is the provider's, not ours.
 pub const MAX_UNKNOWN_KIND_CHARS: usize = 64;
+/// What the log calls a line that is not a frame.
+const NOT_A_FRAME: &str = "not a frame";
 const VERIFIED_VERSIONS: &[&str] = &["2.1.312", "2.1.314", "2.1.316", "2.1.327", "2.1.330"];
 
 #[derive(Debug, PartialEq)]
 pub enum OutputFrame {
+    /// Claude Code is not signed in, or its sign-in is no longer good; the turn's failed result follows.
+    SignedOut,
     Initialized {
         session_id: String,
     },
@@ -52,6 +56,10 @@ pub enum OutputFrame {
     ControlResponse {
         response: Value,
     },
+    /// Claude Code takes back a request it made: the turn was stopped, or a hook answered it.
+    ControlCancelled {
+        request_id: String,
+    },
     Result {
         session_id: String,
         is_error: bool,
@@ -69,6 +77,13 @@ pub enum OutputFrame {
         input: Value,
     },
     ToolResults(Vec<ToolResult>),
+    /// A message as Claude Code repeats it whole, after streaming it. It is the only sign of one
+    /// that was not streamed (Claude Code falls back to asking for an answer in one piece).
+    Assistant {
+        message_id: String,
+        texts: Vec<String>,
+        tools: Vec<ToolCall>,
+    },
     /// What Claude Code still runs in the background (helpers, background commands), listed again
     /// each time the list changes. Its process must live while any runs: closing it ends them.
     BackgroundTasks(Vec<BackgroundTask>),
@@ -179,23 +194,33 @@ fn parse_task_ended(frame: &Value) -> OutputFrame {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub input: Value,
+}
+
+#[derive(Debug, PartialEq)]
 pub struct ToolResult {
     pub id: String,
     pub output: String,
     pub is_error: bool,
 }
 
+/// Reads one line Claude Code printed. A line that only tells is skipped when it cannot be read
+/// (ADR 0005), as is one that is not a frame at all, such as a warning a wrapper script prints; one
+/// that asks, answers or ends a turn has to be whole.
 pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
     anyhow::ensure!(
         line.len() <= maitty_provider::MAX_OUTPUT_FRAME_BYTES,
         "Claude output frame exceeds size limit"
     );
-    let frame: Value =
-        serde_json::from_str(line).context("Claude output frame is not valid JSON")?;
-    let kind = frame
-        .get("type")
-        .and_then(Value::as_str)
-        .context("Claude output frame has no type")?;
+    let Ok(frame) = serde_json::from_str::<Value>(line) else {
+        return Ok(OutputFrame::Unknown { kind: NOT_A_FRAME.to_owned() });
+    };
+    let Some(kind) = frame.get("type").and_then(Value::as_str) else {
+        return Ok(OutputFrame::Unknown { kind: NOT_A_FRAME.to_owned() });
+    };
 
     match kind {
         "system" if frame.get("subtype").and_then(Value::as_str) == Some("init") => {
@@ -207,7 +232,7 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
             Some("task_notification") => parse_task_ended(&frame),
             _ => OutputFrame::Other,
         }),
-        "stream_event" => parse_stream_event(&frame),
+        "stream_event" => Ok(parse_stream_event(&frame).unwrap_or(OutputFrame::Other)),
         "control_request" => Ok(OutputFrame::ControlRequest {
             request_id: required_text(&frame, "request_id")?,
             request: frame
@@ -220,6 +245,10 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
                 .get("response")
                 .cloned()
                 .context("Claude control response has no response body")?,
+        }),
+        "control_cancel_request" => Ok(match required_text(&frame, "request_id") {
+            Ok(request_id) => OutputFrame::ControlCancelled { request_id },
+            Err(_) => OutputFrame::Other,
         }),
         "result" => {
             let is_error = frame
@@ -237,9 +266,11 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
                 task_news: frame.pointer("/origin/kind").and_then(Value::as_str) == Some(TASK_NEWS_ORIGIN),
             })
         }
-        "user" => parse_user_frame(&frame),
+        "user" => Ok(parse_user_frame(&frame)),
         "rate_limit_event" => Ok(parse_limits(&frame)),
-        "assistant" | "tool_progress" => Ok(OutputFrame::Other),
+        "assistant" if frame.get("error").and_then(Value::as_str) == Some(AUTHENTICATION_FAILED) => Ok(OutputFrame::SignedOut),
+        "assistant" => Ok(parse_assistant_frame(&frame).unwrap_or(OutputFrame::Other)),
+        "tool_progress" => Ok(OutputFrame::Other),
         _ => Ok(OutputFrame::Unknown {
             kind: kind.chars().take(MAX_UNKNOWN_KIND_CHARS).collect(),
         }),
@@ -258,6 +289,43 @@ fn result_errors(frame: &Value) -> Option<String> {
         .filter(|reason| !reason.is_empty())
         .collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
+/// The `error` of the answer Claude Code writes itself when nobody is signed in (seen on 2.1.333).
+const AUTHENTICATION_FAILED: &str = "authentication_failed";
+/// What Claude Code shows as an answer it wrote itself, such as an API error, names this model.
+const SYNTHETIC_MODEL: &str = "<synthetic>";
+
+/// A message of the chat's own agent; a helper's is the helper's.
+fn parse_assistant_frame(frame: &Value) -> Option<OutputFrame> {
+    if frame.get("parent_tool_use_id").and_then(Value::as_str).is_some_and(|parent| !parent.is_empty()) {
+        return None;
+    }
+    let message = frame.get("message")?;
+    if message.get("model").and_then(Value::as_str) == Some(SYNTHETIC_MODEL) {
+        return None;
+    }
+    let blocks = message.get("content")?.as_array()?;
+    let of_type = |kind: &'static str| {
+        blocks.iter().filter(move |block| block.get("type").and_then(Value::as_str) == Some(kind))
+    };
+    Some(OutputFrame::Assistant {
+        message_id: required_text(message, "id").ok()?,
+        texts: of_type("text")
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        tools: of_type("tool_use")
+            .filter_map(|block| {
+                Some(ToolCall {
+                    id: required_text(block, "id").ok()?,
+                    name: required_text(block, "name").ok()?,
+                    input: block.get("input").cloned().unwrap_or_else(|| serde_json::json!({})),
+                })
+            })
+            .collect(),
+    })
 }
 
 fn parse_stream_event(frame: &Value) -> Result<OutputFrame> {
@@ -343,27 +411,27 @@ fn parse_stream_event(frame: &Value) -> Result<OutputFrame> {
     }
 }
 
-fn parse_user_frame(frame: &Value) -> Result<OutputFrame> {
+fn parse_user_frame(frame: &Value) -> OutputFrame {
     if frame
         .get("parent_tool_use_id")
         .and_then(Value::as_str)
         .is_some_and(|parent| !parent.is_empty())
     {
-        return Ok(OutputFrame::Other);
+        return OutputFrame::Other;
     }
     let Some(content) = frame
         .get("message")
         .and_then(|message| message.get("content"))
         .and_then(Value::as_array)
     else {
-        return Ok(OutputFrame::Other);
+        return OutputFrame::Other;
     };
     let tool_results: Vec<_> = content
         .iter()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_result"))
-        .map(|block| {
-            Ok(ToolResult {
-                id: required_text(block, "tool_use_id")?,
+        .filter_map(|block| {
+            Some(ToolResult {
+                id: required_text(block, "tool_use_id").ok()?,
                 output: bounded_content_text(block.get("content")),
                 is_error: block
                     .get("is_error")
@@ -371,19 +439,19 @@ fn parse_user_frame(frame: &Value) -> Result<OutputFrame> {
                     .unwrap_or(false),
             })
         })
-        .collect::<Result<_>>()?;
+        .collect();
     if !tool_results.is_empty() {
-        return Ok(OutputFrame::ToolResults(tool_results));
+        return OutputFrame::ToolResults(tool_results);
     }
     if frame.get("isReplay").and_then(Value::as_bool) != Some(true) {
-        return Ok(OutputFrame::Other);
+        return OutputFrame::Other;
     }
     let text = content
         .iter()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
         .filter_map(|block| block.get("text").and_then(Value::as_str))
         .collect::<String>();
-    Ok(OutputFrame::UserReplay { text })
+    OutputFrame::UserReplay { text }
 }
 
 /// Converts provider tool content to a bounded text preview.
@@ -756,6 +824,15 @@ mod tests {
         assert_eq!(first.as_bytes()[14], b'4');
         assert!(matches!(first.as_bytes()[19], b'8'..=b'b'));
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn an_answer_that_nobody_is_signed_in_is_told_from_an_answer() {
+        let frame = |error: &str| parse_output_frame(&format!(
+            r#"{{"type":"assistant","message":{{"id":"m","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"Not logged in · Please run /login"}}]}},"parent_tool_use_id":null,"session_id":"s","error":"{error}"}}"#
+        )).unwrap();
+        assert_eq!(frame("authentication_failed"), OutputFrame::SignedOut);
+        assert_eq!(frame("rate_limit"), OutputFrame::Other);
     }
 
     #[test]

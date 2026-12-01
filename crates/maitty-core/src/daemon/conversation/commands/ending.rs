@@ -50,21 +50,19 @@ impl Daemon {
         if !matches!(state.status, Status::Working | Status::Blocked) {
             bail!("Conversation has no active turn to cancel");
         }
-        let operation = self
-            .conversation_operations
-            .iter()
-            .find(|operation| operation.receipt.conversation == id)
-            .ok_or_else(|| anyhow::anyhow!("Conversation has no acknowledged turn"))?;
-        if operation.receipt.generation != generation {
-            bail!("Active turn belongs to a stale conversation generation");
-        }
-        let Delivery::Acknowledged { turn_id } = &operation.receipt.delivery else {
-            bail!(
-                "Turn delivery is uncertain; {} cannot safely identify it to cancel",
-                crate::brand::APP_NAME
-            );
+        let Some(turn_id) = self.conversation_active_turn(id).map(str::to_owned) else {
+            let uncertain = self.conversation_operations.iter().any(|operation| {
+                operation.receipt.conversation == id
+                    && operation.receipt.delivery == Delivery::SubmissionUncertain
+            });
+            if uncertain {
+                bail!(
+                    "Turn delivery is uncertain; {} cannot safely identify it to cancel",
+                    crate::brand::APP_NAME
+                );
+            }
+            bail!("Conversation has no acknowledged turn");
         };
-        let turn_id = turn_id.clone();
         let cancellation_pending = state.cancelling.as_deref() == Some(turn_id.as_str())
             || self.conversation_requests.values().any(|pending| {
                 matches!(pending, Pending::Cancelling { id: pending_id, generation: pending_generation, turn_id: pending_turn, .. }
@@ -130,11 +128,7 @@ impl Daemon {
         if conversation.execution != ExecutionKind::Structured {
             bail!("A native terminal conversation ends with its terminal");
         }
-        if self
-            .conversation_requests
-            .values()
-            .any(|pending| pending.conversation() == id)
-        {
+        if self.saves_first(id) {
             bail!("Conversation has a pending operation; try again in a moment");
         }
         self.stop_structured(id)?;
@@ -155,15 +149,29 @@ impl Daemon {
         if start.generation != generation {
             bail!("Conversation generation is stale");
         }
-        if self
-            .conversation_requests
-            .values()
-            .any(|pending| pending.conversation() == id)
-        {
+        if self.saves_first(id) {
             bail!("Conversation has a pending operation; try again in a moment");
         }
+        // What waited on its agent goes with it: the agent may never answer.
+        self.settle_requests(id, "The chat was ended before its agent answered");
         self.forget_pending_start(id);
         Ok(true)
+    }
+
+    /// Whether something about the chat waits on this daemon itself (a save, a check of the folder),
+    /// which always ends, rather than on its agent, which may never answer.
+    fn saves_first(&self, id: ConversationId) -> bool {
+        self.conversation_requests.values().any(|pending| {
+            pending.conversation() == id
+                && !matches!(
+                    pending,
+                    Pending::Opening { .. }
+                        | Pending::Hydration { .. }
+                        | Pending::Sending { .. }
+                        | Pending::Cancelling { .. }
+                        | Pending::Steering { .. }
+                )
+        })
     }
 
     /// Removes a start that has no identity and everything keyed by it. Its agent, if one came up,
@@ -284,11 +292,7 @@ impl Daemon {
             .map(|(id, _)| *id)
             .collect();
         for id in due {
-            if self
-                .conversation_requests
-                .values()
-                .any(|pending| pending.conversation() == id)
-            {
+            if self.saves_first(id) {
                 continue;
             }
             self.conversation_closing.remove(&id);

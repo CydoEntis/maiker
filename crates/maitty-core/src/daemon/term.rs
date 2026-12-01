@@ -582,6 +582,14 @@ fn agent_functions(shell: &str, agents: &[String], exe: &str) -> String {
             agents
                 .iter()
                 .map(|a| {
+                    // An agent that always needs the launcher goes through it, told that the folder is
+                    // settled: the launcher adds the flag that keeps its pane its own.
+                    if crate::shim::always_launched().any(|launched| launched == a.as_str()) {
+                        return format!(
+                            "; function global:{a} {{ $d = & '{exe}' agent-dir {a} @args; if ($d) {{ Set-Location -LiteralPath $d }}; \
+$env:{done} = '1'; try {{ & '{exe}' agent-launch {a} @args }} finally {{ Remove-Item Env:{done} }} }}"
+                        );
+                    }
                     format!(
                         "; function global:{a} {{ $d = & '{exe}' agent-dir {a} @args; if ($d) {{ Set-Location -LiteralPath $d }}; \
 & (Get-Command {a} -CommandType Application,ExternalScript | Where-Object {{ -not $_.Source.StartsWith('{shim}', [StringComparison]::OrdinalIgnoreCase) }} | Select-Object -First 1) @args }}"
@@ -894,7 +902,7 @@ impl Term {
             cmd.args(&args[1..]);
             cmd
         };
-        if spec.cwd.is_dir() {
+        if super::answering::look(spec.cwd, super::answering::ASKED_WITHIN).is_some_and(|seen| seen.is_dir) {
             cmd.cwd(spec.cwd);
         }
         if let Some(path) = crate::login_path::resolved() {
@@ -1161,7 +1169,7 @@ impl Term {
             summary: String::new(),
             said: String::new(),
             last_lines: String::new(),
-            head: crate::gitfs::head(cwd),
+            head: super::answering::head(cwd),
             subagents: Vec::new(),
             subagent_hooks_seen: false,
             subagent_activity: Vec::new(),
@@ -1526,7 +1534,7 @@ impl Term {
 
     /// Re-read the git branch for the current folder. Returns true if it changed.
     pub fn refresh_head(&mut self) -> bool {
-        let head = crate::gitfs::head(&self.cwd);
+        let head = super::answering::head(&self.cwd);
         let changed = head != self.head;
         self.head = head;
         changed
@@ -1819,6 +1827,12 @@ mod tests {
         assert!(
             !ps.contains('"'),
             "no double quotes: they don't survive Windows argument quoting"
+        );
+        assert!(!ps.contains("agent-launch"), "claude runs as it is: {ps}");
+        let codex = super::agent_functions("powershell", &["codex".into()], r"C:\app.exe");
+        assert!(
+            codex.contains("& 'C:\\app.exe' agent-launch codex @args") && !codex.contains('"'),
+            "a codex that skips the launcher shares another pane's server: {codex}"
         );
         let names = super::worktree_agents(&cfg);
         assert!(names.contains(&"claude".to_string()) && names.contains(&"codex".to_string()));

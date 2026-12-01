@@ -139,6 +139,7 @@ async fn send(session: &mut TestSession, record: &mut Record, id: ConversationId
         operation: 1,
         text: text.into(),
         choice: None,
+        send_anyway: false,
     });
     let sent = exchange(session, client, message, None).await;
     assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");

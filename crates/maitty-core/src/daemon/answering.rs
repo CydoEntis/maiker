@@ -1,0 +1,130 @@
+//! Looking at a folder without letting one that does not answer hold the daemon's loop. A folder
+//! on a network drive that went away (after sleep, or a VPN drop) answers nothing for minutes, and
+//! everything waits on that loop.
+
+use crate::gitfs::{self, Head};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, mpsc};
+use std::time::Duration;
+
+/// How long something the daemon notices by itself (output, a hook, a scan) waits for a folder.
+/// What is missed is read again by the next git poll.
+pub(super) const NOTICED_WITHIN: Duration = Duration::from_millis(200);
+/// How long something a person asked for, or a restore, waits: long enough for a disk to spin up.
+pub(super) const ASKED_WITHIN: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Seen {
+    pub is_dir: bool,
+    pub head: Option<Head>,
+}
+
+/// The folders being looked at that have not answered yet. Each has a thread waiting on it, so a
+/// second look at one is refused at once instead of starting another.
+static WAITED_ON: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// What is at `dir`; `None` when it does not answer within `within`.
+pub(super) fn look(dir: &Path, within: Duration) -> Option<Seen> {
+    look_with(dir, within, |dir| Seen { is_dir: dir.is_dir(), head: gitfs::head(dir) })
+}
+
+fn look_with(dir: &Path, within: Duration, read: impl Fn(&Path) -> Seen + Send + 'static) -> Option<Seen> {
+    // Two looks at once are two answers; only one that outlived its wait keeps others from asking.
+    if waited_on().contains(dir) {
+        return None;
+    }
+    let (tell, answer) = mpsc::channel();
+    let asked = dir.to_path_buf();
+    let spawned = std::thread::Builder::new().name("look-at-folder".into()).spawn({
+        let dir = asked.clone();
+        move || {
+            let _ = tell.send(read(&dir));
+            waited_on().remove(&dir);
+        }
+    });
+    if let Err(error) = spawned {
+        tracing::warn!("cannot look at {}: {error}", dir.display());
+        return None;
+    }
+    if let Ok(seen) = answer.recv_timeout(within) {
+        return Some(seen);
+    }
+    let mut waited_on = waited_on();
+    // Under the lock the thread needs to take it off again, so an answer that just came is
+    // either seen here or takes the folder off after this.
+    if let Ok(seen) = answer.try_recv() {
+        return Some(seen);
+    }
+    waited_on.insert(asked);
+    drop(waited_on);
+    tracing::warn!("{} does not answer", dir.display());
+    None
+}
+
+fn waited_on() -> std::sync::MutexGuard<'static, HashSet<PathBuf>> {
+    WAITED_ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The folder's checkout, when it answers soon enough to be read on the loop.
+pub(super) fn head(dir: &Path) -> Option<Head> {
+    look(dir, NOTICED_WITHIN).and_then(|seen| seen.head)
+}
+
+/// Whether the daemon's own notice of a folder can be taken: it is one, and it answers.
+pub(super) fn is_dir(dir: &Path) -> bool {
+    look(dir, NOTICED_WITHIN).is_some_and(|seen| seen.is_dir)
+}
+
+/// `dir` when it is a folder, for something a person asked to start there. One that does not
+/// answer is said, rather than taken for one that is not there and started somewhere else.
+pub(super) fn folder(dir: PathBuf) -> anyhow::Result<Option<PathBuf>> {
+    let Some(seen) = look(&dir, ASKED_WITHIN) else {
+        anyhow::bail!("{} does not answer; check that its drive is connected, then try again", dir.display());
+    };
+    Ok(seen.is_dir.then_some(dir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const THERE: Seen = Seen { is_dir: true, head: None };
+
+    #[test]
+    fn a_folder_that_answers_is_seen() {
+        let dir = maitty_test_support::TempFolder::new("answering");
+        assert_eq!(look(dir.path(), ASKED_WITHIN), Some(THERE));
+        assert_eq!(folder(dir.path().join("missing")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_folder_that_hangs_is_given_up_on_asked_once_and_seen_again_when_it_answers() {
+        let dir = Path::new("/a/drive/that/went/away");
+        let (release, held) = mpsc::channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let hang = {
+            let (held, reads) = (held.clone(), reads.clone());
+            move |_: &Path| {
+                reads.fetch_add(1, Ordering::SeqCst);
+                let _ = held.lock().unwrap().recv();
+                THERE
+            }
+        };
+        assert_eq!(look_with(dir, Duration::from_millis(50), hang.clone()), None);
+        assert_eq!(look_with(dir, ASKED_WITHIN, hang), None, "refused at once, not waited for again");
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(folder(dir.to_path_buf()).unwrap_err().to_string().contains("does not answer"));
+        release.send(()).unwrap();
+        let seen = std::iter::repeat_with(|| {
+            std::thread::sleep(Duration::from_millis(10));
+            look_with(dir, ASKED_WITHIN, |_| THERE)
+        })
+        .take(500)
+        .find_map(|seen| seen);
+        assert_eq!(seen, Some(THERE));
+    }
+}

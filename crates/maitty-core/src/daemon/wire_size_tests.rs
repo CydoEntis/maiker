@@ -181,6 +181,7 @@ fn read_result(history: Page) -> ReadResult {
         receipt: None,
         history,
         error: None,
+        signed_out: false,
         checks: Vec::new(),
         approvals: Vec::new(),
         answered_approvals: Vec::new(),

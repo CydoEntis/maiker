@@ -56,6 +56,7 @@ async fn a_claude_chat_is_created_sent_a_message_and_read_back_through_the_daemo
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -72,6 +73,7 @@ async fn a_claude_chat_is_created_sent_a_message_and_read_back_through_the_daemo
                 operation: 2,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -156,6 +158,7 @@ async fn a_picked_model_and_effort_start_the_next_claude_message_and_a_bad_pick_
                 operation,
                 text: "hello fake Claude".into(),
                 choice: Some(choice),
+                send_anyway: false,
             })
         };
 
@@ -285,6 +288,7 @@ async fn a_saved_claude_session_opens_as_a_chat_with_its_history_and_takes_a_mes
                 // The fake echoes these words, which is how the daemon knows a send arrived.
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -373,6 +377,32 @@ async fn start_claude_with(session: &mut TestSession, client: u64, version: &str
     .await
 }
 
+/// A `claude` that cannot run at all: what it said is the only clue, so the person reads it.
+#[tokio::test]
+async fn a_claude_that_cannot_run_is_refused_with_what_it_said() {
+    let mut session = conversation_fixture("conversation-claude-broken").await;
+    let outcome = AssertUnwindSafe(async {
+        let root = session.fixture.directory.path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            // Beside the program `start_claude_with` places: placing it here too would put it over itself.
+            std::fs::write(root.join("fake-claude.broken"), "'node' is not recognized").unwrap();
+        })
+        .await
+        .unwrap();
+
+        let refused = start_claude_with(&mut session, 355, "2.1.332 (Claude Code)", None).await;
+
+        let ServerMsg::Error(reason) = &refused else { panic!("{refused:?}") };
+        assert!(reason.contains("check failed") && reason.contains("Claude said: 'node' is not recognized"), "{reason}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 #[tokio::test]
 async fn a_claude_version_no_one_listed_starts_a_chat_and_is_tagged_untested() {
     let mut session = conversation_fixture("conversation-newer-claude").await;
@@ -394,6 +424,7 @@ async fn a_claude_version_no_one_listed_starts_a_chat_and_is_tagged_untested() {
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )
@@ -436,6 +467,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
     for (client, scenario, expected) in [
         (490, "fail-with-reason", "API Error: 400 model not found"),
         (495, "fail-silently", "Claude's turn failed; it gave no reason"),
+        (498, "signed-out", "Not logged in"),
     ] {
         let mut session = conversation_fixture("conversation").await;
         let outcome = AssertUnwindSafe(async {
@@ -446,6 +478,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
                 operation: 1,
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             });
             let sent = exchange(&mut session, client + 1, message, None).await;
             assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -458,6 +491,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
                 panic!("{read:?}");
             };
             assert_eq!(page.error.as_deref(), Some(expected), "{scenario}");
+            assert_eq!(page.signed_out, scenario == "signed-out", "{scenario}");
             assert_eq!(page.status, crate::protocol::Status::Blocked, "{scenario}: a failed turn needs the person");
         })
         .catch_unwind()
@@ -482,6 +516,7 @@ async fn a_newer_claude_codes_unknown_frames_do_not_end_the_turn() {
             operation: 1,
             text: "hello fake Claude".into(),
             choice: None,
+            send_anyway: false,
         });
         let sent = exchange(&mut session, 521, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -515,7 +550,7 @@ async fn a_turn_that_succeeds_after_a_failed_one_clears_its_error() {
     let outcome = AssertUnwindSafe(async {
         let (executable, id, generation) = start_claude_chat(&mut session, 500, "fail-with-reason").await;
         let send = |operation: u64, choice: Option<crate::conversation::TurnChoice>| {
-            ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: "hello fake Claude".into(), choice })
+            ClientMsg::Command(Command::ConversationSend { id, generation, operation, text: "hello fake Claude".into(), choice, send_anyway: false })
         };
         let sent = exchange(&mut session, 501, send(1, None), None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
@@ -563,6 +598,7 @@ async fn a_background_helper_outlives_its_turn_and_its_news_is_read_in_a_turn_of
             operation: 1,
             text: "hello fake Claude".into(),
             choice: None,
+            send_anyway: false,
         });
         let sent = exchange(&mut session, 531, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");

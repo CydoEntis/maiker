@@ -583,7 +583,7 @@ connected once per run of the window and ahead of time (when the New session dra
 chat that is working asks the daemon for news every 300 ms (`ACTIVE_POLL_MS`), not every second.
 The daemon also says when a conversation changed (`ServerMsg::ConversationChanged`), so the chat
 reads then and, once told, polls only every second (`TOLD_ACTIVE_POLL_MS`); its reads go out on a
-connection kept open between them (`IDLE_CONNECTIONS` in `maitty-desktop-client`). A kept line unused for 30 s
+connection kept open between them (`IDLE_CONNECTIONS` in `maitty-desktop-client`). Each chat is read on a line of its own (`take_kept`): the daemon follows one chat on a line and starts over for another. A kept line unused for 30 s
 is closed rather than tried (`KEPT_FOR`), and one that has not answered within 8 s is given up and the question asked
 on a new line (`KEPT_ANSWER_WITHIN`) (only a question that changes nothing goes out on a kept line, `safe_to_ask_twice`: a
 commit, push or pull request asked again could act twice): a line to another machine that died quietly (sleep, a network change) otherwise

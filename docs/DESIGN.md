@@ -107,7 +107,8 @@ shows is UI › *design system*, *Errors in the desktop app*). The rule: **say i
 it blocks, and never twice.** There are no banners and no coloured edge bars. The tone is carried by the mark before the
 title: `--err` failed (`×`), `--caution` a warning (`▲`), `--needs` needs you (`!`), `--ok` back or done (`✓`),
 `--working` running (the spinner), the accent a note (`i`). The fix is the first button, filled in the tone's soft
-ground; then outlined buttons; Copy details last, which says Copied in the same width.
+ground; then outlined buttons; Copy details, which says Copied in the same width; and Report last, with the error's code in muted
+mono where the words do not name it.
 
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
   error or warning is a `!` in a circle, the toast's own mark, since neither is a session state). Bottom right, newest

@@ -18,6 +18,7 @@ async fn send(session: &mut TestSession, client: u64, id: ConversationId, genera
         operation: 1,
         text: text.into(),
         choice: None,
+        send_anyway: false,
     });
     exchange(session, client, message, None).await
 }
@@ -377,6 +378,7 @@ async fn a_daemon_restart_between_turns_takes_a_claude_chat_up_again_from_its_tr
                 // The fake echoes these words back, which is how the daemon knows a send arrived.
                 text: "hello fake Claude".into(),
                 choice: None,
+                send_anyway: false,
             }),
             None,
         )

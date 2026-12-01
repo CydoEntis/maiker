@@ -501,7 +501,7 @@ pub fn install(listed: &Listed, data: &Path) -> Result<Installed> {
     if target.exists() {
         std::fs::remove_dir_all(&target).context("removing the version installed before; stop the agent's chats first")?;
     }
-    std::fs::rename(&staging, &target).context("placing the agent")?;
+    crate::config::replace(&staging, &target).context("placing the agent")?;
     let agent = match command {
         Staged::Program(program) => Installed { command: target.join(program), args, env, name: listed.name.clone(), version: listed.version.clone() },
         Staged::Script { node, script } => {

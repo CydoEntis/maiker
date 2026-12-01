@@ -196,6 +196,17 @@ fn a_prompt_the_agent_fails_ends_the_turn_with_its_message_cleaned() {
 }
 
 #[test]
+fn a_prompt_that_needs_a_sign_in_says_so_before_its_turn_ends() {
+    let mut dialect = running();
+    let failed = json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32000, "message": "Authentication required"}});
+
+    let ended = events(dialect.on_line(&failed.to_string()).unwrap());
+
+    assert_eq!(ended[0], ProviderEvent::SignedOut);
+    assert_eq!(named(&ended[1]), r#"turn Failed Some("Authentication required")"#);
+}
+
+#[test]
 fn a_permission_request_offers_only_what_the_agent_offered() {
     let mut dialect = running();
 
@@ -332,7 +343,7 @@ fn a_request_for_something_never_offered_is_refused_and_reported() {
     assert_eq!(written(&steps), [json!({"jsonrpc": "2.0", "id": 5, "error": {"code": -32601, "message": "Method not found"}})]);
     assert_eq!(
         events(steps),
-        [ProviderEvent::UnsupportedRequest { request: ProviderRequestId::Integer(5), method: "fs/read_text_file".into() }]
+        [ProviderEvent::RequestRefused { method: "fs/read_text_file".into() }]
     );
 }
 
@@ -362,7 +373,7 @@ fn an_agent_on_another_protocol_version_is_refused_and_its_exit_is_expected() {
 }
 
 #[test]
-fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
+fn an_agent_that_is_not_signed_in_says_so_when_it_refuses_to_open() {
     let mut dialect = dialect();
     dialect.on_command(Command::Open { session: None }).unwrap();
     dialect.on_line(&initialized(false)).unwrap();
@@ -370,7 +381,22 @@ fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
 
     let steps = dialect.on_line(&refused.to_string()).unwrap();
 
-    assert_eq!(events(steps), [ProviderEvent::Refused { asked: Asked::Open, code: -32000 }]);
+    let [ProviderEvent::Invalid { asked: Asked::Open, reason }] = &events(steps)[..] else {
+        panic!("a refusal with its reason");
+    };
+    assert!(reason.contains("not signed in"), "{reason}");
+}
+
+#[test]
+fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
+    let mut dialect = dialect();
+    dialect.on_command(Command::Open { session: None }).unwrap();
+    dialect.on_line(&initialized(false)).unwrap();
+    let refused = json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "Internal error"}});
+
+    let steps = dialect.on_line(&refused.to_string()).unwrap();
+
+    assert_eq!(events(steps), [ProviderEvent::Refused { asked: Asked::Open, code: -32603 }]);
 }
 
 #[test]
@@ -412,12 +438,38 @@ fn what_the_agent_can_do_is_only_what_it_advertised() {
 
 #[test]
 fn output_that_cannot_be_trusted_ends_the_conversation() {
-    let other_session = TURN.lines().next().unwrap().replace("sess-1", "sess-2");
-    for line in [result(9, json!({})), other_session, "garbage".to_owned(), result(3, json!({"stopReason": 7}))] {
+    for line in [result(9, json!({})), r#"{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":1,"message":""}}"#.to_owned()] {
         let mut dialect = running();
 
         assert!(dialect.on_line(&line).is_err(), "{line}");
     }
+}
+
+#[test]
+fn output_that_asks_for_nothing_and_cannot_be_read_is_skipped() {
+    let other_session = TURN.lines().next().unwrap().replace("sess-1", "sess-2");
+    let unreadable = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "sess-1"}}).to_string();
+    for line in [other_session, "garbage".to_owned(), "[1]".to_owned(), unreadable] {
+        assert_eq!(running().on_line(&line).unwrap(), [], "{line}");
+    }
+    let ended = running().on_line(&result(3, json!({"stopReason": 7}))).unwrap();
+    assert!(
+        matches!(events(ended).last(), Some(ProviderEvent::TurnCompleted { state: ItemState::Failed, .. })),
+        "a turn's end is never lost, and one that cannot be read is no success"
+    );
+}
+
+#[test]
+fn a_permission_that_cannot_be_put_to_a_person_is_never_allowed() {
+    let unreadable = json!({"jsonrpc": "2.0", "id": 8, "method": "session/request_permission", "params": {"sessionId": "sess-1"}}).to_string();
+    let steps = running().on_line(&unreadable).unwrap();
+    assert_eq!(written(&steps)[0]["error"]["code"], -32602);
+    assert_eq!(events(steps), [ProviderEvent::RequestRefused { method: "session/request_permission".into() }]);
+
+    let stranger = permission(json!(8), "edit").replace("sess-1", "sess-2");
+    let steps = running().on_line(&stranger).unwrap();
+    assert_eq!(written(&steps)[0]["result"]["outcome"]["outcome"], "cancelled");
+    assert_eq!(events(steps), []);
 }
 
 #[test]

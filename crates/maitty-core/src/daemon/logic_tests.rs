@@ -3142,7 +3142,14 @@ fn a_panes_history_survives_the_server_restarting() {
         "the old screen went up into history: {}",
         p.screen().scrollback()
     );
-    assert!(persist::take_output(t).is_none(), "taken once");
+    assert!(persist::read_output(t).is_some(), "kept until the restored pane has saved its own");
+    d2.save_outputs(true);
+    assert!(
+        persist::read_output(new).is_some_and(|out| {
+            String::from_utf8_lossy(&out).contains("line from before the restart")
+        }),
+        "which it does with what the old one showed"
+    );
     close(&mut d, &[t]);
     close(&mut d2, &[new]);
 }
@@ -8017,6 +8024,7 @@ fn a_turn_the_pane_host_keeps_running_is_not_counted_as_cut_by_a_restart() {
     let (link, _, _seen) = crate::pane_host::tests::attach(&host);
     let local = pane(&mut d);
     d.pane_host = Some(std::sync::Arc::new(link));
+    d.cfg.restore.keep_running = true;
     let hosted = pane(&mut d);
     assert!(d.terms[&hosted].hosted() && !d.terms[&local].hosted());
     for term in [local, hosted] {
@@ -8556,6 +8564,123 @@ fn restore_gives_no_shell_to_a_layout_slot_whose_pane_was_not_saved() {
     close(&mut d, &ids);
     assert_eq!(panes, 1, "only the saved pane comes back, not a bare shell");
     assert_eq!(leaves, 1, "the layout shrinks to the pane that exists");
+}
+
+#[test]
+fn one_loss_after_another_holds_the_save_back_only_so_long() {
+    let (mut d, _rx) = daemon();
+    d.note_loss();
+    assert!(d.losing(), "it may be a shutdown");
+    let began = d.losing_since.unwrap();
+    d.note_loss();
+    assert_eq!(d.losing_since, Some(began), "the same run of losses");
+    d.losing_since = Some(crate::clock::ago(LOSS_HOLD_AT_MOST));
+    assert!(!d.losing(), "agents that come and go all day do not stop every save");
+}
+
+#[test]
+fn output_a_save_could_not_write_is_due_again() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    d.terms.get_mut(&t).unwrap().output_changed = false;
+    d.handle(Ev::OutputsUnsaved(vec![t, 9_999]));
+    let due = d.terms[&t].output_changed;
+    close(&mut d, &[t]);
+    assert!(due);
+}
+
+/// The poll waits for its own answer before it asks again, so one that panics has to answer too.
+#[test]
+fn a_git_poll_that_panics_still_answers() {
+    let (tx, mut rx) = mpsc::channel(1);
+    let poll = GitPoll { tx, read: Vec::new() };
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _poll = poll;
+        panic!("a git reader's bug");
+    }));
+    assert!(panicked.is_err());
+    assert!(matches!(rx.try_recv(), Ok(Ev::Git(read)) if read.is_empty()));
+}
+
+#[test]
+fn a_pane_that_moved_while_git_was_read_keeps_its_own_branch() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let head = |branch: &str| crate::gitfs::Head {
+        branch: branch.into(),
+        linked: false,
+        main_root: PathBuf::from("/r"),
+        top: PathBuf::from("/r"),
+        detached: false,
+    };
+    let cwd = d.terms[&t].cwd.clone();
+    d.handle(Ev::Heads(vec![(t, cwd, Some(head("now")))]));
+    let here = d.terms[&t].head.clone();
+    d.handle(Ev::Heads(vec![(t, PathBuf::from("/before"), Some(head("before")))]));
+    let after = d.terms[&t].head.clone();
+    close(&mut d, &[t]);
+    assert_eq!(here, Some(head("now")));
+    assert_eq!(after, here);
+}
+
+fn saved_pane_in(dir: &std::path::Path) -> persist::Saved {
+    persist::Saved {
+        workspaces: vec![persist::SavedWs {
+            name: "w".into(),
+            cwd: dir.to_path_buf(),
+            worktree: false,
+            color: None,
+            group: None,
+            tabs: vec![persist::SavedTab {
+                name: String::new(),
+                layout: crate::layout::Node::Leaf(1),
+                focus: 1,
+                panes: [(1, persist::SavedPane { cwd: Some(dir.to_path_buf()), ..Default::default() })].into(),
+            }],
+            active_tab: 0,
+        }],
+        active: 0,
+        made_worktrees: Vec::new(),
+        conversations: Vec::new(),
+        pending_starts: Vec::new(),
+        conversation_operations: Vec::new(),
+        turn_continues: Default::default(),
+        turns_in_flight: Vec::new(),
+        asleep: Vec::new(),
+    }
+}
+
+#[test]
+fn a_pane_whose_configured_shell_is_gone_comes_back_in_one_every_system_has() {
+    let (mut d, _rx) = daemon();
+    d.cfg.shell = Some("/no/such/shell".into());
+    d.cfg.shell_args = vec!["--login".into()];
+    d.restore_startup(saved_pane_in(&std::env::temp_dir()));
+    let ids: Vec<TermId> = d.terms.keys().copied().collect();
+    close(&mut d, &ids);
+    assert_eq!(ids.len(), 1, "a mistyped shell costs no session its pane");
+    assert_eq!(d.panes_not_restored, 0);
+    assert_eq!(d.cfg.shell.as_deref(), Some("/no/such/shell"), "the person's choice stays theirs");
+    assert_eq!(d.cfg.shell_args, ["--login"]);
+}
+
+/// The layout of a pane that did not start is dropped, and the next save would write that over the
+/// only record of it.
+#[test]
+fn a_start_that_loses_a_pane_keeps_the_saved_file_it_read() {
+    let folder = persist::scratch_dir();
+    std::fs::create_dir_all(folder.path()).unwrap();
+    let file = folder.path().join("session.json");
+    std::fs::write(&file, "saved").unwrap();
+    let (mut d, _rx) = daemon();
+    d.session_path = file.clone();
+    d.panes_not_restored = 1;
+    d.restore_startup(persist::Saved { workspaces: Vec::new(), ..saved_pane_in(folder.path()) });
+    let kept = std::fs::read_dir(folder.path())
+        .unwrap()
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("session.json.unusable-"));
+    assert!(kept, "a copy stays under a name no save writes to");
 }
 
 #[test]

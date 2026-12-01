@@ -1,6 +1,8 @@
 //! `config.toml`: everything user-facing is configurable here. Every field has a default,
 //! so a config file only needs the keys you want to change.
 
+mod salvage;
+
 use crate::brand::APP_COMMAND;
 use crate::keys::{self, Action, KeySpec};
 use crate::theme::{Theme, ThemeOverrides};
@@ -28,6 +30,9 @@ pub const CODEX_QUEUED_QUESTION_PATTERN: &str = r"(?m)^[ \t]*\?[ \t]+[1-9][0-9]*
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// What of the person's config could not be used; the rest stands (`salvage`).
+    #[serde(skip)]
+    pub problem: Option<String>,
     /// Key that arms command mode, tmux style.
     pub prefix: String,
     /// Teach Claude (when the app starts it) to move itself into a worktree when asked.
@@ -400,6 +405,7 @@ fn add_agent_to(file: &std::path::Path, def: &AgentDef) -> Result<()> {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            problem: None,
             prefix: DEFAULT_PREFIX.into(),
             editor: String::new(),
             teach_agents: true,
@@ -769,7 +775,7 @@ pub fn codex_config_dir() -> PathBuf {
         })
 }
 
-pub use maitty_machines::{read_state, write_atomic};
+pub use maitty_machines::{Staged, read_state, replace, write_atomic};
 
 const DATA_DIR_ENV: &str = concat!(env!("APP_ENV"), "_DATA_DIR");
 
@@ -1042,11 +1048,22 @@ impl Config {
         let local = path.with_file_name("config.local.toml");
         refuse_synced_machines(&value, path, &local)?;
         // This machine's own settings (never synced) win over the shared ones.
-        if with_local && let Ok(s) = std::fs::read_to_string(&local) {
-            let over: toml::Table =
-                toml::from_str(&s).with_context(|| format!("parsing {}", local.display()))?;
-            merge(&mut value, over);
+        if with_local {
+            match std::fs::read_to_string(&local) {
+                Ok(s) => {
+                    let over: toml::Table =
+                        toml::from_str(&s).with_context(|| format!("parsing {}", local.display()))?;
+                    merge(&mut value, over);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("reading {}", local.display())),
+            }
         }
+        Config::settle(value, path)
+    }
+
+    /// The config a whole table of settings (read from `path` and the file beside it) makes.
+    fn settle(mut value: toml::Table, path: &Path) -> Result<Config> {
         fold_legacy_helpers(&mut value);
         fold_legacy_corners(&mut value);
         fold_reduce_motion(&mut value);
@@ -1086,12 +1103,32 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Load, falling back to defaults and returning the error message for display.
+    /// Load, keeping what can be used of a file that is not right and returning what is wrong with
+    /// it for display.
     pub fn load_or_default() -> (Config, Option<String>) {
-        match Config::load() {
-            Ok(c) => (c, None),
-            Err(e) => (Config::default(), Some(format!("{e:#}"))),
+        let cfg = match Config::load() {
+            Ok(cfg) => cfg,
+            Err(e) => salvage::load(&config_path(), format!("{e:#}")),
+        };
+        let problem = cfg.problem.clone();
+        (cfg, problem)
+    }
+
+    /// What stands in for a config that could not be used. The defaults, except that nothing the
+    /// person may have switched off is on: agents ask before they act, agents are granted nothing
+    /// through the app, and no machine is updated.
+    pub fn fallback(problem: String) -> Config {
+        let mut cfg = Config { problem: Some(problem), ..Config::default() };
+        cfg.turn_nothing_on();
+        cfg
+    }
+
+    fn turn_nothing_on(&mut self) {
+        for agent in bypass_agents() {
+            self.permissions.bypass.insert(agent.to_owned(), false);
         }
+        self.mcp = Mcp { grants: Vec::new(), ..Mcp::default() };
+        self.updates.machines = false;
     }
 
     /// The start folder (`ui.start_dir`), if it's set and there.
@@ -1199,6 +1236,7 @@ impl Config {
             // one gives the literal character back, as for the apostrophe.
             "pwsh" | "powershell" => {
                 let mut out = String::from("'");
+                let s = if exe == "powershell" { escaped_for_windows_powershell(s) } else { s.to_owned() };
                 for c in s.chars() {
                     if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
                         out.push(c);
@@ -1592,8 +1630,45 @@ fn program_end(cmd: &str) -> usize {
     start + end.unwrap_or(program.len())
 }
 
+/// `s` as Windows PowerShell (5.1) has to be given it for a program to get it whole: it puts an
+/// argument on the program's command line with the double quotes in it as they are, so the program
+/// reads each as the end of a word. Each is escaped, and so are backslashes right before one.
+fn escaped_for_windows_powershell(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut backslashes = 0;
+    for c in s.chars() {
+        if c == '"' {
+            out.extend(std::iter::repeat_n('\\', backslashes + 1));
+        }
+        backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_config_that_cannot_be_used_turns_nothing_on_that_a_person_may_have_switched_off() {
+        let cfg = Config::fallback("parsing config.toml: what".into());
+        assert_eq!(cfg.problem.as_deref(), Some("parsing config.toml: what"));
+        assert!(bypass_agents().all(|agent| !cfg.permissions.bypasses(agent)));
+        assert!(cfg.mcp.grants.is_empty() && !cfg.updates.machines);
+        let shared = crate::shared_settings::read(&cfg);
+        assert_eq!(shared.config_problem, "parsing config.toml: what");
+    }
+
+    #[test]
+    fn a_local_config_that_cannot_be_read_is_an_error_and_a_missing_one_is_not() {
+        let folder = maitty_test_support::TempFolder::new("local-config");
+        let path = folder.path().join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        assert!(Config::load_at(&path, true).is_ok());
+        std::fs::write(folder.path().join("config.local.toml"), [0xff, 0xfe, b'a', 0]).unwrap();
+        let error = format!("{:#}", Config::load_at(&path, true).unwrap_err());
+        assert!(error.contains("config.local.toml"), "{error}");
+    }
+
     struct DataDirectoryFixture(PathBuf);
 
     impl DataDirectoryFixture {
@@ -2860,6 +2935,17 @@ alt_arrows = true").unwrap();
             c.agent_command(Some("work"), None, "go").unwrap(),
             concat!(env!("APP_COMMAND"), " account 'work' -- claude 'go'")
         );
+    }
+
+    #[test]
+    fn windows_powershell_is_given_double_quotes_a_program_reads_as_text() {
+        let quoted = |shell: &str, text: &str| {
+            Config { shell: Some(shell.into()), ..Config::default() }.quote_for_shell(text)
+        };
+        assert_eq!(quoted("powershell.exe", r#"rename "a b" to c"#), r#"'rename \"a b\" to c'"#);
+        assert_eq!(quoted("powershell.exe", r#"in C:\a\"x""#), r#"'in C:\a\\\"x\"'"#);
+        assert_eq!(quoted("powershell.exe", r"C:\a b"), r"'C:\a b'", "a backslash alone is text");
+        assert_eq!(quoted("pwsh", r#"say "hi""#), r#"'say "hi"'"#, "7.3 and newer escape it themselves");
     }
 
     #[test]

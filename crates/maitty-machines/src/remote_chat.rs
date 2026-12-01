@@ -7,7 +7,7 @@
 
 use crate::remote_snapshot::{ITEMS_MAX, NODES_MAX};
 use maitty_shared::hidden::{is_invisible, sanitize};
-use maitty_shared::protocol::{Reply, SIDE_ANSWER_MAX_BYTES, SideAnswer};
+use maitty_shared::protocol::{Reply, SERVICE_LOG_MAX_BYTES, SIDE_ANSWER_MAX_BYTES, SideAnswer};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -54,6 +54,15 @@ pub fn vet_side_answer(reply: Reply) -> Result<Reply, String> {
         }
         _ => Err("it is not a side answer".into()),
     }
+}
+
+/// Another machine's service log for a problem report, made safe to show, or why it is refused.
+/// Its lines stay lines; only its end is kept when it is longer than was asked for.
+pub fn vet_service_log(reply: Reply) -> Result<Reply, String> {
+    let Reply::Text(log) = reply else { return Err("it is not a log".into()) };
+    let start = log.len().saturating_sub(SERVICE_LOG_MAX_BYTES as usize);
+    let start = (start..=log.len()).find(|at| log.is_char_boundary(*at)).unwrap_or(log.len());
+    Ok(Reply::Text(sanitize(&log[start..], true)))
 }
 
 /// Longest worktree folder taken from another machine, in bytes.
@@ -226,5 +235,13 @@ mod tests {
         for other in [Reply::Text("hi".into()), Reply::ConversationFile("secret".into()), Reply::TerminalReplay(vec![1])] {
             assert!(vet_chat_reply(other).is_err());
         }
+    }
+
+    #[test]
+    fn only_a_log_passes_as_a_log_cut_to_its_end_and_made_safe() {
+        assert!(vet_service_log(Reply::Ok).is_err());
+        let long = format!("{}last \u{1b}[31mline\n", "é".repeat(SERVICE_LOG_MAX_BYTES as usize));
+        let Ok(Reply::Text(log)) = vet_service_log(Reply::Text(long)) else { panic!() };
+        assert!(log.len() <= SERVICE_LOG_MAX_BYTES as usize && log.ends_with("line\n") && !log.contains('\u{1b}'));
     }
 }

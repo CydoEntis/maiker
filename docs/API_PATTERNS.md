@@ -524,14 +524,16 @@ epoch, from the future or from another generation is not an error: the page star
 **An unusable cache.** A history cache the daemon can tell is unusable never stops it starting:
 `Cache::load_or_rebuild` moves it aside to `<id>.bad-<n>` and reads the history again from the
 agent. The `.bad-<n>` files may be the only copy and are kept for a person to recover. Nothing is
-deleted before a move succeeds: a failed move returns the error and the daemon refuses to start
-rather than overwrite. Only the conversation id and a category are logged, never the error text.
+deleted before a move succeeds. An error that is not the cache's content (a failed move, a full disk, a denied
+file) is logged and leaves that run without a cache: the daemon starts, and nothing is overwritten. Only the conversation id and a category are logged, never the error text.
 
 Daemon notifications reach
 attached projections only after current generation/connection acceptance, and
 client disconnect drops that attachment's memory. Production admission pages
 `thread/turns/list` ascending with `itemsView: full`, checks every continuation
-cursor and refuses partial/unsupported history before enabling writes. Hydration
+cursor and refuses a partial or unreadable history before enabling writes. An item or message part
+this build has no row for is kept as a plain step named by its type, never its payload, and locks
+nothing ([ADR 0005](adr/0005-provider-adapters-and-permissions.md)). Hydration
 is capped at 100,000 entries and 32 MiB. Cached completeness is never fresh native
 completeness.
 
@@ -597,8 +599,13 @@ waiting, or a send in flight) is held and answered `Reply::ConversationQueued`. 
 delivers the oldest once the turn has ended with no unanswered request, no cancel in flight and no
 uncertain earlier send, through the same receipt and durable-barrier path as a direct send. The
 queue is in order (an operation number must exceed the last one held), bounded, in memory only,
-and dropped with the conversation or a new generation. `ConversationDequeue` is human-only with
-the write grant.
+and dropped when a person ends the chat. A message whose agent stopped, or that waited from before
+a new generation, is kept and read as `QueuedMessage.held`: the daemon never delivers it, it holds
+nothing back, and a person takes it out (`ConversationDequeue`) and sends it as a new message.
+`ConversationDequeue` is human-only with the write grant and names the chat's current generation.
+
+**A Claude process that ends while starting** is started once more for the same message, which had
+not left. One too slow to start, or that answers wrongly, is not.
 
 **Send now.** `ConversationSendNow` (human clients only, write grant) refuses a stale generation,
 a number that is not waiting, and a conversation with an unanswered approval or question, with a
@@ -723,6 +730,22 @@ resend. Request correlation IDs do not establish provider idempotency.
 Explicit reads expose an uncertain receipt while acknowledgement persistence is
 pending; the staged in-memory native acknowledgement is not a durable receipt.
 
+A send whose agent failed before any of the message was written leaves no receipt: nothing is in
+doubt, so the same operation may be sent again. An uncertain receipt holds the conversation until a
+person sends past it (`ConversationSend.send_anyway`, the desktop app's **Send anyway**); the daemon's
+own sends and agents' are refused whatever they set, and Maiker never sets it by itself.
+
+A message the daemon was handing over when it turned out it never left goes back to the front of the
+queue under its own number, when the daemon took it from there, or when the agent opened a turn of its
+own in the same moment (answered `ConversationQueued`). Ending, closing or reconnecting a chat never
+waits for an answer its agent owes; only a save or a check the daemon itself is doing holds it.
+
+A failure the daemon reports about a conversation names its cause: what the agent last wrote on its
+error output when it exited, and a short code (`(E-7F3A)`, `daemon/failure.rs`) that is on the same
+line of the log. Every refused request is logged, without the request's text.
+`Query::ServiceLog` answers a human client with the end of the daemon's log, for a problem report
+about a chat on another machine.
+
 Command execution, file-change, permission and user-input requests retain the exact provider
 request ID, method, generation and connection. File-change approval is enabled only after the
 matching patch notification arrives, so the GUI can show the requested files and diff before a
@@ -737,10 +760,19 @@ free-form option, and contain no hidden Unicode. Secret answers are forwarded on
 provider response and are not stored in conversation history or metadata. Permission requests
 show the exact requested profile and allow only that profile for the current turn; declining
 returns an empty profile. Session-wide grants are not offered. Other provider request kinds
-remain visibly blocked and unanswered.
+remain visibly blocked and unanswered, until the turn ends; one its adapter already answered
+"not offered" (`ProviderEvent::RequestRefused`) blocks nothing.
 
-Turn cancellation names only the acknowledged active turn ID and exact native thread; uncertain
-submissions cannot be canceled by guessing. The interrupt response means the request was
+The **active turn** (`State.active_turn`) is the one the owning runtime reported started and not
+ended, whether a message or the agent itself opened it; before such a report it is the turn that
+acknowledged the last message. A request that names another turn is declined, and the chat goes on:
+the exception is a turn of a Codex helper this conversation's own runtime named, shown as that
+helper's. A request leaves the conversation when it is answered, when the provider takes it back
+(`ProviderEvent::RequestWithdrawn`, Codex `serverRequest/resolved`) and when its turn ends. An answer
+that comes too late is dropped, never an error that ends the chat.
+
+Turn cancellation names only the active turn ID and exact native thread; uncertain
+submissions cannot be canceled by guessing. A refusal of it locks nothing. The interrupt response means the request was
 accepted, not that the turn stopped; the GUI waits for the matching `turn/completed` event. Only
 human clients can cancel. A completed native turn enters the existing checkpoint
 resolver/approval/worker path once; generation/run fences reject obsolete results. Provider
@@ -767,7 +799,7 @@ summaries. Provider error notifications and failed/interrupted native turns stay
 blocked with an explicit error reason; they cannot report successful completion.
 That reason belongs to the turn (`turn_error`): sending the next message, or the
 next turn starting or completing without a reason of its own, clears it. A problem
-that outlives turns (a history that is incomplete or holds unsupported content, an
+that outlives turns (a history that is incomplete or holds an event that could not be read, an
 unanswered provider request) is kept apart (`error`), so a turn neither clears nor
 hides it; while both are set, a read reports that one.
 Failures answer the owning pending request and notify attached observers, without
@@ -797,7 +829,7 @@ machine renumbers the ones after it without harm.
 | `Connecting` | first dial of this run | success, or a classified failure |
 | `Connected` | a line is up | the line dropping (`LineDropped`, `WatchdogFired`) |
 | `Reconnecting { attempt, since }` | a line that was up dropped; the first `RECONNECT_DIALS` (3) failed dials still read as this | success, or a failure that needs a person, or the dials running out |
-| `NeedsLogin { why }` | ssh could not log in without a prompt | success |
+| `NeedsLogin { why }` | ssh could not log in without a prompt; after three dials it waits for `Retry` | success |
 | `NeedsUpdate { why }` | the far side runs another protocol version, or has no app | success |
 | `Unreachable { since, why }` | no answer (also: no daemon running there; refused) | success; `Retry` shows `Reconnecting` |
 
@@ -807,7 +839,9 @@ agents stay in the sidebar model through every state, and the next `State` repla
 
 **Backoff** (`Backoff::DEFAULT`): no wait before the first dial or the redial of a line that
 held; then 250 ms doubled per failure, at most 30 s, or 5 minutes while the machine refuses
-connections (`RefusingConnections`). A line that ends before `STEADY_LINE` counts as
+connections (`RefusingConnections`). After a refused login (`is_login`) the wait is 2 minutes, and
+after three of them no dial is made until a person asks: servers block an address that keeps being
+refused. A line that ends before `STEADY_LINE` counts as
 a failure.
 
 **Failure classes** come from `link_failure::classify`, from structured signals: the error's
@@ -833,17 +867,17 @@ sentences and write none of their own; `doctor` only puts the two versions befor
 classify without ssh's words and are never `NeedsLogin`. On Windows it fails with `a custom
 transport (via) is not supported on Windows in v1; use ssh`.
 
-**Attach only, and when the daemon may start.** A daemon exits ~30 s after it has no session and
-no attached window. The supervisor decides per dial (`MayStart`): `<remote_cmd> proxy` (which
-starts a daemon if none runs) on the first dial, every retry of a failed first dial, and after an
-explicit `Command::Retry`. Redials after an established line ended run `<remote_cmd> proxy
---attach-only`: with no daemon there it exits `NO_DAEMON_EXIT` before writing anything, and the
-machine is `Unreachable` with `NoDaemon` until a person retries, so a dropped link never brings
-back a daemon the user stopped. `Machine::from_def` is attach-only by default; the CLI's `--on`,
-MCP and `doctor` never start a remote daemon.
+**Attach only, and when the daemon may start.** A daemon exits ~30 s after it has no session and no
+attached window. The supervisor decides per dial (`MayStart`): `<remote_cmd> proxy` (which starts a
+daemon if none runs) on every dial but one: after the daemon said goodbye (`ServerMsg::Bye`,
+`LineEnd::Stopped`: a person stopped it) redials run `<remote_cmd> proxy --attach-only`: with no
+daemon there it exits `NO_DAEMON_EXIT` before writing anything, and the machine is `Unreachable`
+with `NoDaemon` until a person retries, so a daemon a person stopped is not brought back. A stop
+made while the line was down is not seen. `Machine::from_def` is attach-only by default; the CLI's
+`--on`, MCP and `doctor` never start a remote daemon.
 
 **Liveness.** An idle line is kept honest by ssh (`ServerAliveInterval=15`,
-`ServerAliveCountMax=3`). The client's watchdog (`STALL`, `Burst.stalled`) drops only a frame that
+`ServerAliveCountMax=3`). The client's watchdog (`STALL`, `LineEnd::Stalled`) drops only a frame that
 began and stopped arriving, never one that trickles in or an idle line. A dial that never answers
 is dropped after `CONNECT_BUDGET`. A line's ssh child is killed and reaped by a background task;
 nothing awaits ssh's end on the way out.

@@ -14,6 +14,17 @@ const FILE_CHANGE_APPROVAL: &str = "item/fileChange/requestApproval";
 const PERMISSION_APPROVAL: &str = "item/permissions/requestApproval";
 const USER_INPUT: &str = "item/tool/requestUserInput";
 
+/// Codex says one of its requests is settled: answered, or nobody needs to any more.
+pub const REQUEST_RESOLVED: &str = "serverRequest/resolved";
+
+/// The request a `REQUEST_RESOLVED` names.
+pub fn resolved_request(params: &Value) -> Option<ProviderRequestId> {
+    match params.get("requestId")? {
+        Value::String(text) => Some(ProviderRequestId::Text(text.clone())),
+        number => number.as_i64().map(ProviderRequestId::Integer),
+    }
+}
+
 /// Whether `method` is one of the requests that must name the turn that is running.
 pub fn is_turn_request(method: &str) -> bool {
     matches!(method, COMMAND_APPROVAL | FILE_CHANGE_APPROVAL | PERMISSION_APPROVAL | USER_INPUT)

@@ -17,6 +17,20 @@ const UNTRACKED_BATCH_FROM: usize = 4;
 const MAX_FILE_BROWSER_ENTRIES: usize = 500;
 const MAX_FILE_BROWSER_BYTES: u64 = 256 * 1024;
 
+/// The longest one read of the git poll may take. The poll waits for it, so a git stuck on a network
+/// drive would be the last one this daemon asks.
+const POLL_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `git` for the poll: given up on at `POLL_LIMIT`.
+fn git_polled(dir: &Path, args: &[&str]) -> Result<String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(args).env("LC_ALL", "C");
+    match crate::proc::run_bounded(&mut cmd, POLL_LIMIT) {
+        Ok(out) => Ok(out.trim_end().to_string()),
+        Err(error) => bail!("git {}: {error}", args.join(" ")),
+    }
+}
+
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let mut cmd = Command::new("git");
     // Its messages are matched below: keep them in English whatever the user's locale.
@@ -39,7 +53,7 @@ fn abs(dir: &Path, p: &str) -> PathBuf {
 }
 
 pub fn status(dir: &Path) -> Option<GitInfo> {
-    let out = git(dir, &["status", "--porcelain=v2", "--branch"]).ok()?;
+    let out = git_polled(dir, &["status", "--porcelain=v2", "--branch"]).ok()?;
     let mut branch = String::new();
     let mut dirty = 0;
     for line in out.lines() {
@@ -50,9 +64,9 @@ pub fn status(dir: &Path) -> Option<GitInfo> {
         }
     }
     if branch == "(detached)" {
-        branch = git(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or(branch);
+        branch = git_polled(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or(branch);
     }
-    let dirs = git(dir, &["rev-parse", "--git-dir", "--git-common-dir"]).ok()?;
+    let dirs = git_polled(dir, &["rev-parse", "--git-dir", "--git-common-dir"]).ok()?;
     let mut it = dirs.lines();
     let git_dir = abs(dir, it.next()?);
     let common = abs(dir, it.next()?);
@@ -88,14 +102,14 @@ fn repo_root_of_common(common: &Path) -> Option<PathBuf> {
 pub fn list_worktrees(dir: &Path) -> Result<Vec<WorktreeEntry>> {
     let common = abs(
         dir,
-        &git(dir, &["rev-parse", "--git-common-dir"]).context("not a git repository")?,
+        &git_polled(dir, &["rev-parse", "--git-common-dir"]).context("not a git repository")?,
     );
     let root = repo_root_of_common(&common).context("finding the repository root")?;
     let repo = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let out = git(&root, &["worktree", "list", "--porcelain"])?;
+    let out = git_polled(&root, &["worktree", "list", "--porcelain"])?;
     let mut list = Vec::new();
     for block in out.split("\n\n") {
         let mut path = None;
@@ -288,7 +302,7 @@ pub fn branch_names_in_use(dir: &Path) -> Vec<String> {
 
 /// Commits on HEAD of `dir` that `base` doesn't have.
 pub fn ahead_of(dir: &Path, base: &str) -> u32 {
-    git(dir, &["rev-list", "--count", &format!("{base}..HEAD")])
+    git_polled(dir, &["rev-list", "--count", &format!("{base}..HEAD")])
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0)
@@ -298,7 +312,7 @@ pub fn ahead_of(dir: &Path, base: &str) -> u32 {
 /// sidebar's `+N -N` and the pane's `changes N`. Untracked files are not counted, as with any
 /// `git diff`. `None`: not a repository, or no commit to compare with.
 pub fn diff_counts(dir: &Path) -> Option<(u32, u32, u32)> {
-    git(dir, &["diff", "--numstat", "--no-ext-diff", "HEAD", "--"])
+    git_polled(dir, &["diff", "--numstat", "--no-ext-diff", "HEAD", "--"])
         .ok()
         .map(|out| parse_numstat(&out))
 }

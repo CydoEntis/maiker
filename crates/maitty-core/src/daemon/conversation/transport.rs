@@ -9,15 +9,14 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::AsyncReadExt;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 /// The longest line written to a provider.
 pub(super) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_PREFLIGHT_BYTES: usize = 8 * 1024 * 1024;
-const STDERR_CHUNK_BYTES: usize = 8192;
-const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
-pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const INITIALIZE_ID: i64 = 1;
 pub(super) const CONFIG_READ_ID: i64 = 2;
 const MAX_STARTUP_NOTIFICATIONS: usize = 8;
@@ -265,7 +264,8 @@ impl Launch {
             )
             .await);
         };
-        let stderr_task = tokio::spawn(discard_stderr(stderr));
+        let said = super::agent_stderr::Tail::default();
+        let stderr_task = tokio::spawn(said.clone().drain(stderr));
         Ok(Connection {
             process,
             input: FramedWrite::new(stdin, LinesCodec::new_with_max_length(MAX_FRAME_BYTES)),
@@ -274,6 +274,7 @@ impl Launch {
                 LinesCodec::new_with_max_length(maitty_provider::MAX_OUTPUT_FRAME_BYTES),
             ),
             stderr_task: Some(stderr_task),
+            said,
             turn_steer,
         })
     }
@@ -285,10 +286,11 @@ impl Launch {
         // Removed here on every outcome, a failed check too: `Drop` is only the fallback for a
         // cancelled one, and its background removal may never run once the runtime stops.
         let checked = self.preflight_in(&directory).await;
-        let removed = directory.remove().await;
-        let passed = checked?;
-        removed?;
-        Ok(passed)
+        // A folder something still holds (a virus scanner on Windows) is no reason the agent cannot start.
+        if let Err(error) = directory.remove().await {
+            tracing::warn!("the Codex check's folder stays behind: {error:#}");
+        }
+        checked
     }
 
     async fn preflight_in(&self, directory: &PreflightDirectory) -> Result<Preflight, StartupFailure> {
@@ -301,6 +303,7 @@ impl Launch {
             .context("Codex version is not UTF-8")?
             .trim();
         let version = maitty_provider_codex::version_number(version).map_err(anyhow::Error::msg)?;
+        tracing::info!("the chat's agent is Codex {}", super::agent_stderr::one_line(version));
         // A passed check holds for this path and version, so the slow schema
         // generation is not repeated for every conversation. A changed version
         // is a different key and is checked in full.
@@ -448,12 +451,6 @@ pub(super) fn identify(command: &mut Command, identity: &crate::protocol::Struct
     }
 }
 
-async fn discard_stderr(mut stderr: impl AsyncRead + Unpin) -> std::io::Result<()> {
-    let mut chunk = [0_u8; STDERR_CHUNK_BYTES];
-    while stderr.read(&mut chunk).await? != 0 {}
-    Ok(())
-}
-
 impl Launch {
     async fn run_preflight(&self, command: Command) -> Result<Vec<u8>, StartupFailure> {
         let mut process = OwnedChild::spawn(command)
@@ -473,6 +470,8 @@ impl Launch {
             )
             .await);
         };
+        let said = super::agent_stderr::Tail::default();
+        let drained = said.clone();
         let run = async {
             let mut bytes = Vec::new();
             let read = async {
@@ -488,7 +487,8 @@ impl Launch {
             let ((), (), status) = tokio::try_join!(
                 read,
                 async {
-                    discard_stderr(stderr)
+                    drained
+                        .drain(stderr)
                         .await
                         .context("Drain preflight stderr")
                 },
@@ -508,7 +508,8 @@ impl Launch {
         let result = tokio::time::timeout(PREFLIGHT_TIMEOUT, run)
             .await
             .context("Codex compatibility preflight timed out")
-            .and_then(|r| r);
+            .and_then(|r| r)
+            .map_err(|error| said.explain("Codex", error));
         match process.stop().await {
             Ok(_) => result.map_err(StartupFailure::from),
             Err(cleanup) => Err(StartupFailure {
@@ -531,6 +532,7 @@ pub(super) struct Connection {
     input: FramedWrite<tokio::process::ChildStdin, LinesCodec>,
     output: FramedRead<tokio::process::ChildStdout, LinesCodec>,
     stderr_task: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    pub(super) said: super::agent_stderr::Tail,
     /// Whether this Codex's schema declares `turn/steer`.
     pub(super) turn_steer: bool,
 }
@@ -564,10 +566,13 @@ impl Connection {
                         notifications,
                     ));
                 }
-                Envelope::Notification { method, params }
-                    if notifications.len() < MAX_STARTUP_NOTIFICATIONS =>
-                {
-                    notifications.push(Envelope::Notification { method, params })
+                Envelope::Notification { method, params } => {
+                    // Past the limit they are about the app-server, not about this chat's turns.
+                    if notifications.len() < MAX_STARTUP_NOTIFICATIONS {
+                        notifications.push(Envelope::Notification { method, params });
+                    } else {
+                        tracing::debug!(%method, "skipped a Codex notification while starting");
+                    }
                 }
                 _ => bail!(
                     "Codex effective configuration response was rejected, mismatched or interrupted by an unsupported startup request"
@@ -605,16 +610,22 @@ impl Connection {
             .send(request.to_string())
             .await
             .context("Write Codex initialize")?;
-        let result = match self.next().await? {
-            Envelope::Response {
-                id: RequestId::Integer(INITIALIZE_ID),
-                result: Ok(value),
-            } => value,
-            Envelope::Response {
-                id: RequestId::Integer(INITIALIZE_ID),
-                result: Err(_),
-            } => bail!("Codex rejected initialize"),
-            _ => bail!("Codex initialize response does not match pending request"),
+        let result = loop {
+            match self.next().await? {
+                Envelope::Response {
+                    id: RequestId::Integer(INITIALIZE_ID),
+                    result: Ok(value),
+                } => break value,
+                Envelope::Response {
+                    id: RequestId::Integer(INITIALIZE_ID),
+                    result: Err(_),
+                } => bail!("Codex rejected initialize"),
+                // A warning about its configuration, say: nothing to wait for.
+                Envelope::Notification { method, .. } => {
+                    tracing::debug!(%method, "skipped a Codex notification before it answered");
+                }
+                _ => bail!("Codex initialize response does not match pending request"),
+            }
         };
         let home = result
             .get("codexHome")
@@ -653,6 +664,16 @@ impl Connection {
     }
 
     pub(super) async fn next(&mut self) -> Result<Envelope> {
+        loop {
+            let line = self.line().await?;
+            if maitty_provider_codex::envelope::is_frame(&line) {
+                return decode(&line);
+            }
+            tracing::debug!(bytes = line.len(), "skipped a Codex line that is no frame");
+        }
+    }
+
+    async fn line(&mut self) -> Result<String> {
         // A descendant can retain a pipe after its owning provider exits.
         let frame = tokio::select! {
             frame = self.output.next() => frame,
@@ -661,10 +682,9 @@ impl Connection {
                 bail!("Codex stdout closed: provider process exited");
             }
         };
-        let line = frame
+        frame
             .context("Codex stdout closed")?
-            .map_err(|_| anyhow::anyhow!("Codex stdout frame invalid or exceeds size limit"))?;
-        decode(&line)
+            .map_err(|_| anyhow::anyhow!("Codex stdout frame invalid or exceeds size limit"))
     }
 
     pub(super) async fn stop(&mut self) -> Result<()> {

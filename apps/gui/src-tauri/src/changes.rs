@@ -4,7 +4,7 @@
 //! GitHub's `gh`) as programs with their arguments, off the UI thread; for a session on another
 //! machine that machine's daemon is asked to (`on_machine`). Only when the user presses the button.
 
-use crate::new_chat::run_program;
+use maitty_desktop_client::run_program;
 use std::path::Path;
 use std::time::Duration;
 

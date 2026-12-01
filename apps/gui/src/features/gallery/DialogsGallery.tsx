@@ -74,8 +74,8 @@ const LONG_TEXT = 'I read through the refunds work so far, and before you go fur
 const QUEUE = [{ id: 1, text: 'Once the build is green, bump the version to 3.0.0 and write the changelog entry.' }, { id: 2, text: 'Then add the refunds route to the OpenAPI spec.' }, { id: 3, text: 'And run the full test suite before you stop.' }]
 const SAME = (): void => undefined
 const fakeComposer = (draft: string, queue: typeof QUEUE): ChatComposer => ({
-  draft, setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, queue, removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
-  submit: SAME, stop: SAME, running: false, sending: false, disabledReason: null, draftable: true, error: null, sendText: () => Promise.resolve(true), sendReply: () => Promise.resolve(true), echo: null,
+  draft, setDraft: SAME, attachments: [], attach: { pick: SAME, addPaths: SAME, addImage: SAME, remove: SAME }, queue, held: [], sendHeld: SAME, removeQueued: SAME, editQueued: SAME, moveQueuedUp: SAME, clearQueued: SAME,
+  submit: SAME, stop: SAME, running: false, stoppable: false, sending: false, disabledReason: null, draftable: true, error: null, sendText: () => Promise.resolve(true), sendReply: () => Promise.resolve(true), echo: null,
 })
 const FACTS = { mode: 'default', modeDanger: false, model: 'claude-sonnet-5-5', usage: { context: 18, limits: [{ name: '5h', used: 82, resetsAt: NOW_SECONDS + IN_THREE_HOURS }, { name: 'week', used: 41, resetsAt: NOW_SECONDS + IN_THREE_DAYS }] } }
 

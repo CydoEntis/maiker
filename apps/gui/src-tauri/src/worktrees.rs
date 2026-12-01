@@ -4,7 +4,7 @@
 //! which also stops what runs in it and keeps its books. Everything here is git run as a program
 //! with arguments, off the UI thread, only when a button asks.
 
-use crate::new_chat::run_program;
+use maitty_desktop_client::run_program;
 use std::path::Path;
 use std::time::Duration;
 

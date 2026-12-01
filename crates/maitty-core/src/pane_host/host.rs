@@ -11,6 +11,7 @@ use interprocess::local_socket::prelude::*;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,12 @@ const IDLE_EXIT_AFTER: Duration = Duration::from_secs(30);
 const IDLE_CHECK_EVERY: Duration = Duration::from_secs(5);
 /// The most a pane may ask the host to keep of its output.
 const MAX_KEPT_BYTES: usize = 16 * 1024 * 1024;
+/// Output not yet taken by the daemon past which panes are read no further, so a program that
+/// prints faster than the daemon reads waits, as it does on any terminal. An answer to the daemon
+/// never has more than this ahead of it.
+const MAX_WAITING_BYTES: usize = 4 * 1024 * 1024;
+/// How often a pane that waits for that looks again.
+const WAITING_CHECK_EVERY: Duration = Duration::from_millis(5);
 
 struct Pane {
     master: Box<dyn MasterPty + Send>,
@@ -38,9 +45,31 @@ struct Pane {
 struct State {
     panes: BTreeMap<PaneId, Pane>,
     /// The connection that asked for the list last: each pane's output and exit go to it.
-    sink: Option<(u64, mpsc::Sender<FromHost>)>,
+    sink: Option<(u64, Outbox)>,
     connections: usize,
     idle_since: Option<Instant>,
+}
+
+/// What is on its way to one connection.
+#[derive(Clone)]
+struct Outbox {
+    tx: mpsc::Sender<FromHost>,
+    /// Bytes of output handed over and not written yet.
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Outbox {
+    fn send(&self, message: FromHost) -> Result<(), mpsc::SendError<FromHost>> {
+        self.waiting.fetch_add(output_bytes(&message), Ordering::Relaxed);
+        self.tx.send(message)
+    }
+}
+
+fn output_bytes(message: &FromHost) -> usize {
+    match message {
+        FromHost::Output { data, .. } => data.len(),
+        _ => 0,
+    }
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -58,6 +87,13 @@ impl State {
         {
             self.sink = None;
         }
+    }
+
+    /// The daemon is behind with what it was already sent.
+    fn daemon_is_behind(&self) -> bool {
+        self.sink
+            .as_ref()
+            .is_some_and(|(_, sink)| sink.waiting.load(Ordering::Relaxed) > MAX_WAITING_BYTES)
     }
 }
 
@@ -168,11 +204,14 @@ fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Sha
     let peer = peer_pid(&stream);
     let (mut input, mut output) = stream.split();
     let (tx, rx) = mpsc::channel::<FromHost>();
+    let out = Outbox { tx, waiting: Arc::default() };
+    let written = out.waiting.clone();
     let writer = std::thread::spawn(move || {
         for message in rx {
             if write_frame(&mut output, &message).is_err() {
                 break;
             }
+            written.fetch_sub(output_bytes(&message), Ordering::Relaxed);
         }
     });
     {
@@ -189,7 +228,7 @@ fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Sha
             }
             Ok(Some(message)) => {
                 trusted |= message.is_order();
-                handle(message, connection, &tx, &state);
+                handle(message, connection, &out, &state);
             }
             Ok(None) => break,
             Err(error) => {
@@ -208,14 +247,14 @@ fn serve(stream: interprocess::local_socket::Stream, connection: u64, state: Sha
             s.idle_since = Some(Instant::now());
         }
     }
-    drop(tx);
+    drop(out);
     let _ = writer.join();
 }
 
 fn handle(
     message: ToHost,
     connection: u64,
-    reply: &mpsc::Sender<FromHost>,
+    reply: &Outbox,
     state: &Shared,
 ) {
     match message {
@@ -384,6 +423,9 @@ fn spawn(
             .spawn(move || {
                 let mut buf = vec![0u8; 64 * 1024];
                 loop {
+                    while lock(&state).daemon_is_behind() {
+                        std::thread::sleep(WAITING_CHECK_EVERY);
+                    }
                     match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {

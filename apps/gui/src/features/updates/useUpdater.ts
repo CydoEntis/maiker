@@ -29,38 +29,40 @@ export function useUpdater() {
   const [state, setState] = useState<UpdaterState>({ status: 'idle' })
   const handle = useRef<UpdateHandle | null>(null)
 
-  const settle = useCallback((pending: Promise<UpdateHandle | null>) => {
-    pending
+  // An update being fetched, or fetched and waiting to be installed, keeps its handle: a check, even one that began
+  // before the download did, must not replace it.
+  const held = useRef(false)
+  const checking = useRef(false)
+  const look = useCallback(() => {
+    if (held.current || checking.current) return
+    checking.current = true
+    checkForUpdate()
       .then((found) => {
+        if (held.current) return
         handle.current = found
         setState(found ? { status: 'available', ...found.info } : { status: 'current' })
       })
-      .catch((error: unknown) => { setState({ status: 'failed', message: messageOf(error), during: 'check' }) })
+      .catch((error: unknown) => { if (!held.current) setState({ status: 'failed', message: messageOf(error), during: 'check' }) })
+      .finally(() => { checking.current = false })
   }, [])
 
-  useEffect(() => { settle(checkForUpdate()) }, [settle])
+  useEffect(() => { look() }, [look])
 
-  // Never while an update is being fetched or waits to be installed: a new check would replace its handle.
-  const status = useRef(state.status)
-  useEffect(() => { status.current = state.status })
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (status.current === 'downloading' || status.current === 'ready') return
-      settle(checkForUpdate())
-    }, RECHECK_MS)
+    const timer = window.setInterval(look, RECHECK_MS)
     return () => { window.clearInterval(timer) }
-  }, [settle])
+  }, [look])
 
   const check = useCallback(() => {
-    // Checking again would replace the handle of an update being fetched, or already fetched.
-    if (state.status === 'downloading' || state.status === 'ready') return
+    if (held.current) return
     setState({ status: 'checking' })
-    settle(checkForUpdate())
-  }, [settle, state.status])
+    look()
+  }, [look])
 
   const download = useCallback(() => {
     const found = handle.current
-    if (!found) return
+    if (!found || held.current) return
+    held.current = true
     const { version } = found.info
     setState({ status: 'downloading', version, progress: null, transfer: null })
     let samples: Sample[] = []
@@ -71,7 +73,10 @@ export function useUpdater() {
         setState({ status: 'downloading', version, progress, transfer: { received, total, bytesPerSecond: downloadRate(samples) } })
       })
       .then(() => { setState({ status: 'ready', version }) })
-      .catch((error: unknown) => { setState({ status: 'failed', message: messageOf(error), during: 'update' }) })
+      .catch((error: unknown) => {
+        held.current = false
+        setState({ status: 'failed', message: messageOf(error), during: 'update' })
+      })
   }, [])
 
   // Installing waits for this: the download alone changes nothing on disk that is running.
@@ -81,6 +86,7 @@ export function useUpdater() {
     found.install()
       .then(restartApp)
       .catch((error: unknown) => {
+        held.current = false
         setState({ status: 'failed', message: messageOf(error), during: 'update' })
         onFailed?.()
       })

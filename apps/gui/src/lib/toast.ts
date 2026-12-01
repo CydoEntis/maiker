@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { errorMessage, explainError } from '@/lib/error-message'
+import { recordProblem, textOf } from '@/lib/problems'
 import { saysNotConnected } from '@/lib/serviceLine'
 
 /**
@@ -51,6 +52,8 @@ export type ToastItem = {
   readonly countInTitle: boolean
   readonly context?: string
   readonly description?: ReactNode
+  /** An error's why in full, as it was recorded and is reported: the raw text when there is one. */
+  readonly reason?: string
   readonly details?: string
   readonly action?: ToastAction
   readonly secondary?: ToastAction
@@ -123,9 +126,12 @@ function resumeTimers(): void {
 
 function show(kind: ToastKind, title: string, options: ToastOptions = {}): string {
   const duration = options.duration ?? HIDES[kind]
+  const reason = options.details ?? textOf(options.description)
+  if (kind === 'error') recordProblem({ title, reason })
   const mergeKey = options.merge?.key ?? (kind === 'error' ? `error:${title}` : null)
   const content = {
     kind,
+    ...(kind === 'error' ? { reason } : {}),
     ...(options.context === undefined || options.context === '' ? {} : { context: options.context }),
     ...(options.description === undefined || options.description === null ? {} : { description: options.description }),
     ...(options.details === undefined || options.details === '' ? {} : { details: options.details }),

@@ -168,6 +168,18 @@ fn history_past_the_limit_is_dropped_for_a_fresh_replay() {
 }
 
 #[test]
+fn a_pane_that_printed_more_than_is_kept_is_asked_for_again_on_a_new_line() {
+    let mut streams = Streams::default();
+    let now = Instant::now();
+    streams.on_message(LOCAL, replay(1, b"start"), now);
+    streams.on_message(LOCAL, output(1, &vec![b'a'; HISTORY_LIMIT_BYTES]), now);
+    streams.flush(now);
+    assert!(streams.history(LOCAL, 1).is_none(), "more than is kept");
+    assert_eq!(streams.line_up(LOCAL), [1]);
+    assert_eq!(streams.line_up(LOCAL), [1], "and again, should that line go too before its replay came");
+}
+
+#[test]
 fn a_new_line_restarts_the_histories_of_that_machine_alone_and_the_sequence_runs_on() {
     let mut streams = Streams::default();
     let now = Instant::now();

@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SettingsPreferences } from '@/features/settings/preferences'
 import { appVersion } from '@/features/updates/appVersion'
 import { markRestarting, skippedUpdate, takeRestarted } from '@/features/updates/updateMemory'
+import { installsUnattended } from '@/features/updates/updater'
 import { useIdleUpdate } from '@/features/updates/useIdleUpdate'
 import { useUpdater } from '@/features/updates/useUpdater'
 import type { SessionView } from './model/session'
 import { guardDrafts, hasDrafts } from '@/features/documents/draftGuard'
+
+/** An idle install that waits for a person instead. */
+const waitForClick = () => undefined
 
 /** How long "Restarting Maiker" shows before the window relaunches. */
 const RESTART_SCREEN_MS = 1200
@@ -21,9 +25,12 @@ export function useAppUpdate({ updater, serviceNewer, preferences, sessions, onl
   const [runningVersion, setRunningVersion] = useState<string | null>(null)
   const [skippedVersion, setSkippedVersion] = useState(skippedUpdate)
   const [restarting, setRestarting] = useState(false)
+  // Until it is known, nothing installs by itself: a question from the system would wait for nobody.
+  const [unattended, setUnattended] = useState(false)
   useEffect(() => {
     let active = true
     void appVersion().then((version) => { if (active) setRunningVersion(version) }).catch(() => undefined)
+    void installsUnattended().then((alone) => { if (active) setUnattended(alone) }).catch(() => undefined)
     return () => { active = false }
   }, [])
 
@@ -61,7 +68,7 @@ export function useAppUpdate({ updater, serviceNewer, preferences, sessions, onl
     status: updateStatus,
     offeredIsSkipped: updateOffered !== null && updateOffered === skippedVersion,
     onDownload: downloadUpdate,
-    onInstall: installWhenIdle,
+    onInstall: unattended ? installWhenIdle : waitForClick,
   })
   return { runningVersion, skippedVersion, restartNow, setSkippedVersion, restarting }
 }

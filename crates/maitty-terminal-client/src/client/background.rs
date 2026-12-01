@@ -432,6 +432,13 @@ impl App {
                 self.relaunch_window()
             }
             ServerMsg::Bye if self.daemon_restart_requested => self.daemon_restart_reconnect = true,
+            // Another window, or the desktop app, stopped or restarted it. The line ends next, and the
+            // window asks for the service until it is back, as for one that crashed.
+            ServerMsg::Bye
+                if !self.server_stop_asked
+                    && (self.machine.is_remote()
+                        || !self.snap.terms.is_empty()
+                        || !self.snap.conversations.is_empty()) => {}
             ServerMsg::Bye => self.quit = Some("server exited".into()),
             // Worktrees are listed for this computer's own folders only.
             ServerMsg::Reply(Reply::Worktrees(list)) if machine == MachineId::LOCAL => {
@@ -843,10 +850,14 @@ impl App {
                 }
                 return;
             }
-            Bg::Synced(changed) => {
-                if changed {
-                    self.reload_config();
-                    self.notify("pulled your setup from another machine".into(), false);
+            Bg::Synced(pulled) => {
+                match pulled {
+                    Ok(true) => {
+                        self.reload_config();
+                        self.notify("pulled your setup from another machine".into(), false);
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.notify(format!("settings sync: {error}"), true),
                 }
                 return;
             }

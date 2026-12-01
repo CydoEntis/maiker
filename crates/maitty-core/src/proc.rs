@@ -73,12 +73,23 @@ pub(crate) fn resolve_executable_in(
     }
     #[cfg(windows)]
     {
-        let _ = search;
-        Ok(path.canonicalize()?)
+        // A batch file runs through cmd, which cannot start one by a `\\?\` path, so what is found
+        // keeps the plain path it was found by.
+        let found = bare_name(path).zip(search).and_then(|(name, search)| {
+            let names: Vec<String> = if path.extension().is_some() {
+                vec![name.to_owned()]
+            } else {
+                ["exe", "cmd", "bat"].iter().map(|extension| format!("{name}.{extension}")).collect()
+            };
+            maitty_host_programs::find(&names.iter().map(String::as_str).collect::<Vec<_>>(), search)
+        });
+        match found {
+            Some(found) => Ok(found),
+            None => Ok(path.canonicalize()?),
+        }
     }
 }
 
-#[cfg(unix)]
 fn bare_name(path: &Path) -> Option<&str> {
     let mut parts = path.components();
     match (parts.next(), parts.next()) {
@@ -162,6 +173,8 @@ pub enum RunError {
 pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, RunError> {
     use std::io::Read;
     use std::process::Stdio;
+    // Short at first: most of what runs here ends within a few milliseconds.
+    const FIRST_POLL: std::time::Duration = std::time::Duration::from_millis(2);
     const POLL: std::time::Duration = std::time::Duration::from_millis(50);
     let mut child = quiet(cmd)
         .stdin(Stdio::null())
@@ -185,6 +198,7 @@ pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, 
     }
     let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
     let started = std::time::Instant::now();
+    let mut wait = FIRST_POLL;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -194,7 +208,10 @@ pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, 
                 let _ = child.wait();
                 return Err(RunError::TimedOut);
             }
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(None) => {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(POLL);
+            }
             Err(error) => return Err(RunError::Start(error.to_string())),
         }
     };

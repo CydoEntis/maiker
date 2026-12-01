@@ -380,7 +380,7 @@ fn a_machine_that_needs_the_app_shows_the_key_that_installs_or_updates_it() {
 #[test]
 fn a_machine_that_failed_says_the_shared_sentence_under_it() {
     use crate::client::link::ConnectionState;
-    use crate::link_failure::{FailureClass, Subject, sentence_here};
+    use crate::link_failure::{FailureClass, Subject, sentence_while_down};
     for (w, h) in SIZES {
         let mut app = app_with(&[("build", "dev@build.lan")]);
         let failure = FailureClass::KeyRefused("dev@build.lan: Permission denied (publickey).".into());
@@ -399,7 +399,7 @@ fn a_machine_that_failed_says_the_shared_sentence_under_it() {
         let toast = app.notice.as_ref().map(|(text, ..)| text.clone());
         assert_eq!(
             toast,
-            Some(sentence_here(&failure, &Subject::of_def(&app.cfg.machines[0]))),
+            Some(sentence_while_down(&failure, &Subject::of_def(&app.cfg.machines[0]))),
             "the toast is the same sentence"
         );
     }
@@ -408,11 +408,11 @@ fn a_machine_that_failed_says_the_shared_sentence_under_it() {
 #[test]
 fn a_notice_the_chosen_row_already_says_is_not_said_twice() {
     use crate::client::link::ConnectionState;
-    use crate::link_failure::{FailureClass, Subject, sentence_here};
+    use crate::link_failure::{FailureClass, Subject, sentence_while_down};
     for (w, h) in SIZES {
         let mut app = app_with(&[("build", "dev@build.lan")]);
         let failure = FailureClass::KeyRefused("dev@build.lan: Permission denied (publickey).".into());
-        let sentence = sentence_here(&failure, &Subject::of_def(&app.cfg.machines[0]));
+        let sentence = sentence_while_down(&failure, &Subject::of_def(&app.cfg.machines[0]));
         app.on_link_state(MachineId(40), "build".into(), ConnectionState::NeedsLogin { failure });
         app.notice = None;
         let said = |app: &mut App, sel, text: &str| {

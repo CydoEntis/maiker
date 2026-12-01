@@ -400,7 +400,7 @@ impl Daemon {
             // Kept before the file exists: a new session's hook names it at SessionStart, and the agent
             // writes it only at the first prompt. Waiting for the file left a chat-first session with no
             // chat to type its first message in. A read checks the path itself (`follow::checked_path`).
-            if let Some(tr) = transcript.filter(|p| p.is_file() || p.extension().is_some_and(|ext| ext == TRANSCRIPT_EXTENSION)) {
+            if let Some(tr) = transcript.filter(|p| p.extension().is_some_and(|ext| ext == TRANSCRIPT_EXTENSION) || p.is_file()) {
                 t.transcript = Some(tr);
             }
             if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
@@ -417,7 +417,7 @@ impl Daemon {
             }
             // An agent stays in the group of the folder it started in: only its first
             // report places it, so its row doesn't jump as it works in other folders.
-            if let Some(c) = cwd.filter(|c| c.is_dir() && !(t.hooked && t.agent.is_some())) {
+            if let Some(c) = cwd.filter(|c| !(t.hooked && t.agent.is_some()) && super::answering::is_dir(c)) {
                 t.cwd = c;
                 t.cwd_reported = true;
                 t.refresh_head();
@@ -590,7 +590,7 @@ impl Daemon {
                 t.summary.clear();
                 t.write_status(Status::None, "");
                 self.dirty = true;
-                self.last_loss = Some(now);
+                self.note_loss();
                 return;
             }
             // Claude's "still waiting for you", a minute after its turn ended, isn't a second

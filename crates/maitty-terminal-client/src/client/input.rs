@@ -595,6 +595,7 @@ impl App {
                             self.cmd_on(self.focus_machine(), Command::CloseWorkspace { ws })
                         }
                         PromptKind::ConfirmKillServer if yes => {
+                            self.server_stop_asked = true;
                             self.cmd(Command::KillServer { forget: false })
                         }
                         PromptKind::ConfirmRemoveWorktree(ws) if yes || force => {

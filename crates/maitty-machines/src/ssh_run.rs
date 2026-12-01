@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 /// How often a running ssh is looked at for its end and the deadline.
 const POLL: Duration = Duration::from_millis(25);
 const MOST_OUTPUT_BYTES: u64 = 64 * 1024;
+/// How long output is waited for once ssh has ended. A helper it started (ProxyCommand,
+/// ControlPersist) can outlive it and hold the pipes open for as long as it runs.
+const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 
 /// How long a short question (a platform, a version, a restart) may take, connecting included.
 pub const ASK_LIMIT: Duration = Duration::from_secs(30);
@@ -97,14 +100,14 @@ pub fn run_watched(
             }
         }
     };
-    let mut stderr = err.join().unwrap_or_default();
+    let mut stderr = err.text();
     if let Some(Err(e)) = feeding.map(|writer| writer.join()).and_then(Result::ok) {
         stderr.push_str(&format!("\nsending the file failed: {e}"));
     }
     Ok(Ran {
         code,
         cancelled,
-        stdout: out.join().unwrap_or_default(),
+        stdout: out.text(),
         stderr,
     })
 }
@@ -198,7 +201,7 @@ pub fn run_reading<T>(
     Ok(Streamed {
         code,
         cancelled: cancelled.load(Ordering::Relaxed),
-        stderr: err.join().unwrap_or_default(),
+        stderr: err.text(),
         result,
     })
 }
@@ -235,19 +238,52 @@ fn feed(
     })
 }
 
+/// A pipe being read on a thread of its own.
+struct Drained {
+    read: Arc<Mutex<Vec<u8>>>,
+    closed: std::sync::mpsc::Receiver<()>,
+}
+
+impl Drained {
+    /// What came, once the pipe closed or `OUTPUT_GRACE` passed.
+    fn text(self) -> String {
+        // Ended either way: what has been read by now is what there is.
+        let _ = self.closed.recv_timeout(OUTPUT_GRACE);
+        let read = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        String::from_utf8_lossy(&read).into_owned()
+    }
+}
+
 /// What a pipe holds until it closes, bounded.
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Drained {
+    const CHUNK_BYTES: usize = 8 * 1024;
+    let read = Arc::new(Mutex::new(Vec::new()));
+    let (done, closed) = std::sync::mpsc::channel();
+    let into = Arc::clone(&read);
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
         if let Some(pipe) = pipe {
-            let _ = pipe.take(MOST_OUTPUT_BYTES).read_to_end(&mut bytes);
+            let mut pipe = pipe.take(MOST_OUTPUT_BYTES);
+            let mut chunk = [0; CHUNK_BYTES];
+            while let Ok(n @ 1..) = pipe.read(&mut chunk) {
+                into.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend_from_slice(&chunk[..n]);
+            }
         }
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
+        let _ = done.send(());
+    });
+    Drained { read, closed }
 }
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn a_helper_that_outlives_ssh_does_not_hold_the_answer_back() {
+        let started = std::time::Instant::now();
+        let argv = ["sh", "-c", "echo said; sleep 30 & exit 0"].map(str::to_owned);
+        let ran = super::run(&argv, None, std::time::Duration::from_secs(20)).unwrap();
+        assert_eq!((ran.code, ran.stdout.trim()), (Some(0), "said"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    }
+
     use super::*;
 
     fn sh(script: &str) -> Vec<String> {

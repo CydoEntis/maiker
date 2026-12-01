@@ -235,6 +235,7 @@ impl Daemon {
             .ok_or_else(|| anyhow::anyhow!("No current conversation"))?;
         let binding = &conversation.binding;
         let (provider, session) = (binding.provider, binding.session_id.clone());
+        let config_root = binding.config_root.clone();
         let path = super::super::claude::transcript_path(&binding.config_root, &binding.cwd, &session)
             .ok_or_else(|| anyhow::anyhow!("The saved conversation's name is not one a transcript has"))?;
         #[cfg(test)]
@@ -244,11 +245,10 @@ impl Daemon {
         let tx = self.tx.clone();
         self.saved_reads.insert(id);
         tokio::task::spawn_blocking(move || {
-            let result = match home {
-                Some(home) => super::super::follow::saved_history(id, provider, &session, &path, &home)
-                    .map_err(|failure| failure.words().to_owned()),
-                None => Err("The home folder is unknown".to_owned()),
-            };
+            let roots: Vec<&std::path::Path> =
+                home.as_deref().into_iter().chain([config_root.as_path()]).collect();
+            let result = super::super::follow::saved_history(id, provider, &session, &path, &roots)
+                .map_err(|failure| failure.words().to_owned());
             // A closed daemon has no consumer for the read.
             let saved = super::super::follow::Saved { id, generation, client, result };
             let _ = tx.blocking_send(crate::daemon::Ev::SavedHistory(Box::new(saved)));
@@ -257,7 +257,8 @@ impl Daemon {
     }
 
     /// Takes the history read from a saved session's transcript and answers the start. A history
-    /// that is not whole is refused: a chat is never continued over a past it cannot show.
+    /// with a gap in it is refused: a chat is never continued over a past it cannot show. One whose
+    /// start alone is left out says so itself and is taken (`follow::saved_history`).
     pub(in crate::daemon) fn saved_history_read(&mut self, saved: super::super::follow::Saved) {
         let super::super::follow::Saved { id, generation, client, result } = saved;
         self.saved_reads.remove(&id);
@@ -269,10 +270,9 @@ impl Daemon {
             .map_err(|why| format!("The saved conversation could not be read: {why}"))
             .and_then(|history| match history.completeness {
                 Completeness::Complete => Ok(history),
-                Completeness::Incomplete(reason) => Err(refusal_for(&reason).to_owned()),
                 _ => Err(NOT_WHOLE.to_owned()),
             })
-            .and_then(|history| self.keep_saved_history(id, history).map_err(|error| error.to_string()));
+            .and_then(|history| self.keep_saved_history(id, history).map_err(|error| format!("{error:#}")));
         match kept {
             Ok(()) => {
                 self.send(client, ServerMsg::Reply(Reply::ConversationStarted { id, generation }));
@@ -479,6 +479,7 @@ impl Daemon {
                 receipt: self.visible_receipt(id),
                 history: page,
                 error: state.and_then(|s| s.shown_error().map(str::to_owned)),
+                signed_out: state.is_some_and(|s| s.signed_out),
                 checks: state.map_or_else(Vec::new, |s| s.checks.infos()),
                 // A structured conversation chose its own mode and model; only a followed pane reads them from a file.
                 meta: None,
@@ -492,6 +493,7 @@ impl Daemon {
                         .map(|m| QueuedMessage {
                             operation: m.operation,
                             text: m.text.clone(),
+                            held: m.generation != c.generation || c.state != RecoveryState::Running,
                         })
                         .collect()
                 }),
@@ -505,31 +507,4 @@ impl Daemon {
     }
 }
 
-/// The words the desktop app looks for to show a chat too long to open as a chat without offering
-/// Reconnect, which can never succeed for it. Changing them changes `ReadProblemLine.tsx`.
-pub(in crate::daemon) const TOO_LONG: &str =
-    "This saved conversation is too long to open as a chat (over 16 MB); resume it in a terminal";
 const NOT_WHOLE: &str = "This saved conversation's history could not be shown whole, so it cannot open as a chat; resume it in a terminal";
-
-/// Why a saved history that is not whole is refused. Only a missing start (a long file, or more
-/// entries than are kept) is the length limit.
-fn refusal_for(reason: &crate::daemon::conversation::history::IncompleteReason) -> &'static str {
-    use crate::daemon::conversation::history::IncompleteReason;
-    match reason {
-        IncompleteReason::MissingPages => TOO_LONG,
-        _ => NOT_WHOLE,
-    }
-}
-
-#[cfg(test)]
-mod refusal_tests {
-    use super::*;
-    use crate::daemon::conversation::history::IncompleteReason;
-
-    #[test]
-    fn a_history_missing_its_start_is_refused_as_too_long_and_any_other_gap_is_not() {
-        assert_eq!(refusal_for(&IncompleteReason::MissingPages), TOO_LONG);
-        assert_ne!(refusal_for(&IncompleteReason::InvalidEvent), TOO_LONG);
-        assert!(TOO_LONG.contains("too long to open as a chat"));
-    }
-}

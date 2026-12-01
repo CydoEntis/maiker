@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import '../dock.css'
-import { parseAttachmentMessage, type SentAttachment } from '../attachmentMessage'
+import { messageWords, parseAttachmentMessage, type SentAttachment } from '../attachmentMessage'
 import { agentLabel } from '@/features/workspace/model/session'
 import type { QueuedItem } from '../useChatComposer'
 import { SentAttachments } from './Attachments'
@@ -37,15 +37,8 @@ type Props = {
 
 type Message = { id: number; files: readonly SentAttachment[]; label: string }
 
-function fileCount(count: number): string {
-  return `${String(count)} attached ${count === 1 ? 'file' : 'files'}`
-}
-
 function messageOf(item: QueuedItem): Message {
-  const parsed = parseAttachmentMessage(item.text)
-  const files = parsed?.files ?? []
-  const words = parsed?.text ?? item.text
-  return { id: item.id, files, label: words === '' ? fileCount(files.length) : words }
+  return { id: item.id, files: parseAttachmentMessage(item.text)?.files ?? [], label: messageWords(item.text) }
 }
 
 type ActionsProps = {

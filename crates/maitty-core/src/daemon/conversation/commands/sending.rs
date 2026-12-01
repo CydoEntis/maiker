@@ -10,7 +10,7 @@ impl Daemon {
         generation: u64,
         operation: u64,
         text: String,
-        choice: TurnChoice,
+        SendChoice { turn: choice, send_anyway }: SendChoice,
     ) -> Result<()> {
         self.refuse_if_followed(id)?;
         self.may(client, Grant::Write, None)?;
@@ -29,6 +29,8 @@ impl Daemon {
             bail!("Stale conversation generation");
         }
         let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+        // Only a person may accept that the message before this one could be done twice.
+        let accepts_uncertain = send_anyway && client != DAEMON_REQUESTER && !self.client_is_agent(client);
         // A message already waiting is the same send again (a retry), or a reused number. Looked
         // at first: a message sent now out of turn leaves a receipt with a higher number than one
         // still waiting, which must not make that one's retry look stale.
@@ -85,7 +87,10 @@ impl Daemon {
             if operation <= old.receipt.operation {
                 bail!("Operation ID is stale or reused with changed content");
             }
-            if old.receipt.delivery == Delivery::SubmissionUncertain {
+            if old.receipt.delivery == Delivery::SubmissionUncertain
+                && !self.submission_in_flight(&old.receipt)
+                && !accepts_uncertain
+            {
                 bail!("Previous submission delivery remains uncertain");
             }
         }
@@ -107,6 +112,19 @@ impl Daemon {
         if !state.history_ready {
             bail!("Native history is incomplete; read it before submitting");
         }
+        if accepts_uncertain {
+            // What became of it is no longer asked: it would hold back what waits behind it too.
+            let unsure = self
+                .conversation_operations
+                .iter()
+                .find(|o| o.receipt.conversation == id && o.receipt.delivery == Delivery::SubmissionUncertain)
+                .map(|o| o.receipt.clone())
+                .filter(|receipt| !self.submission_in_flight(receipt));
+            if let Some(unsure) = unsure {
+                self.conversation_operations.retain(|o| o.receipt != unsure);
+                tracing::info!("chat {}: a person sent again after a message that may or may not have arrived", id.0);
+            }
+        }
         // The agent is mid-turn (or a send is in flight, or earlier messages are waiting): the
         // daemon holds the message, so it survives the window and goes out in order.
         let busy = state.status == Status::Working
@@ -117,7 +135,7 @@ impl Daemon {
             || self
                 .conversation_queues
                 .get(&id)
-                .is_some_and(|queue| !queue.is_empty());
+                .is_some_and(|queue| queue.iter().any(|m| m.generation == generation));
         let message = Outgoing {
             text,
             digest,
@@ -149,6 +167,14 @@ impl Daemon {
             operation,
             delivery: Delivery::SubmissionUncertain,
         };
+        self.conversation_states.entry(id).or_default().delivering = Some(QueuedSend {
+            generation,
+            operation,
+            text: text.clone(),
+            digest: digest.clone(),
+            choice: choice.clone(),
+        });
+        let previous = self.conversation_operations.iter().find(|o| o.receipt.conversation == id).cloned();
         self.conversation_operations
             .retain(|o| o.receipt.conversation != id);
         self.conversation_operations.push(Operation {
@@ -158,6 +184,7 @@ impl Daemon {
         let token = self.conversation_token(Pending::Submit {
             client,
             receipt,
+            previous,
             text,
             choice,
         })?;
@@ -232,10 +259,10 @@ impl Daemon {
         if self.steering(id, operation) {
             bail!("That message is being sent now");
         }
-        let found = self.conversation_queues.get_mut(&id).and_then(|queue| {
-            let position = queue
-                .iter()
-                .position(|m| m.operation == operation && m.generation == generation)?;
+        // The generation is the chat's, not the message's: one held over a restart can be taken back.
+        let current = self.conversations.iter().any(|c| c.id == id && c.generation == generation);
+        let found = self.conversation_queues.get_mut(&id).filter(|_| current).and_then(|queue| {
+            let position = queue.iter().position(|m| m.operation == operation)?;
             queue.remove(position);
             Some(())
         });
@@ -316,6 +343,9 @@ impl Daemon {
             })
             .map_or_else(
                 || {
+                    if self.conversation_queues.get(&id).is_some_and(|queue| queue.iter().any(|m| m.operation == operation)) {
+                        return Err(anyhow::anyhow!("The agent stopped while that message waited; take it back to send it again"));
+                    }
                     // Sent already, by a steer or a delivery whose reply was lost: the same ask
                     // again is answered, not refused, and nothing is sent.
                     if self.acknowledged(id, generation, operation).is_some() {
@@ -371,13 +401,8 @@ impl Daemon {
         }
         if can_steer {
             let turn_id = self
-                .conversation_operations
-                .iter()
-                .find(|o| o.receipt.conversation == id && o.receipt.generation == generation)
-                .and_then(|o| match &o.receipt.delivery {
-                    Delivery::Acknowledged { turn_id } => Some(turn_id.clone()),
-                    Delivery::SubmissionUncertain => None,
-                })
+                .conversation_active_turn(id)
+                .map(str::to_owned)
                 .ok_or_else(|| {
                     anyhow::anyhow!("The running turn is not identified yet; try again in a moment")
                 })?;
@@ -472,16 +497,6 @@ impl Daemon {
                 self.conversation_queues.remove(&id);
                 continue;
             };
-            // A message belongs to the runtime it was sent to; after a restart of the
-            // conversation it is not delivered into the new one.
-            if let Some(queue) = self.conversation_queues.get_mut(&id) {
-                let before = queue.len();
-                queue.retain(|m| m.generation == generation);
-                if queue.len() != before {
-                    tracing::info!("dropped queued messages of a conversation that started over");
-                    self.dirty = true;
-                }
-            }
             let Some(state) = self.conversation_states.get(&id) else {
                 continue;
             };
@@ -506,11 +521,13 @@ impl Daemon {
             let Some(queue) = self.conversation_queues.get_mut(&id) else {
                 continue;
             };
-            if queue.is_empty() {
+            // A message belongs to the runtime it was sent to: one from before a restart is kept,
+            // and only a person sends it into the new one.
+            let Some(position) = queue.iter().position(|m| m.generation == generation) else {
                 continue;
-            }
+            };
             // Out of the queue first: a message is handed over once, never twice.
-            let next = queue.remove(0);
+            let next = queue.remove(position);
             self.dirty = true;
             if let Err(error) = self.conversation_submit(
                 NO_CLIENT,
@@ -523,8 +540,9 @@ impl Daemon {
                     choice: next.choice,
                 },
             ) {
+                // The failure put it back in the queue; the chat says why it did not go.
                 let state = self.conversation_states.entry(id).or_default();
-                state.error = Some(format!("A queued message could not be sent: {error}"));
+                state.error = Some(format!("A queued message could not be sent: {error:#}"));
             }
         }
     }

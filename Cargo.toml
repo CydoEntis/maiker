@@ -12,6 +12,7 @@ members = [
     "crates/maitty-settings",
     "crates/maitty-machines",
     "crates/maitty-highlight",
+    "crates/maitty-host-programs",
     "crates/maitty-desktop-client",
     "crates/maitty-test-support",
     "crates/adapters/maitty-provider",

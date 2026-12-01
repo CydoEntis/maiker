@@ -467,7 +467,7 @@ Commands print JSON. Start returns `conversation` and `generation`; use those
 values for send. Increment `--operation` for each new prompt. Repeating an
 acknowledged operation with identical text returns its receipt without sending
 again. Uncertain delivery refuses automatic resend; inspect native/provider
-evidence before deciding how to continue.
+evidence before deciding how to continue. In the desktop app, **Send anyway** sends past it.
 
 `start --session <exact-Thread.id>` resumes that exact native thread with the same
 explicit executable/config-root/cwd inputs. A missing thread fails. Reconnect
@@ -542,8 +542,8 @@ write your clipboard, `notices` lets it raise notices (which include bringing th
 machine*). `config.example.toml` lists every key.
 
 Adding a machine starts maiker there if it is not running, so you can create the first session from this
-computer. If the connection drops later, maiker only reconnects to a maiker that is still running there; it
-never starts one you stopped. Right-click the machine's heading in the sidebar and choose Reconnect to start it there again. If maiker is not
+computer. If the connection drops later, or the machine restarts, maiker reconnects and starts it there again;
+it never starts one you stopped while connected. Right-click the machine's heading in the sidebar and choose Reconnect to start it there again. If maiker is not
 installed there, its heading has an **install** button: see *Install or update maiker on a machine*.
 
 ### What you see
@@ -558,7 +558,7 @@ need shows in the Inbox with `· on build`.
 | `connecting` | The first try this run. |
 | `connected` | The line is up. |
 | `reconnecting #2` | A line that was up dropped. maiker tries again at once, then after 250 ms, doubling up to 30 s; three tries in a row without an answer make it `unreachable`. |
-| `needs login` | ssh cannot log in without asking you. Make plain `ssh` to that machine work in a terminal (load your key, accept its host key), then right-click the machine and choose Reconnect. |
+| `needs login` | ssh cannot log in without asking you. Make plain `ssh` to that machine work in a terminal (load your key, accept its host key), then right-click the machine and choose Reconnect. maiker tries three times, two minutes apart, then stops, because many servers block a computer that keeps being refused. |
 | `needs update` | The machine runs another version of maiker, or has none on its PATH. Click **install** (none there) or **update** (another version) on the machine's heading in the sidebar, or right-click the heading and choose Install Maiker / Update Maiker: it asks in a popup, then reconnects. From a terminal: `maiker machine update <name>` (add `--install` when there is none, or set `remote_cmd` to its path). |
 | `unreachable` | No answer, or maiker is not running there. The reason is written under it (ssh's last line, or "maiker is not running on that machine; retry to start it there"); maiker keeps trying in the background. |
 | `refused` | A different computer now answers at that name. If you replaced the machine, remove it and add it again; otherwise check the host name and DNS. |
@@ -971,6 +971,9 @@ saved to the data directory a couple of seconds after it changes. On the next st
 - Panes started with a command (`spawn-right:lazygit`, `maiker split -- x`) run it again, except
   an agent's: `codex "<task>"` would start the task over, so an agent that can't be resumed
   opens as a shell.
+
+On Windows the server has your ordinary rights even when you start maiker from a terminal opened as
+administrator, so the app and every other terminal reach it, and its panes are not administrator panes.
 
 `maiker kill-server` keeps the session for next time, and `maiker kill-server --forget` discards it.
 Either way the list of closed agent sessions is kept, as the usage history is.

@@ -1,5 +1,5 @@
 import { movePanes, placePanes } from './components/paneTransition'
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef, useState } from 'react'
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { type RemoteMachine, remoteStartRefusal, remoteTargetOf } from './model/machines'
 import { toast } from '@/lib/toast'
@@ -38,6 +38,7 @@ import { makeId } from './makeId'
 import { markClosed, unmarkClosed } from './closedSessions'
 import { machineLabel } from '@/data/machineNicknames'
 import { stripRestoreNote } from '@/features/chat/editFromHere'
+import { draftPage } from './model/newSessionDraft'
 import { messageIntoDraft } from '@/features/chat/useChatComposer'
 import { agentLabel, displayName } from '@/features/workspace/model/session'
 
@@ -55,11 +56,18 @@ export const REMOTE_HOME = '~'
 
 /** How long a session started as an agent is taken to be it while the daemon has not said so; a command that never starts one stops claiming it. */
 const EXPECTED_AGENT_MS = 30_000
+/** How long after a session ends the focus may still move on by itself. */
+const FOCUS_MOVES_ON_MS = 1000
 /** The words each agent's command line takes to sign its account in. */
 const SIGN_IN_WORDS: Readonly<Record<'claude' | 'codex', readonly string[]>> = { claude: ['auth', 'login'], codex: ['login'] }
 
 function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
+}
+
+/** The chat runs by then, so what failed is only reading the list: starting it again would make a second one. */
+function sayUnlisted(error: unknown): void {
+  toast.failed('The chat started, but is not in the list yet', error)
 }
 
 /** Every way the window starts a session: a shell, an agent in a terminal, a chat, a worktree, on this computer or another machine. */
@@ -160,10 +168,19 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
   // Choosing another session (the sidebar, a shortcut) leaves the New session draft for it.
   const focusedSessionKey = focusedSession?.id
   const [seenFocusKey, setSeenFocusKey] = useState(focusedSessionKey)
+  const [endedBehind, setEndedBehind] = useState(false)
   if (seenFocusKey !== focusedSessionKey) {
     setSeenFocusKey(focusedSessionKey)
-    setNewChatOpen(false)
+    // The session behind the draft ended and the focus moved on by itself, at once or by way of none: nobody chose another.
+    const ended = seenFocusKey === undefined ? endedBehind : !sessionMap.has(seenFocusKey)
+    setEndedBehind(ended && focusedSessionKey === undefined)
+    if (!ended) setNewChatOpen(false)
   }
+  useEffect(() => {
+    if (!endedBehind) return undefined
+    const timer = window.setTimeout(() => { setEndedBehind(false) }, FOCUS_MOVES_ON_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [endedBehind])
 
   // The starts in flight. Starts from the New session draft (`alongside`, `background`) may run together; any other start runs
   // alone, as it always has: refused while something is starting, and nothing else starts until it ends. Only a start
@@ -185,17 +202,17 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     if (inFlight.current.opening === 0) setStartedFrom(null)
   }, [setStarting, setStartedFrom])
 
-  // Resolves once the session is placed (true) or the start did not happen or failed (false, said in a toast). A start in
-  // the `background` rejects instead, with the reason, for the page that asked to say.
+  // Resolves once the session is placed (true) or the start did not happen or failed (false, said in a toast). A start from
+  // the New session page (`alongside` or `background`) rejects instead, with the reason, for the page to say and to keep the message.
   const runStart = useCallback((folder: () => Promise<string>, place: (sessionId: string) => void, launch?: (folder: string) => Promise<void>, mode: StartMode = 'alone'): Promise<boolean> => {
-    const background = mode === 'background'
-    if (!online) return background ? Promise.reject(new Error('The Maiker service is not reachable')) : Promise.resolve(false)
-    if (!beginStart(mode)) return background ? Promise.reject(new Error(ANOTHER_START_RUNNING)) : Promise.resolve(false)
+    const rejects = mode !== 'alone'
+    if (!online) return rejects ? Promise.reject(new Error('The Maiker service is not reachable')) : Promise.resolve(false)
+    if (!beginStart(mode)) return rejects ? Promise.reject(new Error(ANOTHER_START_RUNNING)) : Promise.resolve(false)
     return folder()
       .then((path) => startShell(path, launch))
       .then((id) => {
         if (!id) {
-          if (background) throw new Error(NOT_LISTED)
+          if (rejects) throw new Error(NOT_LISTED)
           return false
         }
         // A start with no launch command is a plain shell, whoever asked (New terminal, a split, a restart): an agent typed into
@@ -205,7 +222,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
         return true
       })
       .catch((error: unknown) => {
-        if (background) throw error
+        if (rejects) throw error
         toast.failed('Could not start a shell', error)
         return false
       })
@@ -284,7 +301,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       rememberConversationPermissions(id, permissions)
       writeChoice(key, readChoice(conversation, 'claude'))
       void renameConversationOnDaemon({ id }, name).catch((error: unknown) => { console.warn('Could not name the fork', error) })
-      await untilListed(id, from.machine, machineName)
+      await untilListed(id, from.machine, machineName).catch((error: unknown) => { sayUnlisted(error) })
       updateComposer(key, messageIntoDraft(stripRestoreNote(at.text)))
       await placePanes(() => { setLayout((current) => (rewind ? showInstead(current, from.id, id) : openArrangement(current, id, makeId))) })
       if (rewind) {
@@ -312,6 +329,8 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     const permissions = request.acp === undefined && hasAbility(agent, 'structuredChat') ? chatPermissions(agent, picked, request.bypass ?? bypasses({ bypassOff }, agent)) : undefined
     if (permissions === null) throw new Error(`${agentLabel(agent)} cannot start a chat in this permission mode yet. Pick another mode.`)
     const mode: StartMode = background ? 'background' : 'alongside'
+    // A start whose page was left for something else opens nothing over it: its session is listed.
+    const page = draftPage()
     if (!beginStart(mode)) throw new Error(ANOTHER_START_RUNNING)
     try {
       // A saved conversation opens as a chat on the agent's own session, with what was said before as its history.
@@ -333,17 +352,18 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       // A saved conversation's row counts its age from when it was last used, not from this start. Asked before the list is
       // read so the first row already says it; a daemon that cannot take it leaves the age as the start.
       if (request.lastActive !== undefined) await conversationActiveAt(id, request.lastActive).catch((error: unknown) => { console.warn('Could not date the resumed session', error) })
-      await untilListed(id, request.machine, request.machineName)
+      await untilListed(id, request.machine, request.machineName).catch((error: unknown) => { sayUnlisted(error) })
       // The chat draws the message sent from its first frame, as the page did, with the working line under it, until its
       // history has it: no skeleton and no empty chat in between, and nothing moves when the history comes.
       if (request.message !== '') holdFirstMessage(id, request.message)
       // The page closes in the same update as the pane opens, so nothing shows in between (see `startAgentSession`).
+      const unopened = background || draftPage() !== page
       const settle = () => {
-        if (!background) setNewChatOpen(false)
+        if (!unopened) setNewChatOpen(false)
         onPlaced?.(id)
       }
       let placed = Promise.resolve()
-      if (background) {
+      if (unopened) {
         setStartedFrom((current) => (current === null ? null : new Set([...current, id])))
         settle()
       } else {
@@ -357,7 +377,7 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
         // The chat is open by now, so a send that fails is said there and the words go back into its box, not into a page that has closed.
         await submitMessage({ id: String(key), generation: started.generation }, operation, request.message, Object.keys(choice).length === 0 ? undefined : choice).catch((error: unknown) => {
           releaseFirstMessage(id)
-          updateComposer(key, (state) => ({ ...state, draft: request.message }))
+          updateComposer(key, messageIntoDraft(request.message))
           toast.failed(`The chat started, but ${request.acp ?? agentLabel(agent)} did not take the first message`, error)
         })
       }
@@ -370,7 +390,9 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
   }, [bypassOff, beginStart, endStart, startedChat, untilListed, setNewChatOpen, setStartedFrom, setLayout, machinesRef])
 
   // `background` leaves the new session unopened, listed in the sidebar, and the window as it was.
-  const startAgentSession = useCallback((folder: () => Promise<string>, agent: ChatAgent, firstMessage = '', flags = '', placed: { afterPlace?: (id: string) => void; alongside?: boolean; background?: boolean; /** This session's Bypass Permissions choice, over Settings. */ bypass?: boolean; /** A name typed for it, in place of the first message's words. */ name?: string } = {}): Promise<boolean> => {
+  const startAgentSession = useCallback((folder: () => Promise<string>, agent: ChatAgent, firstMessage = '', flags = '', placed: { afterPlace?: (id: string, unopened: boolean) => void; alongside?: boolean; background?: boolean; /** This session's Bypass Permissions choice, over Settings. */ bypass?: boolean; /** A name typed for it, in place of the first message's words. */ name?: string } = {}): Promise<boolean> => {
+    const page = draftPage()
+    const unopened = () => placed.background === true || draftPage() !== page
     return runStart(folder, (id) => {
       if (firstMessage !== '') handFirstMessage(id, agentLabel(agent), firstMessage)
       // Its words name the session.
@@ -384,8 +406,8 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
       // `afterPlace` (which closes the page) goes in the same update as the pane opens: `movePanes` commits its update at
       // once and the browser pictures the window right after it, so anything set after it would show a frame later, as a
       // flash of the page still open.
-      const settle = () => { placed.afterPlace?.(id) }
-      if (placed.background) {
+      const settle = () => { placed.afterPlace?.(id, unopened()) }
+      if (unopened()) {
         setStartedFrom((current) => (current === null ? null : new Set([...current, id])))
         settle()
       } else {
@@ -490,8 +512,8 @@ export function useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLa
     const flags = `${resume.map((word) => ` ${word}`).join('')}${launchFlags(request.agent, request.model, request.reasoning, request.mode)}`
     // The page stays, with the message in it, until the chat that replaces it is there: closing it first showed the
     // empty window (or the last chat) for a moment between the two.
-    await startAgentSession(() => Promise.resolve(folder), request.agent, request.message, flags, { alongside: true, background, ...(request.bypass === undefined ? {} : { bypass: request.bypass }), ...(request.name === undefined ? {} : { name: request.name }), afterPlace: (id) => {
-      if (!background) setNewChatOpen(false)
+    await startAgentSession(() => Promise.resolve(folder), request.agent, request.message, flags, { alongside: true, background, ...(request.bypass === undefined ? {} : { bypass: request.bypass }), ...(request.name === undefined ? {} : { name: request.name }), afterPlace: (id, unopened) => {
+      if (!unopened) setNewChatOpen(false)
       onPlaced?.(id)
     } })
   }, [online, setNewChatOpen, startAgentSession, startRemoteChat, chatView, startDirectChat, preferences.startFolder, home])

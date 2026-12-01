@@ -42,14 +42,7 @@ impl Daemon {
         if conversation.generation != generation || conversation.state != RecoveryState::Running {
             bail!("Approval request belongs to a stale or stopped conversation");
         }
-        let active_turn = self
-            .conversation_operations
-            .iter()
-            .find(|operation| operation.receipt.conversation == id)
-            .and_then(|operation| match &operation.receipt.delivery {
-                crate::conversation::Delivery::Acknowledged { turn_id } => Some(turn_id.as_str()),
-                crate::conversation::Delivery::SubmissionUncertain => None,
-            });
+        let active_turn = self.conversation_active_turn(id);
         let state = self
             .conversation_states
             .get(&id)
@@ -58,7 +51,7 @@ impl Daemon {
             .approvals
             .get(&request_id)
             .ok_or_else(|| anyhow::anyhow!("Approval request is stale or already answered"))?;
-        if approval.turn_id.as_deref() != active_turn {
+        if approval.turn_id.as_deref() != active_turn && !state.helper_requests.contains(&request_id) {
             bail!("Approval request does not belong to the acknowledged active turn");
         }
         if !matches!(
@@ -87,16 +80,12 @@ impl Daemon {
             Rpc::Answer { request: request_id.clone(), decision, permissions },
         )?;
         if let Some(state) = self.conversation_states.get_mut(&id) {
-            state.command_hashes.remove(&request_id);
-            if let Some(answered) = state.approvals.remove(&request_id) {
+            if let Some(answered) = state.approvals.get(&request_id).cloned() {
                 state.record_answer(answered, decision);
             }
-            state.blocked = !state.approvals.is_empty() || !state.unsupported_requests.is_empty();
-            state.set_status(id, if state.blocked {
-                Status::Blocked
-            } else {
-                Status::Working
-            }, "an approval was answered");
+            state.drop_request(&request_id);
+            let status = state.status_after_request();
+            state.set_status(id, status, "an approval was answered");
             state.error = state.unsupported_requests.values().next().cloned();
         }
         self.dirty = true;
@@ -234,14 +223,7 @@ impl Daemon {
         if conversation.generation != generation || conversation.state != RecoveryState::Running {
             bail!("Input request belongs to a stale or stopped conversation");
         }
-        let active_turn = self
-            .conversation_operations
-            .iter()
-            .find(|operation| operation.receipt.conversation == id)
-            .and_then(|operation| match &operation.receipt.delivery {
-                crate::conversation::Delivery::Acknowledged { turn_id } => Some(turn_id.as_str()),
-                crate::conversation::Delivery::SubmissionUncertain => None,
-            });
+        let active_turn = self.conversation_active_turn(id);
         let state = self
             .conversation_states
             .get(&id)
@@ -251,7 +233,7 @@ impl Daemon {
             .get(&request_id)
             .ok_or_else(|| anyhow::anyhow!("Input request is stale or already answered"))?;
         if request.kind != crate::conversation::ApprovalRequestKind::UserInput
-            || request.turn_id.as_deref() != active_turn
+            || (request.turn_id.as_deref() != active_turn && !state.helper_requests.contains(&request_id))
         {
             bail!("Input request does not belong to the acknowledged active turn");
         }
@@ -295,13 +277,9 @@ impl Daemon {
             Rpc::AnswerInput { request: request_id.clone(), answers },
         )?;
         if let Some(state) = self.conversation_states.get_mut(&id) {
-            state.approvals.remove(&request_id);
-            state.blocked = !state.approvals.is_empty() || !state.unsupported_requests.is_empty();
-            state.set_status(id, if state.blocked {
-                Status::Blocked
-            } else {
-                Status::Working
-            }, "an approval was withdrawn");
+            state.drop_request(&request_id);
+            let status = state.status_after_request();
+            state.set_status(id, status, "a question was answered");
             state.error = state.unsupported_requests.values().next().cloned();
         }
         self.send(client, ServerMsg::Reply(Reply::Ok));

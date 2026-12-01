@@ -9,7 +9,7 @@ import { ChatSession } from './ChatSession'
 
 const fake = vi.hoisted(() => ({
   current: null as null | { read: (cursor: never) => Promise<unknown> },
-  submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string, choice?: { model?: string; effort?: string }) => Promise<unknown>>(),
+  submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string, choice?: { model?: string; effort?: string; sendAnyway?: boolean }) => Promise<unknown>>(),
   cancelTurn: vi.fn<(conversation: { id: string; generation: number }) => Promise<void>>(),
   dequeueMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number) => Promise<void>>(),
   sendQueuedMessageNow: vi.fn<(conversation: { id: string; generation: number }, operation: number) => Promise<void>>(),
@@ -173,13 +173,38 @@ describe('sending', () => {
 
     await user.type(box, 'please retry{Enter}')
     // Said in the one line above the box, not under it.
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your message did not sendthe Maiker service went away. It is still in the box')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your message did not go throughthe Maiker service went away. Your message is still in the box.')
     expect(box).toHaveValue('please retry')
 
     await user.type(box, '{Enter}')
     expect(fake.submitMessage).toHaveBeenNthCalledWith(1, TARGET, 1, 'please retry')
     expect(fake.submitMessage).toHaveBeenNthCalledWith(2, TARGET, 1, 'please retry')
     expect(box).toHaveValue('')
+  })
+
+  it('sends past a message that may have arrived only when the person says so, as a new message', async () => {
+    const { user, box } = await open()
+    fake.submitMessage.mockRejectedValueOnce(new Error('Previous submission delivery remains uncertain'))
+
+    await user.type(box, 'carry on{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your last message may have arrived')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('remains uncertain')
+    expect(fake.submitMessage).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Send anyway' }))
+    expect(fake.submitMessage).toHaveBeenNthCalledWith(2, TARGET, 2, 'carry on', { sendAnyway: true })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box).toHaveValue('')
+  })
+
+  it('offers Send anyway for nothing else', async () => {
+    const { user, box } = await open()
+    fake.submitMessage.mockRejectedValueOnce(new Error('Claude Code ended (exit status: 1). Claude said: Invalid API key (E-7F3A)'))
+
+    await user.type(box, 'hello{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Claude said: Invalid API key (E-7F3A). Your message is still in the box.')
+    expect(screen.queryByRole('button', { name: 'Send anyway' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Report problem E-7F3A' })).toBeInTheDocument()
   })
 
   it('gives a failed message back ahead of what was typed while it was going', async () => {
@@ -314,6 +339,37 @@ describe('while the agent works', () => {
 
     expect(fake.dequeueMessage).toHaveBeenCalledWith(TARGET, 1)
     expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument()
+  })
+
+  it('lists a message whose agent stopped apart, and sends it as a new one only when asked', async () => {
+    const { daemon, user } = await open((setup) => { setup.queued.push({ operation: 7, text: 'left behind', held: true }) })
+    daemonQueues(daemon)
+
+    const region = screen.getByRole('region', { name: 'Messages not sent' })
+    expect(region).toHaveTextContent('left behind')
+    expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument()
+    expect(fake.submitMessage).not.toHaveBeenCalled()
+
+    await user.click(within(region).getByRole('button', { name: 'Send' }))
+    expect(fake.dequeueMessage).toHaveBeenCalledWith(TARGET, 7)
+    await settle()
+    expect(fake.submitMessage).toHaveBeenCalledWith(TARGET, 8, 'left behind')
+    expect(screen.queryByRole('region', { name: 'Messages not sent' })).not.toBeInTheDocument()
+  })
+
+  it('puts a message that was not sent in the box when sending it fails, and leaves it alone when it cannot be taken back', async () => {
+    const { daemon, user, box } = await open((setup) => { setup.queued.push({ operation: 7, text: 'left behind', held: true }) })
+    daemonQueues(daemon)
+    fake.dequeueMessage.mockRejectedValueOnce(new Error('the Maiker service went away'))
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the Maiker service went away')
+    expect(box).toHaveValue('')
+    expect(fake.submitMessage).not.toHaveBeenCalled()
+
+    fake.submitMessage.mockRejectedValueOnce(new Error('the Maiker service went away'))
+    await user.click(within(screen.getByRole('region', { name: 'Messages not sent' })).getByRole('button', { name: 'Send' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your message is still in the box.')
+    expect(box).toHaveValue('left behind')
   })
 
   it('takes a queued message back into the box to edit, ahead of what was typed there', async () => {

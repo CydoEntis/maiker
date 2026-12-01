@@ -44,6 +44,11 @@ pub(crate) struct Projector {
     tools: BTreeMap<String, Tool>,
 }
 
+/// A step for something the agent sent that a chat does not draw, such as a picture.
+fn unshown(kind: &str) -> Content {
+    Content::Tool { kind: kind.into(), label: String::new(), output: String::new(), input: None, exit_code: None, duration_ms: None }
+}
+
 impl Projector {
     pub(crate) fn new(turn: String) -> Self {
         Self { turn, speaking: None, spoken: 0, tools: BTreeMap::new() }
@@ -88,7 +93,7 @@ impl Projector {
             let mut events = self.stop_speaking();
             self.spoken += 1;
             let id = format!("{}-content-{}", self.turn, self.spoken);
-            events.push(self.item(id, Content::Unsupported { kind: block.kind().into() }, ItemState::Completed));
+            events.push(self.item(id, unshown(block.kind()), ItemState::Completed));
             return events;
         };
         let mut events = Vec::new();

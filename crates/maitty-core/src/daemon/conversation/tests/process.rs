@@ -276,12 +276,13 @@ fn envelope_ids_and_shapes_are_strict_without_exposing_payloads() {
         decode(r#"{"method":"configWarning","params":{},"emittedAtMs":1234}"#).unwrap(),
         Envelope::Notification { .. }
     ));
-    for invalid in [
+    // A field a newer Codex adds is not looked at, wherever it adds it (ADR 0005).
+    for added in [
         r#"{"id":1,"method":"request","params":{},"emittedAtMs":1234}"#,
         r#"{"id":1,"result":{},"emittedAtMs":1234}"#,
         r#"{"method":"notification","params":{},"emittedAtMs":"invalid"}"#,
     ] {
-        assert!(decode(invalid).is_err());
+        assert!(decode(added).is_ok(), "refused {added}");
     }
     for invalid in [
         "[]",

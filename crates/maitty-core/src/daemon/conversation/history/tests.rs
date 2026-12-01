@@ -199,10 +199,10 @@ fn wrong_thread_and_unsupported_input_mark_history_incomplete_without_raw_payloa
         Completeness::Incomplete(IncompleteReason::InvalidEvent)
     );
     a.notification(ConversationId(1), "native", "item/completed", &json!({"threadId":"native","turnId":"turn","item":{"id":"1","type":"userMessage","content":[{"type":"image","url":"synthetic"}]}})).unwrap();
-    assert_eq!(
-        a.get(1).unwrap().completeness,
-        Completeness::Incomplete(IncompleteReason::UnsupportedItem)
-    );
+    assert!(matches!(
+        &a.get(1).unwrap().entries[0].content,
+        Content::Message { text, .. } if text == "[image]"
+    ));
 }
 #[test]
 fn authoritative_hydration_replaces_drafts_in_native_order() {
@@ -241,10 +241,10 @@ fn provider_tool_lifecycle_replaces_one_row_and_preserves_failed_status() {
         Content::Tool { label, .. } if label == "pwsh -NoProfile -Command Write-Output smoke"
     ));
     a.notification(ConversationId(1), "native", "item/completed", &json!({"threadId":"native","turnId":"turn","item":{"id":"2","type":"unknownTool","secret":"not retained"}})).unwrap();
-    assert_eq!(
-        a.get(1).unwrap().completeness,
-        Completeness::Incomplete(IncompleteReason::UnsupportedItem)
-    );
+    let unknown = &a.get(1).unwrap().entries[1];
+    assert!(matches!(&unknown.content, Content::Tool { kind, .. } if kind == "unknownTool"));
+    assert!(!format!("{unknown:?}").contains("not retained"));
+    assert!(!matches!(a.get(1).unwrap().completeness, Completeness::Incomplete(_)));
     a.notification(
         ConversationId(1),
         "native",

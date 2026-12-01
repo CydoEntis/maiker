@@ -194,7 +194,10 @@ shows where it happened, only as loud as what it blocks: a `FieldError` under th
 field is left or the form sent, never while typing), an `InlineNote` on the page you came to read, a chat's dialog or
 dock line, the service dialog and chip, and otherwise a toast, never a banner. Errors, warnings, needs-you and progress
 toasts stay until dismissed; others go after `TOAST_HIDE_MS`. The stack is a polite live region (errors assertive).
-`src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
+Every one of these but a `FieldError` and a warning is recorded where it is drawn (`lib/problems.ts`), listed in
+Settings › Problems with its code, and has **Report** (`ReportButton`), which shows a report to copy or save. What the
+code never caught is recorded too. Words that promise a retry must be true: a message that may have arrived offers **Send
+anyway**, never a plain retry. `src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
 
 **The TUI** (ratatui). Colours come only from the theme (`theme.rs`) slots: `bg`, `card`, `card2`, `hov`,
 `accent`/`acc_ink`, `text`/`strong`/`muted`, and status `working`, `blocked` (needs you), `done`, `idle`, `err`. Needs
@@ -391,7 +394,8 @@ The desktop window has one full-width foot, the status bar. Its parts are in
 ## Project-specific: sign-in card
 
 `SignInCard` (`features/signin/`) is the one surface for signing an agent in: above the message box for `/login` in a
-Claude chat, and above the Accounts card in Settings. It shows the link's host, Open link, the code, Copy code and
+Claude chat or **Sign in** on a chat whose agent is signed out (`SignedOutLine`, said by the daemon's
+`ReadResult.signed_out`), and above the Accounts card in Settings. It shows the link's host, Open link, the code, Copy code and
 Cancel while waiting; Done, or the reason with Try again, when it ends. Escape cancels a waiting sign-in. The card never
 shows a token. Behaviour and limits: [chat-sign-in spec](features/chat-sign-in/spec.md).
 
@@ -708,7 +712,8 @@ works or asks (`workingLock`), with the reason in the accessible name. A started
 says only what the transcript reports, and Bypass permissions is pickable only when Claude started with it.
 
 **Composer.** Sends carry an operation number; a retry keeps it. While a turn works the daemon queues what is sent and
-delivers it in order when the turn ends; Send now is the only way into a running turn. The box is off while an approval
+delivers it in order when the turn ends; Send now is the only way into a running turn. A message
+whose agent stopped is listed apart as not sent (`HeldMessages`) and goes only when a person sends it. The box is off while an approval
 waits; offline it still takes typing. Drafts are kept in window storage (`data/composerDrafts.ts`). `useAttachmentIntake`
 is the only code that adds or removes a draft file (at most 10; a pasted image over 25 MB refused before it is read).
 A paste with any text stays a text paste. Attach uses `aria-disabled` with its reason.

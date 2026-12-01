@@ -167,7 +167,7 @@ pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
-    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
+    crate::config::replace(&tmp, path).with_context(|| format!("replacing {}", path.display()))
 }
 
 /// One answer to write into the file.

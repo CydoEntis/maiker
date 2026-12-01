@@ -30,6 +30,7 @@ const daemon = vi.hoisted(() => ({
   readyClosedFolder: vi.fn<(agent: string, session: string) => Promise<string | null>>(() => Promise.resolve('/dev/app-wt')),
   reopenClosedSession: vi.fn<(agent: string, session: string) => Promise<boolean>>(() => Promise.resolve(true)),
 }))
+const listFailure = vi.hoisted(() => ({ now: null as Error | null }))
 // Another machine: a session started there shows in its next list.
 const remote = vi.hoisted(() => ({ machines: new Map<number, { state?: { name: string }; conversations: { id: string; kind?: 'terminal' }[] }>() }))
 const startSessionOnMachine = vi.hoisted(() => vi.fn<(machine: number, folder: string) => Promise<void>>((machine) => {
@@ -37,11 +38,13 @@ const startSessionOnMachine = vi.hoisted(() => vi.fn<(machine: number, folder: s
   return Promise.resolve()
 }))
 vi.mock('@/api/machines', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/machines')>()), startSessionOnMachine }))
-vi.mock('@/api/daemon', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/daemon')>()), ...daemon, loadConversations: () => Promise.resolve([...listed.sessions]) }))
+vi.mock('@/api/daemon', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/daemon')>()), ...daemon, loadConversations: () => (listFailure.now === null ? Promise.resolve([...listed.sessions]) : Promise.reject(listFailure.now)) }))
 const toast = vi.hoisted(() => ({ failed: vi.fn(), error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() }))
 vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('./model/agentHooks', () => ({ connectAgentOnce: () => Promise.resolve() }))
 
+import { forgetComposers, peekComposer, updateComposer } from '@/features/chat/composerStore'
+import { turnDraftPage } from './model/newSessionDraft'
 import { useSessionStarts } from './useSessionStarts'
 import { useRecentSessions } from './useRecentSessions'
 import type { ClosedSession } from '@/api/daemon'
@@ -53,15 +56,18 @@ const ID = '0d0f5c1e-1111-4222-8333-444455556666'
 
 type Watch = { /** Bypass Permissions off for these; every agent unless a test says otherwise. */ bypassOff?: readonly string[]; /** Settings' view for the whole app; the Terminal view unless a test says otherwise. */ openSessionsIn?: 'chat' | 'terminal'; setLayout?: () => void; setNewChatOpen?: (open: boolean) => void; setStartedFrom?: (change: unknown) => void }
 function starts(watch: Watch = {}) {
+  return renderHook(() => useSessionStarts(propsFor(watch))).result.current
+}
+
+function propsFor(watch: Watch = {}) {
   const { bypassOff, openSessionsIn } = watch
   const setter = vi.fn()
-  const props = {
+  return {
     queryClient: new QueryClient(), sessions: [], setWorktreeFrom: setter, setLayout: watch.setLayout ?? setter, flash: setter, focusedSession: undefined,
     setNewChatOpen: watch.setNewChatOpen ?? setter, online: true, starting: false, setStarting: setter, setStartedFrom: watch.setStartedFrom ?? setter, sessionMap: new Map([['old', {}]]),
     preferences: { bypassOff: bypassOff ?? ['claude', 'codex', 'gemini'], openSessionsIn: openSessionsIn ?? 'terminal', startFolder: '' }, setExpectedAgents: setter,
     setSettingsSection: setter, setNewChatMachine: setter, setNewChatSeed: setter, home: '/home/me', machinesRef: { current: remote.machines },
   } as unknown as Parameters<typeof useSessionStarts>[0]
-  return renderHook(() => useSessionStarts(props)).result.current
 }
 
 const request = (patch: Partial<NewChatRequest>): NewChatRequest => ({
@@ -159,6 +165,60 @@ describe('starting new chats in the background', () => {
     await expect(start.runStart(() => Promise.resolve('/dev/app'), () => undefined)).resolves.toBe(false)
     finishLaunch()
     await chat
+  })
+})
+
+describe('the New session page behind which a session is', () => {
+  it('stays open when that session ends, and closes when another is chosen', () => {
+    const setNewChatOpen = vi.fn()
+    const props = propsFor({ setNewChatOpen })
+    const focusing = (id: string | undefined, listedNow: string[]) => ({ ...props, focusedSession: id === undefined ? undefined : { id }, sessionMap: new Map(listedNow.map((each) => [each, {}])) }) as unknown as typeof props
+    const hook = renderHook((now: typeof props) => useSessionStarts(now), { initialProps: focusing('a', ['a', 'b', 'c']) })
+    hook.rerender(focusing(undefined, ['b', 'c']))
+    hook.rerender(focusing('b', ['b', 'c']))
+    hook.rerender(focusing('c', ['c']))
+    expect(setNewChatOpen).not.toHaveBeenCalled()
+    hook.rerender(focusing('d', ['c', 'd']))
+    expect(setNewChatOpen).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('a start from the New session page', () => {
+  it('rejects, so the page keeps the message, when another start runs or nothing was started', async () => {
+    daemon.startAgentSession.mockImplementationOnce(() => Promise.resolve())
+    await expect(starts().startNewChat(request({ message: 'x' }))).rejects.toThrow()
+    daemon.startAgentSession.mockImplementationOnce(() => Promise.reject(new Error('claude was not found')))
+    await expect(starts().startNewChat(request({ message: 'x' }))).rejects.toThrow('claude was not found')
+  })
+
+  it('opens nothing over a page opened after it', async () => {
+    const setLayout = vi.fn()
+    const setNewChatOpen = vi.fn()
+    const start = starts({ setLayout, setNewChatOpen, openSessionsIn: 'chat' }).startNewChat(request({ message: 'first' }))
+    turnDraftPage()
+    await start
+    expect(daemon.submitMessage).toHaveBeenCalledTimes(1)
+    expect(setLayout).not.toHaveBeenCalled()
+    expect(setNewChatOpen).not.toHaveBeenCalled()
+  })
+
+  it('sends the message of a chat that started though the list could not be read', async () => {
+    toast.failed.mockClear()
+    listFailure.now = new Error('the line went')
+    await starts({ openSessionsIn: 'chat' }).startNewChat(request({ message: 'first' }))
+    listFailure.now = null
+    expect(daemon.startChatSession).toHaveBeenCalledTimes(1)
+    expect(daemon.submitMessage).toHaveBeenCalledTimes(1)
+    expect(toast.failed).toHaveBeenCalledTimes(1)
+  })
+
+  it('puts a first message that failed ahead of what was typed since', async () => {
+    forgetComposers()
+    updateComposer(44, (state) => ({ ...state, draft: 'and the tests' }))
+    daemon.submitMessage.mockImplementationOnce(() => Promise.reject(new Error('gone')))
+    await starts({ openSessionsIn: 'chat' }).startNewChat(request({ message: 'fix the build' }))
+    expect(peekComposer(44).draft).toBe('fix the build\n\nand the tests')
+    forgetComposers()
   })
 })
 

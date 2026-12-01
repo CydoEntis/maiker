@@ -85,8 +85,40 @@ fn socket_dir() -> Result<std::path::PathBuf> {
     )
 }
 
+/// How long a connect waits for a service whose pipe has no free end: Windows would wait for ever.
+const CONNECT_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+/// How long a service that took a connection may take to say what it is. One that says nothing is
+/// stuck, and whoever repairs it must not wait with it.
+const WELCOME_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a service just started may take to answer: a first start after boot, with a virus
+/// scanner reading the program, takes several seconds.
+const STARTS_WITHIN: std::time::Duration = std::time::Duration::from_secs(15);
+const START_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
 async fn connect() -> Result<Stream> {
-    Ok(Stream::connect(name()?).await?)
+    let options = interprocess::local_socket::ConnectOptions::new()
+        .name(name()?)
+        .wait_mode(interprocess::ConnectWaitMode::Timeout(CONNECT_WITHIN));
+    options.connect_tokio().await.map_err(unreachable)
+}
+
+/// Why the service could not be reached. Windows lets an ordinary program only read the pipe of one
+/// started as administrator, and says no more than "access is denied".
+fn unreachable(error: std::io::Error) -> anyhow::Error {
+    let refused = cfg!(windows) && error.kind() == std::io::ErrorKind::PermissionDenied;
+    let error = anyhow::Error::from(error);
+    if refused {
+        error.context("The Maiker service was started as administrator, so this app may not use it. Stop it from a terminal opened as administrator (maiker kill-server), then start Maiker normally")
+    } else {
+        error
+    }
+}
+
+/// What the service says it is, or that it said nothing in time.
+async fn welcome(reader: &mut Reader, limit: std::time::Duration) -> Result<maitty_ipc_transport::Welcomed> {
+    tokio::time::timeout(limit, maitty_ipc_transport::welcome_version(reader))
+        .await
+        .map_err(|_| anyhow::anyhow!("The Maiker service took the connection and said nothing for {} seconds; it may be stuck", limit.as_secs()))?
 }
 
 fn framed(stream: Stream) -> (Reader, Writer) {
@@ -134,8 +166,8 @@ pub async fn open_stream_for_user(daemon_executable: &std::path::Path) -> Result
     }
     spawn_daemon(daemon_executable)?;
     let mut last_error = None;
-    for _ in 0..60 {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    for _ in 0..STARTS_WITHIN.as_millis() / START_POLL.as_millis() {
+        tokio::time::sleep(START_POLL).await;
         match open_as(true).await {
             Ok(connection) => return Ok(connection),
             Err(error) => last_error = Some(error),
@@ -169,7 +201,7 @@ async fn open_knowing_version(attach: bool) -> Result<((Reader, Writer), u32)> {
         },
     )
     .await?;
-    let daemon = maitty_ipc_transport::welcome_version(&mut reader).await?;
+    let daemon = welcome(&mut reader, WELCOME_WITHIN).await?;
     if daemon.speaks_with_us() {
         Ok(((reader, writer), daemon.version))
     } else {
@@ -190,8 +222,8 @@ pub async fn open_or_spawn_for_user(
     }
     spawn_daemon(daemon_executable)?;
     let mut last_error = None;
-    for _ in 0..60 {
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    for _ in 0..STARTS_WITHIN.as_millis() / START_POLL.as_millis() {
+        tokio::time::sleep(START_POLL).await;
         match open_for_user().await {
             Ok(connection) => return Ok(connection),
             Err(error) => last_error = Some(error),
@@ -206,6 +238,11 @@ fn spawn_daemon(executable: &std::path::Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
         const ERROR_ACCESS_DENIED: i32 = 5;
+        match maitty_host_programs::ordinary::spawn_when_raised(&daemon_command(executable), CREATE_NO_WINDOW) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("the service could not be started as the ordinary user, so it starts as administrator: {e}"),
+        }
         // Out of the app's job, so whatever ends the app's process tree leaves every pane running.
         // A job that does not allow it refuses with access denied; then it starts in it.
         let mut away = daemon_command(executable);
@@ -237,6 +274,19 @@ fn daemon_command(executable: &std::path::Path) -> std::process::Command {
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // A session of its own: it outlives the terminal this app was started from, and never sees
+        // that terminal's Ctrl+C.
+        // SAFETY: `setsid` is async-signal-safe and touches no memory the child shares.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
     }
     for key in [
         "CONVERSATION_ID",
@@ -278,6 +328,34 @@ mod tests {
         assert!(matches!(super::receive_pushed(&mut reader).await, Ok(Some(super::ServerMsg::Bye))));
         let error = super::receive_server(&mut reader).await.unwrap_err();
         assert!(error.to_string().contains("cannot read"), "{error}");
+    }
+
+    /// The service owns every pane: a Ctrl+C or a closed terminal meant for this app must not reach it.
+    #[cfg(unix)]
+    #[test]
+    fn the_service_is_started_in_a_session_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("{}-setsid-{}", env!("APP_COMMAND"), std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (program, said) = (root.join("service"), root.join("said"));
+        std::fs::write(&program, format!("#!/bin/sh\necho \"$$ $(ps -o sid= -p $$)\" > '{}'\n", said.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        daemon_command(&program).status().unwrap();
+
+        let said = std::fs::read_to_string(&said).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let words: Vec<_> = said.split_whitespace().collect();
+        assert_eq!(words[0], words[1], "its session is its own: {said}");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_says_nothing_is_given_up_on() {
+        let (here, _silent) = tokio::io::duplex(64);
+        let (read, write) = tokio::io::split(here);
+        let (mut reader, _writer) = maitty_ipc_transport::framed_parts(read, write);
+        let error = super::welcome(&mut reader, std::time::Duration::from_millis(20)).await.unwrap_err();
+        assert!(error.to_string().contains("said nothing"), "{error}");
     }
 
     #[test]
