@@ -13,7 +13,7 @@ use maitty_machines::connections::{Burst, Connections, NotConnected, SERVER_BURS
 use maitty_machines::link::{
     ConnectionState, LinkControl, LinkEvent, Links, Timing, configured_machines,
 };
-use maitty_machines::link_failure::{ClientOs, FailureClass, Subject, fix_command, sentence_here};
+use maitty_machines::link_failure::{ClientOs, FailureClass, Subject, fix_command, sentence_while_down};
 use maitty_machines::machine_ids::{IdCheck, MachineIds, check_daemon_id};
 use maitty_machines::machine_config::Grant;
 use maitty_machines::remote_policy::{MachineOpts, vet};
@@ -588,7 +588,6 @@ impl Hub {
             machine,
             msgs,
             lost,
-            stalled,
         } = burst;
         let admitted: Vec<ServerMsg> = msgs
             .into_iter()
@@ -604,7 +603,7 @@ impl Hub {
             self.connections.mark_lost(machine);
             lock(&self.handle.shared.up).remove(&machine);
         }
-        if lost {
+        if let Some(how) = lost {
             lock(&self.handle.shared.up).remove(&machine);
             // A supervisor dials its machine again once told the line ended.
             if machine == MachineId::LOCAL {
@@ -612,7 +611,7 @@ impl Hub {
                     let _ = ended.send(());
                 }
             } else {
-                self.control.line_ended(machine, stalled);
+                self.control.line_ended(machine, how);
             }
             self.queue.push_back(Update::LineEnded { machine });
         }
@@ -730,7 +729,7 @@ pub fn describe(machine: MachineId, name: &str, state: &ConnectionState, route: 
         machine: machine.0,
         name: name.to_owned(),
         state: state.kind(),
-        why: failure.map(|failure| sentence_here(failure, &subject)),
+        why: failure.map(|failure| sentence_while_down(failure, &subject)),
         failure: failure.map(FailureClass::kind),
         fix_command: failure.and_then(|failure| fix_command(failure, &subject, ClientOs::this())),
         said: failure.and_then(FailureClass::said).filter(|said| !said.is_empty()).map(str::to_owned),

@@ -134,7 +134,7 @@ impl Window {
             let probe = async {
                 while !seen(&self.app) {
                     let burst = self.connections.recv_burst(64).await;
-                    assert!(!burst.lost, "the line was lost waiting for the shell");
+                    assert!(burst.lost.is_none(), "the line was lost waiting for the shell");
                     for msg in burst.msgs {
                         self.app.on_machine_server(BOX, msg);
                     }
@@ -155,7 +155,7 @@ impl Window {
         let run = async {
             while !done(&self.app) {
                 let burst = self.connections.recv_burst(64).await;
-                assert!(!burst.lost, "the line was lost waiting for {what}");
+                assert!(burst.lost.is_none(), "the line was lost waiting for {what}");
                 for msg in burst.msgs {
                     self.app.on_machine_server(BOX, msg);
                 }

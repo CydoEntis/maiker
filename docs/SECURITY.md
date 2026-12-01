@@ -284,8 +284,8 @@ A repo-supplied command (`.maiker/checks.toml`) never runs until you approve it:
 - **`maiker update`** replaces the program only when `sha256sums.txt` is signed by the built-in release
   key, the download matches, and its `--version` names the release. Releases before 0.71.0, the
   installers and the fetch for another machine are checked by checksum only.
-- **Reconnecting never starts a daemon** (`proxy --attach-only`); only the first connection and a
-  person's retry may. `--on`, MCP and `doctor` are attach-only. Typing for a down machine is dropped.
+- **Reconnecting never starts a daemon that said goodbye** (`proxy --attach-only`), as one a person
+  stopped does; only their retry may. One that went without a word (a reboot, a crash) is started again. `--on`, MCP and `doctor` are attach-only. Typing for a down machine is dropped.
 - **ssh's words are untrusted.** They are cleaned and cut before display, and failures are classified
   by exit status and fixed tokens (`link_failure::classify`). Maiker never sees, asks for, stores or
   logs a password. Fix commands come from `link_failure::fix_command`, only for a plain target. A

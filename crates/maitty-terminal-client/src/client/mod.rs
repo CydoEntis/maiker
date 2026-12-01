@@ -57,7 +57,7 @@ use crate::keys::{self, Action, KeySpec};
 use crate::protocol::*;
 use crate::theme::Theme;
 use anyhow::Result;
-use connections::{Burst, Connections, NotConnected, SERVER_BURST};
+use connections::{Burst, Connections, LineEnd, NotConnected, SERVER_BURST};
 use futures_util::{FutureExt, StreamExt};
 #[cfg(test)]
 use ids::ClientSession;
@@ -1157,7 +1157,6 @@ impl App {
             machine,
             msgs,
             lost,
-            stalled,
         } = burst;
         for msg in msgs {
             if self.quit.is_some() {
@@ -1168,8 +1167,10 @@ impl App {
         if self.refused.contains_key(&machine) {
             connections.mark_lost(machine);
         }
-        if lost && self.quit.is_none() {
-            self.on_connection_lost(machine, stalled, connections).await;
+        if let Some(how) = lost
+            && self.quit.is_none()
+        {
+            self.on_connection_lost(machine, how, connections).await;
         }
     }
 
@@ -1178,11 +1179,11 @@ impl App {
     async fn on_connection_lost(
         &mut self,
         machine: MachineId,
-        stalled: bool,
+        how: LineEnd,
         connections: &mut Connections,
     ) {
         if machine != MachineId::LOCAL {
-            if !self.links.line_ended(machine, stalled) {
+            if !self.links.line_ended(machine, how) {
                 let name = self.machine_name(machine).to_owned();
                 self.notify(format!("Lost the connection to {name}"), true);
             }

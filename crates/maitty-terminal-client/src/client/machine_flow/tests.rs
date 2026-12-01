@@ -27,6 +27,7 @@ fn quick() -> Timing {
             first: Duration::from_millis(10),
             most: Duration::from_millis(40),
             most_refused: Duration::from_millis(40),
+            refused_login: Duration::from_millis(40),
         },
     }
 }

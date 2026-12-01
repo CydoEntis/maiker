@@ -577,7 +577,7 @@ async fn two_machines_talking(
     let heard = async {
         while with_pane.len() < 2 || with_output.len() < 2 {
             let burst = connections.recv_burst(512).await;
-            assert!(!burst.lost, "machine {} was lost", burst.machine.0);
+            assert!(burst.lost.is_none(), "machine {} was lost", burst.machine.0);
             for msg in burst.msgs {
                 match msg {
                     ServerMsg::State(state) if !state.terms.is_empty() => {
@@ -629,7 +629,7 @@ fn a_daemon_going_away_marks_only_its_machine_lost() {
         let lost = async {
             loop {
                 let burst = connections.recv_burst(512).await;
-                if burst.lost {
+                if burst.lost.is_some() {
                     break burst.machine;
                 }
             }
@@ -663,7 +663,7 @@ fn a_daemon_going_away_marks_only_its_machine_lost() {
             loop {
                 let burst = connections.recv_burst(512).await;
                 assert_eq!(burst.machine, MachineId::LOCAL);
-                assert!(!burst.lost, "the local machine must stay up");
+                assert!(burst.lost.is_none(), "the local machine must stay up");
                 if burst
                     .msgs
                     .iter()
@@ -735,7 +735,7 @@ async fn wait_for_shells(
         let listening = async {
             while !(ran(&heard.here) && ran(&heard.there)) {
                 let burst = connections.recv_burst(512).await;
-                assert!(!burst.lost, "machine {} was lost", burst.machine.0);
+                assert!(burst.lost.is_none(), "machine {} was lost", burst.machine.0);
                 for msg in burst.msgs {
                     if let ServerMsg::Output { data, .. } | ServerMsg::Replay { data, .. } = msg {
                         heard
@@ -769,7 +769,7 @@ async fn listen_until(
         while !done(heard, sizes) {
             let burst = connections.recv_burst(512).await;
             bursts += 1;
-            assert!(!burst.lost, "machine {} was lost", burst.machine.0);
+            assert!(burst.lost.is_none(), "machine {} was lost", burst.machine.0);
             let at = usize::from(burst.machine == THERE);
             for msg in burst.msgs {
                 match msg {
@@ -920,6 +920,7 @@ mod supervised {
                 first: Duration::from_millis(10),
                 most: Duration::from_millis(40),
                 most_refused: Duration::from_millis(40),
+                refused_login: Duration::from_millis(40),
             },
         }
     }
@@ -986,8 +987,8 @@ mod supervised {
                 () = tokio::time::sleep(Duration::from_millis(25)) => {}
                 burst = self.connections.recv_burst(64) => {
                     self.msgs.extend(burst.msgs.into_iter().map(|m| (burst.machine, m)));
-                    if burst.lost {
-                        self.control.line_ended(burst.machine, burst.stalled);
+                    if let Some(how) = burst.lost {
+                        self.control.line_ended(burst.machine, how);
                     }
                 }
             }
@@ -1058,17 +1059,19 @@ mod supervised {
     fn kill_connection(calls: &Path) {
         let text = std::fs::read_to_string(calls).expect("the shim recorded its call");
         let last = text.lines().last().expect("at least one call");
-        for pid in last.split_whitespace().filter(|pid| *pid != "0") {
-            #[cfg(windows)]
-            let mut kill = Command::new("taskkill");
-            #[cfg(windows)]
-            kill.args(["/F", "/PID", pid]);
-            #[cfg(unix)]
-            let mut kill = Command::new("kill");
-            #[cfg(unix)]
-            kill.args(["-9", pid]);
-            let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
-        }
+        last.split_whitespace().filter(|pid| *pid != "0").for_each(kill);
+    }
+
+    fn kill(pid: &str) {
+        #[cfg(windows)]
+        let mut kill = Command::new("taskkill");
+        #[cfg(windows)]
+        kill.args(["/F", "/PID", pid]);
+        #[cfg(unix)]
+        let mut kill = Command::new("kill");
+        #[cfg(unix)]
+        kill.args(["-9", pid]);
+        let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 
     fn is_running(pid: &str) -> bool {
@@ -1168,7 +1171,7 @@ mod supervised {
     }
 
     #[test]
-    fn a_failed_login_needs_login_with_the_fix_and_keeps_trying() {
+    fn a_failed_login_needs_login_with_the_fix_and_stops_after_three_dials_until_asked() {
         let sandbox = Sandbox::new();
         let runtime = runtime();
         let _enter = runtime.enter();
@@ -1179,12 +1182,18 @@ mod supervised {
             "{:?}",
             window.state_of(BOX)
         );
-        runtime.block_on(window.until("another dial", |_| calls_made(&sandbox) >= 3));
+        runtime.block_on(window.until("the dials it makes alone", |_| calls_made(&sandbox) >= 3));
+        runtime.block_on(async {
+            let _ = tokio::time::timeout(Duration::from_millis(500), window.until("never", |_| false)).await;
+        });
+        assert_eq!(calls_made(&sandbox), 3, "a server blocks an address that keeps being refused");
         assert_eq!(
             window.kinds(BOX),
             ["connecting", "needs-login"],
             "retries are quiet"
         );
+        window.control.retry(BOX);
+        runtime.block_on(window.until("the dial a person asked for", |_| calls_made(&sandbox) >= 4));
         drop(window);
         runtime.shutdown_background();
     }
@@ -1258,6 +1267,18 @@ mod supervised {
             .any(|e| e.path().extension().is_some_and(|x| x == "pid"))
     }
 
+    /// The process the daemon wrote down when it started.
+    fn daemon_pid(sandbox: &Sandbox) -> String {
+        let file = std::fs::read_dir(sandbox.data())
+            .expect("the data folder")
+            .flatten()
+            .map(|e| e.path())
+            .find(|path| path.extension().is_some_and(|x| x == "pid"))
+            .expect("a running daemon's pid file");
+        let pid = std::fs::read_to_string(file).expect("the pid file");
+        pid.split_whitespace().next().expect("a pid").to_string()
+    }
+
     fn stop_daemon(sandbox: &Sandbox) {
         let mut kill = sandbox.local(MAITTY);
         kill.arg("kill-server");
@@ -1283,7 +1304,7 @@ mod supervised {
     }
 
     #[test]
-    fn a_lost_line_is_redialled_attach_only() {
+    fn a_lost_line_is_redialled_and_may_start_the_daemon_again() {
         let sandbox = Sandbox::new();
         // Started apart: on Windows the daemon a proxy starts holds the shim's pipe, so the
         // line would not end until the daemon did.
@@ -1299,11 +1320,27 @@ mod supervised {
         }));
         let commands = remote_commands(&sandbox);
         assert_eq!(commands.len(), 2, "{commands:?}");
-        assert!(!commands[0].contains("--attach-only"), "{commands:?}");
-        assert!(
-            commands[1].ends_with(" proxy --attach-only"),
-            "{commands:?}"
-        );
+        assert!(commands.iter().all(|c| c.ends_with(" proxy")), "{commands:?}");
+        drop(window);
+        runtime.shutdown_background();
+    }
+
+    #[test]
+    fn a_daemon_that_died_without_a_word_is_started_by_the_redial() {
+        let sandbox = Sandbox::new();
+        start_daemon(&sandbox);
+        let killed = daemon_pid(&sandbox);
+        let runtime = runtime();
+        let _enter = runtime.enter();
+        let mut window = Window::new(vec![(BOX, configured(&sandbox, "proxy"))], quick(WAIT));
+        runtime.block_on(window.until("connected", |w| w.is(BOX, "connected")));
+
+        kill(&killed);
+        kill_connection(&sandbox.calls());
+        runtime.block_on(window.until("connected to the daemon the redial started", |w| {
+            w.kinds(BOX).contains(&"reconnecting") && w.is(BOX, "connected")
+        }));
+        assert_ne!(daemon_pid(&sandbox), killed, "a new one");
         drop(window);
         runtime.shutdown_background();
     }

@@ -200,7 +200,7 @@ fn state_detail(state: &crate::client::link::ConnectionState, def: &MachineDef) 
         return Some("The connection was lost; trying again.".to_string());
     }
     let failure = state.failure()?;
-    let said = crate::link_failure::sentence_here(failure, &crate::link_failure::Subject::of_def(def));
+    let said = crate::link_failure::sentence_while_down(failure, &crate::link_failure::Subject::of_def(def));
     Some(sanitize(&said, false))
 }
 

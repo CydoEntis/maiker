@@ -179,8 +179,8 @@ Each `[[machines]]` entry is connected when the app starts, and kept connected: 
 drops is redialled at once and then at growing intervals (states and timings:
 [API_PATTERNS](API_PATTERNS.md#project-specific-connections-to-other-machines)). The machine's daemon must
 already be running only after the first connection: maiker starts it there on a machine's first
-connection and when you retry, because it exits when nothing is attached; a redial after a lost
-connection only attaches and never starts it (`--remote host` always starts it). The window says, in a toast, when a machine
+connection, when you retry, and when it comes back after a lost connection, because it exits when nothing
+is attached; a redial of one you stopped while connected only attaches and never starts it (`--remote host` always starts it). The window says, in a toast, when a machine
 is reconnecting, connected again, unreachable (with why), needs a login (make plain `ssh` to it
 work without a prompt) or needs maiker updated or installed there. Typing sent to a machine while
 it was down is dropped, and the toast on reconnect says how much. A machine added or removed in the

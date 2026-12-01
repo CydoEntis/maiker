@@ -829,7 +829,7 @@ machine renumbers the ones after it without harm.
 | `Connecting` | first dial of this run | success, or a classified failure |
 | `Connected` | a line is up | the line dropping (`LineDropped`, `WatchdogFired`) |
 | `Reconnecting { attempt, since }` | a line that was up dropped; the first `RECONNECT_DIALS` (3) failed dials still read as this | success, or a failure that needs a person, or the dials running out |
-| `NeedsLogin { why }` | ssh could not log in without a prompt | success |
+| `NeedsLogin { why }` | ssh could not log in without a prompt; after three dials it waits for `Retry` | success |
 | `NeedsUpdate { why }` | the far side runs another protocol version, or has no app | success |
 | `Unreachable { since, why }` | no answer (also: no daemon running there; refused) | success; `Retry` shows `Reconnecting` |
 
@@ -839,7 +839,9 @@ agents stay in the sidebar model through every state, and the next `State` repla
 
 **Backoff** (`Backoff::DEFAULT`): no wait before the first dial or the redial of a line that
 held; then 250 ms doubled per failure, at most 30 s, or 5 minutes while the machine refuses
-connections (`RefusingConnections`). A line that ends before `STEADY_LINE` counts as
+connections (`RefusingConnections`). After a refused login (`is_login`) the wait is 2 minutes, and
+after three of them no dial is made until a person asks: servers block an address that keeps being
+refused. A line that ends before `STEADY_LINE` counts as
 a failure.
 
 **Failure classes** come from `link_failure::classify`, from structured signals: the error's
@@ -865,17 +867,17 @@ sentences and write none of their own; `doctor` only puts the two versions befor
 classify without ssh's words and are never `NeedsLogin`. On Windows it fails with `a custom
 transport (via) is not supported on Windows in v1; use ssh`.
 
-**Attach only, and when the daemon may start.** A daemon exits ~30 s after it has no session and
-no attached window. The supervisor decides per dial (`MayStart`): `<remote_cmd> proxy` (which
-starts a daemon if none runs) on the first dial, every retry of a failed first dial, and after an
-explicit `Command::Retry`. Redials after an established line ended run `<remote_cmd> proxy
---attach-only`: with no daemon there it exits `NO_DAEMON_EXIT` before writing anything, and the
-machine is `Unreachable` with `NoDaemon` until a person retries, so a dropped link never brings
-back a daemon the user stopped. `Machine::from_def` is attach-only by default; the CLI's `--on`,
-MCP and `doctor` never start a remote daemon.
+**Attach only, and when the daemon may start.** A daemon exits ~30 s after it has no session and no
+attached window. The supervisor decides per dial (`MayStart`): `<remote_cmd> proxy` (which starts a
+daemon if none runs) on every dial but one: after the daemon said goodbye (`ServerMsg::Bye`,
+`LineEnd::Stopped`: a person stopped it) redials run `<remote_cmd> proxy --attach-only`: with no
+daemon there it exits `NO_DAEMON_EXIT` before writing anything, and the machine is `Unreachable`
+with `NoDaemon` until a person retries, so a daemon a person stopped is not brought back. A stop
+made while the line was down is not seen. `Machine::from_def` is attach-only by default; the CLI's
+`--on`, MCP and `doctor` never start a remote daemon.
 
 **Liveness.** An idle line is kept honest by ssh (`ServerAliveInterval=15`,
-`ServerAliveCountMax=3`). The client's watchdog (`STALL`, `Burst.stalled`) drops only a frame that
+`ServerAliveCountMax=3`). The client's watchdog (`STALL`, `LineEnd::Stalled`) drops only a frame that
 began and stopped arriving, never one that trickles in or an idle line. A dial that never answers
 is dropped after `CONNECT_BUDGET`. A line's ssh child is killed and reaped by a background task;
 nothing awaits ssh's end on the way out.
