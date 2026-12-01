@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Starts the desktop app from a built .deb, without installing it, and checks that it starts and
+# Starts the desktop app from a built .deb, .rpm or AppImage, without installing it, and checks that it starts and
 # that the service shipped inside it runs. What it proves and what it does not: docs/TESTING.md.
 #
-#   scripts/start-package.sh <package.deb>
+#   scripts/start-package.sh <package.deb | package.rpm | package.AppImage>
 #
-# Needs dpkg-deb, xvfb-run and dbus-run-session. Everything it starts and writes is its own (home,
+# Needs xvfb-run and dbus-run-session, dpkg-deb for a .deb, rpm2cpio and cpio for an .rpm. Everything it starts and writes is its own (home,
 # data, config, socket, installed command) and is gone when it ends, however it ends.
 set -euo pipefail
 
 # How long the app must still be running, and how long its service may take to start.
 settle_seconds=15
 
-deb=$(realpath "${1:?usage: start-package.sh <package.deb>}")
+package=$(realpath "${1:?usage: start-package.sh <package.deb | package.rpm | package.AppImage>}")
 work=$(mktemp -d "${TMPDIR:-/tmp}/start-package.XXXXXX")
 work=$(realpath "$work")
 app_pid=
@@ -54,7 +54,25 @@ fail() {
   exit 1
 }
 
-dpkg-deb -x "$deb" "$work/package"
+mkdir -p "$work"/{package,home,data,bin,runtime,tmp}
+chmod 700 "$work/runtime"
+case "$package" in
+  *.deb) dpkg-deb -x "$package" "$work/package" ;;
+  *.rpm)
+    # Ubuntu 24.04's rpm2cpio ends in 1 after writing all of it; cpio refuses half of one.
+    rpm2cpio "$package" > "$work/package.cpio" || true
+    (cd "$work/package" && cpio --extract --make-directories --quiet < "$work/package.cpio")
+    ;;
+  *.AppImage)
+    cp "$package" "$work/app.AppImage"
+    chmod +x "$work/app.AppImage"
+    # Only to read what it holds: it is started as the one file a person downloads.
+    (cd "$work/tmp" && "$work/app.AppImage" --appimage-extract > /dev/null)
+    mv "$work/tmp/squashfs-root/usr" "$work/package/usr"
+    rm -rf "$work/tmp/squashfs-root"
+    ;;
+  *) fail "Not a package this check knows: $package" ;;
+esac
 # The launcher says which program the package starts.
 launcher=$(find "$work/package/usr/share/applications" -name '*.desktop' | head -n 1)
 [ -n "$launcher" ] || fail "The package has no launcher."
@@ -62,8 +80,10 @@ program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$launcher" | head -n 1)
 app="$work/package/usr/bin/$(basename "$program")"
 [ -x "$app" ] || fail "The launcher starts $program, which is not in the package."
 
-mkdir -p "$work"/{home,data,bin,runtime}
-chmod 700 "$work/runtime"
+start=$app
+# No FUSE needed: it unpacks itself under TMPDIR, which is this check's own.
+if [ -f "$work/app.AppImage" ]; then start="$work/app.AppImage"; fi
+
 # A process group of its own, so ending it ends everything the app started that did not leave it.
 setsid env -u WAYLAND_DISPLAY -u AGENT_PANE_TOKEN \
   HOME="$work/home" \
@@ -76,15 +96,20 @@ setsid env -u WAYLAND_DISPLAY -u AGENT_PANE_TOKEN \
   AGENT_CONFIG="$work/config.toml" \
   AGENT_SOCKET="start-package-$$" \
   AGENT_INSTALL_DIR="$work/bin" \
+  APPIMAGE_EXTRACT_AND_RUN=1 \
+  TMPDIR="$work/tmp" \
   GDK_BACKEND=x11 \
-  dbus-run-session -- xvfb-run --auto-servernum "$app" > "$work/app.log" 2>&1 < /dev/null &
+  dbus-run-session -- xvfb-run --auto-servernum "$start" > "$work/app.log" 2>&1 < /dev/null &
 app_pid=$!
 
 sleep "$settle_seconds"
 
 app_runs=
 for pid in $(ours); do
-  if [ "$(readlink "/proc/$pid/exe")" = "$app" ]; then app_runs=$pid; fi
+  # An AppImage runs the copy it unpacked.
+  case "$(readlink "/proc/$pid/exe")" in
+    "$app" | "$work/tmp/"*"/usr/bin/$(basename "$app")") app_runs=$pid ;;
+  esac
 done
 [ -n "$app_runs" ] || fail "The app was not running after $settle_seconds seconds."
 

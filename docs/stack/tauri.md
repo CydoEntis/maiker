@@ -58,6 +58,9 @@ Build the GUI on Linux itself so Tauri links against that system's WebKitGTK.
 The Rust CLI/TUI can still be cross-checked from other platforms, but that does
 not validate the Linux desktop shell.
 
+The `.AppImage` carries the build machine's libraries and runs on no older glibc than that machine's, so a
+release builds it on a named Ubuntu and never on `ubuntu-latest`.
+
 The `.AppImage` bundle needs FUSE to mount when launched. Arch Linux and Omarchy
 can install `fuse2` through **Super+Space → Install → Package** or
 `omarchy pkg add fuse2`. If FUSE is unavailable, launch it with

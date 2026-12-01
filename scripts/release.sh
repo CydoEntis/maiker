@@ -163,6 +163,12 @@ else
   check_ci
 fi
 
+# What is tagged on main is what dev's ci run tested only when main adds nothing of its own to it.
+merged=$(git merge-tree --write-tree "$main" "$dev") \
+  || die "main and dev conflict: bring main's own changes into dev first"
+[ "$merged" = "$(git rev-parse "$dev^{tree}")" ] \
+  || die "main has changes dev does not, so the release would not be what ci tested: bring them into dev first"
+
 echo "release: $current -> $version, dev ${dev:0:8}, main ${main:0:8}"
 if $dry_run; then
   worktree='<temporary worktree>'
