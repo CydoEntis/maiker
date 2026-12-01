@@ -28,6 +28,9 @@ pub const CODEX_QUEUED_QUESTION_PATTERN: &str = r"(?m)^[ \t]*\?[ \t]+[1-9][0-9]*
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Why the person's config could not be used; these are `Config::fallback`'s values instead.
+    #[serde(skip)]
+    pub problem: Option<String>,
     /// Key that arms command mode, tmux style.
     pub prefix: String,
     /// Teach Claude (when the app starts it) to move itself into a worktree when asked.
@@ -400,6 +403,7 @@ fn add_agent_to(file: &std::path::Path, def: &AgentDef) -> Result<()> {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            problem: None,
             prefix: DEFAULT_PREFIX.into(),
             editor: String::new(),
             teach_agents: true,
@@ -1042,10 +1046,16 @@ impl Config {
         let local = path.with_file_name("config.local.toml");
         refuse_synced_machines(&value, path, &local)?;
         // This machine's own settings (never synced) win over the shared ones.
-        if with_local && let Ok(s) = std::fs::read_to_string(&local) {
-            let over: toml::Table =
-                toml::from_str(&s).with_context(|| format!("parsing {}", local.display()))?;
-            merge(&mut value, over);
+        if with_local {
+            match std::fs::read_to_string(&local) {
+                Ok(s) => {
+                    let over: toml::Table =
+                        toml::from_str(&s).with_context(|| format!("parsing {}", local.display()))?;
+                    merge(&mut value, over);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("reading {}", local.display())),
+            }
         }
         fold_legacy_helpers(&mut value);
         fold_legacy_corners(&mut value);
@@ -1090,8 +1100,24 @@ impl Config {
     pub fn load_or_default() -> (Config, Option<String>) {
         match Config::load() {
             Ok(c) => (c, None),
-            Err(e) => (Config::default(), Some(format!("{e:#}"))),
+            Err(e) => {
+                let problem = format!("{e:#}");
+                (Config::fallback(problem.clone()), Some(problem))
+            }
         }
+    }
+
+    /// What stands in for a config that could not be used. The defaults, except that nothing the
+    /// person may have switched off is on: agents ask before they act, agents are granted nothing
+    /// through the app, and no machine is updated.
+    pub fn fallback(problem: String) -> Config {
+        let mut cfg = Config { problem: Some(problem), ..Config::default() };
+        for agent in bypass_agents() {
+            cfg.permissions.bypass.insert(agent.to_owned(), false);
+        }
+        cfg.mcp.grants.clear();
+        cfg.updates.machines = false;
+        cfg
     }
 
     /// The start folder (`ui.start_dir`), if it's set and there.
@@ -1594,6 +1620,27 @@ fn program_end(cmd: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_config_that_cannot_be_used_turns_nothing_on_that_a_person_may_have_switched_off() {
+        let cfg = Config::fallback("parsing config.toml: what".into());
+        assert_eq!(cfg.problem.as_deref(), Some("parsing config.toml: what"));
+        assert!(bypass_agents().all(|agent| !cfg.permissions.bypasses(agent)));
+        assert!(cfg.mcp.grants.is_empty() && !cfg.updates.machines);
+        let shared = crate::shared_settings::read(&cfg);
+        assert_eq!(shared.config_problem, "parsing config.toml: what");
+    }
+
+    #[test]
+    fn a_local_config_that_cannot_be_read_is_an_error_and_a_missing_one_is_not() {
+        let folder = maitty_test_support::TempFolder::new("local-config");
+        let path = folder.path().join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        assert!(Config::load_at(&path, true).is_ok());
+        std::fs::write(folder.path().join("config.local.toml"), [0xff, 0xfe, b'a', 0]).unwrap();
+        let error = format!("{:#}", Config::load_at(&path, true).unwrap_err());
+        assert!(error.contains("config.local.toml"), "{error}");
+    }
+
     struct DataDirectoryFixture(PathBuf);
 
     impl DataDirectoryFixture {

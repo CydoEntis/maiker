@@ -164,7 +164,11 @@ impl Link {
                 Ok(pid)
             }
             Ok(Err(error)) => bail!("{error}"),
-            Err(_) => bail!("the pane host did not start the pane"),
+            Err(_) => {
+                // It may start it yet, and nothing here would show it.
+                self.send(ToHost::Forget { id });
+                bail!("the pane host did not start the pane")
+            }
         }
     }
 

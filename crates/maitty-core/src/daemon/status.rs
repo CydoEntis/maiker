@@ -590,7 +590,7 @@ impl Daemon {
                 t.summary.clear();
                 t.write_status(Status::None, "");
                 self.dirty = true;
-                self.last_loss = Some(now);
+                self.note_loss();
                 return;
             }
             // Claude's "still waiting for you", a minute after its turn ended, isn't a second

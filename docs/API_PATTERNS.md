@@ -524,8 +524,8 @@ epoch, from the future or from another generation is not an error: the page star
 **An unusable cache.** A history cache the daemon can tell is unusable never stops it starting:
 `Cache::load_or_rebuild` moves it aside to `<id>.bad-<n>` and reads the history again from the
 agent. The `.bad-<n>` files may be the only copy and are kept for a person to recover. Nothing is
-deleted before a move succeeds: a failed move returns the error and the daemon refuses to start
-rather than overwrite. Only the conversation id and a category are logged, never the error text.
+deleted before a move succeeds. An error that is not the cache's content (a failed move, a full disk, a denied
+file) is logged and leaves that run without a cache: the daemon starts, and nothing is overwritten. Only the conversation id and a category are logged, never the error text.
 
 Daemon notifications reach
 attached projections only after current generation/connection acceptance, and

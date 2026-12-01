@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { toast } from '@/lib/toast'
 import type { SharedSettings } from '@/api/sharedSettings'
 import { framesOfTuiSpinner } from '@/lib/spinner-styles'
 import { readSettingsPreferences } from './preferences'
-import { applyShared, changesToSend, sharedFrom } from './sharedSettings'
+import { applyShared, changesToSend, sharedFrom, tellConfigProblem } from './sharedSettings'
 
 const SHARED: SharedSettings = {
   default_agent: 'codex',
@@ -18,6 +19,7 @@ const SHARED: SharedSettings = {
   update_machines: false,
   helpers: 'ask',
   helpers_at_once: 4,
+  config_problem: '',
 }
 
 describe('the settings shared with the terminal app', () => {
@@ -73,5 +75,22 @@ describe('the settings shared with the terminal app', () => {
     expect(changesToSend(before, { ...before, sidebarSide: 'right' }, SHARED)).toEqual([])
     // A stand-in for the shared "last used" is not an edit, so it never overwrites it.
     expect(changesToSend(before, { ...before }, { ...SHARED, default_agent: 'last used' })).toEqual([])
+  })
+})
+
+describe('a config.toml the service cannot use', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('is said once, and taken back when it can be used again', () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('1')
+    const dismiss = vi.spyOn(toast, 'dismiss').mockReturnValue(undefined)
+    tellConfigProblem('', '')
+    expect(warning).not.toHaveBeenCalled()
+    tellConfigProblem('parsing config.toml', '')
+    tellConfigProblem('parsing config.toml', 'parsing config.toml')
+    expect(warning).toHaveBeenCalledTimes(1)
+    expect(warning.mock.calls[0]?.[1]?.details).toBe('parsing config.toml')
+    tellConfigProblem('', 'parsing config.toml')
+    expect(dismiss).toHaveBeenCalledTimes(1)
   })
 })

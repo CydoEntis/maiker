@@ -126,6 +126,12 @@ const EXIT_WHEN_UNUSED_FOR: Duration = Duration::from_secs(30);
 /// or reboot kills agents and shells a moment before the server: a server still running
 /// after this saw a real exit, one killed within it keeps every session for the next start.
 const LOSS_HOLD: Duration = Duration::from_secs(15);
+/// The longest that hold lasts while one thing after another ends. A shutdown is over well before
+/// it; agents that come and go all day must not keep the session from ever being saved.
+const LOSS_HOLD_AT_MOST: Duration = Duration::from_secs(60);
+/// The most events handled before the clock and the windows get their turn: a pane that prints
+/// faster than it is read never empties the queue.
+const EVENTS_AT_ONCE: usize = 1024;
 
 pub(crate) enum ConversationFileResponse {
     Entries(Vec<crate::conversation::ConversationFileEntry>),
@@ -192,6 +198,10 @@ pub enum Ev {
     Git(Vec<(WsId, Option<GitInfo>)>),
     /// Lines added and removed per checkout, read beside the git poll.
     Diffs(HashMap<PathBuf, (u32, u32, u32)>),
+    /// What each pane's folder has checked out, with the folder it was read for.
+    Heads(Vec<(TermId, PathBuf, Option<crate::gitfs::Head>)>),
+    /// Panes whose output a background save could not write.
+    OutputsUnsaved(Vec<TermId>),
     Prs(Vec<(pr::Place, pr::Read)>),
     WorktreeCreated {
         client: ClientId,
@@ -668,8 +678,12 @@ struct Daemon {
     repo_index: repo_index::Index,
     /// The last automatic workspace move, for undo.
     auto_undo: Option<AutoUndo>,
+    /// Saved panes this start could not bring back; the saved file they came from is kept.
+    panes_not_restored: usize,
     /// When a pane's process or a pane's agent last ended on its own (see `LOSS_HOLD`).
     last_loss: Option<Instant>,
+    /// When the run of losses `last_loss` belongs to began (see `LOSS_HOLD_AT_MOST`).
+    losing_since: Option<Instant>,
     /// Background parts that panicked and are off until the daemon restarts (`Daemon::guarded`).
     broken_parts: BTreeSet<&'static str>,
 }
@@ -696,7 +710,7 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    rt.block_on(async move {
+    let ran = rt.block_on(async move {
         // The lock is what stops two racing starts; the connect check still catches a running
         // daemon of an older version, which does not take the lock.
         let _daemon_lock = ipc::lock_daemon()?;
@@ -758,7 +772,10 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         machine_updates::start_after_update(&cfg, &crate::config::data_dir());
         // Before the daemon ties its children to itself (`Daemon::new`), so a host it starts
         // is not one of them.
-        let pane_host = if cfg.restore.keep_running {
+        // Also reached when it runs though the setting is off: it holds agents from before, and
+        // resuming their conversations beside them would be two writers on one.
+        let host_runs = tokio::task::spawn_blocking(|| crate::pane_host::running_host().is_some());
+        let pane_host = if cfg.restore.keep_running || host_runs.await.unwrap_or(false) {
             let tx = tx.clone();
             tokio::task::spawn_blocking(move || open_pane_host(tx)).await.unwrap_or_else(|e| {
                 tracing::warn!("opening the pane host: {e}");
@@ -784,17 +801,23 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             Err(e) => tracing::warn!("chat allowed commands: {e:#}; every command asks again"),
         }
         d.drop_saved_outputs();
-        if d.cfg.restore.enabled
-            && let Some(saved) = persist::load()
-        {
-            d.restore_startup(saved);
+        let accepted = d.cfg.restore.enabled
+            && persist::load().is_some_and(|saved| d.restore_startup(saved));
+        d.end_unclaimed_hosted(accepted);
+        if let Err(e) = d.initialize_conversation_cache().await {
+            // Nothing is read from or written to the cache then, so what is on disk stays as it is.
+            tracing::error!("chat history cache: {e:#}; chats read their history from their agent");
         }
-        d.end_unclaimed_hosted();
-        d.initialize_conversation_cache().await?;
         d.resume_conversations();
         d.run(rx).await;
         Ok(())
-    })
+    });
+    // Nobody reads a daemon's error output: the log is where a start that failed is explained.
+    if let Err(error) = &ran {
+        let error: &anyhow::Error = error;
+        tracing::error!("the service stopped: {error:#}");
+    }
+    ran
 }
 
 /// Reach the pane host, starting it if none runs. Without it panes start in the daemon, as
@@ -822,6 +845,19 @@ fn open_pane_host(tx: mpsc::Sender<Ev>) -> Option<(crate::pane_host::Link, Vec<c
             tracing::warn!("no pane host, panes end with the server: {error:#}");
             None
         }
+    }
+}
+
+/// One git poll's answer, sent when it is dropped: a poll that panicked must not be the last one.
+struct GitPoll {
+    tx: mpsc::Sender<Ev>,
+    read: Vec<(WsId, Option<GitInfo>)>,
+}
+
+impl Drop for GitPoll {
+    fn drop(&mut self) {
+        // Fails only when the daemon is gone.
+        let _ = self.tx.blocking_send(Ev::Git(std::mem::take(&mut self.read)));
     }
 }
 
@@ -1595,9 +1631,9 @@ impl Daemon {
             },
             unreaped: HashMap::new(),
             codex_busy: false,
-            last_codex: Instant::now() - Duration::from_secs(3600),
+            last_codex: crate::clock::ago(Duration::from_secs(3600)),
             effort_busy: false,
-            last_effort: Instant::now() - Duration::from_secs(3600),
+            last_effort: crate::clock::ago(Duration::from_secs(3600)),
             next_once: false,
             next_starter: None,
             starting_in_made_worktree: false,
@@ -1610,7 +1646,9 @@ impl Daemon {
             hook_drops_file: crate::hook_drops::file(),
             lost_reports_read: Instant::now(),
             repo_index: repo_index::Index::default(),
+            panes_not_restored: 0,
             last_loss: None,
+            losing_since: None,
             auto_undo: None,
             broken_parts: BTreeSet::new(),
         }
@@ -1652,8 +1690,9 @@ impl Daemon {
             tokio::select! {
                 Some(ev) = rx.recv() => {
                     self.handle_guarded(ev);
-                    // Drain whatever else is queued before broadcasting state once.
-                    while let Ok(ev) = rx.try_recv() {
+                    // Drain what else is queued before broadcasting state once.
+                    for _ in 1..EVENTS_AT_ONCE {
+                        let Ok(ev) = rx.try_recv() else { break };
                         self.handle_guarded(ev);
                     }
                 }
@@ -2002,11 +2041,7 @@ impl Daemon {
         if self.git_busy || self.workspaces.is_empty() || self.last_git.elapsed() < GIT_POLL_EVERY {
             return;
         }
-        for t in self.terms.values_mut() {
-            if t.refresh_head() {
-                self.dirty = true;
-            }
-        }
+        let panes: Vec<(TermId, PathBuf)> = self.terms.values().map(|t| (t.id, t.cwd.clone())).collect();
         self.git_busy = true;
         self.last_git = Instant::now();
         self.probe_repo_checks(self.terms.keys().copied().collect::<Vec<_>>());
@@ -2030,6 +2065,14 @@ impl Daemon {
         let stale_probes = self.stale_probes();
         let conversation_stale_probes = self.conversation_stale_probes();
         tokio::task::spawn_blocking(move || {
+            // Sent however this ends: without it git is never asked again.
+            let mut done = GitPoll { tx: tx.clone(), read: Vec::new() };
+            // Off the loop: a folder on a network drive that went away answers when it likes.
+            let heads = panes.into_iter().map(|(term, cwd)| {
+                let head = crate::gitfs::head(&cwd);
+                (term, cwd, head)
+            });
+            let _ = tx.blocking_send(Ev::Heads(heads.collect()));
             check_stale::report(&stale_probes, &tx);
             conversation::checks::report_stale(&conversation_stale_probes, &tx);
             let mut res: Vec<(WsId, Option<GitInfo>)> = dirs
@@ -2059,7 +2102,8 @@ impl Daemon {
                     g.ahead = git::ahead_of(dir, &base);
                 }
             }
-            let _ = tx.blocking_send(Ev::Git(res));
+            done.read = res;
+            drop(done);
             let diffs: HashMap<PathBuf, (u32, u32, u32)> = checkouts
                 .into_iter()
                 .filter_map(|dir| git::diff_counts(&dir).map(|counts| (dir, counts)))
@@ -2318,7 +2362,7 @@ impl Daemon {
                     return;
                 }
                 if self.terms.contains_key(&tid) {
-                    self.last_loss = Some(Instant::now());
+                    self.note_loss();
                     self.await_pane_exit(tid);
                     self.remove_term(tid, RemovalReason::Exited);
                 }
@@ -2326,12 +2370,13 @@ impl Daemon {
             Ev::ProcessExited(tid, failed) => {
                 self.pane_process_exited(tid, failed);
                 if self.terms.contains_key(&tid) {
-                    self.last_loss = Some(Instant::now());
+                    self.note_loss();
                     self.remove_term(tid, RemovalReason::Exited);
                 }
             }
             Ev::Scan(found) => {
                 let mut started = Vec::new();
+                let mut agent_ended = false;
                 let mut ended_mid_turn = Vec::new();
                 for f in found {
                     let Some(t) = self.terms.get_mut(&f.term) else {
@@ -2473,7 +2518,7 @@ impl Daemon {
                         if f.agent.is_none() {
                             t.session = None;
                             t.summary.clear();
-                            self.last_loss = Some(Instant::now());
+                            agent_ended = true;
                             // An agent that left without saying so (killed, crashed, a resume that
                             // found nothing) leaves the same bare shell as one that said it: the
                             // pane it was started as ends with it, unless an agent is back or
@@ -2502,6 +2547,9 @@ impl Daemon {
                         self.dirty = true;
                     }
                 }
+                if agent_ended {
+                    self.note_loss();
+                }
                 for (term, agent, was) in ended_mid_turn {
                     let doing = if was == Status::Blocked { "waiting for you" } else { "working" };
                     tracing::warn!("pane {term}: {agent} exited while it was {doing}");
@@ -2529,6 +2577,19 @@ impl Daemon {
                     }
                 }
             }
+            Ev::Heads(heads) => {
+                for (id, cwd, head) in heads {
+                    // A pane that moved meanwhile has read its own.
+                    if let Some(t) = self.terms.get_mut(&id)
+                        && t.cwd == cwd
+                        && t.head != head
+                    {
+                        t.head = head;
+                        self.dirty = true;
+                    }
+                }
+            }
+            Ev::OutputsUnsaved(terms) => self.outputs_unsaved(&terms),
             Ev::Diffs(counts) => {
                 if self.diff_counts != counts {
                     self.diff_counts = counts;
@@ -4433,7 +4494,7 @@ impl Daemon {
             &self.cfg,
             SpawnSpec {
                 id,
-                host: self.pane_host.as_ref().filter(|link| link.alive()),
+                host: self.pane_host.as_ref().filter(|link| self.cfg.restore.keep_running && link.alive()),
                 cmd,
                 direct: None,
                 cwd,

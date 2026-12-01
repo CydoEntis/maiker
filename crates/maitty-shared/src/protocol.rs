@@ -4934,6 +4934,7 @@ mod tests {
             update_machines: false,
             helpers: HelpersMay::Never,
             helpers_at_once: 8,
+            config_problem: "parsing config.toml".into(),
         }
     }
 
@@ -4976,6 +4977,7 @@ mod tests {
                 update_machines: true,
                 helpers: HelpersMay::Ask,
                 helpers_at_once: HELPERS_AT_ONCE_UNSAID,
+                config_problem: String::new(),
                 ..now
             }
         );

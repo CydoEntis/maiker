@@ -703,16 +703,14 @@ fn save_outputs_in(
     first_err.map_or(Ok(()), Err)
 }
 
-/// A pane's kept output, taken (its file goes: the pane it's restored into saves its own).
-pub fn take_output(term: TermId) -> Option<Vec<u8>> {
-    take_output_in(&output_dir(), term)
+/// A pane's kept output. The file stays until the pane it's restored into has saved its own: a
+/// crash before that must not lose it.
+pub fn read_output(term: TermId) -> Option<Vec<u8>> {
+    read_output_in(&output_dir(), term)
 }
 
-fn take_output_in(dir: &Path, term: TermId) -> Option<Vec<u8>> {
-    let path = output_file(dir, term);
-    let bytes = std::fs::read(&path).ok()?;
-    let _ = std::fs::remove_file(&path);
-    Some(bytes)
+fn read_output_in(dir: &Path, term: TermId) -> Option<Vec<u8>> {
+    std::fs::read(output_file(dir, term)).ok()
 }
 
 /// A folder of its own for one test, removed when the test ends however it ends.
@@ -956,7 +954,7 @@ mod tests {
         super::save_outputs_in(dir.path(), new, &[(term, b"newer".to_vec())], &[term]).unwrap();
         super::save_outputs_in(dir.path(), old, &[(term, b"older".to_vec())], &[term]).unwrap();
         assert_eq!(
-            super::take_output_in(dir.path(), term).as_deref(),
+            super::read_output_in(dir.path(), term).as_deref(),
             Some(b"newer".as_slice())
         );
     }

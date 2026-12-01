@@ -70,6 +70,25 @@ export function changesToSend(before: SettingsPreferences, after: SettingsPrefer
   return changes
 }
 
+const CONFIG_PROBLEM_TOAST = 'config-problem'
+
+/**
+ * Says that config.toml cannot be used, once per problem, and takes it back when it can. Until then the service runs
+ * on settings that ask before agents act, so this is not a change to let pass unseen.
+ */
+export function tellConfigProblem(problem: string, told: string): void {
+  if (problem === told) return
+  if (problem === '') {
+    toast.dismiss(CONFIG_PROBLEM_TOAST)
+    return
+  }
+  toast.warning('Your settings file could not be used', {
+    id: CONFIG_PROBLEM_TOAST,
+    description: 'Maiker runs on safe defaults until it is fixed: agents ask before they act.',
+    details: problem,
+  })
+}
+
 /**
  * Keeps the shared keys of the preferences in step with the daemon's config: what the daemon says
  * (at start, and when the other app changes one) is laid over the preferences, and a change made
@@ -85,6 +104,7 @@ export function useSharedSettings(preferences: SettingsPreferences, update: Upda
     let stop: (() => void) | undefined
     let stopped = false
     void listenSharedSettings((shared) => {
+      tellConfigProblem(shared.config_problem, known.current?.config_problem ?? '')
       known.current = shared
       update((current) => applyShared(current, shared))
     }).then((unlisten) => {

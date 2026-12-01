@@ -89,6 +89,26 @@ impl Daemon {
     /// A pane or agent ended on its own within `LOSS_HOLD`: it may be a shutdown under way.
     pub(super) fn losing(&self) -> bool {
         self.last_loss.is_some_and(|t| t.elapsed() < LOSS_HOLD)
+            && self.losing_since.is_none_or(|t| t.elapsed() < LOSS_HOLD_AT_MOST)
+    }
+
+    /// A pane or agent ended on its own just now.
+    pub(super) fn note_loss(&mut self) {
+        let now = Instant::now();
+        // The run goes on while each loss falls within the hold of the one before it.
+        if self.last_loss.is_none_or(|t| t.elapsed() >= LOSS_HOLD) {
+            self.losing_since = Some(now);
+        }
+        self.last_loss = Some(now);
+    }
+
+    /// Outputs a save could not write: due again, so the next one tries.
+    pub(super) fn outputs_unsaved(&mut self, terms: &[TermId]) {
+        for id in terms {
+            if let Some(t) = self.terms.get_mut(id) {
+                t.output_changed = true;
+            }
+        }
     }
 
     /// Write the session file if it changed. `force` saves even while `losing`.
@@ -226,14 +246,22 @@ impl Daemon {
             return;
         }
         let save = move || {
-            if let Err(e) = persist::save_outputs(ticket, &outputs, &live) {
+            let saved = persist::save_outputs(ticket, &outputs, &live);
+            if let Err(e) = &saved {
                 tracing::warn!("saving panes' output: {e:#}");
             }
+            saved.is_err().then(|| outputs.into_iter().map(|(term, _)| term).collect::<Vec<_>>())
         };
         if all {
-            save();
+            drop(save());
         } else {
-            tokio::task::spawn_blocking(save);
+            let tx = self.tx.clone();
+            tokio::task::spawn_blocking(move || {
+                if let Some(unsaved) = save() {
+                    // Fails only when the daemon is gone.
+                    let _ = tx.blocking_send(Ev::OutputsUnsaved(unsaved));
+                }
+            });
         }
     }
 
@@ -599,12 +627,20 @@ impl Daemon {
             && self.resumable_conversations.iter().any(|(asleep, _)| *asleep == id)
     }
 
-    pub(super) fn restore_startup(&mut self, saved: persist::Saved) {
+    /// Whether the saved session was accepted.
+    pub(super) fn restore_startup(&mut self, saved: persist::Saved) -> bool {
         // Recovery changes must differ from the snapshot actually on disk until saved.
         self.last_saved = serde_json::to_string(&saved).unwrap_or_default();
-        if !self.restore(saved) && !self.session_path.as_os_str().is_empty() {
+        let accepted = self.restore(saved);
+        // The next save no longer holds a pane that did not start, so the file as it was is kept.
+        if (!accepted || self.panes_not_restored > 0) && !self.session_path.as_os_str().is_empty() {
             persist::keep_unusable_now(&self.session_path);
         }
+        // The files on disk are named after the panes before the restart: both are written again
+        // under the new names at the first tick, not a save's wait later.
+        self.last_save = crate::clock::ago(SAVE_EVERY * 2);
+        self.last_output_save = crate::clock::ago(OUTPUT_SAVE_EVERY * 2);
+        accepted
     }
 
     /// Hold the pane host for new panes, and the panes it kept running for the restore. Their
@@ -640,13 +676,33 @@ impl Daemon {
     }
 
     /// End the panes the host kept that no saved pane claimed (a session saved before they
-    /// started, or restore turned off): nothing would show them.
-    pub(super) fn end_unclaimed_hosted(&mut self) {
+    /// started): nothing would show them. With no session `accepted` nothing could claim one, and they
+    /// are the person's agents, so they run on for a start that can.
+    pub(super) fn end_unclaimed_hosted(&mut self, accepted: bool) {
         let Some(link) = &self.pane_host else { return };
+        if !accepted && !self.hosted.is_empty() {
+            tracing::warn!("pane host: {} pane(s) run on with no saved session to show them in", self.hosted.len());
+            return;
+        }
         for id in std::mem::take(&mut self.hosted).into_keys() {
             tracing::info!("pane host: pane {id} is in no saved session; ended");
             link.send(crate::pane_host::ToHost::Forget { id });
         }
+    }
+
+    /// A saved pane's shell, started with the configured one, else with one every system has: a
+    /// mistyped or uninstalled `shell` must not cost the sessions their panes.
+    fn spawn_to_restore(&mut self, cmd: Option<&str>, cwd: &Path) -> anyhow::Result<TermId> {
+        let error = match self.spawn(cmd, cwd, 120, 32) {
+            Ok(id) => return Ok(id),
+            Err(error) => error,
+        };
+        let fallback = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+        tracing::error!("the shell did not start ({error:#}); trying {fallback}");
+        let configured = (self.cfg.shell.replace(fallback.into()), std::mem::take(&mut self.cfg.shell_args));
+        let again = self.spawn(cmd, cwd, 120, 32);
+        (self.cfg.shell, self.cfg.shell_args) = configured;
+        again.map_err(|_| error)
     }
 
     /// Whether the saved session was accepted. A refused one leaves the daemon empty, so the
@@ -759,17 +815,19 @@ impl Daemon {
                     let cmd = cmd.filter(|_| interrupted.is_none());
                     let spawned = match adopted {
                         Some(id) => Ok(id),
-                        None => self.spawn(cmd.as_deref(), &cwd, 120, 32),
+                        None => self.spawn_to_restore(cmd.as_deref(), &cwd),
                     };
                     match spawned {
                         Ok(new) => {
                             if let Some(t) = self.terms.get_mut(&new) {
                                 // A pane taken up has its own output, from the host.
                                 if self.cfg.restore.output
-                                    && let Some(out) = persist::take_output(old)
+                                    && let Some(out) = persist::read_output(old)
                                     && adopted.is_none()
                                 {
                                     t.seed_output(&out);
+                                    // Its file is dropped with the old pane's; this pane saves its own.
+                                    t.output_changed = true;
                                 }
                                 // Keep the original identity so the next save matches this one.
                                 if interrupted.is_none() {
@@ -816,7 +874,10 @@ impl Daemon {
                             }
                             restored += 1;
                         }
-                        Err(e) => tracing::warn!("restoring pane in {}: {e:#}", cwd.display()),
+                        Err(e) => {
+                            self.panes_not_restored += 1;
+                            tracing::error!("restoring pane in {}: {e:#}", cwd.display());
+                        }
                     }
                 }
                 let Some(layout) = st.layout.map_leaves(&mut |old| map.get(&old).copied()) else {

@@ -1758,6 +1758,7 @@ mod tests {
             update_machines: true,
             helpers: maitty_shared::settings_view::HelpersMay::Ask,
             helpers_at_once: 4,
+            config_problem: String::new(),
         };
         let mut streams = Streams::default();
         let now = Instant::now();
