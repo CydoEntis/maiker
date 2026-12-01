@@ -23,6 +23,10 @@ fn main() {
             .and_then(|executable| std::fs::read_to_string(executable.with_extension(extension)).ok())
     };
     if std::env::args().any(|argument| argument == "--version") {
+        if let Some(why) = beside("broken") {
+            eprintln!("{why}");
+            std::process::exit(1);
+        }
         println!("{}", beside("version").unwrap_or_else(|| "Claude Code 2.1.312".into()));
         return;
     }

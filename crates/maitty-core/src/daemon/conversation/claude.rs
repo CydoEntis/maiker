@@ -754,7 +754,11 @@ async fn cli_output(
         .await
         .with_context(|| format!("Claude Code `{argument}` check timed out"))?
         .with_context(|| format!("Run Claude Code `{argument}`"))?;
-    anyhow::ensure!(output.status.success(), "Claude Code `{argument}` check failed");
+    if !output.status.success() {
+        let said = super::agent_stderr::Tail::default();
+        said.clone().drain(output.stderr.as_slice()).await.context("Read Claude Code's error output")?;
+        return Err(said.explain("Claude", anyhow::anyhow!("Claude Code `{argument}` check failed ({})", output.status)));
+    }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 

@@ -201,7 +201,7 @@ impl Daemon {
                     .and_then(Pending::client);
                 let response = self.conversation_response(token, result);
                 if let (Some(client), Err(error)) = (client, &response) {
-                    self.send(client, ServerMsg::Error(error.to_string()));
+                    self.send(client, ServerMsg::Error(format!("{error:#}")));
                 }
                 response
             }

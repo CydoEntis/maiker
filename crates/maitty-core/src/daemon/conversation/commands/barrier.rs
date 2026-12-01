@@ -89,7 +89,7 @@ impl Daemon {
                         self.conversation_requests.insert(token, opening);
                         self.conversation_runtimes
                             .start(*launch, self.tx.clone())
-                            .map_err(|e| (token, e.to_string()))
+                            .map_err(|e| (token, format!("{e:#}")))
                     }
                     None => Err((token, "Structured launch settings unavailable".into())),
                 }
@@ -121,14 +121,14 @@ impl Daemon {
                             );
                             Ok(())
                         }
-                        Err(error) => Err((token, error.to_string())),
+                        Err(error) => Err((token, format!("{error:#}"))),
                     }
                 } else if adopted && self.keeps_its_history_in_a_transcript(id) {
                     self.begin_saved_history(id, generation, client)
-                        .map_err(|error| (token, error.to_string()))
+                        .map_err(|error| (token, format!("{error:#}")))
                 } else {
                     self.begin_hydration(id, generation, None, Some(client))
-                        .map_err(|error| (token, error.to_string()))
+                        .map_err(|error| (token, format!("{error:#}")))
                 }
             }
             Pending::Submit {
@@ -173,7 +173,7 @@ impl Daemon {
                 state.set_status(id, Status::Working, "a message was sent");
                 state.clear_errors();
                 let permissions = state.new_permissions.take();
-                let sent = self.conversation_runtimes.request(id, generation, token, Rpc::Send { session: thread, text, message: format!("{}-{generation}-{operation}", id.0), choice, permissions }).map_err(|e| (token, e.to_string()));
+                let sent = self.conversation_runtimes.request(id, generation, token, Rpc::Send { session: thread, text, message: format!("{}-{generation}-{operation}", id.0), choice, permissions }).map_err(|e| (token, format!("{e:#}")));
                 if sent.is_err() {
                     self.undelivered(&receipt, previous);
                     // Not handed over: the next message carries them.

@@ -377,6 +377,31 @@ async fn start_claude_with(session: &mut TestSession, client: u64, version: &str
     .await
 }
 
+/// A `claude` that cannot run at all: what it said is the only clue, so the person reads it.
+#[tokio::test]
+async fn a_claude_that_cannot_run_is_refused_with_what_it_said() {
+    let mut session = conversation_fixture("conversation-claude-broken").await;
+    let outcome = AssertUnwindSafe(async {
+        let root = session.fixture.directory.path().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            std::fs::write(fake_claude_executable(&root).with_extension("broken"), "'node' is not recognized").unwrap();
+        })
+        .await
+        .unwrap();
+
+        let refused = start_claude_with(&mut session, 355, "2.1.332 (Claude Code)", None).await;
+
+        let ServerMsg::Error(reason) = &refused else { panic!("{refused:?}") };
+        assert!(reason.contains("check failed") && reason.contains("Claude said: 'node' is not recognized"), "{reason}");
+    })
+    .catch_unwind()
+    .await;
+    session.cleanup().await;
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 #[tokio::test]
 async fn a_claude_version_no_one_listed_starts_a_chat_and_is_tagged_untested() {
     let mut session = conversation_fixture("conversation-newer-claude").await;

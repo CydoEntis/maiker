@@ -2146,7 +2146,7 @@ impl Daemon {
                 self.clients.insert(id, c);
                 if attach {
                     if let Err(error) = self.may(id, Grant::Read, None) {
-                        self.send(id, ServerMsg::Error(error.to_string()));
+                        self.send(id, ServerMsg::Error(format!("{error:#}")));
                         if let Some(client) = self.clients.get_mut(&id) {
                             client.rejected = true;
                             client.attach = false;
@@ -3001,7 +3001,7 @@ impl Daemon {
                 _ => Ok(()),
             };
             if let Err(error) = allowed {
-                self.send(client, ServerMsg::Error(error.to_string()));
+                self.send(client, ServerMsg::Error(format!("{error:#}")));
                 return;
             }
         }
@@ -3017,7 +3017,7 @@ impl Daemon {
                     return;
                 };
                 if let Err(error) = self.may(client, Grant::Read, Some(term)) {
-                    self.send(client, ServerMsg::Error(error.to_string()));
+                    self.send(client, ServerMsg::Error(format!("{error:#}")));
                     return;
                 }
                 if let Some(t) = self.terms.get(&term).filter(|t| t.owner == surface) {
@@ -3153,7 +3153,7 @@ impl Daemon {
                     }
                     Query::ConversationRead { id, cursor, limit } => {
                         if let Err(error) = self.conversation_read(client, id, cursor, limit) {
-                            self.send(client, ServerMsg::Error(error.to_string()));
+                            self.send(client, ServerMsg::Error(format!("{error:#}")));
                         }
                         return;
                     }
@@ -3272,7 +3272,7 @@ impl Daemon {
                         let screen = self.conversation_terminal_screen(id, generation);
                         match screen {
                             Ok(screen) => ServerMsg::Reply(Reply::Text(screen)),
-                            Err(error) => ServerMsg::Error(error.to_string()),
+                            Err(error) => ServerMsg::Error(format!("{error:#}")),
                         }
                     }
                     Query::ConversationTerminalReplay { id, generation } => {
@@ -3294,7 +3294,7 @@ impl Daemon {
                         }
                         match self.conversation_terminal_replay(id, generation) {
                             Ok(replay) => ServerMsg::Reply(Reply::TerminalReplay(replay)),
-                            Err(error) => ServerMsg::Error(error.to_string()),
+                            Err(error) => ServerMsg::Error(format!("{error:#}")),
                         }
                     }
                     Query::TerminalScreen { .. } | Query::TerminalReplay { .. }

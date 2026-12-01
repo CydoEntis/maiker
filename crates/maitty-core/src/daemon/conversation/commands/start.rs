@@ -190,7 +190,7 @@ impl Daemon {
         let token = self.conversation_token(Pending::Validating { client, id })?;
         let tx = self.tx.clone();
         tokio::spawn(async move {
-            let result = launch.admit().await.map_err(|e| e.to_string());
+            let result = launch.admit().await.map_err(|e| format!("{e:#}"));
             // A closed daemon has no consumer for the completed admission.
             let _ = tx
                 .send(crate::daemon::Ev::ConversationValidated { token, result })
@@ -398,14 +398,14 @@ impl Daemon {
             },
         );
         if let Err(error) = self.conversation_persist(token) {
-            self.send(client, ServerMsg::Error(error.to_string()));
+            self.send(client, ServerMsg::Error(format!("{error:#}")));
         }
     }
 
     pub(super) fn conversation_persist(&mut self, token: u64) -> Result<()> {
         if let Err(error) = self.persist_barrier(token) {
             if let Some(pending) = self.conversation_requests.remove(&token) {
-                self.conversation_fail(pending, error.to_string());
+                self.conversation_fail(pending, format!("{error:#}"));
             }
             return Err(error);
         }
