@@ -5,7 +5,7 @@ use super::{
 };
 use crate::conversation::*;
 use crate::daemon::{ClientId, Daemon, Grant, ServerMsg, persist};
-use crate::protocol::{ConversationSummary, Reply, Status};
+use crate::protocol::{CHAT_MESSAGE_MAX_BYTES, ConversationSummary, Reply, Status};
 use anyhow::{Result, bail};
 
 const MAX_NATIVE_TERMINAL_INPUT_BYTES: usize = 16 * 1024;
@@ -17,10 +17,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 
-const MAX_PROMPT_BYTES: usize = 256 * 1024;
 /// Messages the daemon holds for one busy conversation, and their total text.
 const MAX_QUEUED_MESSAGES: usize = 32;
-const MAX_QUEUED_BYTES: usize = 1024 * 1024;
+const MAX_QUEUED_BYTES: usize = 2 * CHAT_MESSAGE_MAX_BYTES;
 /// Acknowledged messages a conversation remembers, for answering a retry.
 const RECENT_OPERATIONS: usize = 64;
 /// A queued message was sent by a request that is long over; its replies have nowhere to go.

@@ -119,7 +119,9 @@ fn private_pages_are_bounded_and_binding_changes_require_native_hydration() {
         text: "x".repeat(MAX_READ_BYTES),
     };
     h.apply(Update::UpsertItem(oversized)).unwrap();
-    assert!(cache.commit(cache.prepare(&binding, &h).unwrap()).is_err());
+    binding.account = None;
+    assert!(cache.commit(cache.prepare(&binding, &h).unwrap()).unwrap(), "an entry larger than a page is one of its own");
+    assert_eq!(cache.load(h.conversation, &binding).unwrap(), Some(h));
 }
 #[test]
 fn session_paths_isolate_history_and_old_queued_revisions_cannot_replace_newer_ones() {

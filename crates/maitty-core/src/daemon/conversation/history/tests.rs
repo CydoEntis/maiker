@@ -168,7 +168,7 @@ fn cursor_is_invalidated_by_content_updates_and_other_conversations() {
     );
 }
 #[test]
-fn serialized_read_bounds_never_silently_truncate_an_oversized_item() {
+fn a_page_stays_within_its_bounds_and_an_entry_larger_than_them_is_a_page_of_its_own() {
     let mut h = History::new(ConversationId(1));
     h.apply(Update::UpsertItem(entry(1))).unwrap();
     h.apply(Update::UpsertItem(entry(2))).unwrap();
@@ -177,11 +177,64 @@ fn serialized_read_bounds_never_silently_truncate_an_oversized_item() {
     let page = h.read(None, 2, limit).unwrap();
     assert_eq!(page.entries.len(), 1);
     assert!(serde_json::to_vec(&page).unwrap().len() <= limit);
-    assert_eq!(h.read(None, 2, 1), Err(ReadError::EntryTooLarge));
+    let alone = h.read(None, 2, 1).unwrap();
+    assert_eq!(alone.entries, vec![entry(1)], "whole, whatever its size");
+    let rest = h.read(alone.next.as_ref(), 2, 1).unwrap();
+    assert_eq!(rest.entries, vec![entry(2)]);
+    assert_eq!(rest.next, None);
     assert_eq!(
         h.read(None, 0, MAX_READ_BYTES),
         Err(ReadError::InvalidLimit)
     );
+}
+fn saying(index: usize, text: String) -> Entry {
+    Entry {
+        content: Content::Message { role: Role::User, text },
+        ..entry(index)
+    }
+}
+#[test]
+fn the_longest_message_is_read_whole_with_what_is_around_it() {
+    let longest = "\u{1}".repeat(crate::protocol::CHAT_MESSAGE_MAX_BYTES);
+    let mut h = History::new(ConversationId(1));
+    for said in [entry(1), saying(2, longest), entry(3)] {
+        h.apply(Update::UpsertItem(said)).unwrap();
+    }
+    let mut read = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = h.read(cursor.as_ref(), 10, MAX_READ_BYTES).unwrap();
+        read.extend(page.entries);
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(read, h.entries);
+}
+#[test]
+fn an_entry_too_large_to_show_is_cut_and_says_so() {
+    let mut h = History::new(ConversationId(1));
+    h.apply(Update::UpsertItem(saying(1, "é".repeat(MAX_ENTRY_BYTES)))).unwrap();
+    h.apply(Update::UpsertItem(Entry {
+        content: Content::Tool {
+            kind: "Write".into(),
+            output: "done".into(),
+            label: "a file".into(),
+            input: Some(json!({ "content": "x".repeat(MAX_ENTRY_BYTES) })),
+            exit_code: None,
+            duration_ms: None,
+        },
+        ..entry(2)
+    }))
+    .unwrap();
+    let first = h.read(None, 10, MAX_READ_BYTES).unwrap();
+    let Content::Message { text, .. } = &first.entries[0].content else { panic!("{first:?}") };
+    assert!(text.starts_with('é') && text.ends_with(CUT_NOTE));
+    assert!(serde_json::to_vec(&first.entries).unwrap().len() <= MAX_ENTRY_BYTES + 2);
+    let second = h.read(first.next.as_ref(), 10, MAX_READ_BYTES).unwrap();
+    assert!(matches!(&second.entries[0].content, Content::Tool { input: None, output, .. } if output == "done"));
+    assert_eq!(second.next, None);
 }
 #[test]
 fn wrong_thread_and_unsupported_input_mark_history_incomplete_without_raw_payload() {

@@ -129,7 +129,8 @@ fn newest_within(entries: Vec<Entry>, budget: usize) -> (Vec<Entry>, bool) {
     let total = entries.len();
     for entry in entries.into_iter().rev() {
         used += serde_json::to_vec(&entry).map_or(usize::MAX, |bytes| bytes.len());
-        if used > budget {
+        // One large entry is better shown than nothing.
+        if used > budget && !kept.is_empty() {
             break;
         }
         kept.push(entry);

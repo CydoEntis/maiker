@@ -13,7 +13,7 @@ use tokio::io::AsyncReadExt;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 /// The longest line written to a provider.
-pub(super) const MAX_FRAME_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PREFLIGHT_BYTES: usize = 8 * 1024 * 1024;
 const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(60);
 pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
