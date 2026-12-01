@@ -47,6 +47,8 @@ pub(super) struct State {
     /// it. Kept apart from `error` so the next turn that starts, or ends well, clears it without
     /// hiding a problem that outlives turns.
     pub(super) turn_error: Option<String>,
+    /// The latest turn failed because nobody is signed in to the agent. Goes with `turn_error`.
+    pub(super) signed_out: bool,
     pub(super) blocked: bool,
     pub(super) history_ready: bool,
     pub(super) history_revision: u64,
@@ -175,6 +177,7 @@ impl State {
     pub(super) fn clear_errors(&mut self) {
         self.error = None;
         self.turn_error = None;
+        self.signed_out = false;
     }
 
     pub(super) fn effective_status(&self) -> crate::protocol::Status {

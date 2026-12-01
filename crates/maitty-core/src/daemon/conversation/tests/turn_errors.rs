@@ -44,12 +44,26 @@ async fn a_turn_that_starts_or_ends_well_clears_the_last_turns_error_but_not_an_
             report(d, turn(&thread, "turn/completed", "turn-a", "failed", Some("Model not found")));
             assert_eq!(seen(d), (Status::Blocked, Some("Model not found".into())));
 
+            assert!(!d.conversation_states[&id].signed_out, "another failure is not a missing sign-in");
+
             // The next one starting takes it away, and ending well leaves the chat done.
             report(d, turn(&thread, "turn/started", "turn-b", "inProgress", None));
             assert_eq!(seen(d), (Status::Working, None), "a turn under way is past the last one's failure");
             report(d, turn(&thread, "turn/completed", "turn-b", "completed", None));
             assert_eq!(d.conversation_states[&id].status, Status::Done);
             assert_eq!(d.conversation_states[&id].shown_error(), None);
+
+            // A turn Codex gave up because nobody is signed in says so, until the next one starts.
+            report(d, turn(&thread, "turn/started", "turn-out", "inProgress", None));
+            report(d, Payload::Notification {
+                method: "turn/completed".into(),
+                params: json!({"threadId": thread, "turn": {"id": "turn-out", "status": "failed", "items": [],
+                    "error": {"message": "unexpected status 401 Unauthorized", "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}}}}),
+            });
+            assert!(d.conversation_states[&id].signed_out);
+            report(d, turn(&thread, "turn/started", "turn-in", "inProgress", None));
+            assert!(!d.conversation_states[&id].signed_out, "tried again");
+            report(d, turn(&thread, "turn/completed", "turn-in", "completed", None));
 
             // A problem the provider got past within the turn goes when the turn ends well.
             report(d, turn(&thread, "turn/started", "turn-c", "inProgress", None));

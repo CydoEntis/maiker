@@ -198,6 +198,10 @@ pub struct ReadResult {
     pub receipt: Option<Receipt>,
     pub history: history::Page,
     pub error: Option<String>,
+    /// The latest turn failed because nobody is signed in to its agent, or the sign-in is no longer
+    /// good. False from a daemon that does not say; never read out of the error's words.
+    #[serde(default)]
+    pub signed_out: bool,
     pub checks: Vec<crate::protocol::CheckInfo>,
     pub approvals: Vec<ApprovalRequest>,
     /// The most recent approvals a person already answered, oldest first, so the answer

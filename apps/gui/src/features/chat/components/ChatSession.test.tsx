@@ -1,15 +1,17 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FAKE_CONVERSATION, FakeDaemonHistory } from '../fakeDaemonHistory'
 import { ACTIVE_POLL_MS, forgetChatFeeds, IDLE_POLL_MS, RETRY_READ_MS } from '../useChatFeed'
 import { forgetComposers } from '../composerStore'
 import { ChatSession } from './ChatSession'
+import { SIGN_IN_POLL_MS } from '@/features/signin/useAgentSignIn'
 import { DAEMON_NAME } from '@/brand'
 
 const fake = vi.hoisted(() => ({
   current: null as null | { read: (cursor: never) => Promise<unknown> },
   submitMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number, text: string) => Promise<unknown>>(),
   cancelTurn: vi.fn<(conversation: { id: string; generation: number }) => Promise<void>>(),
+  agentSignIn: vi.fn<(agent: string, request: string) => Promise<unknown>>(),
   approveRequest: vi.fn<(conversation: { id: string; generation: number }, requestId: number | string, decision: string) => Promise<void>>(),
 }))
 
@@ -24,6 +26,11 @@ vi.mock('@/api/daemon', async (importOriginal) => ({
   },
 }))
 
+vi.mock('@/api/agentSignIn', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/agentSignIn')>()),
+  agentSignIn: fake.agentSignIn,
+}))
+
 // jsdom lays nothing out: give the list a height and a scroll position that holds what is set.
 const scrolled = new WeakMap<Element, number>()
 const VIEWPORT_PX = 600
@@ -35,6 +42,7 @@ beforeEach(() => {
   fake.submitMessage.mockReset()
   fake.cancelTurn.mockReset()
   fake.approveRequest.mockReset()
+  fake.agentSignIn.mockReset()
   fake.submitMessage.mockResolvedValue({})
   fake.cancelTurn.mockResolvedValue(undefined)
   fake.approveRequest.mockResolvedValue(undefined)
@@ -249,6 +257,63 @@ describe('the chat’s problem line after a failed turn', () => {
 
     expect(screen.getByText('Could not read this chat')).toBeInTheDocument()
     expect(screen.queryByText('Claude stopped')).not.toBeInTheDocument()
+  })
+})
+
+describe('an agent nobody is signed in to', () => {
+  function signedOutTurn(said = 'fix the test'): FakeDaemonHistory {
+    const daemon = conversation(0)
+    daemon.upsert(daemon.message('t1', 'u1', 'User', said))
+    daemon.upsert(daemon.turnStatus('t1', 'Failed'))
+    daemon.status = 'Blocked'
+    daemon.error = 'Not logged in · Please run /login'
+    daemon.signedOut = true
+    return daemon
+  }
+
+  it('is signed in from the chat, and its message goes out again', async () => {
+    const daemon = signedOutTurn()
+    fake.agentSignIn.mockResolvedValueOnce({ kind: 'waiting', link: 'https://claude.ai/login', code: null })
+    render(<ChatSession link={link()} agent="claude" online />)
+    await settle()
+    expect(screen.getByText('Claude is not signed in')).toBeInTheDocument()
+    expect(screen.queryByText('Claude stopped')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await settle()
+    expect(fake.agentSignIn).toHaveBeenCalledWith('claude', 'start')
+    expect(screen.getByRole('button', { name: 'Open link' })).toBeInTheDocument()
+    expect(screen.getByText('Signing in to Claude…')).toBeInTheDocument()
+
+    fake.agentSignIn.mockResolvedValue({ kind: 'signed-in' })
+    await settle(SIGN_IN_POLL_MS)
+    expect(screen.getByText('Signed in to Claude')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }))
+    await settle()
+    expect(fake.submitMessage.mock.calls.map((call) => call[2])).toEqual(['fix the test'])
+
+    daemon.upsert(daemon.turnStatus('t2', 'Running'))
+    daemon.status = 'Working'
+    daemon.error = null
+    daemon.signedOut = false
+    await settle(IDLE_POLL_MS)
+    expect(screen.queryByText('Signed in to Claude')).not.toBeInTheDocument()
+  })
+
+  it('asks for the message to be written again when the history does not have all of it', async () => {
+    signedOutTurn('use [redacted] as the key')
+    render(<ChatSession link={link()} agent="codex" online />)
+    await settle()
+    expect(screen.getByText('Codex is not signed in')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument()
+  })
+
+  it('is signed in from its own terminal when it has no sign-in to run from here', async () => {
+    signedOutTurn()
+    render(<ChatSession link={{ ...link(), acp: true }} agent="gemini" online />)
+    await settle()
+    expect(screen.getByText(/in a terminal, sign in there/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
   })
 })
 

@@ -24,6 +24,8 @@ export class FakeDaemonHistory {
   status: ChatPage['status'] = 'Idle'
   /** The problem the daemon reports on the chat: why its latest turn failed, or a read it could not make. */
   error: string | null = null
+  /** The daemon says the latest turn failed because nobody is signed in to the agent. */
+  signedOut = false
   approvals: unknown[] = []
   /** What the agent's own file says of its mode and model, or null. */
   meta: { mode: string | null; model: string | null } | null = null
@@ -139,6 +141,7 @@ export class FakeDaemonHistory {
       status: this.status,
       receipt: null,
       error: this.error,
+      signed_out: this.signedOut,
       cancelling: false,
       history: {
         entries: taken.map((index) => this.entries[index] as Entry),

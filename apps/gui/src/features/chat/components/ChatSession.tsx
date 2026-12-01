@@ -52,6 +52,8 @@ import { ApprovalTray, HelpersTray, type HelperAsk } from './QuestionTray'
 import { SecretTray } from './SecretTray'
 import { answerKeyTarget } from '../answerKeyTarget'
 import { useChatProblem } from './ChatProblem'
+import { canSendAgain } from '../sendAgain'
+import { SignedOutLine } from './SignedOutLine'
 import { ReadProblemLine, type ReadNotice } from './ReadProblemLine'
 import { summaryOf } from '../summary'
 import type { ChatProblem } from '../problem'
@@ -242,7 +244,10 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   // `then` is what a yes does when it is not the command itself: moving the session to plan mode.
   const [confirming, setConfirming] = useState<{ ask: ConfirmAsk; typed: string; then?: () => void } | null>(null)
   const aside = useAside(link.conversation)
-  const signIn = useAgentSignIn(undefined)
+  const [signedIn, setSignedIn] = useState(false)
+  const signIn = useAgentSignIn(() => { setSignedIn(true) })
+  // A turn that starts, or ends well, is past it: the next sign-out is a new one.
+  if (signedIn && !feed.signedOut) setSignedIn(false)
   const signInView = signIn.view
   // A message just sent shows at once, with the agent taken to be at work on it, until the history has it.
   // The first message the start sent shows as the New session draft showed it (the bubble, then the working line) until the
@@ -583,7 +588,21 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   // A turn that ended badly is why the agent stopped, and the error is its reason, not a failed read.
   const turnEnded = lastTurnStatus(feed.projection)
   const stoppedAgent = turnEnded === 'failed' || turnEnded === 'interrupted' ? agentLabel(agent) : null
-  const readLine = readNotice !== null || feed.error !== null ? <ReadProblemLine error={readNotice === null ? feed.error : null} notice={readNotice} onReconnect={reconnect} stoppedAgent={stoppedAgent} /> : null
+  const machineName = sessionId === undefined ? null : machineNameOf(sessionId)
+  const signInHere = link.acp !== true && machineName === null && (agent === 'claude' || agent === 'codex') ? agent : null
+  const lastSaid = useMemo(() => events.findLast((event) => event.kind === 'message' && event.role === 'user'), [events])
+  const sayAgain = lastSaid?.kind === 'message' && canSendAgain(lastSaid.text) && composer.disabledReason === null && !composer.sending ? lastSaid.text : null
+  const signedOutLine = feed.signedOut && readNotice === null && !working ? (
+    <SignedOutLine
+      agent={agentLabel(agent)}
+      error={feed.error}
+      way={signInHere !== null ? { kind: 'here', onSignIn: () => { signIn.begin(signInHere) } } : { kind: 'terminal', machine: machineName }}
+      signingIn={signInView !== null && signInView.agent === signInHere && signInView.state.kind === 'waiting' && signInView.problem === null}
+      signedIn={signedIn}
+      onSendAgain={sayAgain === null ? null : () => { void sendText(sayAgain) }}
+    />
+  ) : null
+  const readLine = signedOutLine !== null ? signedOutLine : readNotice !== null || feed.error !== null ? <ReadProblemLine error={readNotice === null ? feed.error : null} notice={readNotice} onReconnect={reconnect} stoppedAgent={stoppedAgent} /> : null
   const dockProblem = problemView.line ?? readLine
 
   return (
@@ -622,7 +641,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
       ) : (
         <ChatSkeleton />
       )}
-      {signInView !== null && <SignInCard view={signInView} onCancel={() => { signIn.cancel(signInView.agent) }} onClose={signIn.close} onRetry={() => { signIn.begin(signInView.agent) }} />}
+      {signInView !== null && <SignInCard view={signInView} onCancel={() => { signIn.cancel(signInView.agent) }} onClose={signIn.close} onRetry={() => { signIn.begin(signInView.agent) }} {...(feed.signedOut ? { signedInNote: 'Send your message again: it goes out under the new sign-in.' } : {})} />}
       {aside.aside !== null && <OpenFileContext.Provider value={openFile}><AsideCard aside={aside.aside} onClose={aside.close} onAskInConversation={(question) => { aside.close(); void sendText(question) }} /></OpenFileContext.Provider>}
       <Composer
         agent={agent}

@@ -479,6 +479,7 @@ impl Daemon {
                 receipt: self.visible_receipt(id),
                 history: page,
                 error: state.and_then(|s| s.shown_error().map(str::to_owned)),
+                signed_out: state.is_some_and(|s| s.signed_out),
                 checks: state.map_or_else(Vec::new, |s| s.checks.infos()),
                 // A structured conversation chose its own mode and model; only a followed pane reads them from a file.
                 meta: None,

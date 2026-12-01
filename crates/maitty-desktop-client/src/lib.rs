@@ -1129,6 +1129,14 @@ pub async fn rename_terminal_session(
     }
 }
 
+/// `rename_terminal_session` on another machine's daemon, answered like `send_when_ready_there`.
+pub async fn rename_terminal_session_there(term: u32, name: String, there: Daemon) -> Result<Value> {
+    match request(PaneCommand::Rename(name).message(term), there).await? {
+        Reply::Ok => Ok(Value::Null),
+        _ => bail!("The machine gave an answer this app does not understand (rename). Update Maiker on both computers to the same version."),
+    }
+}
+
 /// A read-only question about the repository a pane is in, asked of the daemon that owns the
 /// pane; that daemon scopes it to the pane's own checkout. A question newer than the oldest local
 /// daemon this app talks to is refused in words when the running one is older.

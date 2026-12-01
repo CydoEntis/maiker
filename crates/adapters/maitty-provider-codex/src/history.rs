@@ -74,6 +74,27 @@ fn status(value: &str) -> Result<ItemState> {
         _ => Err(IncompleteReason::InvalidEvent),
     }
 }
+/// The answer of a server that does not know who asks.
+const HTTP_UNAUTHORIZED: u64 = 401;
+
+/// Whether Codex gave a turn up because nobody is signed in to it, or the sign-in is no longer good.
+/// It names that as a reason of its own, or by the status its server answered with (seen on 0.166).
+/// An `error` it will retry is not the end of the turn.
+pub fn signed_out(method: &str, params: &Value) -> bool {
+    let error = match method {
+        "turn/completed" => params.pointer("/turn/error"),
+        "error" if params.get("willRetry").and_then(Value::as_bool) == Some(false) => params.get("error"),
+        _ => None,
+    };
+    match error.and_then(|error| error.get("codexErrorInfo")) {
+        Some(Value::String(reason)) => reason == "unauthorized",
+        Some(Value::Object(reasons)) => reasons
+            .values()
+            .any(|reason| reason.get("httpStatusCode").and_then(Value::as_u64) == Some(HTTP_UNAUTHORIZED)),
+        _ => false,
+    }
+}
+
 /// What `method` with `params` says about `thread`. `None` for a method that says nothing a
 /// history keeps; an error when the event cannot be trusted.
 pub fn event(thread: &str, method: &str, params: &Value) -> Result<Option<HistoryEvent>> {
@@ -421,4 +442,24 @@ fn file_change_output(item: &Value) -> String {
         output.push_str("\n... diff cut off");
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signed_out;
+    use serde_json::json;
+
+    #[test]
+    fn a_turn_codex_gave_up_for_want_of_a_sign_in_is_told_from_any_other_failure() {
+        let completed = |info: serde_json::Value| json!({"turn": {"error": {"message": "m", "codexErrorInfo": info}}});
+        assert!(signed_out("turn/completed", &completed(json!("unauthorized"))));
+        assert!(signed_out("turn/completed", &completed(json!({"httpConnectionFailed": {"httpStatusCode": 401}}))));
+        for other in [json!("usageLimitExceeded"), json!({"httpConnectionFailed": {"httpStatusCode": 503}}), json!({"httpConnectionFailed": {"httpStatusCode": null}}), json!(null)] {
+            assert!(!signed_out("turn/completed", &completed(other)));
+        }
+        assert!(!signed_out("turn/completed", &json!({"turn": {"error": null}})));
+        let error = |will_retry: bool| json!({"willRetry": will_retry, "error": {"message": "m", "codexErrorInfo": "unauthorized"}});
+        assert!(signed_out("error", &error(false)));
+        assert!(!signed_out("error", &error(true)), "the turn goes on");
+    }
 }

@@ -466,6 +466,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
     for (client, scenario, expected) in [
         (490, "fail-with-reason", "API Error: 400 model not found"),
         (495, "fail-silently", "Claude's turn failed; it gave no reason"),
+        (498, "signed-out", "Not logged in"),
     ] {
         let mut session = conversation_fixture("conversation").await;
         let outcome = AssertUnwindSafe(async {
@@ -489,6 +490,7 @@ async fn a_failed_claude_turn_reports_its_reason_and_names_claude() {
                 panic!("{read:?}");
             };
             assert_eq!(page.error.as_deref(), Some(expected), "{scenario}");
+            assert_eq!(page.signed_out, scenario == "signed-out", "{scenario}");
             assert_eq!(page.status, crate::protocol::Status::Blocked, "{scenario}: a failed turn needs the person");
         })
         .catch_unwind()

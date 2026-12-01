@@ -196,6 +196,17 @@ fn a_prompt_the_agent_fails_ends_the_turn_with_its_message_cleaned() {
 }
 
 #[test]
+fn a_prompt_that_needs_a_sign_in_says_so_before_its_turn_ends() {
+    let mut dialect = running();
+    let failed = json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32000, "message": "Authentication required"}});
+
+    let ended = events(dialect.on_line(&failed.to_string()).unwrap());
+
+    assert_eq!(ended[0], ProviderEvent::SignedOut);
+    assert_eq!(named(&ended[1]), r#"turn Failed Some("Authentication required")"#);
+}
+
+#[test]
 fn a_permission_request_offers_only_what_the_agent_offered() {
     let mut dialect = running();
 
@@ -362,7 +373,7 @@ fn an_agent_on_another_protocol_version_is_refused_and_its_exit_is_expected() {
 }
 
 #[test]
-fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
+fn an_agent_that_is_not_signed_in_says_so_when_it_refuses_to_open() {
     let mut dialect = dialect();
     dialect.on_command(Command::Open { session: None }).unwrap();
     dialect.on_line(&initialized(false)).unwrap();
@@ -370,7 +381,22 @@ fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
 
     let steps = dialect.on_line(&refused.to_string()).unwrap();
 
-    assert_eq!(events(steps), [ProviderEvent::Refused { asked: Asked::Open, code: -32000 }]);
+    let [ProviderEvent::Invalid { asked: Asked::Open, reason }] = &events(steps)[..] else {
+        panic!("a refusal with its reason");
+    };
+    assert!(reason.contains("not signed in"), "{reason}");
+}
+
+#[test]
+fn an_agent_that_refuses_to_open_is_reported_with_its_code() {
+    let mut dialect = dialect();
+    dialect.on_command(Command::Open { session: None }).unwrap();
+    dialect.on_line(&initialized(false)).unwrap();
+    let refused = json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32603, "message": "Internal error"}});
+
+    let steps = dialect.on_line(&refused.to_string()).unwrap();
+
+    assert_eq!(events(steps), [ProviderEvent::Refused { asked: Asked::Open, code: -32603 }]);
 }
 
 #[test]

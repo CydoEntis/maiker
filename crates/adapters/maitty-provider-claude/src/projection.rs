@@ -220,6 +220,7 @@ impl TurnProjector {
                     events.push(self.ended(result.id, tool.step(output), state));
                 }
             }
+            OutputFrame::SignedOut => events.push(ProviderEvent::SignedOut),
             OutputFrame::ControlRequest { .. } => {
                 bail!("Claude control request reached the turn projection")
             }
@@ -825,11 +826,14 @@ mod tests {
     fn words_claude_code_puts_in_its_agents_mouth_are_not_an_answer() {
         // An error it reports is the turn's reason, and a helper's message is the helper's own.
         for frame in [
-            json!({"type":"assistant","error":"authentication_failed","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Please run /login"}]}}),
+            json!({"type":"assistant","error":"overloaded","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Overloaded"}]}}),
             json!({"type":"assistant","parent_tool_use_id":"tool-1","message":{"id":"m","model":"claude","content":[{"type":"text","text":"helper"}]}}),
         ] {
             assert_eq!(projector().project(parsed(frame)).unwrap(), []);
         }
+        // Nor is the one that says nobody is signed in, which is said as that alone.
+        let signed_out = json!({"type":"assistant","error":"authentication_failed","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Please run /login"}]}});
+        assert_eq!(projector().project(parsed(signed_out)).unwrap(), [ProviderEvent::SignedOut]);
     }
 
     #[test]

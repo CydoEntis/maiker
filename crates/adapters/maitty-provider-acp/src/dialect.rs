@@ -31,6 +31,8 @@ const SESSION_CANCEL: &str = "session/cancel";
 const SESSION_UPDATE: &str = "session/update";
 const REQUEST_PERMISSION: &str = "session/request_permission";
 
+/// ACP's error for a request that needs a sign-in first.
+const AUTH_REQUIRED: i64 = -32000;
 /// The most of an agent's own error message a person is shown.
 const MAX_ERROR_CHARS: usize = 500;
 /// The most permission requests kept open at once. An agent that asks for more is not trusted.
@@ -175,7 +177,15 @@ impl AcpDialect {
                 let reason = read::<PromptResponse>(result, SESSION_PROMPT).map_or(StopReason::Other, |ended| ended.stop_reason);
                 Ok(self.turn_ended(stop_state(reason)))
             }
-            (Sent::Prompt, Err((_, message))) => Ok(self.turn_ended((ItemState::Failed, Some(error_text(&message))))),
+            (Sent::Prompt, Err((code, message))) => {
+                let signed_out = (code == AUTH_REQUIRED).then_some(Step::Emit(ProviderEvent::SignedOut));
+                let ended = self.turn_ended((ItemState::Failed, Some(error_text(&message))));
+                Ok(signed_out.into_iter().chain(ended).collect())
+            }
+            (_, Err((AUTH_REQUIRED, _))) => {
+                let reason = "The agent is not signed in. Run it in a terminal, sign in there, then start the chat again".to_owned();
+                Ok(self.refuse_open(ProviderEvent::Invalid { asked: Asked::Open, reason }))
+            }
             (_, Err((code, _))) => Ok(self.refuse_open(ProviderEvent::Refused { asked: Asked::Open, code })),
         }
     }

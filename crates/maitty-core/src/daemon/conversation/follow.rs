@@ -495,6 +495,8 @@ impl Daemon {
                     receipt: None,
                     history: page,
                     error: follower.error(),
+                    // A pane's agent asks for a sign-in in its own terminal.
+                    signed_out: false,
                     checks: Vec::new(),
                     approvals: Vec::new(),
                     answered_approvals: Vec::new(),

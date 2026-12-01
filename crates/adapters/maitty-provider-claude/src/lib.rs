@@ -29,6 +29,8 @@ const VERIFIED_VERSIONS: &[&str] = &["2.1.312", "2.1.314", "2.1.316", "2.1.327",
 
 #[derive(Debug, PartialEq)]
 pub enum OutputFrame {
+    /// Claude Code is not signed in, or its sign-in is no longer good; the turn's failed result follows.
+    SignedOut,
     Initialized {
         session_id: String,
     },
@@ -266,6 +268,7 @@ pub fn parse_output_frame(line: &str) -> Result<OutputFrame> {
         }
         "user" => Ok(parse_user_frame(&frame)),
         "rate_limit_event" => Ok(parse_limits(&frame)),
+        "assistant" if frame.get("error").and_then(Value::as_str) == Some(AUTHENTICATION_FAILED) => Ok(OutputFrame::SignedOut),
         "assistant" => Ok(parse_assistant_frame(&frame).unwrap_or(OutputFrame::Other)),
         "tool_progress" => Ok(OutputFrame::Other),
         _ => Ok(OutputFrame::Unknown {
@@ -288,6 +291,8 @@ fn result_errors(frame: &Value) -> Option<String> {
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
+/// The `error` of the answer Claude Code writes itself when nobody is signed in (seen on 2.1.333).
+const AUTHENTICATION_FAILED: &str = "authentication_failed";
 /// What Claude Code shows as an answer it wrote itself, such as an API error, names this model.
 const SYNTHETIC_MODEL: &str = "<synthetic>";
 
@@ -819,6 +824,15 @@ mod tests {
         assert_eq!(first.as_bytes()[14], b'4');
         assert!(matches!(first.as_bytes()[19], b'8'..=b'b'));
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn an_answer_that_nobody_is_signed_in_is_told_from_an_answer() {
+        let frame = |error: &str| parse_output_frame(&format!(
+            r#"{{"type":"assistant","message":{{"id":"m","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"Not logged in · Please run /login"}}]}},"parent_tool_use_id":null,"session_id":"s","error":"{error}"}}"#
+        )).unwrap();
+        assert_eq!(frame("authentication_failed"), OutputFrame::SignedOut);
+        assert_eq!(frame("rate_limit"), OutputFrame::Other);
     }
 
     #[test]

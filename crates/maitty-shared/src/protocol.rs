@@ -4408,6 +4408,7 @@ mod tests {
         .expect("a read from before the queue");
         assert!(read.queued.is_empty() && read.history.resume.is_none() && !read.history.reset);
         assert!(read.answered_approvals.is_empty(), "a read from before answered approvals");
+        assert!(!read.signed_out, "a read from before a chat said its agent is signed out");
     }
 
     /// `questions` was added to a permission ask as a defaulted field: one from a hook or a daemon

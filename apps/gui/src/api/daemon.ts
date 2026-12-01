@@ -540,6 +540,8 @@ const ChatPageSchema = z.object({
   status: StatusSchema,
   receipt: ConversationReceiptSchema.nullable(),
   error: z.string().nullable(),
+  // The latest turn failed because nobody is signed in to the agent; absent from an older daemon, which does not say.
+  signed_out: z.boolean().default(false),
   cancelling: z.boolean(),
   history: z.object({
     entries: z.array(z.unknown()),

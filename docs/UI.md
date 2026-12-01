@@ -394,7 +394,8 @@ The desktop window has one full-width foot, the status bar. Its parts are in
 ## Project-specific: sign-in card
 
 `SignInCard` (`features/signin/`) is the one surface for signing an agent in: above the message box for `/login` in a
-Claude chat, and above the Accounts card in Settings. It shows the link's host, Open link, the code, Copy code and
+Claude chat or **Sign in** on a chat whose agent is signed out (`SignedOutLine`, said by the daemon's
+`ReadResult.signed_out`), and above the Accounts card in Settings. It shows the link's host, Open link, the code, Copy code and
 Cancel while waiting; Done, or the reason with Try again, when it ends. Escape cancels a waiting sign-in. The card never
 shows a token. Behaviour and limits: [chat-sign-in spec](features/chat-sign-in/spec.md).
 

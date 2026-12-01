@@ -32,6 +32,8 @@ export type ChatFeed = {
   readonly resume: HistoryCursor | null
   readonly status: ChatPage['status'] | null
   readonly error: string | null
+  /** The latest turn failed because nobody is signed in to the agent. */
+  readonly signedOut: boolean
   readonly cancelling: boolean
   readonly completeness: ChatPage['history']['completeness'] | null
   readonly receipt: ChatPage['receipt']
@@ -53,6 +55,7 @@ export function createFeed(provider: ChatProvider, conversation: number): ChatFe
     resume: null,
     status: null,
     error: null,
+    signedOut: false,
     cancelling: false,
     completeness: null,
     receipt: null,
@@ -94,6 +97,7 @@ export function applyPage(feed: ChatFeed, page: ChatPage, nowMs: number): ChatFe
     seen,
     status: page.status,
     error: page.error,
+    signedOut: page.signed_out,
     cancelling: page.cancelling,
     completeness: page.history.completeness,
     receipt: page.receipt,
@@ -114,6 +118,7 @@ export function looksTheSame(shown: ChatFeed, next: ChatFeed): boolean {
     && shown.generation === next.generation
     && shown.status === next.status
     && shown.error === next.error
+    && shown.signedOut === next.signedOut
     && shown.cancelling === next.cancelling
     && shown.loaded === next.loaded
     && JSON.stringify([shown.completeness, shown.receipt, shown.queued, shown.meta]) === JSON.stringify([next.completeness, next.receipt, next.queued, next.meta])

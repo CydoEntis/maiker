@@ -339,6 +339,15 @@ fn turn(
         return;
     }
 
+    // Nobody is signed in: Claude Code answers in the model's place, then fails the turn.
+    if scenario == "signed-out" {
+        writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();
+        writeln!(output, r#"{{"error":"authentication_failed","message":{{"content":[{{"text":"Not logged in","type":"text"}}],"id":"m","model":"<synthetic>","role":"assistant"}},"parent_tool_use_id":null,"session_id":"{session_id}","type":"assistant"}}"#).unwrap();
+        writeln!(output, r#"{{"is_error":true,"result":"Not logged in","session_id":"{session_id}","subtype":"success","type":"result"}}"#).unwrap();
+        output.flush().unwrap();
+        return;
+    }
+
     // A turn Claude fails on its own: with its reason as the result text, or with none at all.
     if scenario == "fail-with-reason" || scenario == "fail-silently" {
         writeln!(output, "{}", r#"{"isReplay":true,"message":{"content":[{"text":"hello fake Claude","type":"text"}]},"type":"user"}"#).unwrap();

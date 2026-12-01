@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { FieldError, fieldErrorProps, InlineNote, CopyDetails, FeedbackButton } from '@/components/ui/feedback'
 import { Toaster } from '@/components/ui/toaster'
 import { Composer } from '@/features/chat/components/Composer'
+import { SignedOutLine } from '@/features/chat/components/SignedOutLine'
 import { useChatProblem } from '@/features/chat/components/ChatProblem'
 import type { ChatProblem } from '@/features/chat/problem'
 import type { ChatComposer, ComposerError } from '@/features/chat/useChatComposer'
@@ -14,7 +15,7 @@ import { toast } from '@/lib/toast'
 /*
  * Every error surface with mock data, for checking against the design (docs/DESIGN.md, Errors):
  * `#dialogs?show=err-chat`, err-line, err-context, err-offline, err-chip, err-blip, err-found, err-update, err-toasts,
- * err-send, err-held, err-left, err-report, err-field or err-note. Each draws a stand-in window (title bar, a chat column) so the scope of each surface shows.
+ * err-send, err-held, err-left, err-signin, err-signedin, err-report, err-field or err-note. Each draws a stand-in window (title bar, a chat column) so the scope of each surface shows.
  */
 
 const SAME = (): void => undefined
@@ -64,7 +65,7 @@ function TitleBar({ chip }: { chip?: ReactNode }) {
 }
 
 /** A chat column: two messages and the dock, with the problem over it or in the dock. */
-function Chat({ problem, error = null, held = composer.held }: { problem: ChatProblem | null; error?: ComposerError | null; held?: ChatComposer['held'] }) {
+function Chat({ problem, error = null, held = composer.held, line = null }: { problem: ChatProblem | null; error?: ComposerError | null; held?: ChatComposer['held']; line?: ReactNode }) {
   const view = useChatProblem(problem, () => 'A summary of the chat so far.')
   useEffect(() => {
     if (problem !== PROBLEMS['err-line']) return undefined
@@ -82,7 +83,7 @@ function Chat({ problem, error = null, held = composer.held }: { problem: ChatPr
         <p style={{ margin: 0 }}>Running the cart tests on devbox…</p>
       </div>
       <div style={{ width: COLUMN, paddingBottom: 16 }}>
-        <Composer agent="claude" composer={{ ...composer, error, held }} facts={FACTS} problem={view.line} />
+        <Composer agent="claude" composer={{ ...composer, error, held }} facts={FACTS} problem={view.line ?? line} />
       </div>
       {view.alert}
     </div>
@@ -156,6 +157,8 @@ export function ErrorsGallery({ what }: { what: string }): ReactNode {
     if (what === 'err-update') return <Service stage="ok" putOff={false} mismatch />
     if (what === 'err-send') return <><TitleBar /><Chat problem={null} error={NOT_SENT} /></>
     if (what === 'err-held') return <><TitleBar /><Chat problem={null} error={HELD} /></>
+    if (what === 'err-signin') return <><TitleBar /><Chat problem={null} line={<SignedOutLine agent="Claude" error="Not logged in · Please run /login" way={{ kind: 'here', onSignIn: SAME }} signingIn={false} signedIn={false} onSendAgain={SAME} />} /></>
+    if (what === 'err-signedin') return <><TitleBar /><Chat problem={null} line={<SignedOutLine agent="Claude" error={null} way={{ kind: 'here', onSignIn: SAME }} signingIn={false} signedIn onSendAgain={SAME} />} /></>
     if (what === 'err-left') return <><TitleBar /><Chat problem={null} held={LEFT} /></>
     if (what === 'err-report') return <><TitleBar /><Chat problem={null} error={NOT_SENT} /><Report /></>
     if (what === 'err-toasts') return <Toasts />

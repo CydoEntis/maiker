@@ -927,9 +927,10 @@ async fn rename_terminal_session(
     name: String,
 ) -> Result<serde_json::Value, String> {
     if routing::is_remote(machine) {
-        return wire
-            .command(machine, term, PaneCommand::Rename(name))
-            .map(|()| serde_json::Value::Null);
+        let there = wire.daemon(machine, || daemon_executable(&app))?;
+        return maitty_desktop_client::rename_terminal_session_there(term, name, there)
+            .await
+            .map_err(|error| format!("{error:#}"));
     }
     maitty_desktop_client::rename_terminal_session(term, name, daemon_executable(&app)?)
         .await

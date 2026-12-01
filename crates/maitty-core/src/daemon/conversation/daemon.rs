@@ -396,6 +396,9 @@ impl Daemon {
                 if cancellation_finished {
                     self.conversation_cancellation_finished(id);
                 }
+                if maitty_provider_codex::history::signed_out(&method, &params) {
+                    self.conversation_states.entry(id).or_default().signed_out = true;
+                }
                 let update = super::history_provider::notification(id, &thread, &method, &params);
                 let turn_error = || {
                     params
@@ -609,6 +612,7 @@ impl Daemon {
                     Some(failure) => Some(turn_error()?.unwrap_or_else(|| failure.clone())),
                     None => turn_error()?,
                 };
+                state.signed_out &= *turn_state == super::history::ItemState::Failed;
                 state.set_status(id, if state.blocked || failure.is_some() || state.shown_error().is_some() {
                         Status::Blocked
                     } else if *turn_state == super::history::ItemState::Running {
@@ -671,6 +675,7 @@ impl Daemon {
                 }
                 // The turn goes on to ask: whatever its provider reported going wrong was got past.
                 state.turn_error = None;
+                state.signed_out = false;
                 Some(request_id)
             }
             Err((request_id, method)) => {
@@ -730,6 +735,10 @@ impl Daemon {
                     return self.refuse_request(id, generation, request.request_id);
                 }
                 self.conversation_asked(id, Ok((*request, command_hash)))
+            }
+            ProviderEvent::SignedOut => {
+                self.conversation_states.entry(id).or_default().signed_out = true;
+                Ok(())
             }
             ProviderEvent::RequestRefused { method } => {
                 tracing::warn!(conversation = id.0, %method, "its adapter refused a request it does not offer");

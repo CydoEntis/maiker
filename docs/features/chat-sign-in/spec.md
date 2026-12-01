@@ -68,6 +68,15 @@ not run.
 - Only the desktop uses it, and only for this computer's daemon; another machine's answer is
   ignored (`remote_policy`).
 
+## A chat whose agent is signed out
+
+The daemon says so (`ReadResult.signed_out`) from the provider's own structured answer, never from the words of an
+error: Claude Code's `error: "authentication_failed"` (seen on 2.1.333), Codex's `codexErrorInfo` `unauthorized` or an
+HTTP status of 401 (seen on 0.166), ACP's `auth_required` (-32000). It goes when the next turn starts. The chat's dock
+then offers **Sign in** (Claude and Codex on this computer; any other says to sign in from the agent's terminal) and,
+once signed in, **Send again** when the history holds the whole message. Both agents read the new sign-in on their next
+message without a restart (seen on the same versions). An ACP agent that refuses to open for want of a sign-in says that.
+
 ## What the window shows
 
 `SignInCard` (`apps/gui/src/features/signin/`), above the message box in a Claude chat when

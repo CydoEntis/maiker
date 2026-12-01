@@ -138,6 +138,9 @@ pub enum ProviderEvent {
     },
     /// The provider reported a problem. When it will retry, the turn goes on.
     Problem { message: String, will_retry: bool },
+    /// The provider answered that nobody is signed in to it, or that the sign-in is no longer good.
+    /// The turn it failed still ends by itself.
+    SignedOut,
     /// The provider waits for a person: an approval or questions. `command_hash` is what a
     /// remembered answer to a command holds to, from the command exactly as sent.
     ApprovalRequested {
