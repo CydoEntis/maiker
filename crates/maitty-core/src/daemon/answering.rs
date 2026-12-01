@@ -3,7 +3,7 @@
 //! everything waits on that loop.
 
 use crate::gitfs::{self, Head};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::Duration;
@@ -79,10 +79,48 @@ pub(super) fn is_dir(dir: &Path) -> bool {
 /// `dir` when it is a folder, for something a person asked to start there. One that does not
 /// answer is said, rather than taken for one that is not there and started somewhere else.
 pub(super) fn folder(dir: PathBuf) -> anyhow::Result<Option<PathBuf>> {
-    let Some(seen) = look(&dir, ASKED_WITHIN) else {
-        anyhow::bail!("{} does not answer; check that its drive is connected, then try again", dir.display());
-    };
-    Ok(seen.is_dir.then_some(dir))
+    Ok(asked(&dir)?.is_dir.then_some(dir))
+}
+
+/// The checkout `dir` is in, for something a person asked to do with it.
+pub(super) fn asked_head(dir: &Path) -> anyhow::Result<Option<Head>> {
+    Ok(asked(dir)?.head)
+}
+
+fn asked(dir: &Path) -> anyhow::Result<Seen> {
+    look(dir, ASKED_WITHIN)
+        .ok_or_else(|| anyhow::anyhow!("{} does not answer; check that its drive is connected, then try again", dir.display()))
+}
+
+/// What each chat's folder has checked out. The list of chats is sent too often to read them each
+/// time: a folder is read when it is first listed, and after that beside the git poll.
+#[derive(Default)]
+pub(super) struct ChatHeads(Mutex<HashMap<PathBuf, Option<Head>>>);
+
+impl ChatHeads {
+    /// The last known checkout of `folder`.
+    pub(super) fn of(&self, folder: &Path) -> Option<Head> {
+        let mut known = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(head) = known.get(folder) {
+            return head.clone();
+        }
+        let head = look(folder, NOTICED_WITHIN)?.head;
+        known.insert(folder.to_path_buf(), head.clone());
+        head
+    }
+
+    /// Takes in what the poll read of `folders`, the ones chats are in now. A folder that did not
+    /// answer is not in `read` and stays as it was. Whether anything changed.
+    pub(super) fn polled(&mut self, folders: &[PathBuf], read: Vec<(PathBuf, Option<Head>)>) -> bool {
+        let known = self.0.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner());
+        known.retain(|folder, _| folders.contains(folder));
+        let mut changed = false;
+        for (folder, head) in read {
+            changed |= known.get(&folder) != Some(&head);
+            known.insert(folder, head);
+        }
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +136,29 @@ mod tests {
         let dir = maitty_test_support::TempFolder::new("answering");
         assert_eq!(look(dir.path(), ASKED_WITHIN), Some(THERE));
         assert_eq!(folder(dir.path().join("missing")).unwrap(), None);
+    }
+
+    #[test]
+    fn a_chats_checkout_is_kept_until_a_poll_reads_another() {
+        let dir = maitty_test_support::TempFolder::new("chat-heads");
+        let folder = dir.path().to_path_buf();
+        let on = |branch: &str| {
+            std::fs::create_dir_all(folder.join(".git")).unwrap();
+            std::fs::write(folder.join(".git").join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+            gitfs::head(&folder)
+        };
+        let mut heads = ChatHeads::default();
+        let first = on("one");
+        assert_eq!(heads.of(&folder), first);
+        let second = on("two");
+        assert_eq!(heads.of(&folder), first, "not read again for a list");
+        let folders = [folder.clone()];
+        assert!(!heads.polled(&folders, Vec::new()), "one that did not answer stays");
+        assert!(heads.polled(&folders, vec![(folder.clone(), second.clone())]));
+        assert_eq!(heads.of(&folder), second);
+        let third = on("three");
+        heads.polled(&[], Vec::new());
+        assert_eq!(heads.of(&folder), third, "a folder no chat is in is forgotten");
     }
 
     #[test]

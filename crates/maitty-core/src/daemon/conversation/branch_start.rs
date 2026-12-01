@@ -3,7 +3,7 @@
 
 use crate::conversation::{LaunchSettings, StartTarget};
 use crate::daemon::{
-    ClientId, Daemon, Ev, Grant, Reply, ServerMsg, branch_agent, clean_path,
+    ClientId, Daemon, Ev, Grant, Reply, ServerMsg, answering, branch_agent, clean_path,
     create_trusted_worktree,
 };
 use anyhow::{Result, bail};
@@ -28,9 +28,12 @@ impl Daemon {
         // The same limit as a branch agent: only a person's window may ask for a checkout (and its
         // setup hook) in a repository the app has never been shown.
         let project = Some(clean_path(settings.cwd.clone()))
-            .filter(|dir| dir.is_absolute() && dir.is_dir() && self.may_name_checkout(client, dir))
+            .filter(|dir| dir.is_absolute() && self.may_name_checkout(client, dir))
+            .map(answering::folder)
+            .transpose()?
+            .flatten()
             .ok_or_else(|| anyhow::anyhow!("that is not a project in the app"))?;
-        if crate::gitfs::head(&project).is_none() {
+        if answering::asked_head(&project)?.is_none() {
             bail!("{} is not in a git repository", project.display());
         }
         let template = self.cfg.worktree.dir.clone();
@@ -61,7 +64,7 @@ impl Daemon {
     ) {
         if !set_up
             && let Ok((path, _)) = &result
-            && let Some(job) = self.hook_job(path, true)
+            && let Some(job) = self.creation_hook(path)
         {
             let tx = self.tx.clone();
             tokio::task::spawn_blocking(move || {
@@ -103,7 +106,7 @@ impl Daemon {
         // The repo's own setup comes first (an install, a .env), so the agent starts with it ready.
         if !set_up
             && let Ok((path, _)) = &result
-            && let Some(job) = self.hook_job(path, true)
+            && let Some(job) = self.creation_hook(path)
         {
             let tx = self.tx.clone();
             tokio::task::spawn_blocking(move || {

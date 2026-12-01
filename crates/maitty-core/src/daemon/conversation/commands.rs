@@ -397,7 +397,7 @@ impl Daemon {
 /// detached HEAD has no branch to make the folder again from). Reads the checkout's `.git`
 /// files only; no git process runs.
 fn worktree_origin_of(cwd: &std::path::Path) -> Option<crate::conversation::WorktreeOrigin> {
-    let head = crate::gitfs::head(cwd).filter(|h| h.linked && !h.detached)?;
+    let head = crate::daemon::answering::head(cwd).filter(|h| h.linked && !h.detached)?;
     Some(crate::conversation::WorktreeOrigin {
         main: head.main_root,
         folder: head.top,
