@@ -64,6 +64,8 @@
 .mx-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mx-toast-x { flex: none; align-self: flex-start; margin-top: -2px; color: var(--dim); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .mx-toast.is-note .mx-toast-x { align-self: center; margin-top: 0; }
+/* A toast that never hides itself shows its ✕ at rest: the only way out must not wait for a hover. */
+.mx-toast.is-sticky .mx-toast-x { opacity: .75; }
 .mx-toast:hover .mx-toast-x, .mx-toast:focus-within .mx-toast-x { opacity: 1; }
 /* The countdown of a toast that hides itself: a 2px line that runs out in the time it has left, and rests with the timer. */
 .mx-toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--line2); transform-origin: left; animation: mx-toast-bar linear forwards; }
