@@ -148,7 +148,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   const [sendingNow, setSendingNow] = useState<ReadonlySet<number>>(NO_PENDING)
   const [echo, setEcho] = useState<SentEcho | null>(null)
   // A send that failed is tried again with the same operation number, so the daemon can tell it is the same message.
-  const retry = useRef<{ text: string; operation: number } | null>(null)
+  const retry = useRef<{ text: string; operation: number; generation: number } | null>(null)
   const running = feed.status === 'Working' || paneWorking
   const awaitingAnswer = hasPendingApproval(feed)
   // A turn that waits for an answer is still a turn to stop.
@@ -187,8 +187,7 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
     setSending(true)
     setError(null)
     // Sent anyway it is a new message: the number of the one in doubt stays that one's.
-    const operation = !anyway && retry.current?.text === text ? retry.current.operation : reserveOperation(conversation, feed)
-    retry.current = { text, operation }
+    const earlier = !anyway && retry.current?.text === text ? retry.current : null
     // Drawn at once, as the agent's own history only has it once the turn has begun. A message that
     // is queued behind a running turn shows in the queue instead, so it is not drawn twice.
     const drawn = running ? null : showEcho(text, countUserMessages(selectChatEvents(feed.projection), text), true)
@@ -197,6 +196,10 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
       const held = { id: String(conversation), generation: link.generation }
       // A stopped chat starts again on its own session first, and answers once its past is read back.
       const target = link.stopped === true ? { ...held, generation: (await resumeChat(held)).generation } : held
+      // A retry keeps its number only within one generation: the service keys its receipts by generation, and a chat
+      // that was started again has none of the old one's, so the old number would be refused as stale.
+      const operation = earlier !== null && earlier.generation === target.generation ? earlier.operation : reserveOperation(conversation, feed)
+      retry.current = { text, operation, generation: target.generation }
       const choice = anyway ? { ...picked, sendAnyway: true } : picked
       await (choice === null ? submitMessage(target, operation, text) : submitMessage(target, operation, text, choice))
       retry.current = null
