@@ -42,7 +42,7 @@ import { noteAgentSaid } from '../agentChoice'
 import { Composer, type DockOpen, type EndedActions } from './Composer'
 import type { SessionPlace } from './SessionBar'
 import { HelpersDock } from './HelpersDock'
-import { dockHelpers, HelpersLiveContext, liveAgentsRow, type HelpersLive } from '../helpersDock'
+import { dockHelpers, HelpersLiveContext, liveAgentsRow, settleRunningHelpers, type HelpersLive } from '../helpersDock'
 import { ChatItem, type ChatItemContext } from './ChatItems'
 import { KnownRowsContext } from '../knownRows'
 import { TypingRows, TypingRowsContext } from '../typingRows'
@@ -305,12 +305,14 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const freePhrase = agentFree ? `free · ${String(helpersOnly)} ${helpersOnly === 1 ? 'helper' : 'helpers'} working` : null
   const allRows = useMemo(() => buildRows(events, working || holdWorking || agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase), [events, working, holdWorking, agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase])
   // The turn's rows are drawn as they arrive; only a pending request stays out, since the tray over the box asks it.
-  const rows = useMemo(() => allRows.filter((row) => !isPendingApproval(row)), [allRows])
+  const shownRows = useMemo(() => allRows.filter((row) => !isPendingApproval(row)), [allRows])
+  const helpersMayRun = paneStatus === undefined || paneStatus === 'working' || paneStatus === 'needs' || helpersOnly > 0
+  // At rest with no helper listed, a helper the history still has running is one whose end it never recorded.
+  const rows = useMemo(() => (helpersMayRun ? shownRows : settleRunningHelpers(shownRows)), [helpersMayRun, shownRows])
   // The dock above the box: the helpers line while helpers work (the last agents row with one running, and only while
   // the session itself is not at rest, or a history that never recorded their end would keep the line for ever), the
   // queue under it. One of the two lists is open at a time.
   const [dockOpen, setDockOpen] = useState<DockOpen>(null)
-  const helpersMayRun = paneStatus === undefined || paneStatus === 'working' || paneStatus === 'needs' || helpersOnly > 0
   const liveRow = useMemo(() => (helpersMayRun ? liveAgentsRow(rows) : null), [helpersMayRun, rows])
   const dockedHelpers = useMemo(() => (liveRow === null ? [] : dockHelpers(liveRow.events, subagents)), [liveRow, subagents])
   const queuedCount = composer.queue.length

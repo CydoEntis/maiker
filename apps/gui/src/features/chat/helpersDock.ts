@@ -74,6 +74,16 @@ export function liveAgentsRow(rows: readonly ChatRow[]): { key: string; events: 
   return null
 }
 
+/**
+ * The rows with every helper still marked running shown as stopped. Used once the session is at rest and the service
+ * lists no helper working: the history never recorded how they ended (the session's process went away), and a card
+ * that says "working" for ever is worse than one that says "stopped".
+ */
+export function settleRunningHelpers(rows: readonly ChatRow[]): readonly ChatRow[] {
+  if (!rows.some((row) => row.kind === 'agents' && row.events.some((event) => event.status === 'running'))) return rows
+  return rows.map((row) => (row.kind === 'agents' ? { ...row, events: row.events.map((event) => (event.status === 'running' ? { ...event, status: 'interrupted' as const } : event)) } : row))
+}
+
 export type HelperCounts = { readonly working: number; readonly done: number; readonly failed: number }
 
 export function helperCounts(helpers: readonly DockHelper[]): HelperCounts {

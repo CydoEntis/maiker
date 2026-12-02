@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   dequeueMessage: vi.fn<(conversation: { id: string; generation: number }, operation: number) => Promise<void>>(),
   sendQueuedMessageNow: vi.fn<(conversation: { id: string; generation: number }, operation: number) => Promise<void>>(),
   approveRequest: vi.fn<(conversation: { id: string; generation: number }, requestId: number | string, decision: string) => Promise<void>>(),
+  resumeChat: vi.fn<(conversation: { id: string; generation: number }) => Promise<{ id: number; generation: number }>>(),
 }))
 
 vi.mock('@/api/daemon', async (importOriginal) => ({
@@ -23,6 +24,7 @@ vi.mock('@/api/daemon', async (importOriginal) => ({
   dequeueMessage: fake.dequeueMessage,
   sendQueuedMessageNow: fake.sendQueuedMessageNow,
   approveRequest: fake.approveRequest,
+  resumeChat: fake.resumeChat,
   readConversationPage: (_id: number, cursor: unknown) => {
     if (fake.current === null) throw new Error('no fake daemon')
     return fake.current.read(cursor as never)
@@ -42,6 +44,7 @@ beforeEach(() => {
   fake.sendQueuedMessageNow.mockReset()
   fake.sendQueuedMessageNow.mockResolvedValue(undefined)
   fake.approveRequest.mockReset()
+  fake.resumeChat.mockReset()
   fake.submitMessage.mockResolvedValue({})
   fake.cancelTurn.mockResolvedValue(undefined)
   fake.approveRequest.mockResolvedValue(undefined)
@@ -560,6 +563,30 @@ describe('while the agent works', () => {
 
     expect(fake.submitMessage).toHaveBeenNthCalledWith(1, TARGET, 1, 'mine')
     expect(fake.submitMessage).toHaveBeenNthCalledWith(2, TARGET, 2, 'mine')
+  })
+
+  it('picks a new number for a message sent again after its chat was started again', async () => {
+    const daemon = new FakeDaemonHistory()
+    daemon.upsert(daemon.message('t1', 'u', 'User', 'earlier'))
+    fake.current = daemon
+    fake.resumeChat.mockResolvedValue({ id: FAKE_CONVERSATION, generation: 2 })
+    fake.submitMessage.mockRejectedValueOnce(new Error('Claude rejected turn/start (RPC error -32000)'))
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) })
+    // The chat's process stopped, so the first send is the one that starts it again (generation 1 -> 2).
+    render(<ChatSession link={{ ...LINK, stopped: true }} agent="claude" online />)
+    await settle()
+    const box = screen.getByRole('textbox', { name: 'Message Claude' })
+
+    await user.type(box, 'mine{Enter}')
+    await settle()
+    const [, firstOperation] = fake.submitMessage.mock.calls[0] ?? []
+    fake.resumeChat.mockResolvedValue({ id: FAKE_CONVERSATION, generation: 3 })
+    await user.type(box, '{Enter}')
+    await settle()
+
+    const [target, secondOperation] = fake.submitMessage.mock.calls[1] ?? []
+    expect(target).toEqual({ id: String(FAKE_CONVERSATION), generation: 3 })
+    expect(secondOperation).toBeGreaterThan(firstOperation as number)
   })
 
   it('interrupts with Stop and with Esc', async () => {

@@ -698,10 +698,12 @@ the kept process cannot take, pays the start-up. A new process is started for a 
 - the message needs other arguments (another model or effort; permission changes restart the runtime);
 - the process exited, or the message could not be written to it (nothing was sent, so the message
   goes to the new one instead of failing);
-- the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) is not the
-  length it had when the process ended its last turn: Claude Code reads it once at start-up
-  (checked against 2.1.327: a turn added by another process was not seen), so the session was
-  resumed elsewhere;
+- the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) grew since the
+  process ended its last turn by a `user` or `assistant` row, by a row that cannot be read, or by
+  more than 4 MiB: Claude Code reads it once at start-up (checked against 2.1.327: a turn added by
+  another process was not seen), so the session was resumed elsewhere. Rows of its own housekeeping
+  (`data-flow-records`, `tools-used`, …) that the process writes after a turn do not count: it
+  does write them (seen 2026-12-02), and replacing the process for them ended its helpers;
 - no transcript is found to check.
 
 The process is closed after `IDLE_LIMIT` (1 hour) with no turn, so idle chats do not each hold a

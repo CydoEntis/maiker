@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toSubagentView } from '@/features/workspace/model/subagents'
 import type { ChatRow } from './chatRows'
 import { subagentEvent } from './eventFixtures'
-import { currentHelper, dockHelpers, helperCounts, liveAgentsRow, stripOrder } from './helpersDock'
+import { currentHelper, dockHelpers, helperCounts, liveAgentsRow, settleRunningHelpers, stripOrder } from './helpersDock'
 
 const views = [toSubagentView({ id: 's1', name: 'Explore', state: 'Working', task: 'Find callers', startedAt: 0, updatedAt: 0, latest: 'Grep refundable', result: null })]
 
@@ -58,5 +58,21 @@ describe('the agents row the dock follows', () => {
   it('is none once they have all finished', () => {
     expect(liveAgentsRow([row('a', 'completed')])).toBeNull()
     expect(liveAgentsRow([])).toBeNull()
+  })
+})
+
+describe('helpers whose end the history never recorded', () => {
+  const rows: ChatRow[] = [
+    { kind: 'agents', key: 'a', events: [subagentEvent('a0', { status: 'running' }), subagentEvent('a1', { status: 'completed' })] },
+  ]
+
+  it('shows each one that still reads as running as stopped, and leaves the finished ones', () => {
+    const [row] = settleRunningHelpers(rows)
+    expect(row?.kind === 'agents' && row.events.map((event) => event.status)).toEqual(['interrupted', 'completed'])
+  })
+
+  it('returns the same rows when none is running', () => {
+    const done: ChatRow[] = [{ kind: 'agents', key: 'b', events: [subagentEvent('b0', { status: 'completed' })] }]
+    expect(settleRunningHelpers(done)).toBe(done)
   })
 })
