@@ -651,7 +651,7 @@ describe('the New session draft as a chat that has not been sent', () => {
     await userEvent.type(box(), 'fix the build{Enter}')
     const view = screen.getByRole('region', { name: 'New session' })
     expect(box()).toHaveValue('')
-    expect(within(view).getByText('Working')).toBeInTheDocument()
+    expect(within(view).getByText('Thinking')).toBeInTheDocument()
     expect(within(view.querySelector<HTMLElement>('.mx-chat-scroller') as HTMLElement).getByLabelText('Sending')).toHaveTextContent('fix the build')
     fail(new Error('no daemon'))
     await waitFor(() => { expect(screen.queryByLabelText('Sending')).not.toBeInTheDocument() })

@@ -59,6 +59,9 @@ export function HoverTips() {
       current = null
       setTip(null)
     }
+    // Hides the tip but keeps the control's `title` off while the pointer is still on it: put back under the pointer, it
+    // would raise the browser's own tooltip (the full path of a header crumb, left open over the menu it just opened).
+    // Only leaving the control gives the title back (`release`).
     const dismiss = () => {
       window.clearTimeout(timer)
       if (shown) lastVisibleAt = Date.now()
@@ -89,18 +92,18 @@ export function HoverTips() {
 
     document.addEventListener('pointerover', over)
     document.addEventListener('pointerout', out)
-    document.addEventListener('pointerdown', release)
-    document.addEventListener('keydown', release)
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', dismiss)
     document.addEventListener('wheel', dismiss, { passive: true })
-    window.addEventListener('blur', release)
+    window.addEventListener('blur', dismiss)
     return () => {
       release()
       document.removeEventListener('pointerover', over)
       document.removeEventListener('pointerout', out)
-      document.removeEventListener('pointerdown', release)
-      document.removeEventListener('keydown', release)
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', dismiss)
       document.removeEventListener('wheel', dismiss)
-      window.removeEventListener('blur', release)
+      window.removeEventListener('blur', dismiss)
     }
   }, [])
 

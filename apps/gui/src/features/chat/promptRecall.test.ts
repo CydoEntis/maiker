@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { recallStep } from './promptRecall'
+import { messageEvent } from './eventFixtures'
+import { recallStep, sentTexts } from './promptRecall'
 
 const SENT = ['first', 'second', 'third']
 
@@ -33,5 +34,14 @@ describe('recalling sent messages', () => {
 
   it('does nothing in a chat with no messages sent', () => {
     expect(recallStep([], '', null, 0, 'older')).toBeNull()
+  })
+})
+
+describe('the messages ↑ can bring back', () => {
+  it('are the ones the person typed, never the harness telling the agent a background task ended', () => {
+    const news = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Fun fact helper 5" finished</summary>\n</task-notification>'
+    const events = [messageEvent('u1', 'user', 'spin up 5 sub agents'), messageEvent('a1', 'agent', 'On it'), messageEvent('u2', 'user', news), messageEvent('u3', 'user', 'what day is it?')]
+
+    expect(sentTexts(events)).toEqual(['spin up 5 sub agents', 'what day is it?'])
   })
 })

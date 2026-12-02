@@ -31,7 +31,7 @@ export function useMachineToasts({ heads, updating, onRetry, onUpdate }: {
       const action = fix === null
         ? { label: 'Retry', onClick: () => { retry(name) } }
         : { label: UPDATE_WORDS[fix].verb, onClick: () => { update(name, fix) } }
-      toast.warning(`${machineTitle(head)} is not connected`, { id: downToastId(name), description: downSentence(head), action })
+      toast.warning(`${machineTitle(head)} is not connected`, { id: downToastId(name), description: downSentence(head), action, secondary: { label: 'Close', onClick: () => {} } })
     }
   }, [heads, updating, retry, update])
 }

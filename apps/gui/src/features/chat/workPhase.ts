@@ -40,7 +40,7 @@ export function describeWork(events: readonly ChatEvent[], root: string | null):
       case 'tool':
         return withTarget(VERB_BY_TOOL[event.name] ?? `using ${event.name}`, event.target === null ? null : relativePath(event.target, root))
       case 'subagent':
-        return withTarget('waiting on a helper', event.title)
+        return withTarget('waiting on a sub agent', event.title)
       case 'message':
         if (event.role === 'user') continue
         return 'writing a reply'

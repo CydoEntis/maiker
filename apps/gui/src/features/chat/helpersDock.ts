@@ -100,9 +100,3 @@ export function currentHelper(helpers: readonly DockHelper[], tick: number): Doc
   return working.length === 0 ? null : (working[tick % working.length] ?? null)
 }
 
-const STRIP_ORDER: Record<HelperStatus, number> = { done: 0, failed: 1, working: 2 }
-
-/** The progress strip's blocks, finished first, so it fills from the left as helpers finish. */
-export function stripOrder(helpers: readonly DockHelper[]): DockHelper[] {
-  return helpers.slice().sort((a, b) => STRIP_ORDER[a.status] - STRIP_ORDER[b.status])
-}

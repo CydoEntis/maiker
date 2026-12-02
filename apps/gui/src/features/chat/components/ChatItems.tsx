@@ -90,7 +90,7 @@ function sameRow(a: ChatRow, b: ChatRow): boolean {
     case 'approval':
       return b.kind === 'approval' && a.event === b.event && a.step?.key === b.step?.key && a.step?.label === b.step?.label
     case 'working':
-      return b.kind === 'working' && a.phrase === b.phrase && a.placeholder === b.placeholder
+      return b.kind === 'working' && a.phrase === b.phrase
     case 'echo':
       return b.kind === 'echo' && a.text === b.text
     case 'report':
@@ -302,7 +302,7 @@ export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root,
     }
     case 'working':
       // Token counts are not shown: the daemon's history carries none, and an estimate would be invented.
-      return <Frame><LiveBox phrase={row.phrase} since={workingSince} placeholder={row.placeholder} /></Frame>
+      return <Frame><LiveBox phrase={row.phrase} since={workingSince} /></Frame>
   }
 }, sameProps)
 
@@ -328,7 +328,7 @@ export function SendingRows({ text, agent }: { text: string; agent: string }) {
   return (
     <>
       <ChatItem row={{ kind: 'echo', key: ECHO_ROW_KEY, text }} {...context} />
-      <ChatItem row={{ kind: 'working', key: WORKING_ROW_KEY, phrase: describeWork([], null), placeholder: true }} {...context} />
+      <ChatItem row={{ kind: 'working', key: WORKING_ROW_KEY, phrase: describeWork([], null) }} {...context} />
     </>
   )
 }

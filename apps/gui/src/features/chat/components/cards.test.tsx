@@ -100,15 +100,19 @@ describe('edit step', () => {
   })
 })
 
-describe('helper agents record', () => {
-  it('is one block with the count, how each ended and a row each, open when one failed or still works', async () => {
+describe('sub agents record', () => {
+  it('is one block with the count, how each ended and a row each, always open', async () => {
     const done = subagentEvent('a', { title: 'Audit', prompt: 'Read parser.rs', report: 'Found 3 issues.' })
     render(<AgentsCard agents={[done, subagentEvent('b', { title: 'Search', status: 'failed', prompt: 'Find it', report: 'No index.' })]} />)
 
     const block = screen.getByRole('group', { name: '2 agents, all done' })
-    expect(within(block).getByText('2 helpers')).toBeInTheDocument()
+    expect(within(block).getByText('2 sub agents')).toBeInTheDocument()
     expect(within(block).getByText('1 done')).toBeInTheDocument()
     expect(within(block).getByText('1 failed')).toBeInTheDocument()
+    // Every row is listed without opening anything; a click unfolds what it was asked and answered.
+    expect(screen.getByText('Found 3 issues.')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Audit/ }))
     expect(screen.getByText('Asked to')).toBeInTheDocument()
     expect(screen.getByText('Read parser.rs')).toBeInTheDocument()
@@ -117,7 +121,7 @@ describe('helper agents record', () => {
     expect(screen.getByText('What went wrong')).toBeInTheDocument()
   })
 
-  it('is one quiet line while the dock follows its helpers, and the line opens the dock', async () => {
+  it('is one quiet line while the dock follows its sub agents, and the line opens the dock', async () => {
     const open = vi.fn()
     render(
       <HelpersLiveContext.Provider value={{ key: 'a', open }}>
@@ -125,7 +129,7 @@ describe('helper agents record', () => {
       </HelpersLiveContext.Provider>,
     )
 
-    await userEvent.click(screen.getByRole('button', { name: /Started 2 helpers/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Started 2 sub agents/ }))
     expect(screen.getByText('· running below')).toBeInTheDocument()
     expect(open).toHaveBeenCalledOnce()
   })
