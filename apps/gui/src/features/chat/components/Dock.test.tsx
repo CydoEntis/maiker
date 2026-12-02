@@ -62,18 +62,19 @@ async function open(setup: (daemon: FakeDaemonHistory) => void, subagents: Param
 describe('the helpers line', () => {
 
   it('goes when every helper has finished, and the marker becomes the record', async () => {
-    const { daemon, user } = await open((setup) => {
+    const { daemon } = await open((setup) => {
       task(setup, 'a', 'Find callers', 'Running')
       task(setup, 'b', 'Check limits', 'Completed', 'Fine.')
     })
-    expect(screen.getByRole('region', { name: 'Helpers running' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Sub agents running' })).toBeInTheDocument()
 
     task(daemon, 'a', 'Find callers', 'Completed', 'Six callers.')
     await settle(IDLE_POLL_MS)
 
-    expect(screen.queryByRole('region', { name: 'Helpers running' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Started 2 helpers/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /2 helpers/ }))
+    expect(screen.queryByRole('region', { name: 'Sub agents running' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Started 2 sub agents/ })).not.toBeInTheDocument()
+    // The record is open as it stands: no click to see how each ended.
+    expect(screen.getByText('2 sub agents')).toBeInTheDocument()
     expect(screen.getByText('Six callers.')).toBeInTheDocument()
   })
 
@@ -85,6 +86,6 @@ describe('the helpers line', () => {
     render(<ChatSession link={LINK} agent="claude" online paneStatus="idle" />)
     await settle()
 
-    expect(screen.queryByRole('region', { name: 'Helpers running' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Sub agents running' })).not.toBeInTheDocument()
   })
 })

@@ -180,7 +180,7 @@ describe('how the chat feels while it waits', () => {
     setPaneStatus('working', 3)
     await settle()
 
-    expect(screen.getByText('Free · 3 helpers working')).toBeInTheDocument()
+    expect(screen.getByText('Free · 3 sub agents working')).toBeInTheDocument()
     expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
     const box = screen.getByRole('textbox', { name: 'Message Claude' })
     expect(box).not.toHaveAttribute('placeholder', 'Queue a message for when claude finishes')

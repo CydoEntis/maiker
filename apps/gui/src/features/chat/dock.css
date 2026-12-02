@@ -3,8 +3,6 @@
 
 @keyframes mxDockGrow { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 @keyframes mxDockFade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes mxDockBreath { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-:root[data-window="inactive"] .mx-dock-block.is-working { animation-play-state: paused; }
 
 .mx-dock-glyph { flex: none; display: block; }
 
@@ -16,11 +14,6 @@
 .mx-dock-now-name { flex: none; font-size: 13px; font-weight: 500; color: var(--fg); }
 .mx-dock-now-act { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--muted); animation: mxDockFade .3s ease-out; }
 .mx-dock-failed { flex: none; font-size: 12px; font-weight: 500; color: var(--danger); }
-.mx-dock-strip { flex: none; display: flex; gap: 2px; }
-.mx-dock-block { width: 5px; height: 10px; background: var(--dim); }
-.mx-dock-block.is-working { background: var(--working); animation: mxDockBreath 1.6s ease-in-out infinite; }
-.mx-dock-block.is-done { background: var(--ok); opacity: .55; }
-.mx-dock-block.is-failed { background: var(--danger); }
 .mx-dock-of { flex: none; font: 400 11px var(--mono); color: var(--dim); }
 .mx-dock-chevron { flex: none; display: flex; color: var(--dim); transition: transform var(--t-fast) var(--ease); }
 .mx-dock-chevron.is-open { transform: rotate(180deg); }
@@ -64,12 +57,9 @@
 .mx-dock-marker-glyph { display: inline-flex; }
 .mx-dock-marker-tail { color: var(--dim); }
 .mx-agents-record { background: var(--m-well); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
-.mx-agents-head { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px 0 12px; text-align: left; border-bottom: 1px solid transparent; }
-.mx-agents-head.is-open { border-bottom-color: var(--line); }
-.mx-agents-head:hover { background: var(--m-hover); }
+.mx-agents-head { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
 .mx-agents-title { flex: none; font-size: 13px; font-weight: 600; color: var(--fg); }
-.mx-agents-record .mx-dock-block { width: 6px; }
-
+.mx-agents-record 
 /* ---- the queue ---- */
 .mx-dock-queue { position: relative; z-index: 1; align-self: stretch; margin-bottom: 8px; animation: mxRise .2s cubic-bezier(.2, .8, .2, 1); }
 /* The queue is the accent's own ground and edge, so it reads apart from the chat above and the message box below. */
@@ -133,11 +123,9 @@
 .mx-dock-note { margin: 6px 4px 0; font-size: 12px; color: var(--dim); }
 
 /* ---- Focus: the accent underline ---- */
-:is(.mx-dock-line, .mx-dock-row, .mx-qd-single, .mx-qd-item, .mx-qd-top-open, .mx-qd-head, .mx-qd-clear, .mx-agents-head, .mx-dock-marker):focus-visible { outline: none; box-shadow: var(--focus-edge); }
+:is(.mx-dock-line, .mx-dock-row, .mx-qd-single, .mx-qd-item, .mx-qd-top-open, .mx-qd-head, .mx-qd-clear, .mx-dock-marker):focus-visible { outline: none; box-shadow: var(--focus-edge); }
 :is(.mx-dock-action, .mx-qd-send):focus-visible { outline: none; box-shadow: var(--focus-edge); }
 
 /* ---- Motion off ---- */
-:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
-}
+:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, @media (prefers-reduced-motion: reduce) {
+  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, }
