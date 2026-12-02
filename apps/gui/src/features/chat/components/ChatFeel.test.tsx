@@ -120,9 +120,8 @@ describe('how the chat feels while it waits', () => {
     const { daemon } = open('Working')
     daemon.upsert(daemon.message('t2', 'u2', 'User', 'fix the build'))
     await settle()
-    // Nothing of the turn yet: a skeleton holds the place of its first row.
+    // Nothing of the turn yet: the working line alone says what the agent is doing.
     expect(screen.getByText('Thinking')).toBeInTheDocument()
-    expect(document.querySelectorAll('.mx-sk')).toHaveLength(3)
 
     daemon.upsert(daemon.tool('t2', 'c1', 'pnpm build', 'error: lockfile', 'Running'))
     daemon.upsert(daemon.message('t2', 'a1', 'Assistant', 'The build fails because', 'Running'))
@@ -130,7 +129,6 @@ describe('how the chat feels while it waits', () => {
 
     expect(screen.getByText('The build fails because')).toBeInTheDocument()
     expect(document.querySelector('[data-key="t2:c1"]')).not.toBeNull()
-    expect(document.querySelector('.mx-sk')).toBeNull()
     expect(screen.getByText('Esc to stop')).toBeInTheDocument()
 
     // More of the same message: typed on from where it was.

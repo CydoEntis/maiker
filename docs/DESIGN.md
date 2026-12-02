@@ -362,8 +362,9 @@ dialog adds its id there. The command palette offers an action only where it can
   plan, helpers) are the shared Card with wells flush inside; colour is for state and amber only for what needs you. A
   failed block has no coloured edge. A run of steps is one quiet line (`WorkCard`, no box); the step a pending request
   is about is the only amber one.
-- **The live box** (`LiveBox`): one frameless line, "Working for 12s" and "Esc to stop", a deliberate deviation from the
-  prototype's bordered card. A reply is typed in a few words at a time (`useTypedText`) unless it was already there or
+- **The live box** (`LiveBox`): one frameless line at one fixed height, what the agent is doing in the daemon's words
+  ("Reading src/x.ts", "Waiting on a sub agent", else "Thinking"), the time and "Esc to stop", a deliberate deviation from
+  the prototype's bordered card. There is no skeleton: this line alone is what the chat shows under a message just sent. A reply is typed in a few words at a time (`useTypedText`) unless it was already there or
   Reduce motion is on. Jump to the latest glides (`glidePlan`) and the reader's own input ends it.
 - **The chat box** (`Composer.tsx`): one field and ONE row (model, shield, context bar; attach, send). The shield is the
   one place a bypassed chat says so (red, with a dot); no tag or bar repeats it. Controls are drawn from the first frame

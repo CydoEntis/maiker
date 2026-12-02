@@ -42,7 +42,7 @@ export type ChatRow =
    * The line under the last item while a turn runs, with what the agent is doing (`describeWork`). `placeholder` is true
    * while the turn has drawn nothing yet, so a skeleton holds the place its first row will take.
    */
-  | { readonly kind: 'working'; readonly key: string; readonly phrase: string; readonly placeholder: boolean }
+  | { readonly kind: 'working'; readonly key: string; readonly phrase: string }
 
 /** The tool step an approval is about: the row to scroll to and the words that name it. */
 export type StepRef = { readonly key: string; readonly label: string }
@@ -218,10 +218,9 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
   const shown = hideSuccessfulTools ? withoutQuietRuns(rows) : rows
   // A message just sent is drawn at once, and the agent is taken to be at work on it, until the history says so itself.
   if (echoText !== null) shown.push({ kind: 'echo', key: ECHO_ROW_KEY, text: echoText })
-  // The turn's own rows are drawn as they arrive, above the working line; until the first one comes, a skeleton holds its place.
+  // The turn's own rows are drawn as they arrive, above the working line, which alone fills the chat until the first one comes.
   if (working || (echoText !== null && echoThinking)) {
-    const last = shown.at(-1)
-    shown.push({ kind: 'working', key: WORKING_ROW_KEY, phrase: workingPhrase ?? describeWork(events, root), placeholder: last === undefined || last.kind === 'user' || last.kind === 'echo' })
+    shown.push({ kind: 'working', key: WORKING_ROW_KEY, phrase: workingPhrase ?? describeWork(events, root) })
   }
   return linkApprovals(shown, events, root)
 }

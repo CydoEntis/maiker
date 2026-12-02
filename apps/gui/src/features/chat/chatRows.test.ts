@@ -16,10 +16,10 @@ describe('the rows drawn while the agent works', () => {
     expect(rows[3]).toMatchObject({ kind: 'agent', status: 'running', paragraphs: ['Looking at the'] })
   })
 
-  it('holds the place of the first row with a skeleton until the turn has drawn something', () => {
-    expect(working(buildRows([asked], true))?.placeholder).toBe(true)
-    expect(working(buildRows([], false, null, 'Fix it'))?.placeholder).toBe(true)
-    expect(working(buildRows(turnSoFar, true))?.placeholder).toBe(false)
+  it('says what the agent is doing on the working line, from the first moment a message is sent', () => {
+    expect(working(buildRows([asked], true))?.phrase).toBe('thinking')
+    expect(working(buildRows([], false, null, 'Fix it'))?.phrase).toBe('thinking')
+    expect(working(buildRows([asked, toolEvent('s1', { status: 'running', name: 'Read', target: 'src/a.ts' })], true))?.phrase).toBe('reading src/a.ts')
   })
 
   it('keeps every row a stable key as the turn grows, so a row that is drawn is never drawn again in another place', () => {
