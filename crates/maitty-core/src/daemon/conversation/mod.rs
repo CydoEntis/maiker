@@ -18,6 +18,7 @@ pub(super) mod news;
 pub(super) mod history_storage;
 mod process;
 pub(super) mod saved;
+mod settle;
 pub(super) mod side;
 mod runtime;
 pub(super) mod transport;
