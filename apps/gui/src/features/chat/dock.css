@@ -59,7 +59,7 @@
 .mx-agents-record { background: var(--m-well); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
 .mx-agents-head { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
 .mx-agents-title { flex: none; font-size: 13px; font-weight: 600; color: var(--fg); }
-.mx-agents-record 
+
 /* ---- the queue ---- */
 .mx-dock-queue { position: relative; z-index: 1; align-self: stretch; margin-bottom: 8px; animation: mxRise .2s cubic-bezier(.2, .8, .2, 1); }
 /* The queue is the accent's own ground and edge, so it reads apart from the chat above and the message box below. */
@@ -127,5 +127,7 @@
 :is(.mx-dock-action, .mx-qd-send):focus-visible { outline: none; box-shadow: var(--focus-edge); }
 
 /* ---- Motion off ---- */
-:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, @media (prefers-reduced-motion: reduce) {
-  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, }
+:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
+}
