@@ -131,9 +131,12 @@ web view knows a machine by name, never by where it points. Another machine's se
 
 **Starting a session (desktop).**
 
-- A session starts in an opened project or, on this computer, with no project in the start folder. Nothing starts on
-  its own. **Open a project** starts nothing. **New session** opens **the New session draft** (`NewChatPage`) in the
-  project in front (`startProjectOn`); no session starts until the first message is sent.
+- A session starts in an opened project or with no project: on this computer in the start folder, on another machine
+  in its home folder (`looseFolderOf`). No project needs opening first: with none in front, **New session**, the empty
+  state and a terminal start with no project, and a folder becomes a project only when the person opens it. Nothing
+  starts on its own. **Open a project** starts nothing. **New session** opens **the New session draft** (`NewChatPage`)
+  in the project in front (`startProjectOn`), else with no project (`draftFolderOn`); no session starts until the
+  first message is sent.
 - The draft is a region in the main area, never a modal dialog, and "New session" is the only label that starts an
   agent (tests fail on a dialog, "New chat" or "New agent chat"). Esc or × discards it. A plain shell is **New
   terminal**.
@@ -150,7 +153,7 @@ web view knows a machine by name, never by where it points. Another machine's se
 - **Open sessions in** (Settings › General) picks the view; changing it never restarts an agent. Gemini always opens in
   its terminal.
 - While an agent's **Bypass Permissions** switch is on (the default), a start uses Bypass permissions, except in the
-  start folder with no project (`looseFolder`), which starts in the agent's usual mode.
+  folder with no project (`looseFolder`), which starts in the agent's usual mode.
 - The warm agent (`useWarmAgent`) is a head start only; any failure falls back to starting on send.
 - **Ctrl+Shift+Enter** starts in the background. Draft starts run alongside each other in order (`useSessionStarts`);
   every other start runs alone and is refused while anything starts. A failed background start is an `InlineNote` whose
@@ -283,9 +286,11 @@ Rules for `apps/gui/` (the look is in [DESIGN](DESIGN.md#desktop-app)).
    `DesktopApp`.
 5. **Opened projects** are a saved list per machine (`model/openedProjects.ts`, `maiker.gui.opened-projects.v1`, never
    the daemon's). A project is a machine and a folder. `groupByProject` puts every session under exactly one project:
-   a git session under its main checkout, any other under the deepest opened folder; this computer's sessions in the
-   start folder go under **No project**, listed only while it has sessions. The home folder is never kept as a
-   project. A folder already open, in any spelling, selects that project. A session whose repository changes moves
+   a git session under its main checkout, any other under the deepest opened folder. Sessions in their machine's loose
+   folder (`LooseFolders`: this computer's start folder, another machine's home as `useMachineHomes` learns it) go
+   under that machine's **No project**, listed only while it has sessions, and stay there when they `cd` elsewhere
+   (`maiker.gui.loose-sessions.v1`, by id, while listed). Nothing a session needs is saved while a loose folder is
+   still being learnt. The home folder is never kept as a project. A folder already open, in any spelling, selects that project. A session whose repository changes moves
    with a note, except in its first `START_SETTLE_MS`. **Close project…** saves the open set with the service and
    never waits on the save; **Switch to…** waits for the save and ends nothing when it fails.
 
@@ -573,7 +578,8 @@ The window title says "Maiker · N need you" and the app icon carries the count 
 - **Updates & repair** (desktop, `UpdatesPage.tsx`): the repair never speaks the service's protocol. Every restart goes
   through `RestartServiceDialog` first; **Force update** without saved chats needs its explicit confirm.
 - **No sessions**: the desktop's empty state (`EmptyStart.tsx`) shows once the service has listed its sessions, headed
-  `Nothing running` only with no session at all. Its keys `1`–`9` are the screen's own, not bindings, and act only
+  `Nothing running` only with no session at all. With nothing picked or selected it offers No project on this computer
+  (`pickedPlace`). Its keys `1`–`9` are the screen's own, not bindings, and act only
   with no modifier, outside fields and terminals, with no dialog or menu open (`agentForDigit`).
 
 ## Project-specific: Machines dialog
@@ -754,7 +760,8 @@ finished. Maiker never starts Gemini in auto-approve (ADR 0005). Styling is Tail
   ([SECURITY](SECURITY.md#project-specific-installing-an-agent-from-the-desktop)), one at a time.
 - Enter continues, Esc skips; each screen focuses its heading and announces "Step n of 2". Install buttons name the
   agent; choices are radio groups.
-- The theme preview is removed on unmount; only the last button saves it. The end opens the Open a project palette.
+- The theme preview is removed on unmount; only the last button saves it. The last button, **Start**, ends on the empty state with
+  No project picked; no project is asked for.
 - The side-panel tip (`CoachMark`) shows once per computer, takes no focus and stops no key.
 
 ## Project-specific: the file pane and markdown documents

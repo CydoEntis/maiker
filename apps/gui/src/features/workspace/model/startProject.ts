@@ -25,12 +25,11 @@ export function startProjectOn(machineName: string | null, machines: readonly Ma
 }
 
 /**
- * The folder New session opens the draft in: the project's (`startProjectOn`), else on this computer with no project
- * open there (`localProjectsOpen` false) the start folder (`startFolder`, null or '' while it is not known), where the
- * draft starts with no project. Null otherwise, so the caller opens a project first: on another machine with no project
- * in front, on this computer when projects are open but none is in front, and while the start folder is not known.
+ * The folder New session opens the draft in: the project's (`startProjectOn`), else the machine's loose folder, where a
+ * session starts with no project (`looseFolderOf`). Null while that is not known ('' for this computer's start folder
+ * not read yet), so the caller opens a project first.
  */
-export function draftFolderOn(local: boolean, project: OpenedProject | null, startFolder: string | null, localProjectsOpen: boolean): string | null {
+export function draftFolderOn(project: OpenedProject | null, looseFolder: string): string | null {
   if (project !== null) return project.folder
-  return local && !localProjectsOpen && startFolder !== null && startFolder !== '' ? startFolder : null
+  return looseFolder === '' ? null : looseFolder
 }

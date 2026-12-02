@@ -29,6 +29,7 @@ import { FolderMark, Icon } from './glyphs'
 import { type ChipItem } from './NewChatMenus'
 import { NEW_SESSION } from '../model/sidebar'
 import { NO_PROJECT } from '../model/sidebarTree'
+import { REMOTE_HOME } from '../model/openedProjects'
 import { Tag } from '@/components/ui/tag'
 import { loadAcpAgents } from '@/api/acpAgents'
 import { failedStartLabel, useBackgroundStarts } from '../useBackgroundStarts'
@@ -184,8 +185,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const [agent, setAgent] = useState<ChatAgent>(seed?.agent ?? last?.agent ?? defaultAgent)
   useEffect(() => { onAgentChange?.(agent) }, [agent, onAgentChange])
   const bypassOn = (which: ChatAgent) => !bypassOff.includes(which)
-  // The start folder with no project: the folder chip says No project.
-  const isLoose = (where: string) => looseFolder !== undefined && looseFolder !== '' && where === looseFolder
+  // The start folder with no project, or another machine's home however it is written: the folder chip says No project.
+  const isLoose = (where: string) => looseFolder !== undefined && looseFolder !== '' && (where === looseFolder || (remote && where === REMOTE_HOME))
   // The mode the session starts in. Bypass Permissions (Settings) starts Claude in Bypass permissions and Codex in Full access; the
   // permission control changes it for this session, and it is kept until another agent or place is picked. In the start
   // folder, which usually holds every repository, it starts in the agent's usual mode whatever the switch says.
