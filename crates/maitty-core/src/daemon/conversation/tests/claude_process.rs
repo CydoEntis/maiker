@@ -309,6 +309,25 @@ async fn a_transcript_written_elsewhere_starts_a_new_claude_process() {
     chat.stop().await;
 }
 
+/// Claude Code goes on writing its own housekeeping rows into the transcript after a turn ends, so a
+/// longer file alone is not another program's work: replacing the process for it ended its helpers.
+#[tokio::test]
+async fn bookkeeping_the_process_wrote_after_its_turn_keeps_the_process() {
+    let mut chat = Waiting::new(None).await;
+    let root = std::fs::canonicalize(chat.directory.path()).unwrap();
+    let transcript = root
+        .join("projects")
+        .join(super::saved::claude_folder_name(&root))
+        .join("fixture-session.jsonl");
+    let mut file = std::fs::OpenOptions::new().append(true).open(&transcript).unwrap();
+    std::io::Write::write_all(&mut file, b"{\"type\":\"data-flow-records\"}\n{\"type\":\"tools-used\"}\n").unwrap();
+    drop(file);
+
+    assert_eq!(chat.second_message(None).await, chat.kept, "the same process takes the message");
+    assert!(pids(&fake_log(&chat.executable).await, "eof").is_empty());
+    chat.stop().await;
+}
+
 #[tokio::test]
 async fn an_interrupt_reaches_a_later_turn_on_the_same_process() {
     let mut chat = Waiting::new(Some("interrupt")).await;

@@ -494,7 +494,8 @@ See [stack/claude-code-cli.md](stack/claude-code-cli.md) for the Claude CLI
 adapter's authentication, lifecycle and platform rules. The Claude adapter
 (`claude.rs`) runs inside the conversation's runtime actor, one `claude` process
 per chat: the process that ran a turn takes the next message when its arguments
-and the session's transcript are unchanged, and a new one is started otherwise
+and the session's transcript has no conversation row added by another program, and a new one is
+started otherwise
 ([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)).
 
 The Codex transport foundation lives in

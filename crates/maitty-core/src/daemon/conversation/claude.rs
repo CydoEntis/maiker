@@ -48,6 +48,12 @@ const IDLE_LIMIT: Duration = Duration::from_secs(60 * 60);
 /// How long a process with background tasks waits for them before it is closed, which ends them:
 /// a task that runs this long is stuck, and the process holds its memory.
 const BACKGROUND_TIME_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+/// The most a transcript may have grown, and still be read for who wrote the growth. More than this
+/// is the work of another program.
+const MAX_BOOKKEEPING_BYTES: u64 = 4 * 1024 * 1024;
+/// The transcript rows that carry the conversation. Every other row Claude Code writes (data-flow
+/// records, tools used, queue operations) is its own housekeeping.
+const CONVERSATION_ROW_TYPES: [&str; 2] = ["user", "assistant"];
 
 struct Client {
     process: super::process::OwnedChild,
@@ -161,8 +167,7 @@ impl Client {
             .next()
             .await
             .context("Claude Code stdout closed before a complete frame")?
-            .context("Read Claude Code stream frame")
-            .map_err(|_| anyhow::anyhow!("Claude Code stream frame is invalid or too large"))?;
+            .map_err(frame_read_failure)?;
         self.reported = self.usage.read(&line);
         let frame = parse_output_frame(&line)?;
         if let OutputFrame::BackgroundTasks(listed) = &frame {
@@ -263,6 +268,17 @@ impl Client {
     }
 }
 
+/// What a failed read of Claude Code's output says: a frame over the limit, or what the pipe
+/// reported (bad text, a broken pipe), so the stopped chat names the real cause.
+fn frame_read_failure(error: tokio_util::codec::LinesCodecError) -> anyhow::Error {
+    match error {
+        tokio_util::codec::LinesCodecError::MaxLineLengthExceeded => {
+            anyhow::anyhow!("Claude Code sent a frame over the {} MB limit", maitty_provider::MAX_OUTPUT_FRAME_BYTES / (1024 * 1024))
+        }
+        tokio_util::codec::LinesCodecError::Io(error) => anyhow::anyhow!("Claude Code's output could not be read: {error}"),
+    }
+}
+
 /// Where Claude Code keeps this session's transcript. `None` for a session id that is not a plain
 /// file name, so no path outside the folder is ever looked at.
 pub(super) fn transcript_path(config_root: &Path, cwd: &Path, session: &str) -> Option<PathBuf> {
@@ -274,6 +290,34 @@ pub(super) fn transcript_path(config_root: &Path, cwd: &Path, session: &str) -> 
                 .join(format!("{session}.jsonl"))
         },
     )
+}
+
+/// Whether what was appended to the transcript from byte `from` to `to` is only Claude Code's own
+/// housekeeping. It goes on writing such rows after a turn ends, so a longer file alone does not
+/// show that another program resumed the session; a conversation row, a row that cannot be read or
+/// one still being written does.
+async fn grew_only_by_bookkeeping(transcript: &Path, from: u64, to: u64) -> bool {
+    let Some(size) = to.checked_sub(from).filter(|size| (1..=MAX_BOOKKEEPING_BYTES).contains(size)) else {
+        return false;
+    };
+    let transcript = transcript.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(transcript)?;
+        file.seek(SeekFrom::Start(from))?;
+        let mut added = Vec::new();
+        file.take(size).read_to_end(&mut added)?;
+        Ok::<_, std::io::Error>(added)
+    })
+    .await;
+    let Ok(Ok(added)) = read else { return false };
+    let Some(rows) = added.strip_suffix(b"\n") else { return false };
+    rows.split(|byte| *byte == b'\n').all(|row| {
+        serde_json::from_slice::<Value>(row)
+            .ok()
+            .and_then(|row| row.get("type").and_then(Value::as_str).map(|kind| !CONVERSATION_ROW_TYPES.contains(&kind)))
+            .unwrap_or(false)
+    })
 }
 
 async fn transcript_length(transcript: &Path) -> std::io::Result<u64> {
@@ -340,13 +384,14 @@ impl Kept {
         if self.arguments != arguments {
             return Some("the message needs other launch arguments".to_owned());
         }
-        let Some((path, length)) = &self.transcript else {
+        let Some((path, length)) = &mut self.transcript else {
             return Some("its transcript cannot be checked".to_owned());
         };
         match transcript_length(path).await {
-            Ok(now) if now != *length => return Some("the transcript changed since its last turn".to_owned()),
+            Ok(now) if now == *length => {}
+            Ok(now) if grew_only_by_bookkeeping(path, *length, now).await => *length = now,
+            Ok(_) => return Some("another program wrote to the transcript since its last turn".to_owned()),
             Err(error) => return Some(format!("the transcript cannot be checked: {error}")),
-            Ok(_) => {}
         }
         // Its answers can still be buffered after it died; a dead one is never handed a message.
         match self.client.process.child.try_wait() {
@@ -422,7 +467,8 @@ async fn close_kept(
     owner: super::runtime::Owner,
     events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
 ) {
-    tracing::debug!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
+    // Info, not debug: closing a process ends the helpers it runs, so the log must say why.
+    tracing::info!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
     report_stopped(&kept.tasks, &kept.turn, session, owner, events).await;
     let mut client = kept.client;
     if let Err(error) = client.stop().await {
@@ -1422,6 +1468,16 @@ mod tests {
         assert!(results[0].is_error);
         assert!(results[0].output.ends_with("[Output truncated]"));
         assert!(results[0].output.len() < 9000);
+    }
+
+    #[test]
+    fn a_failed_read_says_whether_the_frame_was_too_large_or_the_pipe_failed() {
+        use tokio_util::codec::LinesCodecError;
+        let large = super::frame_read_failure(LinesCodecError::MaxLineLengthExceeded).to_string();
+        assert_eq!(large, "Claude Code sent a frame over the 32 MB limit");
+        let broken = std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8");
+        let pipe = super::frame_read_failure(LinesCodecError::Io(broken)).to_string();
+        assert_eq!(pipe, "Claude Code's output could not be read: stream did not contain valid UTF-8");
     }
 
     #[test]
