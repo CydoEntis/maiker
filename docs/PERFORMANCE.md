@@ -606,6 +606,14 @@ to 4.9 KB over 119 reads, each read drawn through `buildRows` and `VirtualList`:
 median 3.1 ms, p95 8 to 9 ms; `buildRows` alone 0.18 ms. To re-measure, render `VirtualList` with `ChatItem` rows from
 `buildRows` of a history whose last message (status `running`) grows a slice at a time, and time each rerender.
 
+## Coloured command output (2026-12-01)
+
+A command that prints one file or a diff is drawn in syntax colours (`outputView.ts`), a span for each word. Measured in
+the test renderer (jsdom, devbox), opening a step that printed 2,000 dense lines of TypeScript: 550 to 680 ms with every
+line coloured, 10 ms by tone. Only the first `COLOURED_LINES` (300) are coloured and the rest is one plain text: 20,000
+lines then open in 120 to 165 ms (by tone, 17 to 22 ms). The output is worked out once per output (`useMemo`, and
+`OutputText` is memoised). To re-measure, render `CommandStep` with a `cat big.ts` output and time the click that opens it.
+
 ## The Changes tab with many new files (2026-11-09)
 
 The Changes tab asks the daemon for `Diff`, which listed the untracked files and then ran one

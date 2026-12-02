@@ -85,6 +85,22 @@ export function commandIntent(command: string): CommandIntent | null {
 }
 
 /**
+ * The one file a plain read prints (`cat`, `head`, `tail`, `bat`, `less`, `sed -n '<from>,<to>p'`), as named in the
+ * command; null for anything else, or a read of more than one file, whose output is not one file's lines.
+ */
+export function readFile(command: string): string | null {
+  const plain = withoutCd(command)
+  if (COMPOUND.test(plain)) return null
+  const [program = '', ...args] = words(plain) ?? []
+  if (READERS.has(program)) {
+    const files = operands(args, READ_VALUED)
+    return files.length === 1 ? files[0] ?? null : null
+  }
+  if (program === 'sed' && args[0] === '-n' && args.length === SED_PRINT_WORDS && /^\d+,\d+p$/.test(args[1] ?? '')) return args[2] ?? null
+  return null
+}
+
+/**
  * A search that found nothing exits 1 (`grep`, `rg`): that is an answer, not a failure, so it is shown as one that
  * finished. Any other exit, or output, keeps the command's own status.
  */

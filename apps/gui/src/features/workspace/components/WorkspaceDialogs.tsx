@@ -38,7 +38,7 @@ import type { SessionView } from '../model/session'
 import { sessionTask } from '../model/worktreeName'
 import { Keycaps } from '@/features/shortcuts/Keycaps'
 import { OpenProjectPalette } from '@/features/open-project/OpenProjectPalette'
-import { ADD_MACHINE, projectRequestFor } from '../useOpenProject'
+import { ADD_MACHINE } from '../useOpenProject'
 import { osOfPlatform, paletteMachinesOf } from '@/features/open-project/paletteMachines'
 import { projectOfFolder } from '../projectOfFolder'
 import { OpenWorktreeDialog } from './OpenWorktreeDialog'
@@ -76,11 +76,10 @@ export function WorkspaceDialogs() {
                 theme={activeThemeName(preferences, systemDark)}
                 onPreviewTheme={setPreviewTheme}
                 // Nothing is open yet on a first run, so the view is set without the switch's confirm (Settings › Appearance).
-                onFinish={(settings, folder) => {
+                // It ends ready to use, on the empty state's No project in the start folder: no project is asked for first.
+                onFinish={(settings) => {
                   setPreferences((current) => ({ ...current, ...settings }))
                   endWelcome()
-                  // With the home folder still unknown the palette starts where browsing does.
-                  setOpenProject(projectRequestFor(LOCAL_MACHINE, folder === '' ? undefined : folder))
                 }}
                 onSkip={endWelcome}
               />

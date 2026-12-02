@@ -155,8 +155,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   columns, or down the left of a nested list, is structure and stays. `leftEdge.test.ts` fails on an `inset Npx 0 0`
   shadow or a left border wider than 1px.
 - **The tree.** Machine › project › session › helper or split. A project is a folder on a machine, so the same folder
-  on two machines is two projects. A session starts in a project, or on this computer with no project in the start
-  folder, listed under **No project**. A **helper** is a session its lead started; it nests one level under the lead
+  on two machines is two projects. A session starts in a project, or with no project (this computer's start folder,
+  another machine's home), listed under that machine's **No project**. A **helper** is a session its lead started; it nests one level under the lead
   while the lead exists. A **split** is a plain shell that belongs to its session, in the Terminal view only: it is not
   in the sidebar and it closes with the session. A session holds six panes at most, its own among them.
 - **Four states, and only four.** There is no failed, error, starting or waiting state in the window.

@@ -101,6 +101,11 @@ function patternFor(extension: string): RegExp | null {
   return null
 }
 
+/** Whether lines of `path`'s file type are coloured (`highlightLine`); an unknown type stays plain. */
+export function highlights(path: string): boolean {
+  return patternFor(extensionOf(path)) !== null
+}
+
 /** Split one line into tokens for its file type; unknown types stay plain. */
 export function highlightLine(line: string, path: string): Token[] {
   const extension = extensionOf(path)

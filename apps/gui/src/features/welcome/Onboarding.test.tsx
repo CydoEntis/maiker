@@ -234,9 +234,9 @@ describe('the style screen', () => {
     await screen.findByRole('heading', { name: /yours/ })
     await user.click(screen.getByRole('radio', { name: /Terminal/ }))
     await user.click(screen.getByRole('button', { name: 'Next theme' }))
-    await user.click(screen.getByRole('button', { name: 'Open a project' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
     const mode = NEXT_THEME?.light === true ? { themeMode: 'light', lightTheme: NEXT_THEME.name } : { themeMode: 'dark', darkTheme: NEXT_THEME?.name }
-    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: `${HOME}/code`, openSessionsIn: 'terminal', ...mode }, `${HOME}/code`)
+    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: `${HOME}/code`, openSessionsIn: 'terminal', ...mode })
     expect(props.onSkip).not.toHaveBeenCalled()
   })
 
@@ -245,7 +245,7 @@ describe('the style screen', () => {
     const props = setup({ startFolder: '/work' })
     await toStyle(user)
     await user.keyboard('{Enter}')
-    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: '/work', openSessionsIn: 'chat' }, '/work')
+    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: '/work', openSessionsIn: 'chat' })
   })
 })
 

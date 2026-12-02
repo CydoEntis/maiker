@@ -160,13 +160,40 @@ describe('sessions in the start folder', () => {
     expect(loose(groupByProject([], [], HOME))).toEqual([])
   })
 
-  it('are only this computer\'s: another machine\'s home folder is a project there', () => {
+  it('are this computer\'s alone while another machine\'s home is not known: that folder is a project there', () => {
     const sessions = sessionsOf([{ id: 1, cwd: HOME }], { id: 1, name: 'box' })
 
     const grouping = groupByProject(sessions, [], HOME)
 
     expect(loose(grouping)).toEqual([])
     expect(grouping.opened).toEqual([{ machineName: 'box', folder: HOME }])
+  })
+
+  it('on another machine are its own No project group once its home is known, after its projects', () => {
+    const there = sessionsOf([{ id: 1, cwd: '/home/dev' }, { id: 2, cwd: '/srv/api', root: '/srv/api' }], { id: 1, name: 'Box' })
+    const sessions = [...there, ...sessionsOf([{ id: 3, cwd: HOME }])]
+
+    const grouping = groupByProject(sessions, [], { local: HOME, homes: new Map([['box', '/home/dev']]) })
+
+    expect(grouping.opened).toEqual([{ machineName: 'Box', folder: '/srv/api' }])
+    expect(grouping.machines.map((machine) => [machine.machineName, machine.projects.map((entry) => [entry.project.folder, entry.loose === true])])).toEqual([
+      [null, [[HOME, true]]],
+      ['Box', [['/srv/api', false], ['/home/dev', true]]],
+    ])
+  })
+
+  it('stay under No project once they move into a folder no one opened, by id', () => {
+    const moved = sessionsOf([{ id: 1, cwd: '/code/shop', root: '/code/shop' }])
+
+    const grouping = groupByProject(moved, [], HOME, new Set(['t1']))
+
+    expect(grouping.opened).toEqual([])
+    expect(loose(grouping)[0]?.sessions.map((session) => session.id)).toEqual(['t1'])
+    // On another machine whose home is not known it stays under that machine's No project too.
+    const there = sessionsOf([{ id: 2, cwd: '/srv/api', root: '/srv/api' }], { id: 1, name: 'box' })
+    expect(groupByProject(there, [], HOME, new Set(['box/t2'])).opened).toEqual([])
+    // A folder opened since holds it as any other session.
+    expect(shape(groupByProject(moved, [here('/code/shop')], HOME, new Set(['t1'])))).toEqual({ here: { '/code/shop': ['t1'] } })
   })
 
   it('open a project as before while the start folder is not known', () => {

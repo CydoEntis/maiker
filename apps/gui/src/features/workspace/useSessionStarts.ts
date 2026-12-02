@@ -41,6 +41,7 @@ import { stripRestoreNote } from '@/features/chat/editFromHere'
 import { draftPage } from './model/newSessionDraft'
 import { messageIntoDraft } from '@/features/chat/useChatComposer'
 import { agentLabel, displayName } from '@/features/workspace/model/session'
+import { REMOTE_HOME } from './model/openedProjects'
 
 /** How a start runs beside others: `alone` (refused while anything starts, and holds off the rest), `alongside` (a new chat
  * page start that opens its pane), `background` (one that opens nothing and rejects with the reason it failed). */
@@ -51,8 +52,6 @@ const NOT_LISTED = 'The Maiker service did not list the new session'
 /** How long a new session on another machine is waited for, and how often its list is looked at. */
 const REMOTE_START_WAIT_MS = 8000
 const REMOTE_START_POLL_MS = 250
-/** Where a shell starts on another machine when no folder is asked for: that machine's own home. */
-export const REMOTE_HOME = '~'
 
 /** How long a session started as an agent is taken to be it while the daemon has not said so; a command that never starts one stops claiming it. */
 const EXPECTED_AGENT_MS = 30_000
