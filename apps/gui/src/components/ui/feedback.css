@@ -30,7 +30,6 @@
 /* Copy details turns into Copied for 2s: both words hold the one slot, so the button never changes width. */
 .mx-fb-swap { display: inline-grid; }
 /* The error's code on its Report button: what a person reads out, and finds again in the log. */
-.mx-fb-code { margin-left: 6px; font: 400 11px var(--mono); color: var(--muted); }
 /* The report opens over whatever failed, the whole-window alert included. */
 .mx-app:has(.mx-preport) .mx-veil.is-window { z-index: 40; }
 .mx-fb-word { grid-area: 1 / 1; text-align: center; transition: opacity var(--t-fast) var(--ease); }
