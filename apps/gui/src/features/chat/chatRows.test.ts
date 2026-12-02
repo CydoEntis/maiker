@@ -272,6 +272,16 @@ describe('a run the agent carries on by itself', () => {
     expect(buildRows(run().slice(0, 7), false).find((row) => row.kind === 'divider')).toMatchObject({ steps: 1, prompt: 'five sub agents please' })
   })
 
+  it('only ever adds rows at the end as the run arrives, so what is on screen never moves or changes its key', () => {
+    const events = run()
+    const settled = (rows: readonly ChatRow[]) => rows.filter((row) => row.kind !== 'divider').map((row) => row.key)
+    for (let seen = 1; seen < events.length; seen += 1) {
+      const before = settled(buildRows(events.slice(0, seen), false))
+      const after = settled(buildRows(events.slice(0, seen + 1), false))
+      expect(after.slice(0, before.length)).toEqual(before)
+    }
+  })
+
   it('keeps a footer for what the person asks next', () => {
     const rows = buildRows([...run(), message('u4', 'user', 'what day is it?', 't4'), message('a4', 'agent', 'Wednesday.', 't4'), ended('t4')], false)
 
