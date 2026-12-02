@@ -34,4 +34,13 @@ describe('the toaster', () => {
     act(() => { vi.advanceTimersByTime(TOAST_HIDE_MS) })
     expect(screen.queryByText('Put away Parser fix')).not.toBeInTheDocument()
   })
+
+  it('marks a toast that never hides itself, so its dismiss button shows at rest', () => {
+    render(<Toaster />)
+    act(() => { toast.warning('kingdom is not connected') })
+    expect(screen.getByText('kingdom is not connected').closest('.mx-toast')).toHaveClass('is-sticky')
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+    act(() => { toast.info('Put away Parser fix') })
+    expect(screen.getByText('Put away Parser fix').closest('.mx-toast')).not.toHaveClass('is-sticky')
+  })
 })

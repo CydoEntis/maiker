@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { SettingsPreferences } from '@/features/settings/preferences'
 import { useServiceNotice } from '@/features/updates/serviceNotice'
 import { offerOf } from '@/features/updates/updateOffer'
@@ -33,6 +33,17 @@ export function useUpdateWindow({ updaterState, skippedVersion, preferences, set
     }, 0)
     return () => { window.clearTimeout(timer) }
   }, [wanted, waiting, blocked])
+
+  // A downloaded update waits for a restart, and updates are a dialog, never a toast: the window opens when one is ready,
+  // once for each version, even after it opened today for the offer, and not over the welcome or a restart.
+  const readyVersion = updaterState.status === 'ready' ? updaterState.version : null
+  const offeredReady = useRef<string | null>(null)
+  useEffect(() => {
+    if (readyVersion === null || blocked || offeredReady.current === readyVersion) return
+    offeredReady.current = readyVersion
+    const timer = window.setTimeout(() => { setUpdateWindowOpen(true) }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [readyVersion, blocked])
 
   const stopOpeningUpdateWindow = useCallback(() => {
     setPreferences((current) => ({ ...current, openUpdateWindow: false }))

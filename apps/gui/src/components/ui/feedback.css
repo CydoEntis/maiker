@@ -30,7 +30,6 @@
 /* Copy details turns into Copied for 2s: both words hold the one slot, so the button never changes width. */
 .mx-fb-swap { display: inline-grid; }
 /* The error's code on its Report button: what a person reads out, and finds again in the log. */
-.mx-fb-code { margin-left: 6px; font: 400 11px var(--mono); color: var(--muted); }
 /* The report opens over whatever failed, the whole-window alert included. */
 .mx-app:has(.mx-preport) .mx-veil.is-window { z-index: 40; }
 .mx-fb-word { grid-area: 1 / 1; text-align: center; transition: opacity var(--t-fast) var(--ease); }
@@ -64,6 +63,8 @@
 .mx-toast-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mx-toast-x { flex: none; align-self: flex-start; margin-top: -2px; color: var(--dim); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .mx-toast.is-note .mx-toast-x { align-self: center; margin-top: 0; }
+/* A toast that never hides itself shows its ✕ at rest: the only way out must not wait for a hover. */
+.mx-toast.is-sticky .mx-toast-x { opacity: .75; }
 .mx-toast:hover .mx-toast-x, .mx-toast:focus-within .mx-toast-x { opacity: 1; }
 /* The countdown of a toast that hides itself: a 2px line that runs out in the time it has left, and rests with the timer. */
 .mx-toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--line2); transform-origin: left; animation: mx-toast-bar linear forwards; }

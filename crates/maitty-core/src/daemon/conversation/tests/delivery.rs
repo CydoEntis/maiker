@@ -386,3 +386,71 @@ async fn a_message_sent_while_another_is_on_its_way_waits_behind_it() {
         std::panic::resume_unwind(panic);
     }
 }
+
+/// Makes a conversation whose first message was left in doubt, then runs it as a Claude chat on its
+/// next generation, with `rows` as the session's transcript (none: no file).
+async fn doubted_claude_chat(rows: Option<&str>) -> (TestSession, crate::conversation::ConversationId) {
+    // The fake agent that drops its connection after taking a message, which leaves it in doubt.
+    let mut s = conversation_fixture("conversation-disconnect").await;
+    let (id, generation) = create(&mut s).await;
+    let reply = exchange(
+        &mut s,
+        120,
+        crate::protocol::ClientMsg::Command(crate::protocol::Command::ConversationSend {
+            id,
+            generation,
+            operation: 1,
+            text: "Synthetic uncertain prompt".into(),
+            choice: None,
+            send_anyway: false,
+        }),
+        None,
+    )
+    .await;
+    assert!(matches!(reply, ServerMsg::Error(_)));
+    assert_eq!(s.daemon.conversation_operations[0].receipt.delivery, crate::conversation::Delivery::SubmissionUncertain);
+    let root = crate::daemon::persist::scratch_dir_for_this_thread();
+    let cwd = root.join("work");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let record = s.daemon.conversations.iter_mut().find(|c| c.id == id).unwrap();
+    let settings = record.settings.as_mut().unwrap();
+    settings.provider = crate::conversation::Provider::Claude;
+    settings.config_root = std::fs::canonicalize(&root).unwrap();
+    settings.cwd = std::fs::canonicalize(&cwd).unwrap();
+    record.generation += 1;
+    if let Some(rows) = rows {
+        let path = super::claude::transcript_path(&settings.config_root, &settings.cwd, &record.binding.session_id).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, rows).unwrap();
+    }
+    (s, id)
+}
+
+const DOUBTED: &str = "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Synthetic uncertain prompt\"}]}}\n";
+
+#[tokio::test]
+async fn a_message_an_earlier_claude_runtime_left_in_doubt_is_settled_by_its_transcript() {
+    for (name, rows) in [("arrived", DOUBTED), ("absent", "{\"type\":\"queue-operation\"}\n")] {
+        let (mut s, id) = doubted_claude_chat(Some(rows)).await;
+        s.daemon.settle_earlier_delivery(id);
+        assert!(s.daemon.conversation_operations.is_empty(), "{name}: nothing is left in doubt");
+        s.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_message_stays_in_doubt_when_the_transcript_cannot_say() {
+    let (mut s, id) = doubted_claude_chat(None).await;
+    s.daemon.settle_earlier_delivery(id);
+    assert_eq!(s.daemon.conversation_operations.len(), 1, "no transcript, so nothing is decided");
+    s.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_message_sent_to_the_current_runtime_is_never_settled_from_a_transcript() {
+    let (mut s, id) = doubted_claude_chat(Some(DOUBTED)).await;
+    s.daemon.conversations.iter_mut().find(|c| c.id == id).unwrap().generation -= 1;
+    s.daemon.settle_earlier_delivery(id);
+    assert_eq!(s.daemon.conversation_operations.len(), 1, "its process may still be writing");
+    s.cleanup().await;
+}

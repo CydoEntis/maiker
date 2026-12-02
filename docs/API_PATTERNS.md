@@ -737,6 +737,13 @@ doubt, so the same operation may be sent again. An uncertain receipt holds the c
 person sends past it (`ConversationSend.send_anyway`, the desktop app's **Send anyway**); the daemon's
 own sends and agents' are refused whatever they set, and Maiker never sets it by itself.
 
+A receipt left uncertain by an earlier runtime of a Claude chat is settled when the next runtime is
+up (`settle_earlier_delivery`): that process is gone, so the session's transcript is final, and
+whether it holds the message (by the digest of its text) or not, the receipt is dropped and nothing is
+in doubt. Nothing is sent again by this; a window that failed to send still has the text. A transcript
+that cannot be read, or whose last 8 MiB do not decide it, leaves the receipt as it was, and another
+provider's is never settled this way.
+
 A message the daemon was handing over when it turned out it never left goes back to the front of the
 queue under its own number, when the daemon took it from there, or when the agent opened a turn of its
 own in the same moment (answered `ConversationQueued`). Ending, closing or reconnecting a chat never

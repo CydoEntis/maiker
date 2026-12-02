@@ -204,6 +204,7 @@ impl Daemon {
                     reset_state_after_provider_ready(id, state);
                 }
                 self.conversation_history.reconnect(id)?;
+                self.settle_earlier_delivery(id);
                 self.conversation_ready(id)
             }
             Payload::Response { token, result } => {
