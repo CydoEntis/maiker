@@ -176,7 +176,7 @@ describe('desktop terminal multiplexer', () => {
     expect(daemon.startChatSession).not.toHaveBeenCalled()
   })
 
-  it('opens a project first from New session (Ctrl+Shift+T) while projects are open but none is in front, as before', async () => {
+  it('opens the draft as No project from New session (Ctrl+Shift+T) while projects are open but none is in front, asking for no project', async () => {
     setSettings({ openSessionsIn: 'chat' })
     window.localStorage.setItem('maiker.gui.opened-projects.v1', JSON.stringify({ 'this computer': [`${HOME}/shop`] }))
     const user = userEvent.setup()
@@ -185,18 +185,20 @@ describe('desktop terminal multiplexer', () => {
 
     await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
 
-    expect(await screen.findByRole('dialog', { name: 'Open a project' })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument()
+    const draft = await screen.findByRole('region', { name: 'New session' })
+    expect(await within(draft).findByRole('button', { name: 'Project: No project' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
+    expect(daemon.startAcpChat).not.toHaveBeenCalled()
   })
 
-  it('opens the draft in the picked project with the agent a number key names, from the empty state', async () => {
+  it('opens the draft as No project with the agent a number key names, from the empty state, though a project is open', async () => {
     setSettings({ openSessionsIn: 'chat' })
     window.localStorage.setItem('maiker.gui.opened-projects.v1', JSON.stringify({ 'this computer': [`${HOME}/shop`] }))
     daemon.agentsInstalled.mockResolvedValue(['claude', 'codex'])
     const user = userEvent.setup()
     renderDesktopApp()
     const empty = await screen.findByRole('region', { name: 'Nothing running' })
-    const agents = await within(empty).findAllByRole('button', { name: /^Start .+ in shop$/ })
+    const agents = await within(empty).findAllByRole('button', { name: /^Start .+ in No project$/ })
     expect(agents).toHaveLength(2)
 
     // A number typed while Settings is open is not the empty state's.
@@ -208,8 +210,8 @@ describe('desktop terminal multiplexer', () => {
     await user.keyboard('2')
 
     const draft = await screen.findByRole('region', { name: 'New session' })
-    expect(within(draft).getByRole('button', { name: `${HOME}/shop: shop` })).toBeInTheDocument()
-    const picked = agents[1]?.getAttribute('aria-label')?.replace(/^Start (.+) in shop$/, '$1') ?? ''
+    expect(await within(draft).findByRole('button', { name: 'Project: No project' })).toBeInTheDocument()
+    const picked = agents[1]?.getAttribute('aria-label')?.replace(/^Start (.+) in No project$/, '$1') ?? ''
     expect(within(draft).getByRole('textbox', { name: `Message ${picked}` })).toBeInTheDocument()
     expect(daemon.startAgentSession).not.toHaveBeenCalled()
     expect(daemon.startChatSession).not.toHaveBeenCalled()
@@ -222,11 +224,12 @@ describe('desktop terminal multiplexer', () => {
     const user = userEvent.setup()
     renderDesktopApp()
     const empty = await screen.findByRole('region', { name: 'Nothing running' })
-    await within(empty).findAllByRole('button', { name: /^Start .+ in shop$/ })
+    await within(empty).findAllByRole('button', { name: /^Start .+ in No project$/ })
 
     await user.keyboard('1')
 
     await waitFor(() => { expect(daemon.startAgentSession).toHaveBeenCalled() })
+    expect(daemon.startAgentSession.mock.calls[0]).toContain(HOME)
     expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument()
   })
 
@@ -1075,7 +1078,7 @@ describe('desktop overlays and pane tools', () => {
     expect(daemon.markSeenOnDaemon).not.toHaveBeenCalled()
   })
 
-  it('greets a first launch, saves the choices, ends in the Open a project palette with the side-panel tip, and never greets again', async () => {
+  it('greets a first launch, saves the choices, ends ready to start with no project and the side-panel tip, and never greets again', async () => {
     const user = userEvent.setup()
     window.localStorage.removeItem('maiker.gui.settings.v1')
     window.localStorage.removeItem('maiker.gui.sidePanelTip.v1')
@@ -1093,9 +1096,11 @@ describe('desktop overlays and pane tools', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
     await user.click(await within(dialog).findByRole('radio', { name: /Terminal/ }))
-    await user.click(within(dialog).getByRole('button', { name: 'Open a project' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
     expect(screen.queryByRole('dialog', { name: 'Set up Maiker' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('dialog', { name: 'Open a project' })).toBeInTheDocument()
+    const empty = await screen.findByRole('region', { name: 'Nothing running' })
+    expect(await within(empty).findByRole('button', { name: /^Start .+ in No project$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Side panel tip', hidden: true })).toBeInTheDocument()
     expect(JSON.parse(window.localStorage.getItem('maiker.gui.settings.v1') ?? '{}')).toMatchObject({ openSessionsIn: 'terminal' })
 

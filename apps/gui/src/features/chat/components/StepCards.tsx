@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Lock } from 'lucide-react'
 import { HighlightedLine } from '@/components/HighlightedLine'
 import { Spinner } from '@/features/workspace/components/glyphs'
 import { ElapsedSince } from '@/features/workspace/components/times'
 import type { CommandEvent, EditEvent, ToolEvent } from '../chatEvents'
 import { outputSegments } from '../commandOutput'
+import { COLOURED_LINES, outputView, type OutputView } from '../outputView'
 import { isOmitted, redactionNote } from '../redaction'
 import { commandHeadMeta, relativePath } from '../stepInfo'
 import { commandIntent, foundNothing, shownCommandStatus } from '../commandIntent'
@@ -119,14 +120,44 @@ type CommandStepProps = {
   waiting?: boolean
 }
 
+/** A diff line's part as its class: tinted as the chat's own edit diffs are. */
+const DIFF_PART_CLASS = { head: ' is-head', hunk: ' is-hunk', add: ' is-add', remove: ' is-del', context: '' } as const
+
+/** Lines past the coloured ones, as one plain text. */
+function rest(lines: readonly string[]): string {
+  return lines.length > COLOURED_LINES ? lines.slice(COLOURED_LINES).join('\n') : ''
+}
+
+/** What a command printed, coloured as code (`outputView`) or by tone. Drawn again only when the output changes. */
+const OutputText = memo(function OutputText({ text, view }: { text: string; view: OutputView | null }) {
+  if (view === null) return <>{outputSegments(text).map((run, index) => (run.tone === 'plain' ? run.text : <span key={index} className={`mx-out-${run.tone}`}>{run.text}</span>))}</>
+  if (view.kind === 'code') {
+    const lines = text.split('\n')
+    return <>{lines.slice(0, COLOURED_LINES).map((line, index) => <span key={index} className="mx-out-line"><HighlightedLine line={line} path={view.path} />{'\n'}</span>)}{rest(lines)}</>
+  }
+  return (
+    <>
+      {view.lines.slice(0, COLOURED_LINES).map((line, index) => (
+        // A line with a file is a change or context: its sign, then its code in that file's colours.
+        <span key={index} className={`mx-out-line${DIFF_PART_CLASS[line.part]}`}>
+          {line.path === null ? line.text : <>{line.text.slice(0, 1)}<HighlightedLine line={line.text.slice(1)} path={line.path} /></>}{'\n'}
+        </span>
+      ))}
+      {rest(view.lines.map((line) => line.text))}
+    </>
+  )
+})
+
 /** The command's output on the well: every line, scrolling inside 320px, and what the daemon hid. */
 function CommandOutput({ event }: { event: CommandEvent }) {
   const omitted = isOmitted(event.output)
   const text = event.output === '' || omitted ? '' : event.output.replace(/\n+$/, '')
+  const { command, exitCode } = event
+  const view = useMemo(() => (text === '' ? null : outputView({ command, exitCode }, text)), [command, exitCode, text])
   return (
     <>
       {omitted && <p className="mx-step-note">The output shows a secret file, so the history does not keep it.</p>}
-      {text !== '' && <pre className="mx-block-output">{outputSegments(text).map((run, index) => (run.tone === 'plain' ? run.text : <span key={index} className={`mx-out-${run.tone}`}>{run.text}</span>))}</pre>}
+      {text !== '' && <pre className={`mx-block-output${view === null ? '' : ' is-code'}`}><OutputText text={text} view={view} /></pre>}
       {text !== '' && <RedactionNote texts={[event.output]} />}
     </>
   )

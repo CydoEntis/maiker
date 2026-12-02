@@ -13,9 +13,11 @@ export type StartPlace = {
   readonly remote: boolean
   /** Its machine cannot be reached now, so nothing starts there. */
   readonly down: boolean
-  /** No project: this computer's start folder, where a session starts outside every project. */
+  /** No project: this computer's start folder or another machine's home, where a session starts outside every project. */
   readonly loose: boolean
 }
+
+const NO_HOMES: ReadonlyMap<string, string> = new Map()
 
 function placeOf(head: MachineHead, project: OpenedProject, name: string, loose: boolean): StartPlace {
   const remote = head.name !== null
@@ -23,16 +25,20 @@ function placeOf(head: MachineHead, project: OpenedProject, name: string, loose:
 }
 
 /**
- * Every opened project as a place to start in, in the sidebar's order, then No project: this computer's start folder
- * (`looseFolder`, '' while it is not known), so with no project open the agents start there. Two projects that would
- * read the same (two folders with one name) are told apart by their folder.
+ * Every opened project as a place to start in, in the sidebar's order, then No project on each machine: this computer's
+ * start folder (`looseFolder`, '' while it is not known), so with no project open the agents start there, and the home
+ * folder of each other machine that is up and has said where it is (`homes`, by name in lower case). Two places that
+ * would read the same (two folders with one name) are told apart by their folder.
  */
-export function startPlaces(heads: readonly MachineHead[], machines: readonly MachineProjects[], looseFolder = ''): StartPlace[] {
+export function startPlaces(heads: readonly MachineHead[], machines: readonly MachineProjects[], looseFolder = '', homes: ReadonlyMap<string, string> = NO_HOMES): StartPlace[] {
   const projects = listedProjects(heads, machines).filter(({ entry }) => entry.loose !== true).map(({ head, entry, name }) => placeOf(head, entry.project, name, false))
-  const here = heads.find((head) => head.name === null)
-  // A start folder opened as a project is that project, not No project.
-  const opened = projects.some((place) => sameProject(place.project, { machineName: null, folder: looseFolder }))
-  const loose = here === undefined || looseFolder === '' || opened ? [] : [placeOf(here, { machineName: null, folder: looseFolder }, NO_PROJECT, true)]
+  const loose = heads.flatMap((head) => {
+    const folder = head.name === null ? looseFolder : homes.get(head.name.toLowerCase()) ?? ''
+    const project = { machineName: head.name, folder }
+    // A loose folder opened as a project is that project, not No project.
+    if (folder === '' || (head.name !== null && head.down) || projects.some((place) => sameProject(place.project, project))) return []
+    return [placeOf(head, project, NO_PROJECT, true)]
+  })
   const places = [...projects, ...loose]
   const times = new Map<string, number>()
   for (const place of places) times.set(place.label, (times.get(place.label) ?? 0) + 1)
@@ -41,12 +47,14 @@ export function startPlaces(heads: readonly MachineHead[], machines: readonly Ma
 
 /**
  * The place the picker shows: the one picked on this screen while it is still listed, else the project last opened or
- * selected in the sidebar, else the one opened most recently (`opened` is in the order projects were opened). Null with
- * no project open.
+ * selected in the sidebar, else No project on this computer, as New session does with no project in front; else, while
+ * the start folder is not known, the one opened most recently (`opened` is in the order projects were opened). Null
+ * with nowhere to start.
  */
 export function pickedPlace(places: readonly StartPlace[], picked: OpenedProject | null, selected: OpenedProject | null, opened: readonly OpenedProject[]): StartPlace | null {
   const newestFirst = [...opened].reverse()
-  for (const candidate of [picked, selected, ...newestFirst]) {
+  const loose = places.find((place) => place.loose && !place.remote)?.project ?? null
+  for (const candidate of [picked, selected, loose, ...newestFirst]) {
     if (candidate === null) continue
     const place = places.find((each) => sameProject(each.project, candidate))
     if (place !== undefined) return place

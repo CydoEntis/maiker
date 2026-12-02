@@ -18,7 +18,7 @@ import { chatAgentOf } from './model/chatView'
 import { agentLabel } from '@/features/welcome/setup'
 import { startChoiceFor } from './model/lastWho'
 import type { NewChatRequest, NewChatSeed } from './components/NewChatPage'
-import { REMOTE_HOME } from './useSessionStarts'
+import { REMOTE_HOME } from './model/openedProjects'
 
 /** The folder a new agent starts in on this computer: the session in front's (when it is this computer's), else the start folder. */
 async function localStartFolder(inFront: SessionView | undefined, startFolder: string, home: string): Promise<string> {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MachineProjects, OpenedProject } from './openedProjects'
 import type { SessionView } from './session'
+import { looseFolderOf, REMOTE_HOME } from './openedProjects'
 import { draftFolderOn, projectOfSession, startProjectOn } from './startProject'
 
 const SHOP: OpenedProject = { machineName: null, folder: '/home/me/shop' }
@@ -36,28 +37,37 @@ describe('the project a new session starts in', () => {
   })
 })
 
+const START = '/home/me'
+
 describe('the folder New session opens the draft in', () => {
-  const START = '/home/me'
 
   it('is the project in front, on this computer or another machine', () => {
-    expect(draftFolderOn(true, SHOP, START, true)).toBe(SHOP.folder)
-    expect(draftFolderOn(false, THERE, START, false)).toBe(THERE.folder)
+    expect(draftFolderOn(SHOP, START)).toBe(SHOP.folder)
+    expect(draftFolderOn(THERE, REMOTE_HOME)).toBe(THERE.folder)
   })
 
-  it('is this computer\'s start folder with no project open there, for the draft\'s No project', () => {
-    expect(draftFolderOn(true, startProjectOn(null, [], null, null), START, false)).toBe(START)
+  it('is the machine\'s folder with no project when none is in front, even with projects open', () => {
+    expect(draftFolderOn(startProjectOn(null, [], null, null), START)).toBe(START)
+    expect(draftFolderOn(startProjectOn(null, MACHINES, null, null), START)).toBe(START)
+    expect(draftFolderOn(null, REMOTE_HOME)).toBe(REMOTE_HOME)
   })
 
-  it('is none when a project is opened first: another machine with none in front, this computer with projects open but none in front, or the start folder not known', () => {
-    expect(draftFolderOn(false, null, START, false)).toBeNull()
-    expect(draftFolderOn(true, null, START, true)).toBeNull()
-    expect(draftFolderOn(true, null, null, false)).toBeNull()
-    expect(draftFolderOn(true, null, '', false)).toBeNull()
+  it('is none only while this computer\'s start folder is not known, so a project is opened first', () => {
+    expect(draftFolderOn(null, '')).toBeNull()
   })
 
   it('is the start folder while a session of the No project group is in front', () => {
     const loose: MachineProjects[] = [{ machineName: null, projects: [{ project: { machineName: null, folder: START }, sessions: [session('t5')], loose: true }] }]
-    expect(draftFolderOn(true, startProjectOn(null, loose, 't5', null), START, false)).toBe(START)
+    expect(draftFolderOn(startProjectOn(null, loose, 't5', null), START)).toBe(START)
+  })
+})
+
+describe('the folder a session with no project starts in', () => {
+  it('is this computer\'s start folder, and another machine\'s home once it said where that is', () => {
+    expect(looseFolderOf({ local: START }, null)).toBe(START)
+    expect(looseFolderOf({ local: '' }, null)).toBe('')
+    expect(looseFolderOf({ local: START, homes: new Map([['devbox', '/home/dev']]) }, 'DevBox')).toBe('/home/dev')
+    expect(looseFolderOf({ local: START }, 'devbox')).toBe(REMOTE_HOME)
   })
 })
 

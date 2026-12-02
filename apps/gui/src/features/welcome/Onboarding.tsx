@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { FolderOpen } from 'lucide-react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Dialog, DialogPortal, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -30,8 +29,8 @@ type Props = {
   reducedMotion: boolean
   /** The themed window root the setup mounts in, so it reads the theme's tokens. */
   portalContainer: HTMLElement | null
-  /** The last button: what to save, and the projects folder to open the palette in. */
-  onFinish: (settings: SetupSettings, folder: string) => void
+  /** The last button: what to save. The window is then ready to start a session with no project. */
+  onFinish: (settings: SetupSettings) => void
   /** Skip or Esc: nothing is saved. */
   onSkip: () => void
 }
@@ -49,7 +48,7 @@ function keyTargetOf(target: HTMLElement): KeyTarget {
 
 /**
  * The first run: the mark draws itself over the blurred app while the scans start, then one window of two screens,
- * setup and style. It ends in the Open a project palette (`onFinish`) or by Skip (`onSkip`).
+ * setup and style. It ends ready to start a session, in the start folder with no project (`onFinish`), or by Skip (`onSkip`).
  */
 export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreviewTheme, reducedMotion, portalContainer, onFinish, onSkip }: Props) {
   const [stage, setStage] = useState<Stage>('intro')
@@ -85,7 +84,7 @@ export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreview
     if ('stage' in step) { setStage(step.stage); return }
     if (step.end === 'skip') { onSkip(); return }
     const path = folder.path === '' ? home : folder.path
-    onFinish(settingsFromSetup({ folder: path, home, view, theme: slid === null ? null : findTheme(slid) }), path)
+    onFinish(settingsFromSetup({ folder: path, home, view, theme: slid === null ? null : findTheme(slid) }))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -147,9 +146,8 @@ export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreview
                 {stage === 'style' && <Button variant="ghost" size="lg" onClick={() => { setStage(backFrom(stage)) }}>Back</Button>}
                 <span className="flex-1" />
                 {/* The key that presses it sits inside, after the word, as every button with a key draws it. */}
-                <Button variant="primary" size="xl" keyHint="⏎" aria-label={stage === 'style' ? 'Open a project' : 'Continue'} onClick={() => { take(continueFrom(stage)) }}>
-                  {stage === 'style' && <FolderOpen aria-hidden="true" />}
-                  {stage === 'style' ? 'Open' : 'Continue'}
+                <Button variant="primary" size="xl" keyHint="⏎" aria-label={stage === 'style' ? 'Start' : 'Continue'} onClick={() => { take(continueFrom(stage)) }}>
+                  {stage === 'style' ? 'Start' : 'Continue'}
                 </Button>
               </div>
             </div>

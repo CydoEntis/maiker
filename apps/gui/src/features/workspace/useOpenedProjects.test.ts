@@ -72,6 +72,31 @@ describe('the window\'s opened projects', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
+  it('keeps a session that started with no project there after it moves into a repository, after a restart too', () => {
+    const { result, rerender } = renderHook(({ sessions }) => useOpenedProjectsState(sessions, HOME), { initialProps: { sessions: [sessionIn(1, HOME)] } })
+    rerender({ sessions: [sessionIn(1, '/code/shop', '/code/shop')] })
+    expect(result.current.opened).toEqual([])
+    expect(result.current.machines[0]?.projects[0]).toMatchObject({ loose: true, sessions: [expect.objectContaining({ id: 't1' })] })
+
+    const { result: next } = renderHook(() => useOpenedProjectsState([sessionIn(1, '/code/shop', '/code/shop')], HOME))
+    expect(next.current.opened).toEqual([])
+    expect(readOpenedProjects()).toEqual([])
+  })
+
+  it('forgets a session as one with no project once it has left the list, so its id opens a project again', () => {
+    const { result, rerender } = renderHook(({ sessions }) => useOpenedProjectsState(sessions, HOME), { initialProps: { sessions: [sessionIn(1, HOME)] as readonly SessionView[] } })
+    rerender({ sessions: NO_SESSIONS })
+    rerender({ sessions: [sessionIn(1, '/code/shop', '/code/shop')] })
+    expect(result.current.opened).toEqual([{ machineName: null, folder: '/code/shop' }])
+  })
+
+  it('keeps nothing a session on another machine needs while its home is being asked for', () => {
+    const { result, rerender } = renderHook(({ known }) => useOpenedProjectsState([sessionIn(1, '/code/shop', '/code/shop')], HOME, new Map(), known), { initialProps: { known: false } })
+    expect(localStorage.getItem(KEY)).toBeNull()
+    rerender({ known: true })
+    expect(result.current.opened).toEqual([{ machineName: null, folder: '/code/shop' }])
+  })
+
   it('keeps nothing a session needs while the start folder is not known yet, so the home folder is never kept as a project', () => {
     const { result, rerender } = renderHook(({ start }) => useOpenedProjectsState([sessionIn(1, HOME)], start), { initialProps: { start: null as string | null } })
     // Listed meanwhile, so no session goes missing, but not saved.

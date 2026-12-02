@@ -39,6 +39,12 @@ describe('the projects an agent can start in', () => {
     expect(pickedPlace(alone, null, null, [])).toMatchObject({ label: 'No project', machine: LOCAL_HEAD.machine, project: { machineName: null, folder: '/home/me' } })
   })
 
+  it('has No project on another machine that is up, at the home folder it said', () => {
+    const withHomes = startPlaces(HEADS, machinesOf(SHOP), '/home/me', new Map([['devbox', '/home/dev']]))
+    expect(withHomes.map((place) => [place.label, place.project.folder, place.loose])).toEqual([['shop', SHOP.folder, false], ['No project', '/home/me', true], ['No project · devbox', '/home/dev', true]])
+    expect(startPlaces([LOCAL_HEAD, { ...DEVBOX, down: true }], [], '/home/me', new Map([['devbox', '/home/dev']])).map((place) => place.label)).toEqual(['No project'])
+  })
+
   it('has no No project while the start folder is not known, or is an opened project', () => {
     expect(startPlaces(HEADS, [], '')).toEqual([])
     expect(startPlaces(HEADS, machinesOf({ machineName: null, folder: '/home/me' }), '/home/me/').map((place) => place.loose)).toEqual([false])
@@ -46,7 +52,12 @@ describe('the projects an agent can start in', () => {
 })
 
 describe('the project that is picked', () => {
-  it('is the one opened most recently when nothing was chosen', () => {
+  it('is No project on this computer when nothing was chosen, though projects are open', () => {
+    const withLoose = startPlaces(HEADS, machinesOf(SHOP, DOCS), '/home/me', new Map([['devbox', '/home/dev']]))
+    expect(pickedPlace(withLoose, null, null, [SHOP, DOCS])).toMatchObject({ loose: true, remote: false })
+  })
+
+  it('is the one opened most recently when nothing was chosen and the start folder is not known', () => {
     expect(pickedPlace(places(SHOP, DOCS, API), null, null, [SHOP, API, DOCS])?.project).toEqual(DOCS)
   })
 

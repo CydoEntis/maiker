@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { busyBranchesOf, machineProjects } from '../model/newSession'
+import { looseFolderOf } from '../model/openedProjects'
 import { discardDraft } from '../model/newSessionDraft'
 import { rowTitle } from '../model/sidebar'
 import { resolveStartFolder } from '../model/startFolder'
@@ -37,16 +38,16 @@ const noop = () => undefined
 /**
  * The main area with no tab and no draft in it: the empty state once the service has listed its sessions. An agent
  * picked there starts the way a project heading's `+` menu starts it (`useProjectActions`), so the two never differ;
- * with no project open it starts in the start folder, as No project.
+ * with nothing picked it starts in the start folder, as No project (`pickedPlace`).
  */
 function MainEmpty() {
-  const { sessionsListed, sessions, sidebarMachineHeads, openedProjects, startFolder, canStart, modalOpen, welcomeOpen, shortcutsOpen, pendingConfirm, root, setOpenProject } = useWorkspace()
+  const { sessionsListed, sessions, sidebarMachineHeads, openedProjects, startFolder, machineHomes, canStart, modalOpen, welcomeOpen, shortcutsOpen, pendingConfirm, root, setOpenProject } = useWorkspace()
   const installed = useInstalledAgents()
   const shortcutText = useShortcutText()
   const actions = useProjectActions()(noop)
   const [picked, setPicked] = useState<OpenedProject | null>(null)
   if (!sessionsListed) return <LookingForSessions />
-  const places = startPlaces(sidebarMachineHeads, openedProjects.machines, startFolder ?? '')
+  const places = startPlaces(sidebarMachineHeads, openedProjects.machines, startFolder ?? '', machineHomes.homes)
   return (
     <EmptyStart
       running={sessions.length > 0}
@@ -67,7 +68,7 @@ function MainEmpty() {
 
 /** The middle of the window: find, the service's state, and the panes of each mounted tab. */
 export function WorkspaceMain() {
-  const { newChatOpen, pullsOf, setPullsOf, sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, updater, restartNow, terminalShown, setDockFocused, sessionMap, chatView, newChatMachine, setNewChatMachine, setNewChatAgent, newChatSeed, setNewChatSeed, sidebarMachineHeads, setNewChatOpen, home, startNewChat, warmNewChat, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
+  const { newChatOpen, pullsOf, setPullsOf, sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, updater, restartNow, terminalShown, setDockFocused, sessionMap, chatView, newChatMachine, setNewChatMachine, setNewChatAgent, newChatSeed, setNewChatSeed, sidebarMachineHeads, setNewChatOpen, home, startNewChat, warmNewChat, sidebarMode, toggleSidebar, focusMode, machineHomes } = useWorkspace()
   const tip = useTipWithKeys()
   const openProject = useOpenProject()
   useUpdateReadyToast(updater.state.status === 'ready' ? updater.state.version : null, restartNow)
@@ -79,7 +80,7 @@ export function WorkspaceMain() {
   const dockAgent = dockAgentId === undefined ? undefined : sessionMap.get(dockAgentId)
   const dock = terminal.shown && dockAgent !== undefined ? preferences.terminalDock : null
   const folderPick = useFolderPick(paletteMachinesOf(sidebarMachineHeads, resolveStartFolder(preferences.startFolder, home)), osOfPlatform(usePlatform()), home)
-  const newChatStartFolder = newChatMachine === LOCAL_MACHINE ? resolveStartFolder(preferences.startFolder, home) : '~'
+  const newChatStartFolder = newChatMachine === LOCAL_MACHINE ? resolveStartFolder(preferences.startFolder, home) : looseFolderOf({ local: '', homes: machineHomes.homes }, sidebarMachineHeads.find((head) => head.machine === newChatMachine)?.name ?? null)
   return (
     <div className="mx-main-wrap">
               {folderPick.dialog}

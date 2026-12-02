@@ -7,8 +7,9 @@ import { inCreationOrder, type SessionView } from './session'
 export type OpenedProject = { readonly machineName: string | null; readonly folder: string }
 
 /**
- * A project with its sessions. `loose` marks the one group that is no project: this computer's sessions in the start
- * folder (Settings), which belong to no opened project and are never saved as one (`groupByProject`).
+ * A project with its sessions. `loose` marks a machine's one group that is no project: this computer's sessions in the
+ * start folder (Settings), another machine's in its home folder. They belong to no opened project and are never saved
+ * as one (`groupByProject`).
  */
 export type ProjectSessions = { readonly project: OpenedProject; readonly sessions: readonly SessionView[]; readonly loose?: true }
 
@@ -23,6 +24,8 @@ export type ProjectGrouping = {
    */
   readonly opened: readonly OpenedProject[]
 }
+
+const NONE_KEPT: ReadonlySet<string> = new Set()
 
 export type CloseRefusal = { readonly code: 'sessions-running'; readonly running: readonly SessionView[] }
 
@@ -102,30 +105,51 @@ export function openProject(opened: readonly OpenedProject[], project: OpenedPro
   return existing === undefined ? { opened: [...opened, project], project } : { opened, project: existing }
 }
 
+/** What another machine's service reads as its home folder: where a session there starts with no project. */
+export const REMOTE_HOME = '~'
+
 /**
- * Whether a session that fits no opened project sits in this computer's start folder (`looseFolder`, '' when it is not
- * known): the folder that usually holds every repository, so opening it as a project would gather them all in one.
+ * Where each machine's sessions start with no project: this computer's start folder (Settings, '' while it is not
+ * known), and each other machine's home folder by its name in lower case, as far as it has said.
  */
-function isLoose(session: SessionView, place: OpenedProject, looseFolder: string): boolean {
-  if (looseFolder === '' || session.machineName !== null) return false
-  return samePath(place.folder, looseFolder) || samePath(session.cwd, looseFolder)
+export type LooseFolders = { readonly local: string; readonly homes?: ReadonlyMap<string, string> }
+
+/**
+ * Where sessions of `machineName` start with no project: this computer's start folder, another machine's home by its
+ * path once it said it, else as `REMOTE_HOME`, which no session's folder reads as, so only a kept one is placed there.
+ */
+export function looseFolderOf(folders: LooseFolders, machineName: string | null): string {
+  return machineName === null ? folders.local : folders.homes?.get(machineName.toLowerCase()) ?? REMOTE_HOME
+}
+
+/**
+ * Whether a session that fits no opened project is one with no project: in its machine's loose folder (`looseFolderOf`),
+ * the folder that usually holds every repository, so opening it as a project would gather them all in one; or one that
+ * started there (`keptLoose`) and has moved since, since a folder becomes a project only when the person opens it.
+ */
+function isLoose(session: SessionView, place: OpenedProject, looseFolder: string, keptLoose: ReadonlySet<string>): boolean {
+  if (looseFolder === '') return false
+  return keptLoose.has(session.id) || samePath(place.folder, looseFolder) || samePath(session.cwd, looseFolder)
 }
 
 /**
  * Every session under exactly one project of its machine, adding a project for a session that fits none. Sessions are
  * placed in creation order, so the first session in a new folder decides what is opened for it, whatever order the list
- * came in; each project's sessions are in creation order too. A project with no session stays listed. A session of this
- * computer in the start folder (`looseFolder`) that no opened project holds opens nothing: it is listed in the one
- * `loose` group, after this computer's projects, which is there only while it has sessions.
+ * came in; each project's sessions are in creation order too. A project with no session stays listed. A session in its
+ * machine's loose folder (`looseFolder`: a string is this computer's alone), or one listed loose before that has moved
+ * since (`keptLoose`, by id), that no opened project holds opens nothing: it is listed in its machine's one `loose` group,
+ * after that machine's projects, which is there only while it has sessions.
  */
-export function groupByProject(sessions: readonly SessionView[], saved: readonly OpenedProject[], looseFolder = ''): ProjectGrouping {
+export function groupByProject(sessions: readonly SessionView[], saved: readonly OpenedProject[], looseFolder: string | LooseFolders = '', keptLoose: ReadonlySet<string> = NONE_KEPT): ProjectGrouping {
+  const folders: LooseFolders = typeof looseFolder === 'string' ? { local: looseFolder } : looseFolder
   let opened = saved
   const placed = new Map<OpenedProject, SessionView[]>()
-  const loose: SessionView[] = []
+  const loose = new Map<string | null, SessionView[]>()
   for (const session of inCreationOrder(sessions)) {
     const place = placeOf(session, opened)
-    if (!opened.includes(place) && isLoose(session, place, looseFolder)) {
-      loose.push(session)
+    if (!opened.includes(place) && isLoose(session, place, looseFolderOf(folders, session.machineName), keptLoose)) {
+      const key = session.machineName?.toLowerCase() ?? null
+      loose.set(key, [...(loose.get(key) ?? []), session])
       continue
     }
     const added = openProject(opened, place)
@@ -141,10 +165,11 @@ export function groupByProject(sessions: readonly SessionView[], saved: readonly
     machine.projects.push({ project, sessions: placed.get(project) ?? [] })
     machines.set(key, machine)
   }
-  if (loose.length > 0) {
-    const here = machines.get(null) ?? { machineName: null, projects: [] }
-    here.projects.push({ project: { machineName: null, folder: looseFolder }, sessions: loose, loose: true })
-    machines.set(null, here)
+  for (const [key, members] of loose) {
+    const machineName = members[0]?.machineName ?? null
+    const machine = machines.get(key) ?? { machineName, projects: [] }
+    machine.projects.push({ project: { machineName, folder: looseFolderOf(folders, machineName) }, sessions: members, loose: true })
+    machines.set(key, machine)
   }
   return { machines: [...machines.values()].sort(byMachine), opened }
 }

@@ -72,10 +72,20 @@
 
 /* ---- the queue ---- */
 .mx-dock-queue { position: relative; z-index: 1; align-self: stretch; margin-bottom: 8px; animation: mxRise .2s cubic-bezier(.2, .8, .2, 1); }
-.mx-qd-card { position: relative; z-index: 2; display: flex; flex-direction: column; background: var(--main); border: 1px solid var(--line2); border-radius: var(--r-panel); overflow: hidden; }
-.mx-qd-single, .mx-qd-item { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; text-align: left; }
+/* The queue is the accent's own ground and edge, so it reads apart from the chat above and the message box below. */
+.mx-dock-queue { --qd-ground: color-mix(in srgb, var(--accent) 8%, var(--main)); --qd-edge: var(--accent-line); }
+.mx-dock-queue.is-leaving { animation: mxQueueOut var(--t-base) var(--ease) forwards; }
+@keyframes mxQueueOut { to { opacity: 0; transform: translateY(-10px); } }
+.mx-qd-card { position: relative; z-index: 2; display: flex; flex-direction: column; background: var(--qd-ground); border: 1px solid var(--qd-edge); border-radius: var(--r-panel); overflow: hidden; }
+.mx-qd-row { display: flex; align-items: flex-start; }
+.mx-qd-single, .mx-qd-item { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; text-align: left; }
 .mx-qd-single:hover, .mx-qd-item:hover, .mx-qd-head:hover { background: var(--m-hover); }
-.mx-qd-tag { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mx-qd-tag { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--accent-text); }
+/* Send now, at the right of the message it sends. */
+.mx-qd-send { flex: none; margin: 5px 6px 0 0; height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; font-size: 12px; color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--qd-edge); border-radius: var(--r-control); }
+.mx-qd-send:hover { background: var(--accent-soft); color: var(--fg); }
+.mx-qd-send:disabled { opacity: .5; cursor: default; }
+.mx-qd-top .mx-qd-send { margin-top: 0; }
 .mx-qd-single .mx-qd-tag { padding-top: 1px; }
 .mx-qd-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.45; color: var(--fg2); }
 .mx-qd-text.is-strong { color: var(--fg); }
@@ -95,10 +105,11 @@
 /* Two or more, folded: the first message on top of two sheets of paper. */
 .mx-qd-stack { position: relative; padding-bottom: 8px; }
 .mx-qd-paper { position: absolute; height: 12px; border-radius: var(--r-panel); }
-.mx-qd-paper.is-far { left: 14px; right: 14px; bottom: 0; background: color-mix(in srgb, var(--fg) 3%, var(--main)); border: 1px solid var(--line); }
-.mx-qd-paper.is-near { left: 7px; right: 7px; bottom: 4px; background: color-mix(in srgb, var(--fg) 2%, var(--main)); border: 1px solid var(--line2); }
-.mx-qd-top { position: relative; z-index: 2; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; text-align: left; background: var(--main); border: 1px solid var(--line2); border-radius: var(--r-panel); color: var(--dim); }
+.mx-qd-paper.is-far { left: 14px; right: 14px; bottom: 0; background: color-mix(in srgb, var(--accent) 4%, var(--main)); border: 1px solid var(--line); }
+.mx-qd-paper.is-near { left: 7px; right: 7px; bottom: 4px; background: color-mix(in srgb, var(--accent) 6%, var(--main)); border: 1px solid var(--qd-edge); }
+.mx-qd-top { position: relative; z-index: 2; width: 100%; display: flex; align-items: center; min-height: 38px; background: var(--qd-ground); border: 1px solid var(--qd-edge); border-radius: var(--r-panel); color: var(--dim); }
 .mx-qd-top:hover { border-color: var(--fg2); }
+.mx-qd-top-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; padding: 0 10px; text-align: left; color: inherit; }
 .mx-qd-first { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg2); }
 .mx-qd-more { flex: none; font: 500 11px var(--mono); color: var(--dim); }
 
@@ -108,6 +119,9 @@
 .mx-qd-head .mx-qd-chevron { margin-top: 0; }
 .mx-qd-list { margin: 0; padding: 2px 0; list-style: none; display: flex; flex-direction: column; max-height: min(460px, 52vh); overflow-y: auto; }
 .mx-qd-list > li.is-read { background: var(--m-sel); }
+/* A message joins the list sliding up, and leaves it sliding out. */
+.mx-qd-list > li { animation: mxRise var(--t-base) var(--ease); }
+.mx-qd-list > li.is-leaving { animation: mxQueueOut var(--t-base) var(--ease) forwards; }
 .mx-qd-n { flex: none; width: 14px; padding-top: 1px; font: 500 11px var(--mono); color: var(--dim); }
 .mx-qd-n.is-next { color: var(--fg2); }
 .mx-qd-foot { display: flex; justify-content: flex-end; padding: 2px 4px 4px; border-top: 1px solid var(--line); }
@@ -119,11 +133,11 @@
 .mx-dock-note { margin: 6px 4px 0; font-size: 12px; color: var(--dim); }
 
 /* ---- Focus: the accent underline ---- */
-:is(.mx-dock-line, .mx-dock-row, .mx-qd-single, .mx-qd-item, .mx-qd-top, .mx-qd-head, .mx-qd-clear, .mx-agents-head, .mx-dock-marker):focus-visible { outline: none; box-shadow: var(--focus-edge); }
-.mx-dock-action:focus-visible { outline: none; box-shadow: var(--focus-edge); }
+:is(.mx-dock-line, .mx-dock-row, .mx-qd-single, .mx-qd-item, .mx-qd-top-open, .mx-qd-head, .mx-qd-clear, .mx-agents-head, .mx-dock-marker):focus-visible { outline: none; box-shadow: var(--focus-edge); }
+:is(.mx-dock-action, .mx-qd-send):focus-visible { outline: none; box-shadow: var(--focus-edge); }
 
 /* ---- Motion off ---- */
-:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
+:root[data-reduced-motion="true"] :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
+  :is(.mx-dock-helpers, .mx-dock-list, .mx-dock-queue, .mx-qd-list > li, .mx-dock-now-act, .mx-dock-detail, .mx-dock-block, .mx-dock-chevron, .mx-qd-chevron) { animation: none; transition: none; }
 }

@@ -7,6 +7,7 @@ import { HelpersLiveContext } from '../helpersDock'
 import { ApprovalCard } from './ApprovalCard'
 import { Markdown } from './Markdown'
 import { CommandStep, EditStep } from './StepCards'
+import { COLOURED_LINES } from '../outputView'
 
 afterEach(cleanup)
 
@@ -18,6 +19,24 @@ const openStep = async () => {
 }
 
 describe('command step', () => {
+  it('colours a file a command printed with the theme syntax colours, and a diff by its signs', async () => {
+    render(<CommandStep event={commandEvent('c', { command: 'cat src/total.ts', output: 'const total = 1', exitCode: 0 })} />)
+    await openStep()
+    expect(screen.getByText('const')).toHaveClass('tok-keyword')
+    cleanup()
+    render(<CommandStep event={commandEvent('d', { command: 'git diff', output: '--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-let a\n+const a', exitCode: 0 })} />)
+    await openStep()
+    expect(screen.getByText('const').closest('.mx-out-line')).toHaveClass('is-add')
+  })
+
+  it('colours only the first lines of a long file, and keeps the rest as plain text', async () => {
+    const output = Array.from({ length: COLOURED_LINES + 5 }, (_, index) => `const line${String(index)} = 1`).join('\n')
+    render(<CommandStep event={commandEvent('c', { command: 'cat big.ts', output, exitCode: 0 })} />)
+    await openStep()
+    expect(document.querySelectorAll('.mx-block-output .tok-keyword')).toHaveLength(COLOURED_LINES)
+    expect(document.querySelector('.mx-block-output')).toHaveTextContent(`const line${String(COLOURED_LINES + 4)} = 1`)
+  })
+
   const finished = (over = {}) => commandEvent('c', { command: 'pnpm test', output: 'one\ntwo\nthree\nfour\nfive', ...over })
 
   it('says a command reported no exit code, without claiming it passed', () => {
