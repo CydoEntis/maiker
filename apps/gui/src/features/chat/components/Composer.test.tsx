@@ -190,7 +190,7 @@ describe('sending', () => {
     fake.submitMessage.mockRejectedValueOnce(new Error('Previous submission delivery remains uncertain'))
 
     await user.type(box, 'carry on{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your last message may have arrived')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The agent stopped before answering your last message')
     expect(screen.getByRole('alert')).not.toHaveTextContent('remains uncertain')
     expect(fake.submitMessage).toHaveBeenCalledTimes(1)
 
