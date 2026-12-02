@@ -23,6 +23,20 @@ describe('hover tips', () => {
     expect(button).toHaveAttribute('title', 'Close session')
   })
 
+  it('keeps the title off while the pointer stays on a control that was pressed, so the browser raises no tooltip of its own', () => {
+    render(<><HoverTips /><button type="button" title="/home/me/projects/api">crumb</button></>)
+    const button = screen.getByRole('button')
+    fireEvent.pointerOver(button)
+    wait(430)
+
+    fireEvent.pointerDown(button)
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(button).not.toHaveAttribute('title')
+    fireEvent.pointerOut(button)
+    expect(button).toHaveAttribute('title', '/home/me/projects/api')
+  })
+
   describe('timing', () => {
 
     it.each([
