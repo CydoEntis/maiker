@@ -245,3 +245,36 @@ describe('buildRows with Hide successful tool calls', () => {
     expect(rows).toMatchObject([{ kind: 'approval', step: null }])
   })
 })
+
+describe('a run the agent carries on by itself', () => {
+  const news = (helper: number) => `<task-notification>\n<task-id>t${String(helper)}</task-id>\n<status>completed</status>\n<summary>Agent "Helper ${String(helper)}" finished</summary>\n</task-notification>`
+  const ended = (turnId: string): TurnEvent => ({ kind: 'turn', id: `turn:${turnId}`, turnId, outcome: 'completed', startedAtMs: 1_000, endedAtMs: 8_000, timed: true })
+  const run = () => [
+    message('u1', 'user', 'five sub agents please', 't1'), message('a1', 'agent', 'Started them.', 't1'), ended('t1'),
+    message('n2', 'user', news(1), 't2'), toolEvent('s2'), message('a2', 'agent', 'Fact 1.', 't2'), ended('t2'),
+    message('n3', 'user', news(2), 't3'), message('a3', 'agent', 'Fact 2.', 't3'), ended('t3'),
+  ]
+
+  it('ends in one footer: Copy takes all of it and Retry asks what the person asked, not the news', () => {
+    const rows = buildRows(run(), false)
+
+    const footers = rows.filter((row) => row.kind === 'divider')
+    expect(footers).toHaveLength(1)
+    expect(footers[0]).toMatchObject({ steps: 1, reply: 'Started them.\n\nFact 1.\n\nFact 2.', prompt: 'five sub agents please' })
+    expect(rows.at(-1)?.kind).toBe('divider')
+    expect(rows.filter((row) => row.kind === 'report')).toHaveLength(2)
+  })
+
+  it('counts every step in the run and drops the earlier footer as soon as the next turn starts', () => {
+    const rows = buildRows(run().slice(0, 5), false)
+
+    expect(rows.filter((row) => row.kind === 'divider')).toEqual([])
+    expect(buildRows(run().slice(0, 7), false).find((row) => row.kind === 'divider')).toMatchObject({ steps: 1, prompt: 'five sub agents please' })
+  })
+
+  it('keeps a footer for what the person asks next', () => {
+    const rows = buildRows([...run(), message('u4', 'user', 'what day is it?', 't4'), message('a4', 'agent', 'Wednesday.', 't4'), ended('t4')], false)
+
+    expect(rows.filter((row) => row.kind === 'divider')).toMatchObject([{ prompt: 'five sub agents please' }, { prompt: 'what day is it?', reply: 'Wednesday.' }])
+  })
+})
