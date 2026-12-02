@@ -733,6 +733,8 @@ A paste with any text stays a text paste. Attach uses `aria-disabled` with its r
   conversation stays and the next message says the files were restored. It is off while the agent works or another open
   session shares the checkout (`sharedCheckoutRefusal`). **Fork from here** changes neither the files nor the chat.
 - Quotes use one format, written and read only in `quoteMessage.ts`.
+- A command's output is coloured by tone (`commandOutput.ts`), except one file a plain read printed or a unified diff,
+  which take the theme's syntax colours (`outputView.ts`); only the first `COLOURED_LINES` are coloured.
 
 **Other rules.** The chat never looks stuck (`ChatSkeleton`, `StartingChat`). A chat that fails to draw breaks only its
 pane (`PaneErrorBoundary`). While the chat covers a pane its terminal is unfocused and hidden from Tab and screen

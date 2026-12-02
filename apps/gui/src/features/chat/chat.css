@@ -189,6 +189,12 @@ button.mx-step-row:focus-visible { box-shadow: var(--focus-edge); }
 .mx-out-fail { color: var(--err); font-weight: 600; }
 .mx-out-error { color: var(--err); }
 .mx-out-label { color: var(--fg); font-weight: 600; }
+/* Output that is a file's code or a diff (outputView.ts): the theme's syntax colours, a diff's lines by their sign. */
+.mx-block-output.is-code { color: var(--fg); }
+.mx-block-output .mx-out-line.is-add { color: var(--done); background: color-mix(in srgb, var(--done) 10%, transparent); }
+.mx-block-output .mx-out-line.is-del { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
+.mx-block-output .mx-out-line.is-hunk { color: var(--link); }
+.mx-block-output .mx-out-line.is-head { color: var(--dim); }
 .mx-block-output.is-command { max-height: none; color: var(--fg); border-bottom: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A diff: two 34px number columns (old, new), a 14px sign, the code; added and removed lines tinted 10%. */
