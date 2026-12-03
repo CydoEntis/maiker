@@ -52,6 +52,8 @@ const ConversationSummarySchema = z.object({
   branch: z.string().nullable().default(null),
   // The helpers a chat session's provider reported starting (ADR 0010); empty from an older daemon.
   helpers: z.array(SubagentActivitySchema).default([]),
+  // A chat working only for its background sub agents (`ConversationSummary.own_turn_over`); false from an older daemon.
+  own_turn_over: z.boolean().default(false),
   // The helpers the chat asked to start and waits on the person for (`ConversationSummary.helper_ask`, ADR 0016); empty from an older daemon.
   helper_ask: z.array(z.string()).default([]),
   // Absent from an older daemon and for a conversation it only follows; the window then falls back to what it knows.
@@ -1329,7 +1331,7 @@ function toConversation(summary: ConversationSummary, workspaces: WorkspaceSumma
           agent,
           process: agent,
           chat: { conversation: key, generation: summary.generation, ...(machine === undefined ? {} : { machine: machine.name }), ...(acp ? { acp: true } : {}), ...(summary.capabilities === null ? {} : { steers: summary.capabilities.steer }), ...(waking ? { waking: true } : {}), ...(summary.state !== 'Running' && !waking && summary.status !== 'Working' ? { stopped: true } : {}), ...(summary.session === null ? {} : { session: summary.session }) },
-          details: { asking: '', interrupted: null, chatCutOff: summary.interrupted, stopReason: summary.error, timeline: [], usage: summary.usage ?? { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
+          details: { asking: '', ownTurnOver: summary.own_turn_over, interrupted: null, chatCutOff: summary.interrupted, stopReason: summary.error, timeline: [], usage: summary.usage ?? { context: null, cost: null, tokens: null }, since: summary.status_since ?? 0, helperAsk: summary.helper_ask, subagents: summary.helpers.map(toSubagentDetail), limits: (limitsOf.get(agent) ?? []).map((limit) => ({ name: limit.name, used: limit.used, resetsAt: limit.resets_at })) },
         }
       : {}),
   }

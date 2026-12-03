@@ -435,6 +435,7 @@ fn conversation(i: u32) -> ConversationSummary {
         root: Some(root_of(i)),
         branch: Some(branch_of(i)),
         helpers: Vec::new(),
+        own_turn_over: false,
         helper_ask: Vec::new(),
         capabilities: None,
         agent: None,

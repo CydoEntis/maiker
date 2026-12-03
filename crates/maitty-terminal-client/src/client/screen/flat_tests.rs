@@ -984,6 +984,7 @@ fn a_helper_a_chat_started_names_the_chat_and_the_chat_counts_it() {
         root: None,
         branch: None,
         helpers: Vec::new(),
+        own_turn_over: false,
         helper_ask: Vec::new(),
         capabilities: None,
         agent: None,

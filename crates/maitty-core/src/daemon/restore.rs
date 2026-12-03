@@ -421,7 +421,7 @@ impl Daemon {
                         && self
                             .conversation_states
                             .get(&c.id)
-                            .is_some_and(|state| state.history_ready && state.status == Status::Working)
+                            .is_some_and(|state| state.history_ready && state.turn_open())
             })
             .map(|c| c.id)
             .collect()

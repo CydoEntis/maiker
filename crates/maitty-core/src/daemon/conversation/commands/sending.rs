@@ -130,7 +130,7 @@ impl Daemon {
         }
         // The agent is mid-turn (or a send is in flight, or earlier messages are waiting): the
         // daemon holds the message, so it survives the window and goes out in order.
-        let busy = state.status == Status::Working
+        let busy = state.turn_open()
             || self
                 .conversation_requests
                 .values()
@@ -376,7 +376,7 @@ impl Daemon {
         {
             bail!("Answer the pending approval or question before sending a message now");
         }
-        let working = state.status == Status::Working;
+        let working = state.turn_open();
         let stopping = state.cancelling.is_some();
         let can_steer = self.conversation_runtimes.can_steer(id, generation);
         // Next in line, ahead of what was queued before it: it is the one the person chose.
@@ -506,7 +506,7 @@ impl Daemon {
             let ready = record_state == RecoveryState::Running
                 && !state.blocked
                 && state.history_ready
-                && state.status != Status::Working
+                && !state.turn_open()
                 && state.approvals.is_empty()
                 && state.unsupported_requests.is_empty()
                 && state.cancelling.is_none()
