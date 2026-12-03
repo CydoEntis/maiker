@@ -3,7 +3,7 @@
 //! goes to the loop from a thread of its own (`Delivery`): the loop takes none while it waits for
 //! that answer, and the thread that hears the answer must not wait for the loop.
 
-use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame};
+use super::wire::{FromHost, HOST_VERSION, HostedPane, PIPES_SINCE, PaneId, ToHost, read_frame, write_frame};
 use anyhow::{Context, Result, bail};
 use interprocess::local_socket::ConnectOptions;
 use interprocess::local_socket::prelude::*;
@@ -127,6 +127,8 @@ impl Event {
 type Answers = Arc<Mutex<HashMap<PaneId, mpsc::Sender<std::result::Result<Option<u32>, String>>>>>;
 
 pub struct Link {
+    /// The contract the host speaks.
+    version: u32,
     out: mpsc::Sender<ToHost>,
     answers: Answers,
     /// The panes this daemon has on the host, so a lost host ends each of them.
@@ -169,7 +171,7 @@ impl Link {
 
     /// From here on the host's output and exits go to `on_event`.
     fn follow(greeted: Greeted, on_event: impl Fn(Event) + Send + 'static) -> Result<(Link, Vec<HostedPane>)> {
-        let Greeted { mut input, mut output, panes, .. } = greeted;
+        let Greeted { mut input, mut output, version, panes, .. } = greeted;
         let live: Arc<Mutex<BTreeSet<PaneId>>> =
             Arc::new(Mutex::new(panes.iter().map(|p| p.id).collect()));
         let answers: Answers = Arc::default();
@@ -229,7 +231,7 @@ impl Link {
                 delivery.end();
             })?;
         }
-        Ok((Link { out, answers, live, alive, delivery }, panes))
+        Ok((Link { version, out, answers, live, alive, delivery }, panes))
     }
 
     pub fn alive(&self) -> bool {
@@ -238,17 +240,12 @@ impl Link {
 
     /// Start a pane's program on the host; its process id when the system gave one.
     pub fn spawn(&self, id: PaneId, cmd: &portable_pty::CommandBuilder, rows: u16, cols: u16, kept_bytes: usize, keep: &Keep) -> Result<Option<u32>> {
-        if !self.alive() {
-            bail!("the pane host is gone");
-        }
-        let (tx, rx) = mpsc::channel();
-        let _asking = self.delivery.asking();
-        self.answers.lock().unwrap_or_else(|p| p.into_inner()).insert(id, tx);
         let env = cmd
             .iter_full_env_as_str()
             .map(|(k, v)| (k.into(), v.into()))
             .collect();
-        self.send(ToHost::Spawn {
+        let keep = rmp_serde::to_vec_named(keep)?;
+        self.start(id, ToHost::Spawn {
             id,
             argv: cmd.get_argv().clone(),
             cwd: cmd.get_cwd().cloned(),
@@ -256,8 +253,42 @@ impl Link {
             rows,
             cols,
             kept_bytes: u32::try_from(kept_bytes).unwrap_or(u32::MAX),
-            keep: rmp_serde::to_vec_named(keep)?,
-        });
+            keep,
+        })
+    }
+
+    /// Whether the host runs programs on pipes; one of an older release that still holds panes
+    /// does not.
+    pub fn runs_pipes(&self) -> bool {
+        self.version >= PIPES_SINCE
+    }
+
+    /// Start a program on the host's pipes. `env` is its whole environment.
+    pub fn spawn_piped(
+        &self,
+        id: PaneId,
+        argv: Vec<std::ffi::OsString>,
+        cwd: Option<std::ffi::OsString>,
+        env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+        kept_bytes: usize,
+        keep: Vec<u8>,
+    ) -> Result<Option<u32>> {
+        if !self.runs_pipes() {
+            bail!("the pane host is from a release that cannot run this");
+        }
+        let kept_bytes = u32::try_from(kept_bytes).unwrap_or(u32::MAX);
+        self.start(id, ToHost::SpawnPiped { id, argv, cwd, env, kept_bytes, keep })
+    }
+
+    /// Sends a spawn order and waits for the host's answer.
+    fn start(&self, id: PaneId, order: ToHost) -> Result<Option<u32>> {
+        if !self.alive() {
+            bail!("the pane host is gone");
+        }
+        let (tx, rx) = mpsc::channel();
+        let _asking = self.delivery.asking();
+        self.answers.lock().unwrap_or_else(|p| p.into_inner()).insert(id, tx);
+        self.send(order);
         let answered = rx.recv_timeout(SPAWN_ANSWER_WITHIN);
         self.answers.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
         match answered {
@@ -303,7 +334,7 @@ pub struct RunningHost {
 /// The host that runs, if one does. It asks for no list, which would take the daemon's output
 /// stream from it.
 pub fn running_host() -> Option<RunningHost> {
-    let (_, _, host) = hello(connect().ok()?).ok()?;
+    let (_, _, _, host) = hello(connect().ok()?).ok()?;
     Some(host)
 }
 
@@ -311,12 +342,13 @@ pub fn running_host() -> Option<RunningHost> {
 struct Greeted {
     input: interprocess::local_socket::RecvHalf,
     output: interprocess::local_socket::SendHalf,
+    version: u32,
     build: String,
     panes: Vec<HostedPane>,
 }
 
 /// Say hello, and hear which release answers and what it runs.
-fn hello(stream: interprocess::local_socket::Stream) -> Result<(interprocess::local_socket::RecvHalf, interprocess::local_socket::SendHalf, RunningHost)> {
+fn hello(stream: interprocess::local_socket::Stream) -> Result<(interprocess::local_socket::RecvHalf, interprocess::local_socket::SendHalf, u32, RunningHost)> {
     let (mut input, mut output) = stream.split();
     write_frame(&mut output, &ToHost::Hello { version: HOST_VERSION })?;
     let (first, rest) = mpsc::channel();
@@ -330,7 +362,7 @@ fn hello(stream: interprocess::local_socket::Stream) -> Result<(interprocess::lo
     match welcome? {
         Some(FromHost::Welcome { version, build, running }) => {
             tracing::info!("pane host answered (version {version}, release {build})");
-            Ok((input, output, RunningHost { build, running }))
+            Ok((input, output, version, RunningHost { build, running }))
         }
         other => bail!("the pane host answered {:?}", other.as_ref().map(FromHost::kind)),
     }
@@ -339,13 +371,13 @@ fn hello(stream: interprocess::local_socket::Stream) -> Result<(interprocess::lo
 /// Say hello and ask for the panes: from the answer on, the host sends this connection each
 /// pane's output and exit.
 fn greet(stream: interprocess::local_socket::Stream) -> Result<Greeted> {
-    let (mut input, mut output, RunningHost { build, .. }) = hello(stream)?;
+    let (mut input, mut output, version, RunningHost { build, .. }) = hello(stream)?;
     write_frame(&mut output, &ToHost::List)?;
     let panes = match read_frame::<FromHost>(&mut input)? {
         Some(FromHost::Panes { panes }) => panes,
         other => bail!("the pane host listed {:?}", other.as_ref().map(FromHost::kind)),
     };
-    Ok(Greeted { input, output, build, panes })
+    Ok(Greeted { input, output, version, build, panes })
 }
 
 /// Start a host from a copy of `exe` and connect to it once it listens.

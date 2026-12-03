@@ -40,6 +40,11 @@ survive is small: a pseudo-terminal, the program in it, and its recent output.
   never from a client, and a client still only draws and sends input. It knows the daemon by its
   process: the one that listens on the daemon's socket, not one outside the panes' process trees,
   because a daemon started in a hosted pane (an update typed there) is inside one.
+- **Chat agents too (Claude first).** A chat's agent is spoken to in lines on pipes, so the host
+  also runs a program on plain pipes (`SpawnPiped`, host version 3) and keeps its latest output.
+  The next daemon is to read the turn in progress back from that output and carry it on. A host
+  of an older version, or output that no longer reaches back to the turn's start, leaves the chat
+  to restart as it does today.
 
 ## Alternatives considered
 

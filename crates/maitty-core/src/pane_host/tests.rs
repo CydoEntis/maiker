@@ -271,3 +271,33 @@ fn only_the_daemon_gives_orders_and_anyone_may_end_a_host_no_daemon_runs() {
     assert!(!may(&write, Some(other)) && !may(&ToHost::Shutdown, Some(other)) && !may(&ToHost::List, Some(other)));
     assert!(may(&write, None), "a peer the system does not name is let in");
 }
+
+/// A chat's agent is spoken to in lines on pipes: it too outlives its daemon, which then gets
+/// what it said and can answer it.
+#[test]
+fn a_program_on_pipes_outlives_its_daemon_and_takes_the_next_ones_line() {
+    let host = host();
+    let (first, _, seen_first) = attach(&host);
+    assert!(first.runs_pipes());
+    let command = echo_back();
+    let env = std::env::vars_os().collect();
+    first.spawn_piped(21, command.get_argv().clone(), None, env, 64 * 1024, b"note".to_vec()).unwrap();
+    wait_until("the first line", || output_of(&seen_first, 21).contains("first"));
+    drop(first);
+    let (next, panes, _) = attach(&host);
+    let pane = panes.iter().find(|p| p.id == 21).expect("the host still has it");
+    assert!(pane.piped && !pane.trimmed && pane.exited.is_none());
+    assert!(String::from_utf8_lossy(&pane.output).contains("first"));
+    assert_eq!(pane.keep, b"note");
+    next.send(ToHost::Mark { id: 21, keep: b"turn two".to_vec() });
+    let (after, panes, _) = attach(&host);
+    let pane = panes.iter().find(|p| p.id == 21).expect("still there");
+    assert!(pane.output.is_empty() && !pane.trimmed, "the kept output starts at the mark");
+    assert_eq!(pane.keep, b"turn two");
+    drop((after, next));
+    let (next, _, seen_after) = attach(&host);
+    next.send(ToHost::Write { id: 21, data: b"yes\n".to_vec() });
+    wait_until("the answer", || output_of(&seen_after, 21).contains("got-yes"));
+    wait_until("the exit", || seen_after.lock().unwrap().contains(&Event::Exited(21, false)));
+    next.send(ToHost::Forget { id: 21 });
+}

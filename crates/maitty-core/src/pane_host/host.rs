@@ -28,10 +28,16 @@ const MAX_WAITING_BYTES: usize = 4 * 1024 * 1024;
 /// How often a pane that waits for that looks again.
 const WAITING_CHECK_EVERY: Duration = Duration::from_millis(5);
 
-struct Pane {
+/// A terminal's own handles; a program on pipes has none, and is ended by its process tree.
+struct Terminal {
     master: Box<dyn MasterPty + Send>,
-    input: mpsc::Sender<Vec<u8>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+}
+
+struct Pane {
+    terminal: Option<Terminal>,
+    input: mpsc::Sender<Vec<u8>>,
+    trimmed: bool,
     pid: Option<u32>,
     rows: u16,
     cols: u16,
@@ -279,6 +285,8 @@ fn handle(
                     keep: p.keep.clone(),
                     output: p.kept.iter().copied().collect(),
                     exited: p.exited,
+                    piped: p.terminal.is_none(),
+                    trimmed: p.trimmed,
                 })
                 .collect();
             // Under the lock, so no output lands between the list and the live stream.
@@ -292,6 +300,20 @@ fn handle(
             };
             let _ = reply.send(answer);
         }
+        ToHost::SpawnPiped { id, argv, cwd, env, kept_bytes, keep } => {
+            let answer = match spawn_piped(state, id, argv, cwd, env, kept_bytes, keep) {
+                Ok(pid) => FromHost::Spawned { id, pid },
+                Err(error) => FromHost::SpawnFailed { id, error: format!("{error:#}") },
+            };
+            let _ = reply.send(answer);
+        }
+        ToHost::Mark { id, keep } => {
+            if let Some(pane) = lock(state).panes.get_mut(&id) {
+                pane.keep = keep;
+                pane.kept.clear();
+                pane.trimmed = false;
+            }
+        }
         ToHost::Write { id, data } => {
             if let Some(pane) = lock(state).panes.get(&id) {
                 let _ = pane.input.send(data);
@@ -300,7 +322,9 @@ fn handle(
         ToHost::Resize { id, rows, cols } => {
             if let Some(pane) = lock(state).panes.get_mut(&id) {
                 (pane.rows, pane.cols) = (rows, cols);
-                let _ = pane.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                if let Some(terminal) = &pane.terminal {
+                    let _ = terminal.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                }
             }
         }
         ToHost::Kill { id } => {
@@ -353,8 +377,17 @@ fn init_logging() {
 
 /// End the pane's program and what it started; the exit arrives through its wait thread.
 fn end(pane: &mut Pane) {
-    let _ = super::kill_tree(pane.pid);
-    let _ = pane.killer.kill();
+    match &mut pane.terminal {
+        Some(terminal) => {
+            let _ = super::kill_tree(pane.pid);
+            let _ = terminal.killer.kill();
+        }
+        // Once it has exited and been waited for, its id may be another program's.
+        None if pane.exited.is_none() => {
+            let _ = super::kill_tree(pane.pid);
+        }
+        None => {}
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -389,8 +422,73 @@ fn spawn(
     drop(pair.slave);
     let pid = child.process_id();
     let killer = child.clone_killer();
-    let mut reader = pair.master.try_clone_reader()?;
-    let mut writer = pair.master.take_writer()?;
+    let reader = pair.master.try_clone_reader()?;
+    let writer = pair.master.take_writer()?;
+    let pane = Pane {
+        terminal: Some(Terminal { master: pair.master, killer }),
+        input: feed(id, writer)?,
+        trimmed: false,
+        pid,
+        rows: size.rows,
+        cols: size.cols,
+        keep,
+        kept: VecDeque::new(),
+        kept_bytes: (kept_bytes as usize).min(MAX_KEPT_BYTES),
+        exited: None,
+    };
+    hold(state, id, pane, reader, move || child.wait().is_ok_and(|status| !status.success()))?;
+    Ok(pid)
+}
+
+fn spawn_piped(
+    state: &Shared,
+    id: PaneId,
+    argv: Vec<std::ffi::OsString>,
+    cwd: Option<std::ffi::OsString>,
+    env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    kept_bytes: u32,
+    keep: Vec<u8>,
+) -> Result<Option<u32>> {
+    if lock(state).panes.contains_key(&id) {
+        anyhow::bail!("pane {id} already runs");
+    }
+    let (program, arguments) = argv.split_first().context("nothing to run")?;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(arguments)
+        .env_clear()
+        .envs(env)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    if let Some(cwd) = cwd {
+        cmd.current_dir(cwd);
+    }
+    crate::proc::quiet(&mut cmd);
+    // A group of its own, so ending it ends what it started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn().context("starting the program")?;
+    let pid = Some(child.id());
+    let reader = child.stdout.take().context("the program has no output")?;
+    let writer = child.stdin.take().context("the program has no input")?;
+    let pane = Pane {
+        terminal: None,
+        input: feed(id, writer)?,
+        trimmed: false,
+        pid,
+        rows: 0,
+        cols: 0,
+        keep,
+        kept: VecDeque::new(),
+        kept_bytes: (kept_bytes as usize).min(MAX_KEPT_BYTES),
+        exited: None,
+    };
+    hold(state, id, pane, Box::new(reader), move || child.wait().is_ok_and(|status| !status.success()))?;
+    Ok(pid)
+}
+
+/// A thread that writes what is sent to a pane's program.
+fn feed(id: PaneId, mut writer: impl Write + Send + 'static) -> Result<mpsc::Sender<Vec<u8>>> {
     let (input, inputs) = mpsc::channel::<Vec<u8>>();
     std::thread::Builder::new()
         .name(format!("pane-host-in-{id}"))
@@ -401,21 +499,18 @@ fn spawn(
                 }
             }
         })?;
-    lock(state).panes.insert(
-        id,
-        Pane {
-            master: pair.master,
-            input,
-            killer,
-            pid,
-            rows: size.rows,
-            cols: size.cols,
-            keep,
-            kept: VecDeque::new(),
-            kept_bytes: (kept_bytes as usize).min(MAX_KEPT_BYTES),
-            exited: None,
-        },
-    );
+    Ok(input)
+}
+
+/// Keeps a started pane: its output is read and kept, and its exit waited for.
+fn hold(
+    state: &Shared,
+    id: PaneId,
+    pane: Pane,
+    mut reader: Box<dyn Read + Send>,
+    wait: impl FnOnce() -> bool + Send + 'static,
+) -> Result<()> {
+    lock(state).panes.insert(id, pane);
     {
         let state = state.clone();
         std::thread::Builder::new()
@@ -434,6 +529,7 @@ fn spawn(
                             pane.kept.extend(&buf[..n]);
                             let over = pane.kept.len().saturating_sub(pane.kept_bytes);
                             pane.kept.drain(..over);
+                            pane.trimmed |= over > 0;
                             s.tell(FromHost::Output { id, data: buf[..n].to_vec() });
                         }
                     }
@@ -441,19 +537,17 @@ fn spawn(
                 lock(&state).tell(FromHost::OutputEnded { id });
             })?;
     }
-    {
-        let state = state.clone();
-        // ConPTY keeps the output open after the program exits, so its exit is watched too.
-        std::thread::Builder::new()
-            .name(format!("pane-host-wait-{id}"))
-            .spawn(move || {
-                let failed = child.wait().is_ok_and(|status| !status.success());
-                let mut s = lock(&state);
-                if let Some(pane) = s.panes.get_mut(&id) {
-                    pane.exited = Some(failed);
-                }
-                s.tell(FromHost::Exited { id, failed });
-            })?;
-    }
-    Ok(pid)
+    let state = state.clone();
+    // ConPTY keeps the output open after the program exits, so its exit is watched too.
+    std::thread::Builder::new()
+        .name(format!("pane-host-wait-{id}"))
+        .spawn(move || {
+            let failed = wait();
+            let mut s = lock(&state);
+            if let Some(pane) = s.panes.get_mut(&id) {
+                pane.exited = Some(failed);
+            }
+            s.tell(FromHost::Exited { id, failed });
+        })?;
+    Ok(())
 }

@@ -8,7 +8,9 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 
 /// Bumped with each addition, so either side can tell what the other knows.
-pub const HOST_VERSION: u32 = 2;
+pub const HOST_VERSION: u32 = 3;
+/// The first version that runs a program on pipes (`SpawnPiped`).
+pub const PIPES_SINCE: u32 = 3;
 
 /// The largest frame either side reads: a pane's whole kept output is the biggest one.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
@@ -58,6 +60,26 @@ pub enum ToHost {
     List,
     /// End every pane and the host itself.
     Shutdown,
+    /// Start `argv` on plain pipes, for a program spoken to in lines of text, such as a chat's
+    /// agent (version 3). It is written to, ended, forgotten and listed as any pane is; its
+    /// standard output is its output, and its standard error is not kept. A host of an older
+    /// version drops a connection that sends this, so it is asked of version 3 or later only.
+    SpawnPiped {
+        id: PaneId,
+        argv: Vec<OsString>,
+        cwd: Option<OsString>,
+        env: Vec<(OsString, OsString)>,
+        kept_bytes: u32,
+        #[serde(with = "serde_bytes")]
+        keep: Vec<u8>,
+    },
+    /// Drop the pane's kept output and replace the daemon's note on it, so what the next daemon
+    /// is given starts here: a chat marks each turn before it hands the message over (version 3).
+    Mark {
+        id: PaneId,
+        #[serde(with = "serde_bytes")]
+        keep: Vec<u8>,
+    },
 }
 
 impl ToHost {
@@ -77,6 +99,8 @@ impl ToHost {
             ToHost::Forget { .. } => "Forget",
             ToHost::List => "List",
             ToHost::Shutdown => "Shutdown",
+            ToHost::SpawnPiped { .. } => "SpawnPiped",
+            ToHost::Mark { .. } => "Mark",
         }
     }
 }
@@ -147,6 +171,13 @@ pub struct HostedPane {
     pub output: Vec<u8>,
     /// Set once its program exited: whether it failed.
     pub exited: Option<bool>,
+    /// It runs on pipes, not in a terminal (version 3).
+    #[serde(default)]
+    pub piped: bool,
+    /// Output older than what is kept was dropped, so `output` does not start where the
+    /// program's did (version 3).
+    #[serde(default)]
+    pub trimmed: bool,
 }
 
 /// One frame: its length as four big-endian bytes, then the named msgpack.
@@ -228,6 +259,25 @@ mod tests {
             rmp_serde::from_slice::<FromHost>(&old).unwrap(),
             FromHost::Welcome { version: 1, build: "0.87.0".into(), running: None }
         );
+    }
+
+    #[test]
+    fn a_pane_listed_by_an_older_host_is_a_terminal_with_nothing_dropped() {
+        #[derive(serde::Serialize)]
+        struct Second {
+            id: u32,
+            pid: Option<u32>,
+            rows: u16,
+            cols: u16,
+            #[serde(with = "serde_bytes")]
+            keep: Vec<u8>,
+            #[serde(with = "serde_bytes")]
+            output: Vec<u8>,
+            exited: Option<bool>,
+        }
+        let old = rmp_serde::to_vec_named(&Second { id: 1, pid: None, rows: 24, cols: 80, keep: vec![], output: vec![], exited: None }).unwrap();
+        let pane: HostedPane = rmp_serde::from_slice(&old).unwrap();
+        assert!(!pane.piped && !pane.trimmed);
     }
 
     /// What a first-version daemon reads of this version's welcome: the part it knows.
