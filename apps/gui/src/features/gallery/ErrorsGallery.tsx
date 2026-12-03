@@ -44,7 +44,7 @@ const PROBLEMS: Record<string, ChatProblem> = {
 }
 
 const NOT_SENT: ComposerError = { title: 'Your message did not go through', reason: 'Claude Code ended (exit status: 1). Claude said: Invalid API key · Please run /login (E-7F3A). Your message is still in the box.' }
-const HELD: ComposerError = { title: 'Your last message may have arrived', reason: 'The agent stopped before it answered that message, so it may have started on it. Send anyway only if doing the same thing twice is fine.', sendAnyway: SAME }
+const HELD: ComposerError = { title: 'The agent stopped before answering your last message', reason: 'It may already have read it. Send anyway if reading it twice is fine.', sendAnyway: SAME }
 
 const LEFT = [{ id: 1, text: 'Then add the refunds route to the OpenAPI spec.' }, { id: 2, text: 'And run the full test suite before you stop, then write down what failed and why so I can read it in the morning.' }]
 

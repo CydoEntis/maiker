@@ -56,8 +56,8 @@ type Failure = { readonly title: string; readonly reason: string; readonly held?
 
 const failed = (title: string, failure: unknown): Failure => ({ title, reason: errorMessage(failure, 'The service did not say why.') })
 const NOT_SENT = 'Your message did not go through'
-const HELD = 'Your last message may have arrived'
-const HELD_REASON = 'The agent stopped before it answered that message, so it may have started on it. Send anyway only if doing the same thing twice is fine.'
+const HELD = 'The agent stopped before answering your last message'
+const HELD_REASON = 'It may already have read it. Send anyway if reading it twice is fine.'
 
 export type ChatComposer = {
   /** The conversation whose stored draft this is; the box reads the text itself with `useComposerDraft`, so typing does not redraw the chat. */

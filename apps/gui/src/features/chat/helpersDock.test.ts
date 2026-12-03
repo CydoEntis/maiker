@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toSubagentView } from '@/features/workspace/model/subagents'
 import type { ChatRow } from './chatRows'
 import { subagentEvent } from './eventFixtures'
-import { currentHelper, dockHelpers, helperCounts, liveAgentsRow, settleRunningHelpers, stripOrder } from './helpersDock'
+import { currentHelper, dockHelpers, helperCounts, liveAgentsRow, settleRunningHelpers } from './helpersDock'
 
 const views = [toSubagentView({ id: 's1', name: 'Explore', state: 'Working', task: 'Find callers', startedAt: 0, updatedAt: 0, latest: 'Grep refundable', result: null })]
 
@@ -38,7 +38,6 @@ describe('the helpers the dock lists', () => {
 
   it('counts them, and orders the strip finished first', () => {
     expect(helperCounts(helpers)).toEqual({ working: 1, done: 1, failed: 2 })
-    expect(stripOrder(helpers).map((helper) => helper.id)).toEqual(['b', 'c', 'd', 'a'])
   })
 
   it('names each working helper in turn', () => {

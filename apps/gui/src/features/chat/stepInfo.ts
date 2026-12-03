@@ -55,7 +55,7 @@ export function describeStep(event: ChatEvent, root: string | null): string | nu
     case 'todo':
       return 'Checklist'
     case 'subagent':
-      return event.title ?? 'A helper agent'
+      return event.title ?? 'A sub agent'
     case 'message':
     case 'note':
     case 'reasoning':

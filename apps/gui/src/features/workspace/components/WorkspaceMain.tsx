@@ -23,7 +23,6 @@ import { useInstalledAgents } from '../model/newChatHost'
 import type { OpenedProject } from '../model/openedProjects'
 import { ADD_MACHINE, PROJECT_FROM_SOURCES } from '../useOpenProject'
 import { useProjectActions } from '../useProjectActions'
-import { useUpdateReadyToast } from './useUpdateReadyToast'
 import { paneColumns, setColumnWidths, setPaneHeights } from '../model/layout'
 import { displayName } from '../model/session'
 import { WorkspacePane } from './WorkspacePane'
@@ -68,10 +67,9 @@ function MainEmpty() {
 
 /** The middle of the window: find, the service's state, and the panes of each mounted tab. */
 export function WorkspaceMain() {
-  const { newChatOpen, pullsOf, setPullsOf, sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, updater, restartNow, terminalShown, setDockFocused, sessionMap, chatView, newChatMachine, setNewChatMachine, setNewChatAgent, newChatSeed, setNewChatSeed, sidebarMachineHeads, setNewChatOpen, home, startNewChat, warmNewChat, sidebarMode, toggleSidebar, focusMode, machineHomes } = useWorkspace()
+  const { newChatOpen, pullsOf, setPullsOf, sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, chatView, newChatMachine, setNewChatMachine, setNewChatAgent, newChatSeed, setNewChatSeed, sidebarMachineHeads, setNewChatOpen, home, startNewChat, warmNewChat, sidebarMode, toggleSidebar, focusMode, machineHomes } = useWorkspace()
   const tip = useTipWithKeys()
   const openProject = useOpenProject()
-  useUpdateReadyToast(updater.state.status === 'ready' ? updater.state.version : null, restartNow)
   const reduced = useReducedMotion()
   const terminal = usePresence(terminalShown, TERMINAL_DOCK_EXIT_MS, reduced)
   // The dock shows the focused session's terminals; while it slides out it keeps the session it was showing.

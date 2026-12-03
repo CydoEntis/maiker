@@ -2,14 +2,14 @@ import { useContext, useEffect, useId, useState } from 'react'
 import '../dock.css'
 import { StatusIcon, type StatusIconKind } from '@/components/ui/status-icon'
 import { OpenSubagentContext } from '../openSubagent'
-import { CYCLE_MS, currentHelper, helperCounts, stripOrder, type DockHelper, type HelperStatus } from '../helpersDock'
+import { CYCLE_MS, currentHelper, helperCounts, type DockHelper, type HelperStatus } from '../helpersDock'
 import { ChevronGlyph, HelpersGlyph } from './DockIcons'
 
 /** A failed helper is filed like any stop (`markOf`): it has no mark, and its line says what went wrong. */
 const ICON: Record<HelperStatus, StatusIconKind> = { working: 'working', done: 'done', failed: 'error' }
 const WORD: Record<HelperStatus, string> = { working: 'Working', done: 'Done', failed: 'Failed' }
 
-/** One helper's detail: what it was asked, what it ran, and its answer (what went wrong for a failed one). */
+/** One sub agent's detail: what it was asked, what it ran, and its answer (what went wrong for a failed one). */
 function HelperDetail({ helper }: { helper: DockHelper }) {
   const openChat = useContext(OpenSubagentContext)(helper.label, helper.asked?.split('\n')[0] ?? null)
   const failed = helper.status === 'failed'
@@ -79,21 +79,12 @@ export function HelperRows({ helpers }: { helpers: readonly DockHelper[] }) {
   )
 }
 
-/** The progress strip: a block a helper, finished first. */
-export function HelperStrip({ helpers }: { helpers: readonly DockHelper[] }) {
-  return (
-    <span className="mx-dock-strip" aria-hidden="true">
-      {stripOrder(helpers).map((helper) => <span key={helper.id} className={`mx-dock-block is-${helper.status}`} />)}
-    </span>
-  )
-}
-
 /** The full list, over the chat: a head with the counts, then a row a helper. */
 function HelpersList({ helpers, id }: { helpers: readonly DockHelper[]; id: string }) {
   return (
     <div id={id} className="mx-dock-list" data-float="1">
       <div className="mx-dock-list-head">
-        <span className="mx-dock-list-title">{helpers.length} {helpers.length === 1 ? 'helper' : 'helpers'}</span>
+        <span className="mx-dock-list-title">{helpers.length} {helpers.length === 1 ? 'sub agent' : 'sub agents'}</span>
         <HelperCounts helpers={helpers} />
       </div>
       <HelperRows helpers={helpers} />
@@ -130,7 +121,7 @@ export function HelpersDock({ helpers, open, onOpenChange }: Props) {
   const current = currentHelper(helpers, tick)
   const finished = counts.done + counts.failed
   return (
-    <div className="mx-dock-helpers" role="region" aria-label="Helpers running">
+    <div className="mx-dock-helpers" role="region" aria-label="Sub agents running">
       {open && <HelpersList helpers={helpers} id={list} />}
       <button type="button" className="mx-dock-line" aria-expanded={open} aria-controls={open ? list : undefined} onClick={() => { onOpenChange(!open) }}>
         <StatusIcon status="working" />
@@ -139,7 +130,6 @@ export function HelpersDock({ helpers, open, onOpenChange }: Props) {
           {current !== null && <span key={current.id} className="mx-dock-now-act">{current.activity ?? 'Working'}</span>}
         </span>
         {counts.failed > 0 && !seen && <span className="mx-dock-failed">{counts.failed} failed</span>}
-        <HelperStrip helpers={helpers} />
         <span className="mx-dock-of">{finished} of {helpers.length}</span>
         <span className={`mx-dock-chevron${open ? ' is-open' : ''}`}><ChevronGlyph /></span>
       </button>
@@ -154,7 +144,7 @@ export function HelpersMarker({ count, onOpen }: MarkerProps) {
   return (
     <button type="button" className="mx-dock-marker" onClick={onOpen}>
       <span className="mx-dock-marker-glyph"><HelpersGlyph /></span>
-      Started {count} {count === 1 ? 'helper' : 'helpers'}
+      Started {count} {count === 1 ? 'sub agent' : 'sub agents'}
       <span className="mx-dock-marker-tail">· running below</span>
     </button>
   )

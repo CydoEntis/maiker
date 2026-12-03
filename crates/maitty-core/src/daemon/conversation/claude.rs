@@ -459,6 +459,16 @@ async fn report_stopped(
     }
 }
 
+/// Tells the daemon whether sub agents run in the background; a background command is not one.
+async fn report_agents(
+    tasks: &[BackgroundTask],
+    owner: super::runtime::Owner,
+    events: &tokio::sync::mpsc::Sender<crate::daemon::Ev>,
+) -> Result<()> {
+    let running = tasks.iter().any(|task| task.agent);
+    super::runtime::emit(events, owner, super::runtime::Payload::BackgroundAgents(running)).await
+}
+
 /// Closes the kept process, which ends what it runs in the background, and says so in the chat.
 async fn close_kept(
     kept: Kept,
@@ -470,6 +480,11 @@ async fn close_kept(
     // Info, not debug: closing a process ends the helpers it runs, so the log must say why.
     tracing::info!(reason, tasks = kept.tasks.len(), "Closing the chat's Claude process");
     report_stopped(&kept.tasks, &kept.turn, session, owner, events).await;
+    if kept.tasks.iter().any(|task| task.agent)
+        && let Err(error) = report_agents(&[], owner, events).await
+    {
+        tracing::warn!(error = %format!("{error:#}"), "Could not say that the chat's sub agents ended");
+    }
     let mut client = kept.client;
     if let Err(error) = client.stop().await {
         // The client is dropped next, and its guard ends the process tree.
@@ -504,6 +519,9 @@ async fn tend(
         OutputFrame::BackgroundTasks(listed) => {
             kept.tasks = listed;
             kept.renew();
+            if let Err(error) = report_agents(&kept.tasks, owner, events).await {
+                return Tended::Failed(error);
+            }
             return Tended::Kept(kept);
         }
         OutputFrame::TaskEnded { task_id, .. } if !kept.client.background.contains(&task_id) => {
@@ -1168,6 +1186,7 @@ async fn drive_turn(
                 }
                 if let OutputFrame::BackgroundTasks(listed) = frame {
                     *tasks = listed;
+                    report_agents(tasks, owner, events).await.map_err(|error| TurnFailure::Active { token: pending_token, error })?;
                     continue;
                 }
                 if let OutputFrame::TaskEnded { task_id, status, report } = &frame {

@@ -302,7 +302,7 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const replied = lastKind !== undefined && lastKind !== 'user' && lastKind !== 'echo'
   useEffect(() => { repliedRef.current = replied })
   const holdWorking = settling && !replied
-  const freePhrase = agentFree ? `free · ${String(helpersOnly)} ${helpersOnly === 1 ? 'helper' : 'helpers'} working` : null
+  const freePhrase = agentFree ? `free · ${String(helpersOnly)} ${helpersOnly === 1 ? 'sub agent' : 'sub agents'} working` : null
   const allRows = useMemo(() => buildRows(events, working || holdWorking || agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase), [events, working, holdWorking, agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase])
   // The turn's rows are drawn as they arrive; only a pending request stays out, since the tray over the box asks it.
   const shownRows = useMemo(() => allRows.filter((row) => !isPendingApproval(row)), [allRows])

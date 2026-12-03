@@ -21,6 +21,7 @@ fn conversation() -> ConversationSummary {
         root: None,
         branch: None,
         helpers: Vec::new(),
+        own_turn_over: false,
         helper_ask: Vec::new(),
         capabilities: None,
         agent: None,

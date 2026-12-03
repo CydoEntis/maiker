@@ -42,7 +42,7 @@ export type ChatRow =
    * The line under the last item while a turn runs, with what the agent is doing (`describeWork`). `placeholder` is true
    * while the turn has drawn nothing yet, so a skeleton holds the place its first row will take.
    */
-  | { readonly kind: 'working'; readonly key: string; readonly phrase: string; readonly placeholder: boolean }
+  | { readonly kind: 'working'; readonly key: string; readonly phrase: string }
 
 /** The tool step an approval is about: the row to scroll to and the words that name it. */
 export type StepRef = { readonly key: string; readonly label: string }
@@ -97,20 +97,41 @@ function onlyCommands(events: readonly ChatEvent[], turnId: string): boolean {
 
 const STEP_KINDS: ReadonlySet<ChatEvent['kind']> = new Set(['edit', 'command', 'tool'])
 
-type TurnFacts = { steps: number; replies: string[]; prompt: string | null }
+type TurnFacts = { steps: number; replies: string[]; prompt: string | null; notified: boolean }
 
-/** What each turn's footer needs, in one pass: how many steps it took, the agent's words (for Copy) and the person's (for Retry). */
+/**
+ * What each turn's footer needs, in one pass: how many steps it took, the agent's words (for Copy) and the person's (for
+ * Retry). A background task's news is the harness talking, not the person: it never becomes a turn's prompt, and a turn
+ * that holds nothing else (`notified`) is one the agent started itself, the rest of the answer the person asked for.
+ */
 function turnFactsOf(events: readonly ChatEvent[]): Map<string, TurnFacts> {
   const facts = new Map<string, TurnFacts>()
   for (const event of events) {
     if (event.turnId === null) continue
-    const own = facts.get(event.turnId) ?? { steps: 0, replies: [], prompt: null }
+    const own = facts.get(event.turnId) ?? { steps: 0, replies: [], prompt: null, notified: false }
     facts.set(event.turnId, own)
     if (STEP_KINDS.has(event.kind)) own.steps += 1
     else if (event.kind === 'message' && event.role === 'agent') own.replies.push(event.text)
+    else if (event.kind === 'message' && parseTaskNotifications(event.text) !== null) own.notified = true
     else if (event.kind === 'message' && own.prompt === null) own.prompt = event.text
   }
   return facts
+}
+
+/**
+ * Takes back the footer of the turn before one the agent started itself, when nothing from the person came between: the
+ * run goes on in the same block. What it said moves on to the footer that ends the run.
+ */
+function takeFooter(rows: ChatRow[], carried: { steps: number; replies: string; prompt: string | null } | null): { steps: number; replies: string; prompt: string | null } | null {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]
+    if (row === undefined || row.kind === 'user' || row.kind === 'echo') return carried
+    if (row.kind !== 'divider') continue
+    rows.splice(index, 1)
+    // The turn's changes line stays where it is: it is that turn's own, and the footer after it is the run's.
+    return { steps: row.steps, replies: row.reply, prompt: row.prompt }
+  }
+  return carried
 }
 
 export function buildRows(history: readonly ChatEvent[], working: boolean, root: string | null = null, echoText: string | null = null, echoThinking = true, hideSuccessfulTools = false, workingPhrase: string | null = null): ChatRow[] {
@@ -118,13 +139,19 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
   const rows: ChatRow[] = []
   const edits = new Map<string, EditEvent[]>()
   const turns = turnFactsOf(events)
+  // The footer of the last finished turn, kept while the agent carries on by itself: its facts move to the footer that
+  // ends the run, so one answer has one footer however many times the agent started again.
+  let carried: { steps: number; replies: string; prompt: string | null } | null = null
   for (const event of events) {
     if (event.kind === 'edit') edits.set(event.turnId, [...(edits.get(event.turnId) ?? []), event])
     switch (event.kind) {
       case 'message': {
         if (event.role === 'user') {
           const reports = parseTaskNotifications(event.text)
-          if (reports !== null) rows.push(...reports.map((text, index): ChatRow => ({ kind: 'report', key: `${event.id}:${String(index)}`, text })))
+          if (reports !== null) {
+            if (turns.get(event.turnId)?.notified === true && !turns.get(event.turnId)?.prompt) carried = takeFooter(rows, carried)
+            rows.push(...reports.map((text, index): ChatRow => ({ kind: 'report', key: `${event.id}:${String(index)}`, text })))
+          }
           else rows.push({ kind: 'user', key: event.id, event })
           break
         }
@@ -152,7 +179,14 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
         // A turn that was only a command the person ran and what it printed took no work, so it gets no "Finished in 0s".
         if (event.outcome === 'completed' && onlyCommands(events, event.turnId)) break
         const facts = turns.get(event.turnId)
-        rows.push({ kind: 'divider', key: event.id, event, steps: facts?.steps ?? 0, reply: facts?.replies.join('\n\n') ?? '', prompt: facts?.prompt ?? null })
+        const before = carried
+        carried = null
+        rows.push({
+          kind: 'divider', key: event.id, event,
+          steps: (before?.steps ?? 0) + (facts?.steps ?? 0),
+          reply: [before?.replies ?? '', facts?.replies.join('\n\n') ?? ''].filter((text) => text !== '').join('\n\n'),
+          prompt: before?.prompt ?? facts?.prompt ?? null,
+        })
         const changed = changesOf(edits.get(event.turnId) ?? [])
         if (changed !== null) rows.push({ kind: 'changes', key: `changes:${event.turnId}`, ...changed, turn: event.timed ? { startedAtMs: event.startedAtMs, endedAtMs: event.endedAtMs } : null })
         break
@@ -184,10 +218,9 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
   const shown = hideSuccessfulTools ? withoutQuietRuns(rows) : rows
   // A message just sent is drawn at once, and the agent is taken to be at work on it, until the history says so itself.
   if (echoText !== null) shown.push({ kind: 'echo', key: ECHO_ROW_KEY, text: echoText })
-  // The turn's own rows are drawn as they arrive, above the working line; until the first one comes, a skeleton holds its place.
+  // The turn's own rows are drawn as they arrive, above the working line, which alone fills the chat until the first one comes.
   if (working || (echoText !== null && echoThinking)) {
-    const last = shown.at(-1)
-    shown.push({ kind: 'working', key: WORKING_ROW_KEY, phrase: workingPhrase ?? describeWork(events, root), placeholder: last === undefined || last.kind === 'user' || last.kind === 'echo' })
+    shown.push({ kind: 'working', key: WORKING_ROW_KEY, phrase: workingPhrase ?? describeWork(events, root) })
   }
   return linkApprovals(shown, events, root)
 }

@@ -67,7 +67,7 @@ function ToastView({ item }: { item: ToastItem }) {
       aria-labelledby={titleId}
       data-float
       data-toast={item.kind}
-      className={`mx-toast${note ? " is-note" : ""}${item.kind === "needs" ? " is-needs" : ""}`}
+      className={`mx-toast${note ? " is-note" : ""}${item.kind === "needs" ? " is-needs" : ""}${item.hideAfter === null ? " is-sticky" : ""}`}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !item.closeButton) return
         event.stopPropagation()

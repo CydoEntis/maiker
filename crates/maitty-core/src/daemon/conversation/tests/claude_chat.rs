@@ -585,6 +585,25 @@ async fn a_turn_that_succeeds_after_a_failed_one_clears_its_error() {
     }
 }
 
+/// While a background sub agent runs, a chat whose turn ended still reads working, says its own
+/// turn is over so it takes a message, and is done once the sub agent ends.
+#[test]
+fn a_chat_stays_working_while_its_background_sub_agents_run() {
+    use crate::protocol::Status;
+    let id = crate::conversation::ConversationId(1);
+    let mut state = crate::daemon::conversation::State::default();
+    state.set_status(id, Status::Done, "test");
+    state.set_agents_running(id, true);
+    assert!(state.status == Status::Working && state.own_turn_over && !state.turn_open());
+    state.set_status(id, Status::Working, "a message was sent");
+    assert!(state.turn_open());
+    state.set_agents_running(id, false);
+    assert!(state.turn_open(), "a turn in progress is not ended by its sub agents ending");
+    state.hold_for_agents(id);
+    state.set_agents_running(id, false);
+    assert!(state.status == Status::Done && !state.own_turn_over);
+}
+
 /// A helper started in the background outlives the turn that started it: the chat's process is
 /// kept, and the turn Claude starts to read the helper's news shows in the chat with that news.
 #[tokio::test]
@@ -602,6 +621,12 @@ async fn a_background_helper_outlives_its_turn_and_its_news_is_read_in_a_turn_of
         });
         let sent = exchange(&mut session, 531, message, None).await;
         assert!(matches!(sent, ServerMsg::Reply(Reply::ConversationSent(_))), "{sent:?}");
+        handle_until(&mut session, "the first turn ends with the chat still working", |daemon| {
+            daemon.conversation_states.get(&id).is_some_and(|state| {
+                state.completed_turns.len() == 1 && state.status == crate::protocol::Status::Working && state.own_turn_over
+            })
+        })
+        .await;
         handle_until(&mut session, "the turn the helper's news started ends", |daemon| {
             daemon.conversation_states.get(&id).is_some_and(|state| {
                 state.completed_turns.len() >= 2 && state.effective_status() == crate::protocol::Status::Done

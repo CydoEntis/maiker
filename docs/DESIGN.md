@@ -107,8 +107,8 @@ shows is UI › *design system*, *Errors in the desktop app*). The rule: **say i
 it blocks, and never twice.** There are no banners and no coloured edge bars. The tone is carried by the mark before the
 title: `--err` failed (`×`), `--caution` a warning (`▲`), `--needs` needs you (`!`), `--ok` back or done (`✓`),
 `--working` running (the spinner), the accent a note (`i`). The fix is the first button, filled in the tone's soft
-ground; then outlined buttons; Copy details, which says Copied in the same width; and Report last, with the error's code in muted
-mono where the words do not name it.
+ground; then outlined buttons; Copy details, which says Copied in the same width; and Report last: a bug mark and the word, never the error's
+code beside it (the code is the button's name and tooltip, and is listed in Settings › Problems).
 
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
   error or warning is a `!` in a circle, the toast's own mark, since neither is a session state). Bottom right, newest
@@ -362,8 +362,9 @@ dialog adds its id there. The command palette offers an action only where it can
   plan, helpers) are the shared Card with wells flush inside; colour is for state and amber only for what needs you. A
   failed block has no coloured edge. A run of steps is one quiet line (`WorkCard`, no box); the step a pending request
   is about is the only amber one.
-- **The live box** (`LiveBox`): one frameless line, "Working for 12s" and "Esc to stop", a deliberate deviation from the
-  prototype's bordered card. A reply is typed in a few words at a time (`useTypedText`) unless it was already there or
+- **The live box** (`LiveBox`): one frameless line at one fixed height, what the agent is doing in the daemon's words
+  ("Reading src/x.ts", "Waiting on a sub agent", else "Thinking"), the time and "Esc to stop", a deliberate deviation from
+  the prototype's bordered card. There is no skeleton: this line alone is what the chat shows under a message just sent. A reply is typed in a few words at a time (`useTypedText`) unless it was already there or
   Reduce motion is on. Jump to the latest glides (`glidePlan`) and the reader's own input ends it.
 - **The chat box** (`Composer.tsx`): one field and ONE row (model, shield, context bar; attach, send). The shield is the
   one place a bypassed chat says so (red, with a dot); no tag or bar repeats it. Controls are drawn from the first frame

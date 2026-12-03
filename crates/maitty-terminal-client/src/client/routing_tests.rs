@@ -205,6 +205,7 @@ fn a_chat_command_goes_to_the_machine_that_lists_the_chat() {
         root: None,
         branch: None,
         helpers: Vec::new(),
+        own_turn_over: false,
         helper_ask: Vec::new(),
         capabilities: None,
         agent: None,

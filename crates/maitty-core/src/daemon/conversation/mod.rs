@@ -18,6 +18,7 @@ pub(super) mod news;
 pub(super) mod history_storage;
 mod process;
 pub(super) mod saved;
+mod settle;
 pub(super) mod side;
 mod runtime;
 pub(super) mod transport;
@@ -38,6 +39,12 @@ pub(super) use transport::Launch;
 #[derive(Default)]
 pub(super) struct State {
     pub(super) status: crate::protocol::Status,
+    /// Sub agents the agent runs in the background, as its runtime reports them: while they run,
+    /// a turn that ends well leaves the chat working.
+    pub(super) agents_running: bool,
+    /// The chat is working only for those sub agents: the agent's own turn is over and it takes a
+    /// message. Any other status change clears it.
+    pub(super) own_turn_over: bool,
     pub(super) checks: crate::daemon::check::Checks,
     pub(super) completed_turns: std::collections::BTreeSet<String>,
     /// A problem that outlives turns, such as a history that cannot be read or a request left
@@ -107,6 +114,29 @@ impl State {
             tracing::info!("chat {}: {:?} -> {new:?}: {why}", id.0, self.status);
         }
         self.status = new;
+        self.own_turn_over = false;
+    }
+
+    /// Keeps the chat working for its background sub agents once its own turn is over.
+    pub(super) fn hold_for_agents(&mut self, id: crate::conversation::ConversationId) {
+        self.set_status(id, crate::protocol::Status::Working, "its sub agents are still running");
+        self.own_turn_over = true;
+    }
+
+    /// The agent is in a turn of its own, or a message is on its way to it: a new one waits.
+    pub(super) fn turn_open(&self) -> bool {
+        self.status == crate::protocol::Status::Working && !self.own_turn_over
+    }
+
+    /// Takes in whether background sub agents run. A turn in progress decides the status itself.
+    pub(super) fn set_agents_running(&mut self, id: crate::conversation::ConversationId, running: bool) {
+        use crate::protocol::Status;
+        self.agents_running = running;
+        if running && self.status == Status::Done && self.active_turn.is_none() {
+            self.hold_for_agents(id);
+        } else if !running && self.own_turn_over {
+            self.set_status(id, Status::Done, "its sub agents ended");
+        }
     }
 
     /// Remembers that `request` was answered with `decision`.
