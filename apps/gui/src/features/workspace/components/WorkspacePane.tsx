@@ -23,7 +23,7 @@ import { NoTerminalNote } from '@/features/chat/components/NoTerminalNote'
 import { type Arrangement, focusPane, type PaneSlot, toggleMaximize } from '../model/layout'
 import { toSubagentView } from '../model/subagents'
 import { isShell } from '../model/sidebar'
-import { agentLabel } from '../model/session'
+import { chatFreeForSubagents, hasFault, agentLabel } from '../model/session'
 import { shownAs } from '../model/chatView'
 import { guardLocal } from '@/lib/localOnly'
 import type { ForkPlace, RewindPlace } from '@/features/chat/editFromHere'
@@ -91,7 +91,7 @@ export function WorkspacePane({ shown, pane, kept }: {
   // cut, then a full context. Each is what the daemon reports about the session; none is guessed here.
   const problem: ChatProblem | null = head?.down === true && head.name !== null
     ? { kind: 'machine', machine: head.label, since: head.downSince, onRetry: () => { retryNamed(head.name ?? '') }, ...updateProblem(head, (name, action) => { setUpdateAsk({ name, action }) }) }
-    : session.status === 'error' && !session.ended && !isShell(session)
+    : session.status === 'error' && !session.ended && !isShell(session) && hasFault(session.conversation)
       ? { kind: 'stopped', agent: session.process, code: session.conversation.details?.exit?.code ?? null, reason: session.conversation.details?.stopReason ?? null, onRestart: chatOnly ? null : () => { restartPane(pane.id) } }
       : interrupted !== null
         ? { kind: 'interrupted', agent: interrupted.agent, resume: interrupted.resume, onRestart: () => { resumeInterrupted(session) }, onDismiss: () => { setDismissedRestores((current) => new Set(current).add(session.id)) } }
@@ -157,6 +157,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           {...(fileSearch === null ? {} : { fileSearch })}
           paneStatus={session.status}
           helpersOnly={session.helpersOnly}
+          freeForSubagents={chatFreeForSubagents(session.conversation, session.status)}
           usage={{ context: session.usage.context, limits: session.limits }}
           online={online}
           paused={kept}

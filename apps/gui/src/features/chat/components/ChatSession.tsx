@@ -128,6 +128,8 @@ type Props = {
    * takes a message at once and says so, instead of "thinking" and queueing.
    */
   helpersOnly?: number
+  /** The agent's own turn is over while its sub agents run, and the daemon lists none of them to count. */
+  freeForSubagents?: boolean
   /** The helpers the session waits on the person to allow, asked in the tray over the message box. */
   helperAsk?: HelperAsk | undefined
   /** The secrets the session's agent asked for (ADR 0006), each a card over the message box; never their values. */
@@ -175,9 +177,9 @@ export type WindowActions = {
 }
 
 /** The chat of one session: its history as a virtualised list, the daemon's status, and the composer under it. */
-export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, fork, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
+export function ChatSession({ link, agent, online, root = null, onOpenDiff = null, onOpenFile = null, helperAsk, secretAsks = NO_SECRETS, machine = LOCAL_MACHINE, sessionId, paneStatus, helpersOnly = 0, freeForSubagents = false, subagent = null, subagents = NO_SUBAGENTS, onBackToMain, usage, problem = null, effort = null, rewind, fork, hideSuccessfulTools = false, fileSearch, windowActions, place, ended, paused = false }: Props) {
   const { feed, events, offline, readError, refresh, recordAnswer, unwatchedReads } = useChatFeed({ conversation: link.conversation, generation: link.generation, provider: agent, paused })
-  const agentFree = helpersOnly > 0
+  const agentFree = helpersOnly > 0 || freeForSubagents
   const paneWorking = paneStatus === 'working' && !agentFree
   const working = !agentFree && (feed.status === 'Working' || paneWorking)
   const workingSince = working ? runningTurnStartedAt(feed) : null
@@ -302,11 +304,11 @@ export function ChatSession({ link, agent, online, root = null, onOpenDiff = nul
   const replied = lastKind !== undefined && lastKind !== 'user' && lastKind !== 'echo'
   useEffect(() => { repliedRef.current = replied })
   const holdWorking = settling && !replied
-  const freePhrase = agentFree ? `free · ${String(helpersOnly)} ${helpersOnly === 1 ? 'sub agent' : 'sub agents'} working` : null
+  const freePhrase = !agentFree ? null : helpersOnly === 0 ? 'free · sub agents working' : `free · ${String(helpersOnly)} ${helpersOnly === 1 ? 'sub agent' : 'sub agents'} working`
   const allRows = useMemo(() => buildRows(events, working || holdWorking || agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase), [events, working, holdWorking, agentFree, root, echoText, echoThinking, hideSuccessfulTools, freePhrase])
   // The turn's rows are drawn as they arrive; only a pending request stays out, since the tray over the box asks it.
   const shownRows = useMemo(() => allRows.filter((row) => !isPendingApproval(row)), [allRows])
-  const helpersMayRun = paneStatus === undefined || paneStatus === 'working' || paneStatus === 'needs' || helpersOnly > 0
+  const helpersMayRun = paneStatus === undefined || paneStatus === 'working' || paneStatus === 'needs' || agentFree
   // At rest with no helper listed, a helper the history still has running is one whose end it never recorded.
   const rows = useMemo(() => (helpersMayRun ? shownRows : settleRunningHelpers(shownRows)), [helpersMayRun, shownRows])
   // The dock above the box: the helpers line while helpers work (the last agents row with one running, and only while
