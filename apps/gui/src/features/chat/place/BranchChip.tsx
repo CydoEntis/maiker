@@ -22,6 +22,8 @@ type Props = {
   worktreeName: string | null
   /** Given for a draft: a pick is kept for the start instead of switching the folder now. */
   picking?: BranchPicking | undefined
+  /** Which way the menu opens: up from the row under the box, down from the placement above it. */
+  side?: 'top' | 'bottom'
 }
 
 type Read = { kind: 'idle' } | { kind: 'listed'; list: FolderBranchList | null } | { kind: 'failed'; why: string }
@@ -30,7 +32,7 @@ type Read = { kind: 'idle' } | { kind: 'listed'; list: FolderBranchList | null }
  * The row under the box's branch chip: the folder's branches on this computer or another machine, found or switched by
  * search, made from the one it is on, or taken from the remote. Every switch ends in a toast.
  */
-export function BranchChip({ folder, machine, branch, project, worktreeName, picking }: Props) {
+export function BranchChip({ folder, machine, branch, project, worktreeName, picking, side = 'top' }: Props) {
   const [openOwn, setOpenOwn] = useState(false)
   const open = picking?.open ?? openOwn
   const setOpen = (next: boolean) => { setOpenOwn(next); picking?.onOpenChange(next) }
@@ -126,6 +128,7 @@ export function BranchChip({ folder, machine, branch, project, worktreeName, pic
       title={`Branch ${shown}`}
       summary={shown}
       chevron={false}
+      side={side}
       variant="place"
       triggerClass="mx-place-chip is-branch"
       width={WIDTH}

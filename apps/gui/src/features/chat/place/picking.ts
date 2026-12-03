@@ -43,4 +43,8 @@ export type PlacePicking = {
   noBranch: { label: string; tip: string; /** Given where the worktree is still a choice (another machine). */ worktree?: { on: boolean; onChange: (on: boolean) => void } } | null
   /** The checkout's sync chip is true of what the session starts on (the folder as it is, not a new branch or worktree). */
   sync: boolean
+  /** Counts each time the page changed the checkout itself (Update first), so the chip reads it again instead of showing the old count. */
+  syncReloads?: number
+  /** The branch and sync chips are drawn above the box, with the machine and the project (`PlaceChoices`), so the row under the box leaves them out. */
+  above?: boolean
 }

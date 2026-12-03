@@ -11,7 +11,7 @@ import { BYPASS_MODE, CODEX_FULL_MODE, DANGER_MODES, modeLabel, START_MODE } fro
 import { Composer, type ComposerFacts } from '@/features/chat/components/Composer'
 import { FolderChip } from '@/features/chat/place/FolderChip'
 import { MachineChip } from '@/features/chat/place/MachineChip'
-import type { SessionPlace } from '@/features/chat/components/SessionBar'
+import { PlaceChoices, type SessionPlace } from '@/features/chat/components/SessionBar'
 import type { ChatComposer } from '@/features/chat/useChatComposer'
 import type { PlacePicking } from '@/features/chat/place/picking'
 import { openAgentDocs, pullFolder } from '@/api/daemon'
@@ -224,6 +224,8 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
   const notRepo = !remote && folder !== '' && syncRead && sync === null
   // Updating the checkout from origin (Update first), for the folder it was asked on.
   const [pull, setPull] = useState<{ folder: string; state: 'running' | 'done' } | null>(null)
+  // The sync chip under the box reads on its own; this tells it the checkout moved.
+  const [chipReloads, setChipReloads] = useState(0)
   // The branch list is opened from outside by the failure that asks for another branch.
   const [branchOpen, setBranchOpen] = useState(false)
   // A branch chosen for one folder means nothing in another.
@@ -460,7 +462,7 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
     setPull({ folder, state: 'running' })
     setError(null)
     void pullFolder(folder)
-      .then(() => { setPull({ folder, state: 'done' }); reloadSync(); reloadBranches() })
+      .then(() => { setPull({ folder, state: 'done' }); reloadSync(); reloadBranches(); setChipReloads((count) => count + 1) })
       .catch((failure: unknown) => { setPull(null); setError(explainError(failure, `Could not update ${name}`)) })
   }
   // A chip with no branch list, said in words: the folder is not a repository, is still being read, or is on another machine.
@@ -507,6 +509,9 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
       ? { ...branchNote, label: treeMode ? 'new worktree' : branchNote.label, worktree: { on: treeMode, onChange: (on) => { setWorkIn(on ? 'tree' : 'folder') } } }
       : branchNote,
     sync: !treeMode && explicit === null,
+    syncReloads: chipReloads,
+    // The question and its chips show until the first message is sent; branch and sync sit with them then.
+    above: sent === null,
   }
   const place: SessionPlace = {
     machine: null, project: folderName, branch: branches !== null && !remote && folder !== '' ? branchLabel : null, worktree: treeMode, folder, machineId: machine, worktreeName: null, picking,
@@ -567,9 +572,12 @@ export function NewChatPage({ machines, machine, projects, busy: busyBranches = 
             // two choices a new session most often needs changed, so they are large here and not only in the row under the box.
             <div className="mx-nc-hero">
               <h1 className="mx-chat-hello">{folder === '' || folder === looseFolder ? 'What are we building today?' : `What should we build in ${folderName}?`}</h1>
-              <div className="mx-nc-hero-where">
-                <MachineChip machine={picking.machine} hero />
-                <FolderChip folder={folder} text={folder === '' ? 'Choose a project' : folder === looseFolder ? 'No project' : folderName} machine={machine} projects={[]} onNewSessionIn={openFolder} picking={picking.folder} hero />
+              <div className="mx-nc-hero-place">
+                <div className="mx-nc-hero-where">
+                  <MachineChip machine={picking.machine} hero />
+                  <FolderChip folder={folder} text={folder === '' ? 'Choose a project' : folder === looseFolder ? 'No project' : folderName} machine={machine} projects={[]} onNewSessionIn={openFolder} picking={picking.folder} hero />
+                </div>
+                <PlaceChoices place={place} />
                 {looseFolder !== undefined && looseFolder !== '' && folder !== looseFolder && (
                   <button type="button" className="mx-nc-hero-loose" disabled={starting} title={`Runs in ${looseFolder}`} onClick={() => { openFolder(looseFolder) }}>or start without a project</button>
                 )}

@@ -33,7 +33,7 @@ type Props = {
   children?: React.ReactNode
 }
 
-/** An image's thumbnail, with its label if given; clicking any of it opens the picture full size, and Escape or a click outside closes it. */
+/** An image's thumbnail, with its label if given; clicking any of it opens the picture in a framed window over a scrim, and Escape, its ×, or a click outside closes it. */
 export function ImageThumb({ name, path, preview = null, fallback, className = THUMB, children }: Props) {
   const kept = useKeptPicture(path, preview === null)
   const src = preview ?? kept
@@ -46,12 +46,18 @@ export function ImageThumb({ name, path, preview = null, fallback, className = T
           {children}
         </button>
       </DialogTrigger>
-      <DialogContent unstyled overlayClassName="fixed inset-0 z-50 grid place-items-center bg-black/70 p-6" aria-describedby={undefined} className="relative flex max-h-full max-w-full outline-none">
-        <DialogTitle className="sr-only">{name}</DialogTitle>
-        <img src={src} alt={name} className="max-h-[calc(100vh-3rem)] max-w-[calc(100vw-3rem)] rounded-lg object-contain" />
-        <DialogClose aria-label="Close" className="absolute -top-3 -right-3 inline-flex size-7 items-center justify-center rounded-full border border-line2 bg-term text-fg2 hover:text-fg">
-          <X className="size-4" aria-hidden="true" />
-        </DialogClose>
+      <DialogContent unstyled overlayClassName="fixed inset-0 z-50 grid place-items-center bg-(--scrim) p-10" aria-describedby={undefined} className="flex max-h-full max-w-full flex-col overflow-hidden rounded-lg border border-line2 bg-card outline-none">
+        {/* A frame with a title strip, so it reads as a window over the app and not as part of it (a screenshot of the app looks like the app). */}
+        <div className="flex shrink-0 items-center gap-3 border-b border-line2 bg-card2 py-1.5 pr-1.5 pl-3">
+          <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{name}</DialogTitle>
+          <span className="shrink-0 text-xs text-fg2">Esc to close</span>
+          <DialogClose aria-label="Close" className="inline-flex size-7 shrink-0 items-center justify-center rounded text-fg2 hover:text-fg">
+            <X className="size-4" aria-hidden="true" />
+          </DialogClose>
+        </div>
+        <div className="flex min-h-0 items-center justify-center bg-term p-3">
+          <img src={src} alt={name} className="max-h-[calc(100vh-10rem)] max-w-[calc(100vw-7rem)] rounded object-contain" />
+        </div>
       </DialogContent>
     </Dialog>
   )

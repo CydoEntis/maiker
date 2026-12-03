@@ -14,7 +14,7 @@ const ICON: Readonly<Record<SyncAction, 'refresh' | 'arrowDown' | 'arrowUp'>> = 
  * The sync chip under the chat box of a session that has run nothing: how far the branch is from its upstream, and
  * Fetch, Pull and Push (`syncMenu`). On another machine the commits are not counted, so the chip says only `Sync`.
  */
-export function SyncChip({ state, branch }: { state: SessionSync; branch: string }) {
+export function SyncChip({ state, branch, side = 'top' }: { state: SessionSync; branch: string; side?: 'top' | 'bottom' }) {
   const { sync, running, run } = state
   const standing = { branch, upstream: sync?.upstream ?? null, counts: sync === null ? null : { ahead: sync.ahead, behind: sync.behind }, fetched: state.fetchedAt === null ? null : ago(state.fetchedAt, nowSeconds()), running }
   const face = syncFace(standing)
@@ -32,6 +32,7 @@ export function SyncChip({ state, branch }: { state: SessionSync; branch: string
       title="Sync with origin"
       summary={face}
       chevron={false}
+      side={side}
       variant="place"
       triggerClass="mx-place-chip"
       width={WIDTH}

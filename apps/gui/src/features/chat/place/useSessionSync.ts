@@ -24,6 +24,8 @@ type Where = {
   /** `counted`: this computer's folder, whose state is read. `uncounted`: another machine's checkout, which can be synced but not counted. `none`: nothing to sync. */
   reading: 'counted' | 'uncounted' | 'none'
   branch: string | null
+  /** Bumped by the caller when the checkout changed outside this hook's own moves. */
+  reloads?: number | undefined
 }
 
 /**
@@ -32,7 +34,7 @@ type Where = {
  * number is never shown that was not read. Null where there is nothing to sync, or this computer's folder could not be
  * read. Each move ends in a toast; a pull that cannot fast-forward says so and changes nothing (it is never forced).
  */
-export function useSessionSync({ folder, machine, term, project, reading, branch }: Where): SessionSync | null {
+export function useSessionSync({ folder, machine, term, project, reading, branch, reloads = 0 }: Where): SessionSync | null {
   const readable = reading === 'counted'
   const [sync, setSync] = useState<FolderSync | null>(null)
   const [fetchedAt, setFetchedAt] = useState<number | null>(null)
@@ -50,7 +52,7 @@ export function useSessionSync({ folder, machine, term, project, reading, branch
       }
     })()
     return () => { stop.abort() }
-  }, [folder, readable, branch, reads])
+  }, [folder, readable, branch, reads, reloads])
   const run = useCallback((action: SyncAction) => {
     if ((sync === null && reading !== 'uncounted') || running !== null) return
     const blocked = action === 'pull' && sync !== null ? remoteAction(sync.ahead, sync.behind).blocked : null

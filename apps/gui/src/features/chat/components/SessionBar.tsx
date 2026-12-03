@@ -53,16 +53,47 @@ export function SessionBar({ place, children }: Props) {
   )
 }
 
-function Place({ place }: { place: SessionPlace }) {
-  const actions = usePlaceActions()
+/** Whether the branch and sync of this place can be read: this computer's folder is counted, another machine's checkout (a started session) is only synced. */
+function readingOf(place: SessionPlace, branch: string | null): 'counted' | 'uncounted' | 'none' {
+  const machine = place.machineId ?? LOCAL_MACHINE
+  const term = place.pane ?? 0
+  // Another machine's checkout is named by the session's pane, so a draft there (no pane yet) has nothing to sync.
+  return branch === null || place.picking?.sync === false ? 'none' : machine === LOCAL_MACHINE ? 'counted' : term > 0 ? 'uncounted' : 'none'
+}
+
+/** The branch chip (or the reason there is none) and the sync chip, for the row under the box and for the placement above it. */
+function BranchAndSync({ place, side }: { place: SessionPlace; side: 'top' | 'bottom' }) {
   const machine = place.machineId ?? LOCAL_MACHINE
   const folder = place.folder ?? ''
   const branch = folder === '' ? null : place.branch
   const { picking } = place
-  const term = place.pane ?? 0
-  // Another machine's checkout is named by the session's pane, so a draft there (no pane yet) has nothing to sync.
-  const reading = branch === null || picking?.sync === false ? 'none' : machine === LOCAL_MACHINE ? 'counted' : term > 0 ? 'uncounted' : 'none'
-  const sync = useSessionSync({ folder, machine, term, project: place.project, reading, branch })
+  const sync = useSessionSync({ folder, machine, term: place.pane ?? 0, project: place.project, reading: readingOf(place, branch), branch, reloads: picking?.syncReloads })
+  return (
+    <>
+      {branch !== null && <BranchChip folder={folder} machine={machine} branch={branch} project={place.project} worktreeName={place.worktreeName ?? null} picking={picking?.branch} side={side} />}
+      {branch === null && picking?.noBranch != null && <NoBranchChip note={picking.noBranch} side={side} />}
+      {sync !== null && branch !== null && picking?.sync !== false && <SyncChip state={sync} branch={branch} side={side} />}
+    </>
+  )
+}
+
+/**
+ * The branch and sync choices of a new session's draft, drawn above the box with the machine and the project: they say
+ * where it runs as much as those do. The row under the box leaves them out (`picking.above`).
+ */
+export function PlaceChoices({ place }: { place: SessionPlace }) {
+  return (
+    <span className="mx-session-place mx-nc-hero-branch" role="group" aria-label="Branch and sync">
+      <BranchAndSync place={place} side="bottom" />
+    </span>
+  )
+}
+
+function Place({ place }: { place: SessionPlace }) {
+  const actions = usePlaceActions()
+  const machine = place.machineId ?? LOCAL_MACHINE
+  const folder = place.folder ?? ''
+  const { picking } = place
   const text = place.worktreeName == null ? place.project : `${place.project} / ${place.worktreeName}`
   return (
     <span className="mx-session-place" role="group" aria-label="Session location">
@@ -71,9 +102,7 @@ function Place({ place }: { place: SessionPlace }) {
       {folder === '' && picking === undefined
         ? <span className="mx-place-chip is-folder"><span className="mx-place-text">{text}</span></span>
         : <FolderChip folder={folder} text={text} machine={machine} machineName={place.machine} projects={actions.projects} onNewSessionIn={actions.onNewSessionIn} picking={picking?.folder} />}
-      {branch !== null && <BranchChip folder={folder} machine={machine} branch={branch} project={place.project} worktreeName={place.worktreeName ?? null} picking={picking?.branch} />}
-      {branch === null && picking?.noBranch != null && <NoBranchChip note={picking.noBranch} />}
-      {sync !== null && branch !== null && picking?.sync !== false && <SyncChip state={sync} branch={branch} />}
+      {picking?.above !== true && <BranchAndSync place={place} side="top" />}
     </span>
   )
 }
