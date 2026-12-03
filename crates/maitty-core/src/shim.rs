@@ -593,7 +593,10 @@ mod tests {
                     .stderr(Stdio::piped())
                     .spawn()
                     .unwrap();
-                std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"typed\n").unwrap();
+                // A line that never reads stdin can have exited before the typing arrives.
+                if let Err(error) = std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"typed\n") {
+                    assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "typing to the shell: {error}");
+                }
                 child.wait_with_output().unwrap()
             }
 

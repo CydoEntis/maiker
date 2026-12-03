@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, tildePath, toSessionView, truncatePrompt } from './session'
+import { chatFreeForSubagents, hasFault, displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, tildePath, toSessionView, truncatePrompt } from './session'
 import { markSeen, START_SETTLE_MS, trackSessions } from './tracking'
 import { bypassFor, knownStartFolder, resolveStartFolder } from './startFolder'
 
@@ -282,5 +282,20 @@ describe('labels that stay put', () => {
     const early = toSessionView(repo(1, root, root, { branch: '' }), HOME)
     const later = toSessionView(repo(1, root, root, { branch: 'dev' }), HOME)
     expect(keepLabels(later, early)).toBe(later)
+  })
+})
+
+describe('a chat after a restart or with sub agents', () => {
+  const chat = (details: Record<string, unknown>) => ({ chat: { conversation: 1, generation: 1 }, details }) as unknown as Parameters<typeof hasFault>[0]
+
+  it('has a stop to announce only when the daemon says why', () => {
+    expect(hasFault(chat({ stopReason: null }))).toBe(false)
+    expect(hasFault(chat({ stopReason: 'Claude Code exited' }))).toBe(true)
+  })
+
+  it('is free while the daemon holds it working for its sub agents alone', () => {
+    expect(chatFreeForSubagents(chat({ ownTurnOver: true }), 'working')).toBe(true)
+    expect(chatFreeForSubagents(chat({ ownTurnOver: false }), 'working')).toBe(false)
+    expect(chatFreeForSubagents(chat({ ownTurnOver: true }), 'done')).toBe(false)
   })
 })

@@ -208,6 +208,22 @@ export function helpersOnly(conversation: Conversation, status: SessionStatus): 
   return runningSubagents((conversation.details.subagents ?? []).map(toSubagentView)).length
 }
 
+/**
+ * A chat the daemon holds working for its sub agents alone: its own turn is over and it takes a message. A Claude chat
+ * lists no sub agents here, so this is its only sign.
+ */
+export function chatFreeForSubagents(conversation: Conversation, status: SessionStatus): boolean {
+  return conversation.chat !== undefined && status === 'working' && conversation.details?.ownTurnOver === true
+}
+
+/**
+ * Whether an errored session has a stop to announce. A chat's daemon says why its agent stopped; one it gives no reason
+ * for is only not running, as for a moment after a service restart, or was cut by one, which the chat says itself.
+ */
+export function hasFault(conversation: Conversation): boolean {
+  return conversation.chat === undefined || Boolean(conversation.details?.stopReason)
+}
+
 function statusOf(conversation: Conversation, held: boolean): SessionStatus {
   const status = STATUS_FROM_CONVERSATION[conversation.status]
   const failed = conversation.details?.exit != null

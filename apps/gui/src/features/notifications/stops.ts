@@ -1,7 +1,7 @@
 import type { InstallableAgent } from '@/api/agentInstall'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { stopWords } from '@/features/chat/problem'
-import { agentLabel, untilWord, type SessionView } from '@/features/workspace/model/session'
+import { agentLabel, hasFault, untilWord, type SessionView } from '@/features/workspace/model/session'
 import { isShell, projectOf } from '@/features/workspace/model/sidebar'
 
 /**
@@ -22,7 +22,7 @@ export type StopsSeen = ReadonlyMap<string, string>
  */
 function occurrenceOf(session: SessionView): string | null {
   if (session.status === 'limited') return `limited:${String(session.resumeAt ?? 0)}`
-  if (session.status !== 'error' || isShell(session)) return null
+  if (session.status !== 'error' || isShell(session) || !hasFault(session.conversation)) return null
   const exit = session.conversation.details?.exit
   return `${ERROR_KEY}${String(exit?.at ?? session.statusSince ?? 0)}:${String(exit?.code ?? '')}`
 }
