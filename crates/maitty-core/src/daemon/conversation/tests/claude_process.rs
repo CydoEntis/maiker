@@ -53,7 +53,7 @@ async fn finish_turn(received: &mut mpsc::Receiver<Ev>, owner: super::runtime::O
                 assert_eq!(state, super::history::ItemState::Completed);
                 return turn.expect("the turn started before it completed");
             }
-            Payload::Event(_) | Payload::Response { result: Ok(_), .. } => {}
+            Payload::Event(_) | Payload::BackgroundAgents(_) | Payload::Response { result: Ok(_), .. } => {}
             _ => panic!("unexpected Claude turn payload"),
         }
     }
@@ -251,7 +251,7 @@ async fn replacing_a_process_that_runs_a_task_says_so_in_the_turn_that_ended() {
                 assert_eq!(Some(turn), started, "only the message's turn ends");
                 break;
             }
-            Payload::Event(_) | Payload::Response { result: Ok(_), .. } => {}
+            Payload::Event(_) | Payload::BackgroundAgents(false) | Payload::Response { result: Ok(_), .. } => {}
             _ => panic!("unexpected Claude turn payload"),
         }
     }

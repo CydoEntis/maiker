@@ -31,6 +31,7 @@ pub(super) fn reset_state_after_provider_ready(id: ConversationId, state: &mut s
     state.cancelling = None;
     state.active_turn = None;
     state.helper_requests.clear();
+    state.agents_running = false;
 }
 
 /// What a conversation says when its turn failed or was cut short and its agent gave no reason,
@@ -227,6 +228,7 @@ impl Daemon {
             Payload::Terminated { .. } if self.stopping => Ok(()),
             Payload::Terminated { failure, reaped } => {
                 let state = self.conversation_states.entry(id).or_default();
+                state.agents_running = false;
                 state.approvals.clear();
                 state.file_change_previews.clear();
                 state.unsupported_requests.clear();
@@ -264,7 +266,7 @@ impl Daemon {
                 let state = self.conversation_states.entry(id).or_default();
                 // A turn the agent died in: the transcript may stop partway through it, so the chat is
                 // not taken up again from that transcript (`begin_claude_history_hydration`).
-                let cut = state.status == Status::Working;
+                let cut = state.turn_open();
                 state.approvals.clear();
                 state.file_change_previews.clear();
                 state.unsupported_requests.clear();
@@ -325,6 +327,10 @@ impl Daemon {
                 self.conversation_asked(id, asked)
             }
             Payload::Event(event) => self.conversation_provider_event(id, generation, event),
+            Payload::BackgroundAgents(running) => {
+                self.conversation_states.entry(id).or_default().set_agents_running(id, running);
+                Ok(())
+            }
             Payload::Usage(usage) => {
                 self.report_chat_usage(id, usage);
                 Ok(())
@@ -621,6 +627,9 @@ impl Daemon {
                     } else {
                         Status::Done
                     }, "its turn changed");
+                if state.status == Status::Done && state.agents_running {
+                    state.hold_for_agents(id);
+                }
             }
             if reported.completed {
                 self.conversation_turn_ended(id, generation, turn.clone());

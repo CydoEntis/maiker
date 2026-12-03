@@ -28,7 +28,7 @@ export function LiveBox({ phrase, since }: { phrase: string; since: number | nul
     <div className="mx-live" role="status" aria-live="polite">
       <div className="mx-live-head">
         <StatusIcon status="working" size={LIGHT_PX} />
-        <span key={phrase} className="mx-live-phrase">{stepLine(phrase)}</span>
+        <span className="mx-live-phrase">{stepLine(phrase)}</span>
         {since !== null && <span className="mx-live-time" aria-hidden="true">{workedFor(Math.max(0, now - since))}</span>}
         <span className="mx-spacer" />
         <span className="mx-live-esc">Esc to stop</span>

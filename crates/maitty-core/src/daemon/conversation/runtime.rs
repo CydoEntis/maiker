@@ -157,6 +157,8 @@ pub(in crate::daemon) enum Payload {
     Usage(maitty_provider::SessionUsage),
     /// How much of each of the account's plan limits is used.
     Limits(Vec<crate::protocol::Limit>),
+    /// Whether sub agents the agent started in the background are running now.
+    BackgroundAgents(bool),
     Terminated {
         failure: Option<String>,
         reaped: bool,

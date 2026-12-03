@@ -581,6 +581,10 @@ pub struct ConversationSummary {
     /// (ADR 0010). Display only. Empty from an older daemon.
     #[serde(default)]
     pub helpers: Vec<SubagentActivity>,
+    /// A chat that reads working only for its background sub agents: its own turn is over and it
+    /// takes a message. False from an older daemon.
+    #[serde(default)]
+    pub own_turn_over: bool,
     /// The helpers this chat asked to start and is waiting on you for, one task each (ADR 0016). Not
     /// empty means it needs you, and `status` reads Blocked; `AnswerChatHelpers` answers it. Empty
     /// from an older daemon.
@@ -4356,6 +4360,7 @@ mod tests {
         assert_eq!((summary.root.clone(), summary.branch.clone()), (None, None));
         assert!(summary.helpers.is_empty(), "an older daemon reports no helpers");
         assert!(summary.helper_ask.is_empty(), "an older daemon's chat asks for no helpers");
+        assert!(!summary.own_turn_over, "an older daemon never says a chat's own turn is over");
         assert_eq!(summary.capabilities, None, "an older daemon reports no capabilities");
         assert_eq!(summary.status_since, None, "an older daemon says no status time");
         assert_eq!(summary.usage, Usage::default(), "an older daemon says nothing of a chat's usage");

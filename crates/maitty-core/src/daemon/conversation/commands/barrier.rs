@@ -147,7 +147,7 @@ impl Daemon {
                     .iter()
                     .any(|o| o.receipt == receipt)
                     && self.conversation_states.get(&id).is_some_and(|s| {
-                        !s.blocked && s.status != Status::Working && s.history_ready
+                        !s.blocked && !s.turn_open() && s.history_ready
                     });
                 if !valid {
                     if self.waits_for_own_turn(client, &receipt, previous.clone()) {

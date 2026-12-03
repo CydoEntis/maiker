@@ -112,6 +112,9 @@ writes a `stopped` notification for each one first, in the turn that ended last 
 own, which would report the chat as done. A tool request that arrives between turns has nobody to ask, so it
 is refused (never granted) with a reason the helper reads; so is one still open when its turn ends.
 `control_cancel_request` takes a request back.
+While a listed `local_agent` task runs, the daemon keeps the chat working after its turn ends and
+marks its own turn over (`ConversationSummary.own_turn_over`), so it still takes a message. A
+background command does not hold the status.
 
 **Output is for display.** What the projector cannot read (a tool's input over 64 KiB, a result of a
 call it never saw, a cut or unknown block) is shown without its detail or skipped, never an end of the

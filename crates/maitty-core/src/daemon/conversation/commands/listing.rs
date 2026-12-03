@@ -141,6 +141,7 @@ impl Daemon {
                     helpers: state
                         .filter(|s| s.helpers_generation == c.generation)
                         .map_or_else(Vec::new, |s| s.helpers.clone()),
+                    own_turn_over: state.is_some_and(|s| s.own_turn_over && s.effective_status() == Status::Working),
                     helper_ask: state.map_or_else(Vec::new, |s| s.helper_consent.asked.clone()),
                     capabilities: (c.execution == ExecutionKind::Structured)
                         .then(|| self.conversation_capabilities(c.binding.provider, c.id, c.generation))
@@ -180,6 +181,7 @@ impl Daemon {
                 root: None,
                 branch: None,
                 helpers: Vec::new(),
+                own_turn_over: false,
                 helper_ask: Vec::new(),
                 // The daemon only reads this pane's transcript; what the agent can do is the pane's.
                 capabilities: None,
@@ -208,6 +210,7 @@ impl Daemon {
                 root: None,
                 branch: None,
                 helpers: Vec::new(),
+                own_turn_over: false,
                 helper_ask: Vec::new(),
                 // Not running yet, so nothing its provider's own run decides is known.
                 capabilities: self.conversation_capabilities(p.settings.provider, p.id, p.generation),
