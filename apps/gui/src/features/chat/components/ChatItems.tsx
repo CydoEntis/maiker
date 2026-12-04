@@ -276,7 +276,7 @@ export const ChatItem = memo(function ChatItem({ row, agent, workingSince, root,
     case 'work':
       return <Frame><WorkCard steps={row.events} root={root} openDiff={openDiff} waitingStep={waitingStep} rowKey={row.key} /></Frame>
     case 'agents':
-      return <Frame><AgentsCard agents={row.events} rowKey={row.key} /></Frame>
+      return <Frame><AgentsCard agents={row.events} rowKey={row.key} request={row.request} /></Frame>
     case 'approval':
       return <Frame><ApprovalCard event={row.event} step={row.step} onGoToStep={goToStep} /></Frame>
     case 'divider':

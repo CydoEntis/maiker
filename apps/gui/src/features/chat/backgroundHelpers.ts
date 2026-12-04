@@ -14,6 +14,12 @@ function settled(event: SubagentEvent, outcome: TaskOutcome): SubagentEvent {
   return { ...event, status: OUTCOME_STATUS[outcome.status] ?? 'interrupted', report: outcome.result }
 }
 
+/** The task ids of the helpers started in the background, as a notification names them. */
+export function backgroundHelperIds(events: readonly ChatEvent[]): ReadonlySet<string> {
+  const ids = events.flatMap((event) => (event.kind === 'subagent' && LAUNCHED.test(event.report) ? [AGENT_ID.exec(event.report)?.[1] ?? ''] : []))
+  return new Set(ids.filter((id) => id !== ''))
+}
+
 /**
  * Helpers started in the background read as what they are doing, not as the launch note. The note's tool call ends at
  * once, so it would call the helper done and show the note as its answer. A helper a notification names takes that

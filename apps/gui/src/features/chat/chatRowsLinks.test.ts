@@ -3,11 +3,11 @@ import { buildRows, paragraphsOf, splitLead } from './chatRows'
 import { approvalEvent, commandEvent, subagentEvent, toolEvent } from './eventFixtures'
 
 describe('helper agents and approval links', () => {
-  it('groups helper agents that follow each other into one card keyed by the first', () => {
+  it('keeps one card for the helpers of one message, keyed by the first, whatever came between them', () => {
     const rows = buildRows([subagentEvent('h1'), subagentEvent('h2'), commandEvent('c'), subagentEvent('h3')], false)
 
-    expect(rows.map((row) => row.kind)).toEqual(['agents', 'step', 'agents'])
-    expect(rows[0]).toMatchObject({ key: 'h1', events: [{ id: 'h1' }, { id: 'h2' }] })
+    expect(rows.map((row) => row.kind)).toEqual(['agents', 'step'])
+    expect(rows[0]).toMatchObject({ key: 'h1', events: [{ id: 'h1' }, { id: 'h2' }, { id: 'h3' }] })
   })
 
   it.each([
