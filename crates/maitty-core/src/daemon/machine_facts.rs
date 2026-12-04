@@ -9,6 +9,7 @@
 use crate::proc::run_within;
 use crate::protocol::{AgentFact, MACHINE_FACTS_AGENTS_MAX, MachineFacts};
 use maitty_shared::hidden::sanitize;
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -24,8 +25,13 @@ const VERSION_MAX_CHARS: usize = 40;
 
 /// What this computer is. Blocks while the agent programs print their versions.
 pub(super) fn collect() -> MachineFacts {
+    collect_from(crate::login_path::effective_path().as_deref())
+}
+
+/// [`collect`], looking for the agent programs on `path` only.
+fn collect_from(path: Option<&OsStr>) -> MachineFacts {
     let mut agents: Vec<AgentFact> = std::thread::scope(|scope| {
-        let asked: Vec<_> = AGENTS.iter().map(|name| scope.spawn(|| agent_fact(name))).collect();
+        let asked: Vec<_> = AGENTS.iter().map(|name| scope.spawn(move || agent_fact(name, path))).collect();
         // A thread that panicked is a bug to surface, not a program to leave out.
         asked.into_iter().filter_map(|asked| asked.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     });
@@ -45,8 +51,8 @@ fn shown(text: &str) -> String {
 }
 
 /// The program on the login PATH (with Windows' `.exe`, `.cmd` and `.bat`), and what it says its version is.
-fn agent_fact(name: &str) -> Option<AgentFact> {
-    let program = program_on_path(name)?;
+fn agent_fact(name: &str, search: Option<&OsStr>) -> Option<AgentFact> {
+    let program = program_on_path(name, search?)?;
     let mut command = Command::new(program);
     command.arg("--version").env_remove("CLAUDECODE").env("NO_COLOR", "1");
     if let Some(path) = crate::login_path::resolved() {
@@ -57,10 +63,9 @@ fn agent_fact(name: &str) -> Option<AgentFact> {
     Some(AgentFact { name: name.to_owned(), version })
 }
 
-fn program_on_path(name: &str) -> Option<PathBuf> {
+fn program_on_path(name: &str, path: &OsStr) -> Option<PathBuf> {
     let extensions: Vec<String> = if cfg!(windows) { vec![".exe".into(), ".cmd".into(), ".bat".into()] } else { Vec::new() };
-    let path = crate::login_path::effective_path()?;
-    crate::shim::find_on_path(name, &path, std::path::Path::new(""), &extensions)
+    crate::shim::find_on_path(name, path, std::path::Path::new(""), &extensions)
 }
 
 /// The version number a program printed on its first line: the first word that starts with a digit
@@ -92,7 +97,8 @@ mod tests {
 
     #[test]
     fn the_facts_name_this_system_and_hold_no_more_than_the_limits() {
-        let facts = collect();
+        // No search path: a test never runs the agent programs installed on the computer.
+        let facts = collect_from(None);
 
         assert_eq!(facts.os, std::env::consts::OS);
         assert_eq!(facts.arch, std::env::consts::ARCH);
