@@ -26,3 +26,21 @@ describe('what a command printed, in colour', () => {
     expect(outputSegments('changed 3 packages\n\nfound 0 vulnerabilities')).toEqual([{ text: 'changed 3 packages\n\nfound 0 vulnerabilities', tone: 'plain' }])
   })
 })
+
+describe('git output and a failed command, in colour', () => {
+  const GIT = 'Exit code 1\n M src/a.ts\n?? src/b.ts\n D src/c.ts\n src/a.ts | 7 +++++--'
+
+  it('keeps every word and line', () => {
+    expect(outputSegments(GIT).map((run) => run.text).join('')).toBe(GIT)
+  })
+
+  it('tones the status marks, the diff stat signs and the exit line', () => {
+    const toned = outputSegments(GIT).filter((run) => run.tone !== 'plain').map((run) => [run.tone, run.text.trim()])
+    expect(toned).toEqual([['fail', 'Exit code 1'], ['warn', 'M'], ['pass', '??'], ['fail', 'D'], ['pass', '+++++'], ['fail', '--']])
+  })
+
+  it('leaves prose and lists that only look alike plain', () => {
+    const text = 'M is a letter\n - D drive\n a | b | 3\nExit code 0'
+    expect(outputSegments(text)).toEqual([{ text, tone: 'plain' }])
+  })
+})

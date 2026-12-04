@@ -2,7 +2,7 @@
  * Colour for what a command printed (design: failed lines red, the summary line coloured). The words of the output are
  * never changed, only cut into runs that carry a tone, so copying it gives back exactly what the command wrote.
  */
-export type OutputTone = 'plain' | 'pass' | 'fail' | 'error' | 'label'
+export type OutputTone = 'plain' | 'pass' | 'fail' | 'error' | 'label' | 'warn'
 export type OutputSegment = { readonly text: string; readonly tone: OutputTone }
 
 const PASS_MARK = /^(\s*)(✓|PASS\b|\[✓\])/
@@ -11,7 +11,24 @@ const SUMMARY = /^(\s*)(Test Files|Tests)(\s.*)$/
 const COUNT = /(\d+ failed|\d+ passed)/
 const ERROR_LINE = /\bError\b|\berror:|\bpanicked\b|^\s*expected\b/
 
+/** `git status --short`: its two status columns, a space, then the path. */
+const GIT_STATUS = /^( [MD]|[MADR][ MD]|\?\?) (?=\S)/
+/** A `git diff --stat` row: the file and its count, then one `+` or `-` for each changed line. */
+const DIFF_STAT = /^( \S.*\|\s+\d+ )(?=[+-])(\+*)(-*)$/
+/** How the agent's tool words a command that failed. */
+const EXIT_LINE = /^Exit code [1-9]\d*$/
+
+function gitStatusTone(mark: string): OutputTone {
+  if (mark.includes('D')) return 'fail'
+  return mark.includes('A') || mark === '??' ? 'pass' : 'warn'
+}
+
 function segmentsOfLine(line: string): OutputSegment[] {
+  if (EXIT_LINE.test(line)) return [{ text: line, tone: 'fail' }]
+  const status = GIT_STATUS.exec(line)
+  if (status !== null) return [{ text: status[0], tone: gitStatusTone(status[1] ?? '') }, { text: line.slice(status[0].length), tone: 'plain' }]
+  const stat = DIFF_STAT.exec(line)
+  if (stat !== null) return [{ text: stat[1] ?? '', tone: 'plain' }, { text: stat[2] ?? '', tone: 'pass' }, { text: stat[3] ?? '', tone: 'fail' }]
   const fail = FAIL_MARK.exec(line)
   if (fail !== null) return [{ text: fail[0], tone: 'fail' }, { text: line.slice(fail[0].length), tone: 'plain' }]
   const pass = PASS_MARK.exec(line)

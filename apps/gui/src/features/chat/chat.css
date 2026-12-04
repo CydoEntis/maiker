@@ -184,6 +184,7 @@ button.mx-step-row:focus-visible { box-shadow: var(--focus-edge); }
 .mx-out-pass { color: var(--done); font-weight: 600; }
 .mx-out-fail { color: var(--err); font-weight: 600; }
 .mx-out-error { color: var(--err); }
+.mx-out-warn { color: var(--needs); font-weight: 600; }
 .mx-out-label { color: var(--fg); font-weight: 600; }
 /* Output that is a file's code or a diff (outputView.ts): the theme's syntax colours, a diff's lines by their sign. */
 .mx-block-output.is-code { color: var(--fg); }
