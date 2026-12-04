@@ -142,6 +142,9 @@ impl Daemon {
         {
             return self.begin_saved_history(id, generation, client);
         }
+        // A chat a restart cut, only being looked at: its past is read when a person takes it up, and
+        // until then nothing is wrong with it.
+        let waits_for_person = !recorded && started.is_none() && self.waits_after_cut(id);
         let (history, is_complete) = if recorded {
             recorded_history(id, self.conversation_histories.get(&id))?
         } else {
@@ -160,7 +163,9 @@ impl Daemon {
         }
         let state = self.conversation_states.entry(id).or_default();
         state.history_ready = is_complete && history.completeness == Completeness::Complete;
-        if !state.history_ready {
+        if waits_for_person {
+            state.set_status(id, Status::Blocked, "a restart cut its turn");
+        } else if !state.history_ready {
             state.set_status(id, Status::Blocked, "its history is incomplete");
             // A reason already kept (why a saved history could not be read) is the real one.
             state.error.get_or_insert_with(|| if recorded {
