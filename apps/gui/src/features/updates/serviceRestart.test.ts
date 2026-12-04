@@ -24,8 +24,13 @@ describe('when an older service may restart by itself', () => {
     expect(step({ sessionStatuses: null })).toBe('restart')
   })
 
-  it.each(['working', 'needs-you', 'recovery', 'unknown'])('waits while a session is %s', (status) => {
+  it.each(['working', 'needs-you', 'unknown'])('waits while a session is %s', (status) => {
     expect(step({ sessionStatuses: ['idle', status] })).toBe('wait')
+  })
+
+  // A cut-off or failed chat runs nothing and may never be opened again: waiting for it never ends.
+  it('restarts past a chat that is waiting to be recovered', () => {
+    expect(step({ sessionStatuses: ['idle', 'recovery', 'recovery'] })).toBe('restart')
   })
 
   it('waits while the service counts an agent working or waiting', () => {

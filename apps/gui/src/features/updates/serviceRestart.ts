@@ -6,10 +6,12 @@ export const SERVICE_STATUS_POLL_MS = 60_000
 
 /**
  * A session's status as the daemon words it that means the service must not be restarted yet: an agent is working,
- * one needs the user (a question or an approval pending), one is being restored or started (`recovery`), or the
- * daemon could not say (`unknown`). Anything not listed (idle, done) is safe.
+ * one needs the user (a question or an approval pending), or the daemon could not say (`unknown`). Anything not
+ * listed is safe. That includes `recovery`: a chat that was cut off or did not start again runs nothing, keeps its
+ * offer to continue across a restart, and may never be opened, so waiting for it would never end. One that is
+ * starting reads `working`.
  */
-const BUSY_STATUSES: ReadonlySet<string> = new Set(['working', 'needs-you', 'recovery', 'unknown'])
+const BUSY_STATUSES: ReadonlySet<string> = new Set(['working', 'needs-you', 'unknown'])
 
 export type ServiceRestartReading = {
   /** Settings › General › Restart the service when idle. */
@@ -23,6 +25,9 @@ export type ServiceRestartReading = {
   /** The statuses of the sessions the window last read; null when it cannot read them (a service on another protocol). */
   sessionStatuses: readonly string[] | null
 }
+
+/** Whether a session in this status holds the restart back. */
+export const holdsServiceRestart = (status: string): boolean => BUSY_STATUSES.has(status)
 
 export type ServiceRestartStep =
   /** The setting is off: nothing happens by itself. */
@@ -42,6 +47,6 @@ export function serviceRestartStep({ enabled, restarting, starting, service, ses
   if (!enabled) return 'off'
   if (restarting || starting) return 'wait'
   if (service === undefined || !service.canRestart || service.activeTurnCount !== 0) return 'wait'
-  if (sessionStatuses?.some((status) => BUSY_STATUSES.has(status))) return 'wait'
+  if (sessionStatuses?.some(holdsServiceRestart)) return 'wait'
   return 'restart'
 }
