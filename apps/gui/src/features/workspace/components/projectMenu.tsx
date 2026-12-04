@@ -141,7 +141,7 @@ export function projectContextMenu(actions: ProjectActions, target: ProjectTarge
   return [
     { heading: target.remote ? `${target.name} · ${target.machineLabel}` : target.name },
     withKeys({ label: 'New session', disabled: !target.canStart, run: () => { actions.onNewSession(target.machine, target.project) } }, keys('new-session')),
-    ...(worktrees === null ? [] : [worktrees.create]),
+    ...(worktrees === null ? [] : [worktrees.create, worktrees.open]),
     'separator',
     { label: 'Copy path', run: () => { actions.onCopyPath(target.project) } },
     { label: 'Show files', disabled: shown === undefined, why: 'Start a session here first: the files are read through one', run: () => { if (shown !== undefined) actions.onShowFiles(shown.id) } },

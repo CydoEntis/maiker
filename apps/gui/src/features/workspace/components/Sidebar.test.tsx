@@ -288,7 +288,7 @@ describe('a project heading', () => {
     const { projectActions } = show([onDevbox(1, 'There', { status: 'working', repo: 'api', branch: 'main' })], { machines: [LOCAL_HEAD, DEVBOX] })
     fireEvent.contextMenu(heading('api'))
     await screen.findByRole('menu', { name: 'api' })
-    expect(menuItems()).toEqual(['New session', 'New worktree…', 'Copy path', 'Show files', 'Workspace…', 'Close project…'])
+    expect(menuItems()).toEqual(['New session', 'New worktree…', 'Open worktree…', 'Copy path', 'Show files', 'Workspace…', 'Close project…'])
     // The saved set is this computer's daemon's, so another machine's project says why it has no Workspace yet.
     const workspace = screen.getByRole('menuitem', { name: 'Workspace…' })
     expect(workspace).toHaveAttribute('aria-disabled', 'true')
