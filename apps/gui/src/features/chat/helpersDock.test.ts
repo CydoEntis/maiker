@@ -48,7 +48,7 @@ describe('the helpers the dock lists', () => {
 })
 
 describe('the agents row the dock follows', () => {
-  const row = (key: string, ...statuses: ('running' | 'completed')[]): ChatRow => ({ kind: 'agents', key, events: statuses.map((status, index) => subagentEvent(`${key}${String(index)}`, { status })) })
+  const row = (key: string, ...statuses: ('running' | 'completed')[]): ChatRow => ({ kind: 'agents', key, events: statuses.map((status, index) => subagentEvent(`${key}${String(index)}`, { status })), request: null })
 
   it('is the last one that still has a helper working', () => {
     expect(liveAgentsRow([row('a', 'running'), row('b', 'completed', 'running'), row('c', 'completed')])?.key).toBe('b')
@@ -62,7 +62,7 @@ describe('the agents row the dock follows', () => {
 
 describe('helpers whose end the history never recorded', () => {
   const rows: ChatRow[] = [
-    { kind: 'agents', key: 'a', events: [subagentEvent('a0', { status: 'running' }), subagentEvent('a1', { status: 'completed' })] },
+    { kind: 'agents', key: 'a', events: [subagentEvent('a0', { status: 'running' }), subagentEvent('a1', { status: 'completed' })], request: null },
   ]
 
   it('shows each one that still reads as running as stopped, and leaves the finished ones', () => {
@@ -71,7 +71,7 @@ describe('helpers whose end the history never recorded', () => {
   })
 
   it('returns the same rows when none is running', () => {
-    const done: ChatRow[] = [{ kind: 'agents', key: 'b', events: [subagentEvent('b0', { status: 'completed' })] }]
+    const done: ChatRow[] = [{ kind: 'agents', key: 'b', events: [subagentEvent('b0', { status: 'completed' })], request: null }]
     expect(settleRunningHelpers(done)).toBe(done)
   })
 })

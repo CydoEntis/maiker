@@ -108,3 +108,10 @@ describe('Updates & repair', () => {
     expect(info.onUpdate).not.toHaveBeenCalledWith('ok', expect.anything(), expect.anything())
   })
 })
+
+describe('Updates & repair while the app downloads', () => {
+  it('says how far it is on the button itself, which cannot be pressed', () => {
+    renderPage({ updates: updates({ status: 'downloading', download: { progress: null, transfer: null } }) })
+    expect(screen.getByRole('button', { name: 'Downloading…' })).toBeDisabled()
+  })
+})

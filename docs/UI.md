@@ -260,8 +260,8 @@ inset and no frame, ring or card of its own. The card carries the focus.
 
 Rules for `apps/gui/` (the look is in [DESIGN](DESIGN.md#desktop-app)).
 
-1. The window is at least 720px wide. Under 1100px the sidebar is the 56px rail and expanding it opens the full
-   sidebar as an overlay; under 800px panes stack in one column. The widths are constants in
+1. The window is at least 720px wide. Under 1100px the docked sidebar starts slim until its edge is dragged, and under 700px it is the
+   56px rail, which expands to the full sidebar as an overlay; under 800px panes stack in one column. The widths are constants in
    `features/workspace/model/windowSize.ts`; change them there and in DESIGN, nowhere else.
 2. The sidebar lists **agents and shells only**, as one list of opened projects in
    [the sidebar's order](DESIGN.md#design-language). The order is one pure function, `sidebarOrder` in
@@ -269,7 +269,7 @@ Rules for `apps/gui/` (the look is in [DESIGN](DESIGN.md#desktop-app)).
    - A project never moves because its sessions change state; projects follow the picked sort (`sidebarSort`). The
      header filter is this window's state and is not saved. Folds are kept in `maiker.gui.sidebar-folds.v1`.
    - `error`, `limited` and `unknown` are idle wherever a status is drawn or counted (`markOf`, `sectionOf`).
-   - No machine headings, status headings, needs-you strip or Put away section, and no setting for any. The desktop
+   - Machine headings only as [DESIGN](DESIGN.md#desktop-app) gives them. No status headings, needs-you strip or Put away section, and no setting for any. The desktop
      app sets neither the put-away nor the snooze flag.
    - A lead and its project take their most urgent helper's state without moving.
    - The session on screen keeps the state it was picked in until another is picked (`held`). Rows never animate

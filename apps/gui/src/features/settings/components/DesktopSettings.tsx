@@ -317,7 +317,8 @@ export function DesktopSettings(props: DesktopSettingsProps) {
               ))}
             </div>
           ))}
-          {props.updates && (
+          {/* Not beside the Updates page, which says the same with its own buttons. */}
+          {props.updates && (searching || section !== 'updates') && (
             <>
               <span className="mx-settings-nav-spacer" />
               <UpdateBox updates={props.updates} appVersion={props.appVersion} />

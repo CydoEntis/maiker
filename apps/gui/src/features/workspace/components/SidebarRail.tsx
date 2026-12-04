@@ -27,11 +27,10 @@ const MENU_GAP_PX = 4
 const MARK_PX = 14
 
 /**
- * The sidebar as a narrow strip: the expand button, then each project with something going on as its badge over one
+ * The sidebar as a narrow strip: the expand button, then each project with a session as its badge over one
  * status mark per session, in the sidebar's own order, with Open a project and Settings at the foot. A lead stands for
- * its helpers: while any of them needs you its mark is the needs-you one with how many on its corner. Idle sessions and
- * helpers are the full sidebar's to list; a session with no mark of its own (the one on screen, held where it was
- * picked, or an idle lead whose helpers work) is a dim dot. A mark's hover card and menu are the row's; with no name to type on, Rename
+ * its helpers: while any of them needs you its mark is the needs-you one with how many on its corner. Helpers are the
+ * full sidebar's to list; an idle session is a dim dot. A mark's hover card and menu are the row's; with no name to type on, Rename
  * asks the window.
  */
 export function SidebarRail(props: SidebarProps) {
@@ -42,8 +41,8 @@ export function SidebarRail(props: SidebarProps) {
   const beginHover = (id: string, element: HTMLElement) => { hover.enter(id, () => element.getBoundingClientRect()) }
   const [menu, setMenu] = useState<OpenMenu | null>(null)
   const order = sidebarOrder(props.machines, props.projects, NO_FILTER, useHeldRow(props.focusedId, props.sessions), props.sort, props.opened)
-  // The rail is for what is going on: a project's idle rows, and a project with nothing going on, are left to the full sidebar.
-  const going = order.projects.map((group) => ({ ...group, rows: group.rows.filter((node) => node.mark !== 'idle') })).filter((group) => group.rows.length > 0)
+  // Every session keeps its mark, idle ones too: a small window must not hide what an agent is doing.
+  const going = order.projects.filter((group) => group.rows.length > 0)
   const openMenu = (event: MouseEvent | KeyboardEvent, session: SessionView, at: { x: number; y: number }) => {
     event.preventDefault()
     // Some web views also send a right-click for the menu key; the menu the key opened under the mark stays where it is.

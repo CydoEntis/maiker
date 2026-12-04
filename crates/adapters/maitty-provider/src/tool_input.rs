@@ -32,12 +32,14 @@ const SUMMARY_FIELDS: [&str; 9] = [
 ];
 
 /// `text` without escape sequences or control characters (a line break and a tab stay) and with
-/// each invisible character spelled out, so what is shown is what is there.
+/// each invisible character spelled out, so what is shown is what is there. The joiner that makes
+/// one emoji of two is the exception: it draws, as that emoji.
 pub fn clean_text(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
+            ZERO_WIDTH_JOINER if clean.chars().next_back().is_some_and(is_emoji_part) && chars.peek().copied().is_some_and(is_emoji_part) => clean.push(c),
             '\u{1b}' => skip_escape_sequence(&mut chars),
             '\n' | '\t' => clean.push(c),
             c if c.is_control() => {}
@@ -48,6 +50,13 @@ pub fn clean_text(text: &str) -> String {
         }
     }
     clean
+}
+
+const ZERO_WIDTH_JOINER: char = '\u{200d}';
+
+/// A pictograph, skin tone or emoji presentation selector: what an emoji sequence is joined from.
+fn is_emoji_part(c: char) -> bool {
+    matches!(c, '\u{1f000}'..='\u{1faff}' | '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}' | '\u{fe0f}')
 }
 
 /// Consumes the rest of an escape sequence whose ESC was just read: CSI up to its final byte,

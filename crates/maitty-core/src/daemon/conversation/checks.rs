@@ -405,6 +405,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_chat_being_checked_reads_as_working_and_never_as_needing_the_person() {
+        let (mut d, mut rx, _dir, id) = fixture();
+        d.conversation_states.entry(id).or_default().set_status(id, Status::Done, "its turn ended");
+        d.conversation_turn_ended(id, 7, "turn-a".into());
+
+        let state = &d.conversation_states[&id];
+        assert!(state.checks.running());
+        assert_eq!(state.effective_status(), Status::Working, "not done yet, and nothing to ask");
+        let summary = &d.conversation_summaries()[0];
+        assert!(!summary.own_turn_over, "no sub agent runs, so none is claimed");
+        assert!(summary.checks.iter().any(|check| matches!(check.state, CheckState::Checking | CheckState::Pending)));
+        settle(&mut d, &mut rx, id).await;
+    }
+
+    #[tokio::test]
     async fn a_failed_checkpoint_survives_a_later_native_binding() {
         let (mut d, mut rx, _dir, id) = fixture();
         d.cfg.check[0].command = "exit 1".into();

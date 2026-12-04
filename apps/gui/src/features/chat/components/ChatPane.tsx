@@ -35,6 +35,8 @@ export type ChatPaneProps = {
   helpersOnly?: number
   /** A chat whose own turn is over while its sub agents run (`chatFreeForSubagents`). */
   freeForSubagents?: boolean
+  /** A chat whose reply has ended while its checks run (`Session.checking`). */
+  checking?: boolean
   /** The computer is connected to the daemon. */
   online: boolean
   /** What the session's agent reported using (context, plan limits), for the strip under the message box. */
@@ -98,6 +100,7 @@ export function ChatPane(props: ChatPaneProps) {
         {...(props.paneStatus === undefined ? {} : { paneStatus: props.paneStatus })}
         {...(props.helpersOnly === undefined ? {} : { helpersOnly: props.helpersOnly })}
         {...(props.freeForSubagents === undefined ? {} : { freeForSubagents: props.freeForSubagents })}
+        {...(props.checking === undefined ? {} : { checking: props.checking })}
         {...(props.windowActions === undefined ? {} : { windowActions: props.windowActions })}
       />
     </section>

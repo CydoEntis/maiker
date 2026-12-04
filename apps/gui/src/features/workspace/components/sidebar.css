@@ -13,11 +13,6 @@
 /* The header: collapse, the title, then search, filter and open a project. */
 .mx-sb-top { flex: none; display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 8px 0 10px; }
 .mx-sb-title { margin-left: 4px; font-size: 14px; font-weight: 600; color: var(--fg); }
-/* Search as a field across the sidebar (opens the palette): the field tone and hairline, so the flat sidebar has an edge to start from. */
-.mx-sb-search-button { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; margin: 0 10px 10px; padding: 0 10px; border-radius: var(--r-control); background: var(--c-field-bg); box-shadow: var(--c-field-sh); font-size: 13px; color: var(--dim); cursor: pointer; transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
-.mx-sb-search-button svg { flex: none; width: 15px; height: 15px; }
-.mx-sb-search-button:hover { color: var(--fg2); background: color-mix(in srgb, var(--c-field-bg) 92%, rgb(var(--ink))); }
-.mx-sb-search-button:focus-visible { outline: none; box-shadow: var(--focus-edge); }
 
 /* The projects scroll as one list between the header and the foot. */
 .mx-sb-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -33,6 +28,9 @@
 .mx-sb-head:hover { background: rgba(var(--ink), .035); }
 .mx-sb-head-main { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--fg); text-align: left; }
 .mx-sb-head-main::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.mx-sb-machine { display: flex; flex-direction: column; margin-bottom: 6px; }
+.mx-sb-machine-head { flex: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.mx-sb-machine-fold { flex: none; display: flex; align-items: center; gap: 5px; text-align: left; }
 .mx-sb-head-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A project's own state, the most urgent of its sessions, so a folded project still says it. */
 .mx-sb-head-state { flex: none; display: flex; }

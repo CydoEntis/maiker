@@ -59,6 +59,7 @@
 .mx-agents-record { background: var(--m-well); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
 .mx-agents-head { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); }
 .mx-agents-title { flex: none; font-size: 13px; font-weight: 600; color: var(--fg); }
+.mx-agents-request { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); text-align: right; }
 
 /* ---- the queue ---- */
 .mx-dock-queue { position: relative; z-index: 1; align-self: stretch; margin-bottom: 8px; animation: mxRise .2s cubic-bezier(.2, .8, .2, 1); }
