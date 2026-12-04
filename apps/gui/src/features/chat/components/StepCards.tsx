@@ -120,6 +120,14 @@ type CommandStepProps = {
   waiting?: boolean
 }
 
+/** Names the shell grammar to the highlighter, which picks one by file name. */
+const SHELL_PATH = 'command.sh'
+
+/** A command in shell colours, line by line, its words unchanged. */
+function ShellText({ command }: { command: string }) {
+  return <>{command.split('\n').map((line, index) => <span key={index}>{index > 0 && '\n'}<HighlightedLine line={line} path={SHELL_PATH} /></span>)}</>
+}
+
 /** A diff line's part as its class: tinted as the chat's own edit diffs are. */
 const DIFF_PART_CLASS = { head: ' is-head', hunk: ' is-hunk', add: ' is-add', remove: ' is-del', context: '' } as const
 
@@ -193,7 +201,7 @@ export function CommandStep({ event, alone = false, waiting = false, control }: 
           actions={open && event.command !== '' ? <CopyButton text={event.command} failed="Could not copy the command" label="Copy command" /> : undefined}
         >
           <span className="mx-block-prompt" aria-hidden="true">$</span>
-          <code className="mx-block-title">{short}</code>
+          <code className="mx-block-title"><ShellText command={short} /></code>
           {waiting ? <span className="mx-step-meta is-warn">waiting for you ↓</span> : meta !== null && meta !== '' && <span className={`mx-step-meta is-${metaTone}`}>{meta}</span>}
           {unreportedNote}
           <span className="sr-only">{failed ? FAILED_WORD : status === 'interrupted' ? STOPPED_WORD : running ? 'Running' : 'Done'}</span>
@@ -221,7 +229,7 @@ export function CommandStep({ event, alone = false, waiting = false, control }: 
           <Block>
             <div className="mx-block-head is-open is-static">
               <span className="mx-block-prompt" aria-hidden="true">$</span>
-              <span className="mx-block-command">{event.command}</span>
+              <span className="mx-block-command"><ShellText command={event.command} /></span>
             </div>
             <CommandOutput event={event} />
           </Block>
@@ -235,7 +243,7 @@ export function CommandStep({ event, alone = false, waiting = false, control }: 
 function CommandBody({ event, full }: { event: CommandEvent; full: boolean }) {
   return (
     <>
-      {full && <pre className="mx-block-output is-command">{event.command}</pre>}
+      {full && <pre className="mx-block-output is-command"><ShellText command={event.command} /></pre>}
       <CommandOutput event={event} />
     </>
   )

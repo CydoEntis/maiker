@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { loadDaemonUpdateStatus, restartStaleDaemon } from '@/api/daemon'
 import type { Conversation } from '@/data/preview'
-import { SERVICE_STATUS_POLL_MS, serviceRestartStep } from './serviceRestart'
+import { holdsServiceRestart, SERVICE_STATUS_POLL_MS, serviceRestartStep } from './serviceRestart'
 import { useIdleServiceRestart } from './useIdleServiceRestart'
 import { serviceStep } from './finishUpdate'
 import { SERVICE_STATUS_KEY } from './serviceUpdateStatus'
@@ -81,6 +81,7 @@ export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = tr
   const sessionCount = status?.sessionCount ?? 0
   // The restart is on and only waiting for a quiet moment (a chat is busy, or one is starting); a failed one is not waiting.
   const waitingForIdle = step === 'wait' && !autoFailed
+  const waitingOn = sessionsQuery.data?.find((conversation) => holdsServiceRestart(conversation.status))?.title
   const refetchSessions = sessionsQuery.refetch
 
   // Tried once for each version found behind: a restart that failed leaves the notice and its button.
@@ -112,8 +113,8 @@ export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = tr
   const noticeVersion = !version || (unasked && !autoFailed) ? null : version
   useEffect(() => {
     // One whose sessions are not saved is never restarted by itself, so it is never said to be waiting for that.
-    publishServiceNotice(noticeVersion === null ? null : { version: noticeVersion, canRestart, waitingForIdle: canRestart && waitingForIdle }, () => { setDialogOpen(true) })
-  }, [noticeVersion, canRestart, waitingForIdle])
+    publishServiceNotice(noticeVersion === null ? null : { version: noticeVersion, canRestart, waitingForIdle: canRestart && waitingForIdle, waitingOn: canRestart && waitingForIdle ? waitingOn : undefined }, () => { setDialogOpen(true) })
+  }, [noticeVersion, canRestart, waitingForIdle, waitingOn])
   useEffect(() => () => { publishServiceNotice(null, null) }, [])
 
   if (!status || !version) return null
