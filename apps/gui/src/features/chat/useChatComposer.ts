@@ -43,6 +43,8 @@ type Input = {
   refresh: () => void
   /** The pane itself says its agent is working, which is known before the conversation's next read says so. */
   paneWorking?: boolean
+  /** Only the checks run: the reply has ended. */
+  checking?: boolean
 }
 
 /** A send or a change to the queue that failed: what, and why. `sendAnyway` is there when only the person can decide to go on. */
@@ -141,7 +143,7 @@ export function messageIntoDraft(text: string): (state: ComposerState) => Compos
  * not this window stays open; what it holds comes back with every read (`feed.queued`) and is shown
  * until it is sent. While an approval waits, nothing is sent.
  */
-export function useChatComposer({ link, agent, feed, online, refresh, paneWorking = false }: Input): ChatComposer {
+export function useChatComposer({ link, agent, feed, online, refresh, paneWorking = false, checking = false }: Input): ChatComposer {
   const attachments = useComposerSlice(link.conversation, (state) => state.attachments)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<Failure | null>(null)
@@ -149,7 +151,8 @@ export function useChatComposer({ link, agent, feed, online, refresh, paneWorkin
   const [echo, setEcho] = useState<SentEcho | null>(null)
   // A send that failed is tried again with the same operation number, so the daemon can tell it is the same message.
   const retry = useRef<{ text: string; operation: number; generation: number } | null>(null)
-  const running = feed.status === 'Working' || paneWorking
+  // A chat being checked is listed as working, but no turn runs: nothing to stop and nothing to queue behind.
+  const running = (feed.status === 'Working' && !checking) || paneWorking
   const awaitingAnswer = hasPendingApproval(feed)
   // A turn that waits for an answer is still a turn to stop.
   const stoppable = running || (feed.status === 'Blocked' && awaitingAnswer)

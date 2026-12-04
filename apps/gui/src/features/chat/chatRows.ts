@@ -1,5 +1,5 @@
-import { withBackgroundHelpers } from './backgroundHelpers'
-import { parseTaskNotifications } from './taskNotification'
+import { backgroundHelperIds, withBackgroundHelpers } from './backgroundHelpers'
+import { parseTaskNotifications, taskOutcomes } from './taskNotification'
 import type { ApprovalEvent, ChatEvent, CommandEvent, EditEvent, ItemStatus, MessageEvent, SubagentEvent, SummaryEvent, TodoEvent, ToolEvent, TurnEvent } from './chatEvents'
 import { startsTable, streamingText } from './markdown'
 import { describeStep } from './stepInfo'
@@ -22,8 +22,11 @@ export type ChatRow =
   | { readonly kind: 'step'; readonly key: string; readonly event: EditEvent | CommandEvent | TodoEvent | ToolEvent }
   /** Two or more steps that follow each other, folded into one line that opens to them; its key is the first step's id. */
   | { readonly kind: 'work'; readonly key: string; readonly events: readonly WorkStep[] }
-  /** Helper agents that follow each other are one card; its key is the first one's id, so it stays put as more join. */
-  | { readonly kind: 'agents'; readonly key: string; readonly events: readonly SubagentEvent[] }
+  /**
+   * The helper agents started for one message of the person's are one card, whatever the agent wrote between them; its
+   * key is the first one's id, so it stays put as more join. `request` is that message, null where the history has none.
+   */
+  | { readonly kind: 'agents'; readonly key: string; readonly events: readonly SubagentEvent[]; readonly request: string | null }
   | { readonly kind: 'approval'; readonly key: string; readonly event: ApprovalEvent; readonly step: StepRef | null }
   /** A turn's footer. `steps` is how many tools it ran, `reply` what the agent wrote and `prompt` what the person asked (null where the history has none). */
   | { readonly kind: 'divider'; readonly key: string; readonly event: TurnEvent; readonly steps: number; readonly reply: string; readonly prompt: string | null }
@@ -139,6 +142,10 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
   const rows: ChatRow[] = []
   const edits = new Map<string, EditEvent[]>()
   const turns = turnFactsOf(events)
+  const helperIds = backgroundHelperIds(history)
+  // Where the card of the person's latest message stands, and that message.
+  let helpersAt: number | null = null
+  let request: string | null = null
   // The footer of the last finished turn, kept while the agent carries on by itself: its facts move to the footer that
   // ends the run, so one answer has one footer however many times the agent started again.
   let carried: { steps: number; replies: string; prompt: string | null } | null = null
@@ -150,9 +157,15 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
           const reports = parseTaskNotifications(event.text)
           if (reports !== null) {
             if (turns.get(event.turnId)?.notified === true && !turns.get(event.turnId)?.prompt) carried = takeFooter(rows, carried)
-            rows.push(...reports.map((text, index): ChatRow => ({ kind: 'report', key: `${event.id}:${String(index)}`, text })))
+            // A helper its card lists says there how it ended; a line for it as well would only repeat it.
+            const named = [...taskOutcomes(event.text).keys()]
+            if (named.length === 0 || !named.every((id) => helperIds.has(id))) rows.push(...reports.map((text, index): ChatRow => ({ kind: 'report', key: `${event.id}:${String(index)}`, text })))
           }
-          else rows.push({ kind: 'user', key: event.id, event })
+          else {
+            rows.push({ kind: 'user', key: event.id, event })
+            helpersAt = null
+            request = event.text
+          }
           break
         }
         const previous = rows.at(-1)
@@ -192,9 +205,9 @@ export function buildRows(history: readonly ChatEvent[], working: boolean, root:
         break
       }
       case 'subagent': {
-        const previous = rows.at(-1)
-        if (previous?.kind === 'agents') rows[rows.length - 1] = { ...previous, events: [...previous.events, event] }
-        else rows.push({ kind: 'agents', key: event.id, events: [event] })
+        const card = helpersAt === null ? undefined : rows[helpersAt]
+        if (helpersAt !== null && card?.kind === 'agents') rows[helpersAt] = { ...card, events: [...card.events, event] }
+        else helpersAt = rows.push({ kind: 'agents', key: event.id, events: [event], request }) - 1
         break
       }
       case 'todo':

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { isDesktop } from '@/api/daemon'
 import { APP_NAME, DAEMON_NAME } from '@/brand'
+import { percentOf } from '@/features/updates/downloadEta'
 import { RestartServiceDialog } from '@/features/updates/RestartServiceDialog'
 import { LOCAL_SERVICE_KEY, SERVICE_STATE_WORDS, serviceState, type ServiceState } from '@/features/updates/serviceRepair'
 import { useLocalServiceReport } from '@/features/updates/useLocalServiceReport'
@@ -15,14 +16,17 @@ const vee = (version: string) => (version.startsWith('v') ? version : `v${versio
 const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`
 
 /** What the app's own update line offers: the one button its state calls for. */
-function appButton(updates: SettingsUpdates): { label: string; run: () => void } | null {
+function appButton(updates: SettingsUpdates): { label: string; run?: () => void } | null {
   switch (updates.status) {
     case 'available': return { label: 'Download update', run: updates.onDownload }
     case 'ready': return { label: 'Restart to update', run: updates.onRestart }
     case 'failed': return { label: 'Try again', run: updates.onCheck }
+    case 'downloading': {
+      const percent = percentOf(updates.download?.progress ?? null)
+      return { label: percent === null ? 'Downloading…' : `Downloading ${String(percent)}%` }
+    }
     case 'checking':
     case 'current':
-    case 'downloading':
     case 'idle':
       return null
   }
@@ -138,7 +142,7 @@ export function UpdatesPage({ updates, appVersion, machines }: { updates: Settin
           label={`${APP_NAME} app`}
           detail={`The window you are using. ${appVersion === null ? '' : `Version ${vee(appVersion)}. `}${updates?.summary ?? ''}`.trim()}
         >
-          {button !== null && <button type="button" className="mx-scard-button is-primary" onClick={button.run}>{button.label}</button>}
+          {button !== null && <button type="button" className="mx-scard-button is-primary" disabled={button.run === undefined} onClick={button.run}>{button.label}</button>}
         </Row>
       </Card>
       <ServiceCard appVersion={appVersion} />

@@ -222,7 +222,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   because its sessions changed state; the list follows the sort picked in the filter menu: **Recently opened** (the
   default), **Name, A to Z**, or **Machine** (this computer first). **No project** is last in each sort, listed only
   while it has sessions, with a plain folder badge in `--muted`. There is no Idle section: a quiet project is drawn grey
-  where it sits. There are no machine headings, no status headings and no pinned needs-you list: a remote project
+  where it sits. With two or more machines the projects sit under a heading per machine (this computer first, folding, a folded one
+  carrying its most urgent mark); with one there is none. There are no status headings and no pinned needs-you list: a remote project
+  outside the headings (the rail, a hover card)
   carries a machine tag in that machine's own colour (`machineColor`), amber while the machine is offline; a machine
   that only needs Maiker updated gets an **Update** button after its tag. Sessions are set in under their project with
   a rule down their left edge. A session row is its name, how long it has been as it is, and its status mark; no agent
@@ -315,11 +317,11 @@ tint or flash when their status changes. The terminal caret is steady unless Set
   `src-tauri/icons/`.
 
 **Sidebar** (`Sidebar.tsx`). A project heading is a two-letter badge in the project's colour, the name, a machine tag
-off this computer and, only while folded, its most urgent mark. **A quiet project** is `--muted` and `--dim` at the usual
+off this computer (on the machine heading instead, where there is one) and, only while folded, its most urgent mark. **A quiet project** is `--muted` and `--dim` at the usual
 weight; hover, focus and selection take their colours back, colour only. A helper is named by its task, never "New
 session". There is no × on a row; Rename edits in the row at the same height. The hover card (`RowHoverCard`) shows the
 state word in its colour and the activity in the daemon's words, takes no pointer input, and is never a native `title`.
-A **limited** session is idle and never counted as needs you. The rail lists no idle session or helper. The Pull
+A **limited** session is idle and never counted as needs you. The rail lists every session, idle ones as a dim dot, and no helper. The Pull
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
 **Pane** (`PaneCard.tsx`): one header line, no `⋯`, no view switch, no status strip. The terminal shield is `--needs`

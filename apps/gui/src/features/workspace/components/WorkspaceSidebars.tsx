@@ -45,7 +45,7 @@ function useSidebarSlide(mode: SidebarMode | 'hidden'): { drawn: SidebarMode | n
 
 /** The sidebar: the docked column or the rail, and the full one in a drawer over a narrow window. */
 export function WorkspaceSidebars() {
-  const { updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, setPullsOf, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, pullRequests, focusedSession } = useWorkspace()
+  const { updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, setPullsOf, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, pullRequests, focusedSession } = useWorkspace()
   const warmChat = useChatPrefetch(useCallback((id: string) => sessionMap.get(id), [sessionMap]))
   const projectActionsFor = useProjectActions()
   const installedAgents = useInstalledAgents()
@@ -88,10 +88,7 @@ export function WorkspaceSidebars() {
       onSearch={() => { afterPick(); setPaletteOpen(true) }}
       width={sidebarWidth}
       onResize={setLiveSidebarWidth}
-      onResizeEnd={(width) => {
-        setPreferences((current) => ({ ...current, sidebarWidth: width }))
-        setLiveSidebarWidth(null)
-      }}
+      onResizeEnd={keepSidebarWidth}
       onHoverSession={warmChat}
       onAddMachine={() => { afterPick(); setOpenProject(ADD_MACHINE) }}
       onOpenProject={(machine) => { afterPick(); setOpenProject(machine === null ? PROJECT_FROM_SOURCES : projectRequestFor(machine)) }}

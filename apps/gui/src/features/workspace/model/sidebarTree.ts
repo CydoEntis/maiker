@@ -187,6 +187,33 @@ export function sidebarOrder(heads: readonly MachineHead[], machines: readonly M
 }
 
 
+export type MachineSection = {
+  readonly key: string
+  readonly head: MachineHead
+  readonly projects: readonly ProjectGroup[]
+  /** The most urgent mark under it, for its folded heading; null with no session. */
+  readonly mark: ProjectGroup['mark']
+}
+
+const MACHINES_NEEDING_HEADINGS = 2
+
+/** The fold key of a machine's heading. */
+export const machineFoldKey = (head: MachineHead): string => `machine\n${head.name ?? ''}`
+
+/**
+ * The sidebar's projects under a heading per machine, in the heads' own order, each keeping the order `sidebarOrder`
+ * gave it. Null with one machine, which needs no heading. A filter leaves out the machines it empties.
+ */
+export function machineSections(heads: readonly MachineHead[], projects: readonly ProjectGroup[], filtered: boolean): readonly MachineSection[] | null {
+  if (heads.length < MACHINES_NEEDING_HEADINGS) return null
+  return heads.flatMap((head) => {
+    const own = projects.filter((group) => group.head === head)
+    if (filtered && own.length === 0) return []
+    const marks = own.flatMap((group) => (group.mark === null ? [] : [group.mark]))
+    return [{ key: machineFoldKey(head), head, projects: own, mark: marks.length === 0 ? null : mostUrgent(marks) }]
+  })
+}
+
 export type ProjectChoice = { readonly name: string; readonly count: number; readonly loose: boolean }
 export type MachineChoice = { readonly key: string; readonly label: string; readonly remote: boolean; readonly down: boolean; readonly count: number }
 

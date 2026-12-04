@@ -4,16 +4,17 @@ import { readSettingsPreferences } from '@/features/settings/preferences'
 import type { UpdaterState } from '@/features/updates/useUpdater'
 import { useUpdateWindow } from './useUpdateWindow'
 
-type Props = { state: UpdaterState; blocked?: boolean }
+type Props = { state: UpdaterState; blocked?: boolean; settingsOpen?: boolean }
 
 function mount(initial: Props) {
-  return renderHook(({ state, blocked = false }: Props) => useUpdateWindow({
+  return renderHook(({ state, blocked = false, settingsOpen = false }: Props) => useUpdateWindow({
     updaterState: state,
     skippedVersion: null,
     // Turned off, so only the ready update can open it.
     preferences: { ...readSettingsPreferences(), openUpdateWindow: false },
     setPreferences: () => undefined,
     blocked,
+    settingsOpen,
   }), { initialProps: initial })
 }
 
@@ -54,5 +55,15 @@ describe('the update window for a downloaded update', () => {
     view.rerender({ state: { status: 'ready', version: '1.2.3' }, blocked: false })
     await flush()
     expect(view.result.current.updateWindowOpen).toBe(true)
+  })
+
+  it('never opens over Settings, nor once Settings closes, when the update became ready there', async () => {
+    const view = mount({ state: { status: 'ready', version: '1.2.3' }, settingsOpen: true })
+    await flush()
+    expect(view.result.current.updateWindowOpen).toBe(false)
+
+    view.rerender({ state: { status: 'ready', version: '1.2.3' }, settingsOpen: false })
+    await flush()
+    expect(view.result.current.updateWindowOpen).toBe(false)
   })
 })

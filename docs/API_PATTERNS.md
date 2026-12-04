@@ -804,7 +804,8 @@ They carry no transcripts, launch environment, configuration roots or credential
 `ConversationSummary.helpers` and `capabilities` are display only, never status; a client with
 no `capabilities` falls back to what it knows of the agent (`agentAbilities.ts`).
 Explicit read replies carry the same checkpoint-gated status and checkpoint
-summaries. Provider error notifications and failed/interrupted native turns stay
+summaries. A chat whose checks still run reads as working, never done and never
+blocked; a failed check or one awaiting approval reads as blocked. Provider error notifications and failed/interrupted native turns stay
 blocked with an explicit error reason; they cannot report successful completion.
 That reason belongs to the turn (`turn_error`): sending the next message, or the
 next turn starting or completing without a reason of its own, clears it. A problem

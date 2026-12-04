@@ -444,6 +444,11 @@ impl Checks {
         self.any(&[CheckState::Checking, CheckState::Pending])
     }
 
+    /// A checkpoint failed or waits for your approval: only you can move it on.
+    pub fn waits_on_person(&self) -> bool {
+        self.any(&[CheckState::Failed, CheckState::NeedsApproval])
+    }
+
     /// The work is not known to be good: a checkpoint is running, waiting, failed or waiting
     /// for your approval.
     pub fn holds_done(&self) -> bool {

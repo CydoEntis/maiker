@@ -158,6 +158,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           paneStatus={session.status}
           helpersOnly={session.helpersOnly}
           freeForSubagents={chatFreeForSubagents(session.conversation, session.status)}
+          checking={session.status === 'working' && session.conversation.details?.checking === true}
           usage={{ context: session.usage.context, limits: session.limits }}
           online={online}
           paused={kept}

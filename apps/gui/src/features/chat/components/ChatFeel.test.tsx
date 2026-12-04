@@ -187,6 +187,23 @@ describe('how the chat feels while it waits', () => {
     expect(fake.submitMessage).toHaveBeenCalledExactlyOnceWith({ id: String(FAKE_CONVERSATION), generation: 1 }, 1, 'and Slack too')
   })
 
+  it('says it is running checks, with nothing to stop, and takes a message', async () => {
+    const daemon = new FakeDaemonHistory()
+    daemon.status = 'Working'
+    daemon.upsert(daemon.message('t1', 'u1', 'User', 'earlier'))
+    fake.current = daemon
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) })
+    render(<ChatSession link={LINK} agent="claude" online paneStatus="working" checking />)
+    await settle()
+
+    expect(screen.getByText('Running checks')).toBeInTheDocument()
+    expect(screen.queryByText(/sub agents/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /stop/i })).not.toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Message Claude' }), 'next thing{Enter}')
+    await settle()
+    expect(fake.submitMessage).toHaveBeenCalledOnce()
+  })
+
   it('drops a message the history never showed, rather than leaving it standing as sent', async () => {
     const { user } = open()
     await settle()

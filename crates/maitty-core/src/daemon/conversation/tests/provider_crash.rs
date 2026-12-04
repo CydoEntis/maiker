@@ -319,6 +319,18 @@ async fn a_daemon_restart_mid_turn_leaves_a_claude_chat_for_a_person_and_takes_i
         let fenced = generation(&session, id);
         assert!(fenced > started, "the restart fenced the old generation");
 
+        // Opening it only reads it: nothing is wrong with it yet, so no reason is made up for it.
+        let read = exchange(&mut session, 643, ClientMsg::Query(Query::ConversationRead { id, cursor: None, limit: 128 }), None).await;
+        let ServerMsg::Reply(Reply::ConversationRead(page)) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(page.error, None, "reading a cut chat does not say its resume is disabled");
+        assert_eq!(page.status, Status::Blocked, "it still needs the person");
+        assert_eq!(listed(&session, id).error, None);
+        assert!(listed(&session, id).interrupted, "still listed for the person to take up");
+        assert_eq!(listed(&session, id).status, Status::Blocked);
+        assert!(!session.daemon.conversation_runtimes.owns(id), "a read starts nothing");
+
         let resumed = resume_by_hand(&mut session, 642, id).await;
 
         assert!(resumed > fenced, "one start, at the next generation");

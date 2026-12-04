@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TurnEvent } from './chatEvents'
-import { approvalEvent, commandEvent, editEvent, fields, messageEvent, reasoningEvent, todoEvent, toolEvent } from './eventFixtures'
+import { approvalEvent, commandEvent, editEvent, fields, messageEvent, reasoningEvent, subagentEvent, todoEvent, toolEvent } from './eventFixtures'
 import { buildRows, dividerText, paragraphsOf, splitLead, streamingParagraphs, type ChatRow } from './chatRows'
 
 describe('the rows drawn while the agent works', () => {
@@ -286,5 +286,29 @@ describe('a run the agent carries on by itself', () => {
     const rows = buildRows([...run(), message('u4', 'user', 'what day is it?', 't4'), message('a4', 'agent', 'Wednesday.', 't4'), ended('t4')], false)
 
     expect(rows.filter((row) => row.kind === 'divider')).toMatchObject([{ prompt: 'five sub agents please' }, { prompt: 'what day is it?', reply: 'Wednesday.' }])
+  })
+})
+
+describe('sub agents started in the background', () => {
+  const launched = (id: string) => `Async agent launched successfully.\nagentId: ${id}`
+  const news = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>Agent "${id}" finished</summary>\n<result>fact ${id}</result>\n</task-notification>`
+  const events = [
+    messageEvent('u1', 'user', 'Two fun facts, one agent each'),
+    subagentEvent('h1', { report: launched('a1') }),
+    messageEvent('m1', 'agent', 'One is off'),
+    subagentEvent('h2', { report: launched('a2') }),
+    messageEvent('n1', 'user', news('a1')),
+    messageEvent('m2', 'agent', 'Fact one', 't2'),
+    messageEvent('u2', 'user', 'And the weather?'),
+    messageEvent('n2', 'user', news('a2')),
+    messageEvent('n3', 'user', news('shell1')),
+  ]
+
+  it('draws one block for a request, named by it, and no line again for a helper the block lists', () => {
+    const rows = buildRows(events, false)
+
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'agents', 'agent', 'agent', 'user', 'report'])
+    expect(rows[1]).toMatchObject({ request: 'Two fun facts, one agent each', events: [{ id: 'h1', report: 'fact a1' }, { id: 'h2', report: 'fact a2' }] })
+    expect(rows.at(-1)).toMatchObject({ text: 'Agent "shell1" finished' })
   })
 })
