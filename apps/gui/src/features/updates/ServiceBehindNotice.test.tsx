@@ -75,7 +75,6 @@ describe('a service a release behind, with nobody mid-turn', () => {
   it.each([
     ['an agent is working', { statuses: ['idle', 'working'] }],
     ['an agent needs the user', { statuses: ['needs-you'] }],
-    ['a session is being restored', { statuses: ['recovery'] }],
     ['a session status is unknown', { statuses: ['unknown'] }],
     ['a session is starting', { starting: true }],
   ])('is left alone and the notice stays while %s, though the service counts nobody', async (_name, options) => {

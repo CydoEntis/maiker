@@ -12,6 +12,8 @@ export type ServiceNotice = {
   canRestart: boolean
   /** It restarts by itself once no chat is busy. */
   waitingForIdle: boolean
+  /** The title of a session the restart is waiting for, when one is known. */
+  waitingOn?: string | undefined
 }
 
 let current: ServiceNotice | null = null
@@ -28,7 +30,7 @@ export function subscribeServiceNotice(listener: () => void): () => void {
 export const serviceNoticeNow = (): ServiceNotice | null => current
 
 const same = (a: ServiceNotice | null, b: ServiceNotice | null) =>
-  a === b || (a !== null && b !== null && a.version === b.version && a.canRestart === b.canRestart && a.waitingForIdle === b.waitingForIdle)
+  a === b || (a !== null && b !== null && a.version === b.version && a.canRestart === b.canRestart && a.waitingForIdle === b.waitingForIdle && a.waitingOn === b.waitingOn)
 
 /** Sets what is said (null: nothing to say) and what Finish now opens. */
 export function publishServiceNotice(notice: ServiceNotice | null, onAskRestart: (() => void) | null): void {

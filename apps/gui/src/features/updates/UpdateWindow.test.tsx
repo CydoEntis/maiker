@@ -90,4 +90,9 @@ describe('the sidebar update button', () => {
     render(<UpdateButton offer={null} service={service} onOpen={vi.fn()} />)
     expect(screen.getByRole('button', { name: /Finish updating/ })).toBeVisible()
   })
+
+  it('names the session a waiting restart is held by', () => {
+    show({ offer: null, service: { ...service, waitingOn: 'Sub agents dying' } })
+    expect(screen.getByText(/It is waiting for “Sub agents dying”\./)).toBeInTheDocument()
+  })
 })
