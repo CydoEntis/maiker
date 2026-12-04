@@ -210,13 +210,24 @@ impl State {
         self.signed_out = false;
     }
 
+    /// The agent's turn is over and only its checks are still running.
+    pub(super) fn being_checked(&self) -> bool {
+        use crate::protocol::Status;
+        matches!(self.status, Status::Done | Status::Idle) && self.checks.running() && !self.checks.waits_on_person()
+    }
+
+    /// The status a client is told. A check holds back done: while it runs the chat still works,
+    /// and it needs the person only once a check failed or waits for their approval.
     pub(super) fn effective_status(&self) -> crate::protocol::Status {
         use crate::protocol::Status;
+        let checked = matches!(self.status, Status::Done | Status::Idle);
         if self.shown_error().is_some()
             || !self.helper_consent.asked.is_empty()
-            || (matches!(self.status, Status::Done | Status::Idle) && self.checks.holds_done())
+            || (checked && self.checks.waits_on_person())
         {
             Status::Blocked
+        } else if self.being_checked() {
+            Status::Working
         } else {
             self.status
         }
