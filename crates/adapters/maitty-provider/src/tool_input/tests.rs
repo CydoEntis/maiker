@@ -158,3 +158,13 @@ fn a_preview_diff_is_cut() {
     assert!(diff.len() <= MAX_PREVIEW_BYTES + TRUNCATED.len());
     assert!(diff.ends_with(TRUNCATED));
 }
+
+#[test]
+fn clean_text_keeps_the_joiner_inside_an_emoji_and_spells_it_out_anywhere_else() {
+    for emoji in ["\u{1f426}\u{200d}\u{2b1b}", "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}", "\u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}"] {
+        assert_eq!(clean_text(emoji), emoji);
+    }
+    assert_eq!(clean_text("r\u{200d}m"), "r\\u{200d}m");
+    assert_eq!(clean_text("\u{1f426}\u{200d}x"), "\u{1f426}\\u{200d}x");
+    assert_eq!(clean_text("\u{200d}\u{1f426}"), "\\u{200d}\u{1f426}");
+}
