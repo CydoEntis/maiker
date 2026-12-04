@@ -274,7 +274,7 @@ export function useWorkspaceState() {
   const endSession = useCallback((sessionId: string) => { askToClose([sessionId], () => { endSessions([sessionId]) }) }, [askToClose, endSessions])
   const { showSessionById, copyPathOf, showSubagent, saveName, copyText, usageInfo } = useSessionActions({ setRenameId, queryClient, setOpenSubagent, setLayout, flash, sessionMap, sessions, preferences, setPreferences, setSettingsSection })
   const { runningVersion, skippedVersion, restartNow, setSkippedVersion, restarting } = useAppUpdate({ updater, serviceNewer, preferences, sessions, online })
-  const { updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow } = useUpdateWindow({ updaterState: updater.state, skippedVersion, preferences, setPreferences, blocked: welcomeOpen || restarting })
+  const { updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow } = useUpdateWindow({ updaterState: updater.state, skippedVersion, preferences, setPreferences, blocked: welcomeOpen || restarting, settingsOpen: settingsSection !== null })
 
   const chooseStartFolder = useCallback(async (current: string): Promise<string | null> => {
     try {
