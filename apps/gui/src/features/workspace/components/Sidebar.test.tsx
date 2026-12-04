@@ -606,16 +606,39 @@ describe('the header and the foot', () => {
   })
 })
 
+describe('machine headings', () => {
+  const both = () => [session(1, 'Here'), onDevbox(2, 'There', { status: 'needs-you' })]
+
+  it('groups projects under this computer and then each other machine', () => {
+    show(both(), { machines: [LOCAL_HEAD, DEVBOX] })
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['This computer', 'devbox'])
+    expect(within(screen.getByRole('region', { name: 'devbox' })).getByRole('button', { name: /^There/ })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'devbox, connected' })).toHaveLength(1)
+  })
+
+  it('folds a machine away and still says it needs you', async () => {
+    const user = userEvent.setup()
+    show(both(), { machines: [LOCAL_HEAD, DEVBOX] })
+    await user.click(screen.getByRole('button', { name: 'devbox' }))
+    expect(screen.getByRole('button', { name: 'devbox, needs you' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('has none with one machine', () => {
+    show([session(1, 'Here')])
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+})
+
 describe('the rail of a narrow window', () => {
   const railMarks = (project: string) => within(screen.getByRole('list', { name: project })).getAllByRole('button').map((button) => button.getAttribute('aria-label')?.split(' · ')[0])
 
-  it('lists each project with something going on as one mark per session, in the sidebar\'s order, and leaves the idle ones out', async () => {
+  it('lists each project as one mark per session, in the sidebar\'s order, idle ones too', async () => {
     const user = userEvent.setup()
     const onShowSession = vi.fn()
     show([session(1, 'Quiet'), session(2, 'Busy', { status: 'working' }), session(4, 'Shipped', { status: 'done' }), session(3, 'Asking', { status: 'needs-you', cwd: '/home/me/docs' })], { mode: 'rail', onShowSession })
     expect(screen.getAllByRole('list').map((list) => list.getAttribute('aria-label'))).toEqual(['docs', 'shop'])
     expect(railMarks('docs')).toEqual(['Asking'])
-    expect(railMarks('shop')).toEqual(['Busy', 'Shipped'])
+    expect(railMarks('shop')).toEqual(['Quiet', 'Busy', 'Shipped'])
     await user.click(screen.getByRole('button', { name: /^Busy/ }))
     expect(onShowSession).toHaveBeenCalledWith('t2')
   })
