@@ -103,8 +103,7 @@ sessions…, Reset pane widths.
 
 ## The desktop app
 
-The desktop app has one set of window keys, the same in the Chat view and the Terminal view, and they work with the
-keyboard in a chat box or in a terminal pane. On Windows and Linux it takes only Ctrl+Shift with a letter, Alt with an
+The desktop app has one set of window keys, and they work with the keyboard in a terminal pane. On Windows and Linux it takes only Ctrl+Shift with a letter, Alt with an
 arrow or a digit, Alt+Shift with `=` or `-`, F6, and Ctrl with `,` `.` `/` `=` `-` `` ` `` or Tab. It never takes a plain
 Ctrl+letter, an Alt+letter, a Ctrl+Alt key or a key with Shift alone, so every key a shell or an agent reads reaches
 it. On macOS the window uses ⌘. The table is `BINDINGS` in `apps/gui/src/features/workspace/model/shortcuts.ts`; the
@@ -113,23 +112,17 @@ shortcut sheet (`Ctrl+/`) and Settings › Hotkeys show it as it is on your comp
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | **Go to** | | |
-| Open a project | `Ctrl+Shift+O` | `⌘O` |
 | Command palette | `Ctrl+Shift+P` | `⌘K` |
 | Next session | `Alt+↓` | `⌘⌥↓` |
 | Previous session | `Alt+↑` | `⌘⌥↑` |
 | Session 1 to 9 | `Alt+1` … `Alt+9` | `⌘1` … `⌘9` |
 | Next session that needs you | `Ctrl+Shift+J` | `⌘J` |
-| Focus the chat box | `Ctrl+Shift+L` | `⌘L` |
 | Focus the sidebar | `Ctrl+Shift+S` | `⌘⇧S` |
 | Find in the pane or every session | `Ctrl+Shift+F` | `⌘F` |
 | **Sessions** | | |
-| New session | `Ctrl+Shift+T` | `⌘T` |
 | New worktree | `Ctrl+Shift+N` | `⌘⇧N` |
-| New terminal | ``Ctrl+Shift+` `` | `⌘⇧T` |
+| New terminal | `Ctrl+Shift+T` or ``Ctrl+Shift+` `` | `⌘T` or `⌘⇧T` |
 | Close the session, or the focused split | `Ctrl+Shift+W` | `⌘W` |
-| Switch between Chat and Terminal view | `Ctrl+Shift+Y` | `⌘⇧Y` |
-| Agent and model picker | `Ctrl+Shift+A` | `⌘⇧A` |
-| Permission mode | `Ctrl+Shift+K` | `⌘⇧K` |
 | **Side panel** | | |
 | Show or hide the side panel | `Ctrl+Shift+B` | `⌘B` |
 | Show or hide the sidebar | `Ctrl+Shift+\` | `⌘\` |
@@ -152,7 +145,7 @@ shortcut sheet (`Ctrl+/`) and Settings › Hotkeys show it as it is on your comp
 | Larger text | `Ctrl+=` | `⌘=` |
 | Smaller text | `Ctrl+-` | `⌘-` |
 
-Fetch the repository and Broadcast have no key; they are in the command palette.
+Broadcast has no key; it is in the command palette. Fetch the repository has no key until you give it one in Settings.
 
 The session keys follow the sidebar's rows in the order they are drawn. A symbol or a digit is read by where its key
 sits, so on a layout that is not US the key to press is the one in the US position (the key left of `1` for `` ` ``),
@@ -160,14 +153,10 @@ and a numpad digit does not count. A letter is the letter your layout types.
 
 **Where the keys stand down.** During onboarding, under a confirm dialog, in the Open a project palette and in
 Settings no window key works (in Settings the Find key goes to its search). With the command palette or the shortcut
-sheet open only that one's own key works. The New session draft keeps the keys that go somewhere else.
+sheet open only that one's own key works.
 
-**Keys that belong to one place** are not in the table and cannot be changed: `Esc` closes the topmost layer (and
-stops the agent from the chat box); `Enter`, `Shift+Enter` and `Ctrl+Enter` in a chat box; `F2` (rename) and
-`Shift+F10` (menu) on a focused sidebar row; `Y`, `A`, `N` and the digits to answer a card; the digits on the empty
-state to start an agent.
-
-In the desktop app's New session draft, `Enter` starts the chat and opens it (so does `Ctrl+Enter`, `⌘Enter` on macOS), `Shift+Enter` is a new line, `Esc` discards the draft; `Ctrl+Shift+Enter` (`⇧⌘Enter`) starts it in the background, empties the message box and keeps the draft open for the next one.
+**Keys that belong to one place** are not in the table and cannot be changed: `Esc` closes the topmost layer; `F2`
+(rename) and `Shift+F10` (menu) on a focused sidebar row.
 
 **Changing a key.** Settings › Hotkeys: **Change** on a row, then press the new keys (Esc cancels). **Reset** puts one
 back, and **Reset all** puts them all back. A key another action already has is refused, and so is a reserved key, with
@@ -321,16 +310,6 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | Up, Down | Choose a session |
 | Enter | Go to the chosen session while it is open |
 | Esc, `u`, `q` | Close |
-
-## Approved commands
-
-Settings › Agents › Approved commands…
-
-| Keys | Action |
-| --- | --- |
-| Up, Down | Choose a command |
-| `x` or Delete | Forget it (Enter confirms, Esc keeps it); the chat asks again before it runs it |
-| Esc | Close |
 
 ## Text prompts and worktree picker
 

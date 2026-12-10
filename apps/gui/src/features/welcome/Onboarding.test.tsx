@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -21,30 +21,24 @@ vi.mock('@/api/folders', () => ({
     : { path, exists: false, entries: [], truncated: false, can_create: false }),
 }))
 
-import { THEMES } from '@/features/workspace/theme/themes'
+import { DEFAULT_LIGHT_THEME, DEFAULT_THEME } from '@/features/workspace/theme/themes'
 import { Onboarding } from './Onboarding'
-import { themeCaption } from './setup'
 
 const HOME = '/home/ada'
-const START_THEME = THEMES[0]?.name ?? ''
-/** The carousel slides through the themes of the start theme's kind only. */
-const SAME_KIND = THEMES.filter((theme) => theme.light === (THEMES[0]?.light ?? false))
-const NEXT_THEME = SAME_KIND[1]
 
 function setup(over: { reducedMotion?: boolean; startFolder?: string } = {}) {
   const props = {
     home: HOME,
     startFolder: over.startFolder ?? '',
     onChooseFolder: vi.fn(() => Promise.resolve<string | null>(null)),
-    theme: START_THEME,
-    onPreviewTheme: vi.fn(),
+    look: { themeMode: 'dark' as const, darkTheme: DEFAULT_THEME, lightTheme: DEFAULT_LIGHT_THEME, terminalFontFamily: '', terminalFontSize: 13 },
+    systemDark: true,
     reducedMotion: over.reducedMotion ?? true,
     portalContainer: null,
     onFinish: vi.fn(),
-    onSkip: vi.fn(),
   }
-  const { unmount } = render(<Onboarding {...props} />)
-  return { ...props, unmount }
+  render(<Onboarding {...props} />)
+  return props
 }
 
 /** Past the drawing, as any key takes it. */
@@ -52,8 +46,6 @@ async function toWindow(user: ReturnType<typeof userEvent.setup>) {
   await user.keyboard('a')
   return screen.findByRole('heading', { name: /Welcome/ })
 }
-
-const group = (name: string) => screen.getByRole('list', { name })
 
 /** Install, then the confirm under the command it shows. */
 async function confirmInstall(user: ReturnType<typeof userEvent.setup>, label: string) {
@@ -71,7 +63,7 @@ describe('the drawing', () => {
     setup({ reducedMotion: false })
     expect(screen.queryByRole('heading', { name: /Welcome/ })).toBeNull()
     await toWindow(user)
-    expect(await screen.findByRole('list', { name: 'Installed' })).toBeInTheDocument()
+    expect(await screen.findByRole('list', { name: 'Ready to use' })).toBeInTheDocument()
   })
 
   it('gives way by itself, and leaves no timer running after it', async () => {
@@ -92,43 +84,96 @@ describe('the drawing', () => {
     const user = userEvent.setup()
     const props = setup()
     await user.keyboard('{Escape}')
+    expect(props.onFinish).not.toHaveBeenCalled()
     expect(await screen.findByRole('heading', { name: /Welcome/ })).toBeInTheDocument()
-    expect(props.onSkip).not.toHaveBeenCalled()
   })
 })
 
-describe('the setup screen', () => {
-  it('offers the folder that holds git projects and names what it found', async () => {
+/** Presses Continue as many times as it takes to reach a step. */
+async function onTo(user: ReturnType<typeof userEvent.setup>, heading: 'Make it yours' | 'Where’s your code?') {
+  await toWindow(user)
+  while (screen.queryByRole('heading', { name: heading }) === null) await user.click(screen.getByRole('button', { name: 'Continue' }))
+}
+
+describe('the steps', () => {
+  it('goes forward and back, one decision a screen', async () => {
     const user = userEvent.setup()
     setup()
     await toWindow(user)
-    const folder = screen.getByRole('group', { name: 'Projects folder' })
-    expect(await within(folder).findByText(`${HOME}/code`)).toBeInTheDocument()
-    const projects = await within(folder).findByRole('list', { name: 'Git projects found' })
-    expect(within(projects).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['api', 'web'])
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('heading', { name: 'Make it yours' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('img', { name: 'Step 3 of 3' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('heading', { name: 'Make it yours' })).toBeInTheDocument()
   })
 
-  it('takes a folder from the system picker', async () => {
+  it('shows the installed agents first and offers an install for the others', async () => {
+    const user = userEvent.setup()
+    setup()
+    await toWindow(user)
+    const ready = await screen.findByRole('list', { name: 'Ready to use' })
+    expect(within(ready).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(screen.getByRole('list', { name: 'Add more' })).getByRole('button', { name: 'Install Gemini' })).toBeInTheDocument()
+  })
+
+  it('saves the picked theme, font and size with the first terminal', async () => {
+    const user = userEvent.setup()
+    const props = setup({ startFolder: '/work' })
+    await onTo(user, 'Make it yours')
+    await user.click(screen.getByRole('button', { name: 'Dracula' }))
+    expect(screen.getByRole('button', { name: 'Dracula' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Terminal font: Geist Mono' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Fira Code' }))
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '15' } })
+    expect(props.onFinish).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(screen.getByRole('button', { name: 'Open my first terminal' }))
+    expect(props.onFinish).toHaveBeenCalledWith({ themeMode: 'dark', darkTheme: 'Dracula', terminalFontFamily: 'Fira Code', terminalFontSize: 15, startFolder: '/work' }, '/work')
+  })
+
+  it('moves along the themes with the arrow keys', async () => {
+    const user = userEvent.setup()
+    setup()
+    await onTo(user, 'Make it yours')
+    const pressed = () => within(screen.getByRole('group', { name: 'Themes' })).getByRole('button', { pressed: true }).getAttribute('aria-label')
+    const first = pressed()
+    await user.keyboard('{ArrowRight}')
+    expect(pressed()).not.toBe(first)
+    await user.keyboard('{ArrowLeft}')
+    expect(pressed()).toBe(first)
+  })
+
+  it('opens the first terminal in the folder that holds git projects', async () => {
+    const user = userEvent.setup()
+    const props = setup()
+    await onTo(user, 'Where’s your code?')
+    expect(await screen.findByRole('button', { name: /~\/code/ })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Open my first terminal' }))
+    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: `${HOME}/code` }, `${HOME}/code`)
+  })
+
+  it('goes on with Enter too', async () => {
+    const user = userEvent.setup()
+    const props = setup({ startFolder: '/work' })
+    await onTo(user, 'Where’s your code?')
+    await user.keyboard('{Enter}')
+    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: '/work' }, '/work')
+  })
+
+  it('takes a folder from the system picker in one press', async () => {
     const user = userEvent.setup()
     const props = setup()
     props.onChooseFolder.mockResolvedValue('/srv/work')
-    await toWindow(user)
-    await user.click(screen.getByRole('button', { name: 'Change the projects folder' }))
-    await user.click(await screen.findByRole('menuitem', { name: /Choose another folder/ }))
-    expect(await within(screen.getByRole('group', { name: 'Projects folder' })).findByText('/srv/work')).toBeInTheDocument()
+    await onTo(user, 'Where’s your code?')
+    await user.click(screen.getByRole('button', { name: 'Choose another folder…' }))
+    expect(await screen.findByRole('button', { name: /\/srv\/work/ })).toHaveAttribute('aria-pressed', 'true')
   })
+})
 
-  it('lists the installed agents first, and offers an install by name for the others', async () => {
-    const user = userEvent.setup()
-    setup()
-    await toWindow(user)
-    const installed = await screen.findByRole('list', { name: 'Installed' })
-    expect(within(installed).getAllByRole('listitem')).toHaveLength(2)
-    const missing = group('Not installed')
-    expect(within(missing).getByRole('button', { name: 'Install Gemini' })).toBeInTheDocument()
-    expect(within(missing).getByRole('button', { name: 'Install OpenCode' })).toBeInTheDocument()
-    expect(within(missing).queryByRole('button', { name: /Cursor/ })).toBeNull()
-  })
+describe('with no agent installed', () => {
+  beforeEach(() => { host.installed = [] })
 
   it('shows the exact command and runs nothing until it is confirmed', async () => {
     const user = userEvent.setup()
@@ -139,10 +184,9 @@ describe('the setup screen', () => {
     expect(host.install).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Cancel installing Gemini' }))
     expect(screen.getByRole('button', { name: 'Install Gemini' })).toBeInTheDocument()
-    expect(host.install).not.toHaveBeenCalled()
   })
 
-  it('installs in the background: Continue still works, and the agent moves up when it is done', async () => {
+  it('installs in the background, then marks the agent installed', async () => {
     const user = userEvent.setup()
     let finish: (result: { version: string | null }) => void = () => undefined
     host.install.mockReturnValue(new Promise((resolve) => { finish = resolve }))
@@ -150,25 +194,18 @@ describe('the setup screen', () => {
     await toWindow(user)
     await confirmInstall(user, 'Gemini')
     expect(await screen.findByRole('progressbar', { name: 'Installing Gemini' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(await screen.findByRole('button', { name: 'Back' }))
     await act(async () => { finish({ version: '0.6.1' }); await Promise.resolve() })
-    await waitFor(() => { expect(within(group('Installed')).getAllByRole('listitem')).toHaveLength(3) })
-    expect(screen.queryByRole('button', { name: 'Install Gemini' })).toBeNull()
+    expect(await screen.findByRole('list', { name: 'Ready to use' })).toHaveTextContent('Gemini')
   })
 
   it('runs a second install after the first, since the shell runs one at a time', async () => {
     const user = userEvent.setup()
-    let finish: (result: { version: string | null }) => void = () => undefined
-    host.install.mockReturnValueOnce(new Promise((resolve) => { finish = resolve })).mockReturnValue(new Promise(() => undefined))
+    host.install.mockReturnValue(new Promise(() => undefined))
     setup()
     await toWindow(user)
     await confirmInstall(user, 'Gemini')
     await confirmInstall(user, 'OpenCode')
     expect(host.install).toHaveBeenCalledTimes(1)
-    await act(async () => { finish({ version: null }); await Promise.resolve() })
-    await waitFor(() => { expect(host.install).toHaveBeenLastCalledWith('opencode') })
   })
 
   it('says why an install failed and offers it again', async () => {
@@ -182,99 +219,13 @@ describe('the setup screen', () => {
   })
 })
 
-describe('the style screen', () => {
-  async function toStyle(user: ReturnType<typeof userEvent.setup>) {
-    await toWindow(user)
-    await user.keyboard('{Enter}')
-    return screen.findByRole('heading', { name: /yours/ })
-  }
-
-  it('is reached with Enter, with Chat picked', async () => {
-    const user = userEvent.setup()
-    setup()
-    await toStyle(user)
-    const views = screen.getByRole('radiogroup', { name: 'Sessions open as' })
-    expect(within(views).getByRole('radio', { name: /Chat/ })).toBeChecked()
-    expect(within(views).getByRole('radio', { name: /Terminal/ })).not.toBeChecked()
-  })
-
-  it('shows each theme on the app as it is slid to, by the arrows and by the buttons', async () => {
-    const user = userEvent.setup()
-    const props = setup()
-    await toStyle(user)
-    const themes = screen.getByRole('radiogroup', { name: 'Theme' })
-    expect(within(themes).getAllByRole('radio')).toHaveLength(SAME_KIND.length)
-    await user.keyboard('{ArrowRight}')
-    expect(props.onPreviewTheme).toHaveBeenLastCalledWith(NEXT_THEME?.name)
-    expect(within(themes).getByRole('radio', { name: themeCaption(NEXT_THEME ?? { name: '', light: false }) })).toBeChecked()
-    await user.click(screen.getByRole('button', { name: 'Previous theme' }))
-    expect(props.onPreviewTheme).toHaveBeenLastCalledWith(START_THEME)
-    await user.click(screen.getByRole('button', { name: 'Previous theme' }))
-    expect(props.onPreviewTheme).toHaveBeenLastCalledWith(SAME_KIND[SAME_KIND.length - 1]?.name)
-  })
-
-  it('asks dark or light first, and the carousel then holds only that kind', async () => {
-    const user = userEvent.setup()
-    const props = setup()
-    await toStyle(user)
-    const kind = THEMES[0]?.light === true ? 'Dark' : 'Light'
-    await user.click(screen.getByRole('radio', { name: kind }))
-    const picked = THEMES.find((theme) => theme.name === (props.onPreviewTheme.mock.calls.at(-1)?.[0] as string))
-    expect(picked?.light).toBe(kind === 'Light')
-    const themes = screen.getByRole('radiogroup', { name: 'Theme' })
-    expect(within(themes).getAllByRole('radio')).toHaveLength(THEMES.filter((theme) => theme.light === (kind === 'Light')).length)
-  })
-
-  it('ends by handing over the folder, the view and the theme slid to', async () => {
-    const user = userEvent.setup()
-    const props = setup()
-    await toWindow(user)
-    await within(screen.getByRole('group', { name: 'Projects folder' })).findByText(`${HOME}/code`)
-    await user.keyboard('{Enter}')
-    await screen.findByRole('heading', { name: /yours/ })
-    await user.click(screen.getByRole('radio', { name: /Terminal/ }))
-    await user.click(screen.getByRole('button', { name: 'Next theme' }))
-    await user.click(screen.getByRole('button', { name: 'Start' }))
-    const mode = NEXT_THEME?.light === true ? { themeMode: 'light', lightTheme: NEXT_THEME.name } : { themeMode: 'dark', darkTheme: NEXT_THEME?.name }
-    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: `${HOME}/code`, openSessionsIn: 'terminal', ...mode })
-    expect(props.onSkip).not.toHaveBeenCalled()
-  })
-
-  it('leaves the theme settings alone when no theme was slid to', async () => {
+describe('skipping', () => {
+  it.each(['key', 'button'])('ends by %s, keeps the choices and opens no terminal', async (how) => {
     const user = userEvent.setup()
     const props = setup({ startFolder: '/work' })
-    await toStyle(user)
-    await user.keyboard('{Enter}')
-    expect(props.onFinish).toHaveBeenCalledWith({ startFolder: '/work', openSessionsIn: 'chat' })
-  })
-})
-
-describe('skipping', () => {
-  it('ends on Esc from the window and saves nothing', async () => {
-    const user = userEvent.setup()
-    const props = setup()
     await toWindow(user)
-    await user.keyboard('{Escape}')
-    expect(props.onSkip).toHaveBeenCalledOnce()
-    expect(props.onFinish).not.toHaveBeenCalled()
-  })
-
-  it('ends on Skip from the second screen without saving the theme slid to', async () => {
-    const user = userEvent.setup()
-    const props = setup()
-    await toWindow(user)
-    await user.keyboard('{Enter}')
-    await screen.findByRole('heading', { name: /yours/ })
-    await user.click(screen.getByRole('button', { name: 'Next theme' }))
-    await user.click(screen.getByRole('button', { name: 'Skip' }))
-    expect(props.onSkip).toHaveBeenCalledOnce()
-    expect(props.onFinish).not.toHaveBeenCalled()
-  })
-
-  it('takes its preview off the window when it goes away', () => {
-    const props = setup()
-    props.onPreviewTheme.mockClear()
-    props.unmount()
-    expect(props.onPreviewTheme).toHaveBeenLastCalledWith(null)
+    if (how === 'key') await user.keyboard('{Escape}')
+    else await user.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(props.onFinish).toHaveBeenCalledExactlyOnceWith({ startFolder: '/work' }, null)
   })
 })

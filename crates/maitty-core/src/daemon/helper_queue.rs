@@ -84,7 +84,7 @@ impl Daemon {
     fn starter_is_here(&self, by: Starter) -> bool {
         match by {
             Starter::Pane(term) => self.terms.contains_key(&term),
-            Starter::Chat(id) => self.conversations.iter().any(|record| record.id == id),
+            Starter::Chat(_) => false,
         }
     }
 
@@ -96,7 +96,7 @@ impl Daemon {
     pub(super) fn must_wait(&self, by: Starter, cmd: Option<&str>) -> Result<bool> {
         let most = self.cfg.helpers_at_once();
         let waiting = self.waiting_helpers(by).len();
-        let busy = self.busy_helpers(by, None);
+        let busy = self.busy_helpers(by);
         if busy < most && waiting == 0 {
             return Ok(false);
         }
@@ -222,7 +222,7 @@ impl Daemon {
                     .get(&term)
                     .is_some_and(|t| t.born.elapsed() >= HELD_SHELL_SETTLES);
                 // In order: one that is not ready keeps the ones behind it waiting too.
-                if self.busy_helpers(by, None) >= most || !settled {
+                if self.busy_helpers(by) >= most || !settled {
                     break;
                 }
                 self.start_held(term);
@@ -306,7 +306,7 @@ impl Daemon {
         let from_an_agent = self
             .clients
             .get(&client)
-            .is_some_and(|c| c.from.is_some() || c.structured.is_some());
+            .is_some_and(|c| c.from.is_some());
         let Some(t) = self
             .terms
             .get_mut(&term)

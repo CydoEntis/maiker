@@ -90,7 +90,6 @@ impl Host {
                 | Reaction::GitHubRepos { .. }
                 | Reaction::GitHubOwners { .. }
                 | Reaction::AgentCommands { .. }
-                | Reaction::Extensions { .. }
                 | Reaction::CloneProgress { .. }
                 | Reaction::FolderGit { .. }
                 | Reaction::Settings(_) => {}
@@ -529,92 +528,7 @@ async fn a_held_message_is_typed_in_once_the_panes_agent_says_it_is_at_rest() {
     assert!(host.errors.is_empty(), "{:?}", host.errors);
 }
 
-/// The scripted `claude` the daemon's own chat tests use, built into `dir`.
-fn fake_claude(dir: &std::path::Path) -> std::path::PathBuf {
-    let executable = dir.join(if cfg!(windows) { "fake-claude.exe" } else { "fake-claude" });
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../crates/maitty-core/src/daemon/conversation/fixtures/fake_claude.rs");
-    let built = std::process::Command::new("rustc")
-        .arg("--edition=2024")
-        .arg(source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .expect("rustc runs");
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
-    executable
-}
 
-#[tokio::test]
-async fn the_window_is_told_when_a_chat_of_this_computers_daemon_changes() {
-    use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, StartTarget};
-    let (mut here, mut alpha, mut beta) = (Sandbox::new(), Sandbox::new(), Sandbox::new());
-    for sandbox in [&mut here, &mut alpha, &mut beta] {
-        sandbox.start_daemon();
-    }
-    let folder = here.dir.clone();
-    let executable = tokio::task::spawn_blocking(move || fake_claude(&folder)).await.unwrap();
-    let root = std::fs::canonicalize(&here.dir).unwrap();
-    let mut host = Host::new(&here, &alpha, &beta);
-    host.until("every machine connected", |h| {
-        [HERE, ALPHA, BETA].iter().all(|m| h.kinds(*m).last() == Some(&"connected"))
-    })
-    .await;
-
-    let handle = host.hub.handle();
-    let command = |command: Command| {
-        handle
-            .send(Outgoing { machine: HERE, msg: ClientMsg::Command(command) })
-            .expect("the line is up");
-    };
-    command(Command::ConversationStart {
-        target: StartTarget::Create(LaunchSettings {
-            agent: None,
-            provider: Provider::Claude,
-            executable,
-            config_root: root.clone(),
-            cwd: root,
-            model: None,
-            model_provider: None,
-            approval_policy: ApprovalPolicy::OnRequest,
-            sandbox: maitty_shared::conversation::Sandbox::WorkspaceWrite,
-        }),
-        branch: None,
-    });
-    let chat = |h: &Host| {
-        h.sessions
-            .get(&HERE.0)
-            .and_then(Option::as_ref)
-            .and_then(|snapshot| snapshot.conversations.first())
-            // Listed while it is still starting; it takes a message once it runs.
-            .filter(|chat| chat.state == maitty_shared::conversation::RecoveryState::Running)
-            .map(|chat| (chat.id, chat.generation))
-    };
-    host.until("the daemon lists the chat as running", |h| chat(h).is_some()).await;
-    let (id, generation) = chat(&host).unwrap();
-    assert!(host.errors.is_empty(), "{:?}", host.errors);
-
-    // The window reads a chat before it sends into it; the daemon takes no message for one unread.
-    handle
-        .send(Outgoing {
-            machine: HERE,
-            msg: ClientMsg::Query(maitty_shared::protocol::Query::ConversationRead { id, cursor: None, limit: 128 }),
-        })
-        .expect("the line is up");
-    command(Command::ConversationSend {
-        id,
-        generation,
-        operation: 1,
-        text: "hello fake Claude".into(),
-        choice: None,
-        send_anyway: false,
-    });
-    host.until("the window is told the chat changed", |h| {
-        h.changed.iter().any(|(conversation, _)| *conversation == id.0)
-    })
-    .await;
-    assert!(host.errors.is_empty(), "{:?}", host.errors);
-}
 
 #[tokio::test]
 async fn a_delta_with_no_list_to_fit_has_each_machines_daemon_asked_for_its_whole_list() {

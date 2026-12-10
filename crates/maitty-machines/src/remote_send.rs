@@ -115,7 +115,7 @@ pub fn send_path(
 }
 
 /// The most bytes of a folder (as a tar archive) that are sent (ADR 0007).
-pub const MAX_SEND_FOLDER_BYTES: u64 = crate::remote_get::MAX_GET_BYTES;
+pub const MAX_SEND_FOLDER_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Send the folder at `path` to `machine`, called `name` in words for the person: it is archived
 /// here with the system `tar` into a hidden temporary file (links are stored as links), and sent
@@ -154,7 +154,7 @@ pub(crate) fn send_folder_capped(
         .put_folder_argv(&remote_name, 0)
         .map_err(|e| format!("sending the folder to {name} needs ssh: {e}"))?;
 
-    let archive = std::env::temp_dir().join(format!(".{}-send-{}.tar", crate::APP_COMMAND, crate::remote_get::unique()));
+    let archive = std::env::temp_dir().join(format!(".{}-send-{}.tar", crate::APP_COMMAND, unique()));
     let outcome = archive_and_send(machine, name, parent, folder, &archive, &remote_name, watch, cap);
     let _ = std::fs::remove_file(&archive);
     outcome
@@ -171,7 +171,7 @@ fn archive_and_send(
     watch: &Watch,
     cap: u64,
 ) -> Result<String, String> {
-    let made = crate::remote_folder::tar()
+    let made = tar()
         .arg("-cf")
         .arg(archive)
         .arg("-C")
@@ -210,6 +210,36 @@ fn archive_and_send(
     } else {
         Err(paste_failure("the folder", name, ran.code, &ran.stderr))
     }
+}
+
+/// Something no other send in this process or another has, for a temporary file's name.
+fn unique() -> String {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The system `tar`: on Windows its own in System32, so a Git Bash one earlier on PATH (which
+/// reads `C:\...` as a host name) is not picked.
+fn tar() -> std::process::Command {
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let path = Path::new(&root).join("System32").join("tar.exe");
+        if path.is_file() {
+            return hidden(path.into_os_string());
+        }
+    }
+    hidden("tar".into())
+}
+
+fn hidden(program: std::ffi::OsString) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::CREATE_NO_WINDOW);
+    }
+    command
 }
 
 /// A file's name for a message: the name only, so a long path does not fill a toast.

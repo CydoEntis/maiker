@@ -1,6 +1,6 @@
-import { isChatSession } from './chatSession'
+import { AUTOMATIC_COLOURS, colourChoice, machineColourKey, projectColourKey } from '@/data/colourChoices'
 import { markOf, type StatusMarkKind } from '@/lib/statusMark'
-import { displayName, folderNameOf, inCreationOrder, limitedWord, SHELL_PROCESS, type SessionView, STATUS_WORD } from './session'
+import { displayName, folderNameOf, inCreationOrder, isSplitMark, limitedWord, SHELL_PROCESS, type SessionView, STATUS_WORD } from './session'
 
 /**
  * The most urgent first, by the state each is shown as (`markOf`): what needs you, what is working, what finished, then
@@ -39,25 +39,32 @@ export function sessionWords(session: SessionView): { title: string; description
 }
 
 /**
- * The square before a project's name: one of five colours, chosen from its name so a project is
- * always the same colour. They are CSS variables (`--proj-1` to `--proj-5`), never amber or red.
+ * The square before a project's name: the colour picked for it, else one chosen from its name so a project is always
+ * the same colour. They are CSS variables (`--proj-…`). One set to no colour is grey.
  */
-const PROJECT_COLORS = 5
 const HASH_SEED = 5381
 const HASH_SHIFT = 5
+const NO_COLOUR = 'var(--muted)'
+
+function colourOf(key: string, hashed: string): string {
+  const choice = colourChoice(key)
+  if (choice === 'none') return NO_COLOUR
+  if (choice !== undefined) return `var(--proj-${choice})`
+  let hash = HASH_SEED
+  for (let index = 0; index < hashed.length; index += 1) hash = ((hash << HASH_SHIFT) + hash + hashed.charCodeAt(index)) | 0
+  return `var(--proj-${String((Math.abs(hash) % AUTOMATIC_COLOURS) + 1)})`
+}
 
 export function projectColor(project: string): string {
-  let hash = HASH_SEED
-  for (let index = 0; index < project.length; index += 1) hash = ((hash << HASH_SHIFT) + hash + project.charCodeAt(index)) | 0
-  return `var(--proj-${String((Math.abs(hash) % PROJECT_COLORS) + 1)})`
+  return colourOf(projectColourKey(project), project)
 }
 
 /**
- * A remote machine's colour, from its name, so its tag in the sidebar and its chip over a pane match and two machines
- * usually differ. The same five colours as projects, picked with a prefix so a machine and a project of one name need not match.
+ * A remote machine's colour, so its tag in the sidebar and its chip over a pane match. The same colours as projects,
+ * hashed with a prefix so a machine and a project of one name need not match.
  */
 export function machineColor(machine: string): string {
-  return projectColor(`machine:${machine}`)
+  return colourOf(machineColourKey(machine), `machine:${machine}`)
 }
 
 /**
@@ -65,20 +72,11 @@ export function machineColor(machine: string): string {
  * a chat, or a shell with a program running in it. A plain idle shell has none.
  */
 export function keepsRunningUnseen(session: SessionView): boolean {
-  return !session.ended && !(isShell(session) && !isChatSession(session.conversation))
+  return !session.ended && !isShell(session)
 }
 
 export function isShell(session: Pick<SessionView, 'process'>): boolean {
   return session.process === SHELL_PROCESS
-}
-
-/**
- * Whether the Chat view leaves this session out: a plain shell there is the dock under a chat, not a session of its
- * own. A helper an agent started is never left out, whatever is running in it: its starter waits on it, and a helper
- * between its shell opening and its agent being recognised reads as a shell.
- */
-export function leftOutOfChatView(session: Pick<SessionView, 'process' | 'startedBy'>): boolean {
-  return isShell(session) && session.startedBy === null
 }
 
 /** What a row calls an agent session that has no name and has not been sent a message: nothing in it says more. */
@@ -88,20 +86,36 @@ const LINE_BREAK = /\r?\n/
 const firstLine = (text: string): string => text.split(LINE_BREAK, 1)[0]?.trim() ?? ''
 
 /** An agent session with no name, no prompt and nothing happening: its row reads "New session", quietly. */
-export function isFreshSession(session: Pick<SessionView, 'name' | 'conversation' | 'lastPrompt' | 'status'>): boolean {
-  return session.name === null && Boolean(session.conversation.agent) && session.status === 'idle' && firstLine(session.lastPrompt) === ''
+export function isFreshSession(session: Pick<SessionView, 'name' | 'conversation' | 'lastPrompt' | 'agentTitle' | 'status'>): boolean {
+  return session.name === null && Boolean(session.conversation.agent) && session.status === 'idle' && firstLine(session.lastPrompt) === '' && firstLine(session.agentTitle ?? '') === ''
+}
+
+/** Where a title taken from a prompt is cut. */
+export const TITLE_LENGTH = 34
+
+function shortened(text: string): string {
+  const letters = Array.from(text)
+  return letters.length <= TITLE_LENGTH ? text : `${letters.slice(0, TITLE_LENGTH).join('').trimEnd()}…`
+}
+
+/** The folder name of the linked worktree a session works in; null in the project's own checkout. */
+export function worktreeName(session: Pick<SessionView, 'worktree' | 'checkout' | 'cwd'>): string | null {
+  return session.worktree ? folderNameOf({ repoRoot: session.checkout, cwd: session.cwd }) : null
 }
 
 /**
- * What a row and a pane header call a session: the name you gave it, else (for an agent) the start of what it was last asked,
- * else "New session" while it has done nothing, else the folder it was made in, which is also a shell's name. Neither the agent
- * nor a program running in a shell (`node`, `vim`) is a name: the agent is the mark beside it, a program comes and goes with each
- * command, and a title that followed either would change under you.
+ * What a row and a pane header call a session: the name you gave it, else (for an agent) the start of the first thing it was
+ * asked, else its worktree's name, else "New session". Never the repository's name, which two sessions in it would share.
+ * A shell is named after the folder it was made in. A program running in a shell (`node`, `vim`) is not a name: it comes
+ * and goes with each command, and a title that followed it would change under you.
  */
 export function rowTitle(session: SessionView): string {
-  if (session.name !== null) return session.name
-  if (!session.conversation.agent) return folderNameOf(session)
-  return firstLine(session.lastPrompt) || (isFreshSession(session) ? NEW_SESSION : folderNameOf(session))
+  if (session.name !== null && !isSplitMark(session.name)) return session.name
+  // A paused agent's pane is a shell for now, and keeps the agent's title.
+  if (!session.conversation.agent && !session.interrupted) return folderNameOf(session)
+  const asked = firstLine(session.agentTitle ?? '') || firstLine(session.lastPrompt)
+  if (asked !== '') return shortened(asked)
+  return isFreshSession(session) ? NEW_SESSION : worktreeName(session) ?? NEW_SESSION
 }
 
 /**
@@ -115,14 +129,6 @@ export function happenedLine(session: SessionView, now: number = Date.now()): st
   if (isShell(session)) return 'exited'
   const code = session.conversation.details?.exit?.code ?? null
   return code === null ? STATUS_WORD.error : `${STATUS_WORD.error} (exit code ${String(code)})`
-}
-
-/**
- * The sessions with the one whose state changed last first; one that never reported a change comes after the others,
- * newest first. A row moves only when its state changes, never with the clock.
- */
-export function byLatestChange(sessions: readonly SessionView[]): SessionView[] {
-  return inCreationOrder(sessions).reverse().sort((a, b) => (b.statusSince ?? 0) - (a.statusSince ?? 0))
 }
 
 /** The state a session is listed and counted as (`markOf`), so only a question the person can answer is under needs you. */

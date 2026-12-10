@@ -1,31 +1,4 @@
-use crate::conversation::{
-    Conversation, ConversationId, ExecutionKind, NativeBinding, Provider, RecoveryState,
-};
 
-pub(crate) fn conversation() -> Conversation {
-    Conversation {
-        id: ConversationId(1),
-        binding: NativeBinding {
-            agent: None,
-            provider: Provider::Codex,
-            session_id: "exact-session".into(),
-            account: Some("work".into()),
-            profile: Some("native-profile".into()),
-            config_root: std::env::temp_dir().join("synthetic-config"),
-            executable: std::env::temp_dir().join("synthetic-codex.exe"),
-            cwd: std::env::temp_dir().join("synthetic-repo"),
-            worktree: Some(std::env::temp_dir().join("synthetic-tree")),
-        },
-        execution: ExecutionKind::Structured,
-        generation: 7,
-        state: RecoveryState::Stopped,
-        settings: None,
-        awaiting_first_user_message: false,
-        title: None,
-        archived: false,
-        worktree_origin: None,
-    }
-}
 
 /// Writes a program a test runs and makes it runnable. On Unix a child process writes it: written by the test's own
 /// process, the open file can be inherited by a program another test thread starts at that moment, and running the
@@ -47,17 +20,6 @@ pub(crate) fn write_program(path: &std::path::Path, script: &str) {
     std::fs::write(path, script).unwrap();
 }
 
-/// A copy of the program `from` at `to`, for a test to run. On Unix another process makes it, for the reason
-/// `write_program` gives; elsewhere it is copied directly.
-pub(crate) fn copy_program(from: &std::path::Path, to: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        let copied = std::process::Command::new("cp").arg(from).arg(to).status().unwrap();
-        assert!(copied.success(), "copying {} to {}", from.display(), to.display());
-    }
-    #[cfg(not(unix))]
-    std::fs::copy(from, to).unwrap();
-}
 
 /// Points the data folder at a scratch one for this test binary: panes write launchers and
 /// startup files there (Linux honours `XDG_DATA_HOME`), and tests leave the real one alone. Every

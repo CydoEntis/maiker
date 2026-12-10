@@ -9,37 +9,33 @@ import { LOCAL_MACHINE } from '@/api/machines'
 import type { DesktopSettingsSection } from '@/features/settings/components/DesktopSettings'
 import { readSettingsPreferences, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN } from '@/features/settings/preferences'
 import { sizeVariables } from './model/layoutSize'
-import { isChatSession } from './model/chatSession'
-import { connectedMachine, LOCAL_HEAD, machineHeads, remoteStartRefusal, type UpdateAction } from './model/machines'
+import { LOCAL_HEAD, machineHeads, remoteStartRefusal, type UpdateAction } from './model/machines'
 import { isFirstRun } from '@/features/welcome/welcomed'
 import { type RestartedUpdate, takeRestarted } from '@/features/updates/updateMemory'
 import { useUpdater } from '@/features/updates/useUpdater'
 import { chooseProjectFolder } from '@/api/folderPicker'
 import { showSessionNotice } from '@/features/notifications/notify'
 import type { TerminalHandle } from '@/features/terminal/handle'
-import { connectAgentOnce } from './model/agentHooks'
-import type { NewChatSeed } from './components/NewChatPage'
-import { shownAs, type ChatAgent } from './model/chatView'
 import { useMachineActions, useRemoteMachines } from './useMachines'
 import { useSessionAlerts } from './useSessionAlerts'
 import { useStopToasts } from './useStopToasts'
+import { useConnectInstalledAgents } from './model/agentHooks'
 import { type OpenAsk, useOutsideAsks } from './useOutsideAsks'
 import { useLatest } from '@/lib/useLatest'
 import { asksOutside } from './model/outsideAsks'
-import { useMachineToasts } from './useMachineToasts'
 import { useTrayItem } from './useTrayItem'
 import { useSystemDark, useSystemReducedMotion, useWindowNarrowerThan } from './useWindowQueries'
 import { liveAgentTerminals, ownedTerminalIds, readAgentTerminals, withTerminals, writeAgentTerminals } from '@/data/agentTerminals'
 import { useAgentExits } from './useAgentExits'
+import { useColourChoices } from '@/data/colourChoices'
 import { readMachineNicknames } from '@/data/machineNicknames'
 import type { OpenSubagent } from './model/subagents'
 import { useSharedSettings } from '@/features/settings/sharedSettings'
-import { isShell, leftOutOfChatView, sectionOf } from './model/sidebar'
-import { activeArrangement, dropSession, EMPTY_LAYOUT, focusedSessionId, type Layout, removeSessions, visibleSessionIds } from './model/layout'
+import { sectionOf } from './model/sidebar'
+import { activeArrangement, dropSession, EMPTY_LAYOUT, focusedSessionId, type Layout, visibleSessionIds } from './model/layout'
 import { LAYOUT_RESET_NOTICE, readLayout, writeLayout } from './model/layoutStorage'
 import { byPriority } from './model/attentionOrder'
-import { agentLabel, displayName, folderNameOf, inCreationOrder, type SessionView } from './model/session'
-import { startChoiceFor } from './model/lastWho'
+import { folderNameOf, inCreationOrder, type SessionView } from './model/session'
 import { sharedCheckoutRefusal } from './model/sharedCheckout'
 import { bindingFor, detectPlatform, shortcutChords } from './model/shortcuts'
 import { themeStyle } from './theme/themes'
@@ -49,7 +45,7 @@ import { useSessionStarts } from './useSessionStarts'
 import { useClosing } from './useClosing'
 import { useAppUpdate } from './useAppUpdate'
 import { useUpdateWindow } from './useUpdateWindow'
-import { type OpenProject, useShortcutKeys, useShortcutRunner } from './useShortcuts'
+import { useShortcutKeys, useShortcutRunner } from './useShortcuts'
 import { usePaletteItems } from './usePaletteItems'
 import { useServiceOffers } from './useServiceOffers'
 import { usePaneDrags } from './usePaneDrags'
@@ -58,7 +54,6 @@ import { useSessionSync } from './useSessionSync'
 import { useSessionActions } from './useSessionActions'
 import { useSessionReplies } from './useSessionReplies'
 import { useMoveToWorktree } from './useMoveToWorktree'
-import { useNewWorktree } from './useNewWorktree'
 import { useServiceReads } from './useServiceReads'
 import { useSessionList } from './useSessionList'
 import { usePaneFiles } from './usePaneFiles'
@@ -66,18 +61,13 @@ import { useWindowTheme } from './useWindowTheme'
 import { repoPlace, useInspectActions, useTurnDiff } from './useInspectActions'
 import { useAgentStarts } from './useAgentStarts'
 import { useSessionSplits, useSplitStore } from './useSessionSplits'
-import { looseFolderOf } from './model/openedProjects'
-import { draftFolderOn, startProjectOn } from './model/startProject'
 import { useMachineHomes } from './useMachineHomes'
 import { knownStartFolder } from './model/startFolder'
 import { useMountedTabs } from './useMountedTabs'
 import { useRecentSessions } from './useRecentSessions'
-import { workspaceTargetOf } from './model/workspacePanel'
-import { useImportOffer } from './model/importOffer'
-import { ADD_MACHINE, sessionRequestFrom, useOpenProjectState } from './useOpenProject'
+import { ADD_MACHINE, useOpenProjectState } from './useOpenProject'
 import { useOpenWorktreeState, useProjectWorktreeState } from './useProjectActions'
 import { useOpenedProjectsState } from './useOpenedProjects'
-import { usePullRequestsState } from '@/features/pull-requests/usePullRequests'
 import { useTerminalDock } from './useTerminalDock'
 import { useSidePanel } from './useSidePanel'
 import { askNotificationPermission } from '@/features/notifications/native'
@@ -85,7 +75,8 @@ import { useAttentionBadge } from '@/features/notifications/useAttentionBadge'
 import { useServiceStage } from './useServiceStage'
 import { sayBackOnline } from './backOnline'
 import { cutOffSessions } from './model/cutOff'
-import { continueCutChat } from './continueCutChat'
+import { withInsideStatus } from './model/insideStatus'
+import { useAutoResume } from './useAutoResume'
 
 /** The one toast that key and drag notes share: a newer note replaces the one showing. */
 const FLASH_TOAST_ID = 'workspace-note'
@@ -93,9 +84,11 @@ const FLASH_TOAST_ID = 'workspace-note'
 
 const ABSOLUTE_PATH = /^(\/|[A-Za-z]:[\\/])/
 
-const NO_CHAT_TO_DOCK = 'Open a chat first: its terminal opens in the side panel.'
 
 /** The window's state and what each action does, put together once. `DesktopApp` hands it to the window's parts through `useWorkspace`. */
+/** How long "N sessions resumed" stays. */
+const RESUMED_TOAST_MS = 2500
+
 export function useWorkspaceState() {
   const queryClient = useQueryClient()
   const platform = detectPlatform(navigator.userAgent)
@@ -125,7 +118,6 @@ export function useWorkspaceState() {
   }, [])
   const [settingsSection, setSettingsSection] = useState<DesktopSettingsSection | null>(null)
   // The session whose project's pull requests fill the main area, as a page over its panes; null while none do.
-  const [pullsOf, setPullsOf] = useState<string | null>(null)
   const [renameId, setRenameId] = useState<string | null>(null)
   // The subagent whose own chat its session's pane shows instead of the session's (README: subagents).
   const [openSubagent, setOpenSubagent] = useState<OpenSubagent | null>(null)
@@ -133,7 +125,6 @@ export function useWorkspaceState() {
   const [savedAgentTerminals, setAgentTerminals] = useState(readAgentTerminals)
   useEffect(() => { writeAgentTerminals(savedAgentTerminals) }, [savedAgentTerminals])
   const [activeTerminals, setActiveTerminals] = useState<ReadonlyMap<string, string>>(new Map())
-  const [getFileId, setGetFileId] = useState<string | null>(null)
   const [specialistsId, setSpecialistsId] = useState<string | null>(null)
   const [updateAsk, setUpdateAsk] = useState<{ name: string; action: UpdateAction } | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -159,20 +150,8 @@ export function useWorkspaceState() {
   const [starting, setStarting] = useState(false)
   // The sessions there were when a start began: one the daemon lists before its tab is placed is kept off the sidebar until it is.
   const [startedFrom, setStartedFrom] = useState<ReadonlySet<string> | null>(null)
-  // A new session on another machine asks for a folder there first.
-  // The machine the New session draft opened on; null while it is closed.
-  /** The machine the New session draft starts its chat on. */
-  const [newChatMachine, setNewChatMachine] = useState<number>(LOCAL_MACHINE)
-  /** A folder and first message the New session draft opens with (a chat continued from a full one). */
-  const [newChatSeed, setNewChatSeed] = useState<NewChatSeed | null>(null)
-  // The agent picked on the New session draft, for the sidebar's draft row; null until the page says.
-  const [newChatAgent, setNewChatAgent] = useState<ChatAgent | null>(null)
-  // The page a new agent chat starts from (agent, folder, model, effort), over the panes.
-  const [newChatOpen, setNewChatOpen] = useState(false)
-  // Opening the New session draft is the moment to connect the default agent's hooks, so starting it does not wait for that.
-  useEffect(() => {
-    if (newChatOpen) connectAgentOnce(preferences.defaultAgent).catch(() => { /* the start itself reports a failure */ })
-  }, [newChatOpen, preferences.defaultAgent])
+  // The project a new worktree is made in when it has no session to branch from.
+  const [worktreeIn, setWorktreeIn] = useState<{ machine: number; folder: string; name: string } | null>(null)
   const [failures, setFailures] = useState(0)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const terminalHandles = useRef(new Map<string, TerminalHandle>())
@@ -200,14 +179,14 @@ export function useWorkspaceState() {
     return () => { document.removeEventListener('mousedown', onMouseDown, true) }
   }, [])
   const focusedSession = useMemo(() => (focusedId ? sessionMap.get(focusedId) : undefined), [focusedId, sessionMap])
-  const { getFile, pasteImage } = usePaneFiles({ terminalHandles, machinesRef, online, focusedId })
+  const { pasteImage } = usePaneFiles({ terminalHandles, machinesRef, online, focusedId })
   // With the window in the background nothing is being looked at, so a session that finishes then keeps its unread dot.
   const visibleKey = windowFocused ? [...visibleSessionIds(layout)].sort().join(' ') : ''
   // Every session some layout shows: one the daemon lists before its pane is placed is kept off the sidebar until it is.
-  // The whole app is in one view. In the Chat view no plain shell is made or shown: a terminal is the dock under a chat.
-  const chatView = preferences.openSessionsIn === 'chat'
   const openIds = useMemo(() => new Set(layout.arrangements.flatMap((candidate) => candidate.panes.map((pane) => pane.sessionId))), [layout.arrangements])
   const [machineNicknames, setMachineNicknames] = useState(readMachineNicknames)
+  // A colour picked in a menu shows everywhere at once.
+  useColourChoices()
   const [renamingMachine, setRenamingMachine] = useState<string | null>(null)
   const heads = useMemo(() => machineHeads(machines, machineNicknames), [machines, machineNicknames])
   const { retryNamed, addNamed, openLoginNamed, grantNamed, updateNamed, updateProgress, copyCommand, cancelAdding, removeNamed } = useMachineActions(sessionsQuery.data, forgetMachine, confirm)
@@ -220,22 +199,14 @@ export function useWorkspaceState() {
   const ownedTerminals = useMemo(() => ownedTerminalIds(ownedShells), [ownedShells])
   // The side panel's tabs, each session's own: Files, Changes and the session's terminals that are not pinned to the bottom.
   const { panelOf, changePanel, openSurface } = useSidePanel({ agentTerminals, sessionMap, setInspectOpen })
-  // A shell pane left open from the Terminal view is taken out of the Chat view's layout (state adjusted while rendering, as it follows from the view); the shell itself keeps running.
-  const shellPanes = chatView ? layout.arrangements.flatMap((tab) => tab.panes.map((pane) => pane.sessionId)).filter((id) => { const session = sessionMap.get(id); return session !== undefined && leftOutOfChatView(session) && !ownedTerminals.has(id) }) : []
-  if (shellPanes.length > 0) setLayout(removeSessions(layout, new Set(shellPanes)))
   // A session the daemon lists a moment before its pane exists would show in the sidebar and then jump once placed.
   const sidebarSessions = useMemo(() => {
     // A terminal made by splitting a pane is listed like any other: hiding it left panes on screen with an empty sidebar.
-    // In the Chat view a plain shell is not a session of its own (a terminal is the dock under a chat): it keeps running and is listed again in the Terminal view. A helper is always listed.
-    const listed = ordered.filter((session) => !ownedTerminals.has(session.id) && !(chatView && leftOutOfChatView(session)))
+    const listed = ordered.filter((session) => !ownedTerminals.has(session.id))
+      .map((session) => withInsideStatus(session, (ownedShells.get(session.id) ?? []).flatMap((id) => sessionMap.get(id) ?? [])))
     if (startedFrom === null) return listed
     return listed.filter((session) => startedFrom.has(session.id) || openIds.has(session.id))
-  }, [ordered, startedFrom, openIds, ownedTerminals, chatView])
-  // The shells the Chat view leaves out of the sidebar: a project closes with them, or it would be open again in the Terminal view.
-  const hiddenShells = useMemo(() => (
-    chatView ? ordered.filter((session) => !ownedTerminals.has(session.id) && leftOutOfChatView(session) && (startedFrom === null || startedFrom.has(session.id))) : []
-  ), [ordered, startedFrom, ownedTerminals, chatView])
-
+  }, [ordered, startedFrom, openIds, ownedTerminals, ownedShells, sessionMap])
   // New sessions go to the machine of the session in front, else this computer.
   const focusedMachineNumber = focusedSession?.machine ?? LOCAL_MACHINE
   const sidebarMachineHeads = useMemo(() => (heads.length === 0 ? [LOCAL_HEAD] : heads), [heads])
@@ -244,20 +215,18 @@ export function useWorkspaceState() {
 
   // A short word about a key or a drag that did something you cannot see (or nothing): the toast every note goes through.
   const flash = useCallback((text: string) => { toast.info(text, { id: FLASH_TOAST_ID }) }, [])
-  const { dropId, dragId, dropLeaf, dragLeaf } = usePaneDrags({ setLayout, setSavedSplits })
+  const { dropId, dragId, dropLeaf, dragLeaf, dropZone } = usePaneDrags({ setLayout, setSavedSplits })
   usePreferenceEffects({ preferences, reducedMotion })
 
   useEffect(() => { writeLayout(layout) }, [layout])
   const { refetchSessions, retryAt, tracks } = useSessionSync({ sessionsQuery, retryDelay, queryClient, setFailures, sessions, setLayout, machinesRef, visibleKey, flash })
-  const { signInGitHub, gitHubSignInsEnded, signInAgent, runStart, startRemoteShell, newTerminal, startChatHere, handoffSession, newChatWithSummary, forkChat, startNewChat, warmNewChat, createWorktree: worktreeInTerminal } = useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLayout, flash, focusedSession, setNewChatOpen, online, starting, setStarting, setStartedFrom, sessionMap, preferences, setExpectedAgents, setSettingsSection, setNewChatMachine, setNewChatSeed, home, machinesRef })
-  const createWorktree = useNewWorktree({ chatView, inTerminal: worktreeInTerminal, startNewChat, defaultAgent: preferences.defaultAgent, setWorktreeFrom, flash })
-  const { recentOpen, setRecentOpen, reopenSession, savedOpen, setSavedOpen, resumeSaved, resumeEnded, importOpen, setImportOpen, importChats, workspaceFor, setWorkspaceFor, openSaved, opening } = useRecentSessions(startNewChat, starting, chatView)
+  const { signInGitHub, gitHubSignInsEnded, signInAgent, runStart, startRemoteShell, newTerminal, handoffSession, startNewChat, createWorktree } = useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLayout, flash, focusedSession, online, starting, setStarting, setStartedFrom, sessionMap, preferences, setExpectedAgents, setSettingsSection, home, machinesRef })
+  const { recentOpen, setRecentOpen, reopenSession, resumeEnded } = useRecentSessions(startNewChat, starting)
   const [openProject, setOpenProject] = useOpenProjectState()
   // This computer's start folder (Settings), where a session with no project runs; null until the home folder is read.
   const startFolder = knownStartFolder(preferences.startFolder, home, homeRead)
   const machineHomes = useMachineHomes(sidebarMachineHeads, sidebarSessions)
-  const openedProjects = useOpenedProjectsState(sidebarSessions, startFolder, machineHomes.homes, machineHomes.known, online && sessionsQuery.isSuccess)
-  const pullRequests = usePullRequestsState({ projects: openedProjects.opened, machineOf: useCallback((name: string | null) => connectedMachine(sidebarMachineHeads, name), [sidebarMachineHeads]) })
+  const openedProjects = useOpenedProjectsState(sidebarSessions, startFolder, machineHomes.homes, machineHomes.known)
 
   const { askToClose, closeSessions, endSessions, closePaneById, closingPanes } = useClosing({ setLayout, queryClient, layout, sessions, flash, paneSessions, agentTerminals: ownedShells, confirm })
   useAgentExits({ sessions, listed: online && sessionsQuery.isSuccess, setLayout, agentTerminals: savedAgentTerminals, endSessions })
@@ -266,10 +235,6 @@ export function useWorkspaceState() {
     const pane = layout.arrangements.flatMap((tab) => tab.panes).find((candidate) => candidate.id === paneId)
     const old = pane ? paneSessions.get(pane.sessionId) : undefined
     if (!old) return
-    if (isChatSession(old.conversation)) {
-      toast.info('A chat session cannot be restarted. Close it and start a new one.')
-      return
-    }
     const refusal = remoteStartRefusal(old.machine !== LOCAL_MACHINE, old.machineName, 'Restarting this pane')
     if (refusal) {
       toast.info(refusal)
@@ -279,7 +244,7 @@ export function useWorkspaceState() {
   }, [layout, paneSessions, runStart])
 
   const endSession = useCallback((sessionId: string) => { askToClose([sessionId], () => { endSessions([sessionId]) }) }, [askToClose, endSessions])
-  const { showSessionById, copyPathOf, showSubagent, saveName, copyText, usageInfo } = useSessionActions({ setRenameId, queryClient, setOpenSubagent, setLayout, flash, sessionMap, sessions, preferences, setPreferences, setSettingsSection })
+  const { showSessionById, copyPathOf, showSubagent, saveName, copyText, usageInfo } = useSessionActions({ setRenameId, queryClient, setOpenSubagent, setLayout, flash, sessionMap, sessions, preferences, setPreferences, setSettingsSection, splitOwned, setSavedSplits })
   const { runningVersion, skippedVersion, restartNow, setSkippedVersion, restarting } = useAppUpdate({ updater, serviceNewer, preferences, sessions, online })
   const { updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow } = useUpdateWindow({ updaterState: updater.state, skippedVersion, preferences, setPreferences, blocked: welcomeOpen || restarting, settingsOpen: settingsSection !== null })
 
@@ -320,31 +285,14 @@ export function useWorkspaceState() {
   const ownsTerminals = useCallback((session: SessionView) => online && isDesktop() && session.machine === LOCAL_MACHINE, [online])
   // A terminal that was just started is a tab of the side panel, which opens for it; one pinned to the bottom is in the drawer under the pane.
   const { terminalOpen, setTerminalOpen, terminalShown, canDock, hasPinned, dockFocused, setDockFocused, panelFocused, setPanelFocused, tabsOf, onTerminalAdded, pinTerminal, unpinTerminals, showPanelTerminal } = useTerminalDock({ panelOf, changePanel, inspectOpen, setInspectOpen, setActiveTerminals, sessionMap, focusedSession, ownsTerminals, showSessionById })
-  // In the Terminal view a session is the agent's own CLI, so a plain start skips the draft and opens it at once: the
-  // draft's chat page belongs to the Chat view. Only a start that has something to set up first (its own worktree, or
-  // a message to send) keeps the draft.
-  const openDraft = useCallback((machine: number, seed: NewChatSeed) => {
-    setSettingsSection(null)
-    if (!chatView && seed.worktree !== true && seed.message === '') {
-      const machineName = heads.find((head) => head.machine === machine)?.name ?? ''
-      const agent = seed.agent ?? preferences.defaultAgent
-      startNewChat({ agent, folder: seed.folder, ...startChoiceFor(agent), mode: 'default', message: '', branch: null, machine, machineName, resume: null })
-        .catch((error: unknown) => { toast.failed(`Could not start ${agentLabel(seed.agent ?? preferences.defaultAgent)}`, error) })
-      return
-    }
-    setNewChatMachine(machine)
-    setNewChatSeed(seed)
-    setNewChatOpen(true)
-  }, [chatView, heads, preferences.defaultAgent, startNewChat, setSettingsSection])
-  const { addAgentTerminal, closeAgentTerminals, startAgent } = useAgentStarts({ sessionMap, endSessions, confirm, setAgentTerminals, onTerminalAdded, runStart, startRemoteShell, startNewChat, openDraft, chatView, machineNameOf: (machine) => heads.find((head) => head.machine === machine)?.name ?? '', setLayout, focusedSession, setSettingsSection, preferences, home })
+  const { addAgentTerminal, closeAgentTerminals, startAgent } = useAgentStarts({ sessionMap, endSessions, confirm, setAgentTerminals, onTerminalAdded, runStart, startRemoteShell, startNewChat, machineNameOf: (machine) => heads.find((head) => head.machine === machine)?.name ?? '', setLayout, focusedSession, setSettingsSection, preferences, home })
   // The Terminal view's splits: each session's own tree of panes. A split's shell carries a mark as its name on the daemon.
   const nameShell = useCallback((shellId: string, name: string) => {
     void renameConversationOnDaemon({ id: shellId }, name)
       .then(() => queryClient.invalidateQueries({ queryKey: ['conversations'] }))
       .catch((error: unknown) => { console.warn('Could not mark the split; it is the session’s only until the app restarts', error) })
   }, [queryClient])
-  const shownAsTerminal = useCallback((session: SessionView) => !chatView && shownAs(session).view === 'terminal', [chatView])
-  const sessionSplits = useSessionSplits({ savedSplits, setSavedSplits, setFresh, provenOf, nameShell, sessionMap, layout, setLayout, shownAsTerminal, online, listed: online && sessionsQuery.isSuccess, runStart, closeAgentTerminals, endSessions })
+  const sessionSplits = useSessionSplits({ savedSplits, setSavedSplits, setFresh, provenOf, nameShell, sessionMap, layout, setLayout, online, listed: online && sessionsQuery.isSuccess, runStart, closeAgentTerminals, endSessions })
   const { split, splitsOf, paneCountOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit } = sessionSplits
   // The Terminal key, the command palette and the drawer's own buttons all call it. With terminals pinned to the bottom it shows
   // and hides their drawer; without, it opens the side panel on the session's terminal, starting the first one when there is none.
@@ -362,27 +310,8 @@ export function useWorkspaceState() {
   }, [terminalShown, setTerminalOpen, setDockFocused, focusedSession, canDock, hasPinned, showPanelTerminal, addAgentTerminal])
   // A narrow window keeps the 60px rail and its drawer; a wide one hides the sidebar whole when it is put away (2h).
   const sidebarMode: 'rail' | 'docked' | 'hidden' = compact ? 'rail' : preferences.compactSidebar ? 'hidden' : 'docked'
-  // New session opens the draft in the project in front on that machine, else with no project (`draftFolderOn`).
-  const newSession = useCallback((machine: number = focusedMachineNumber) => {
-    setSettingsSection(null)
-    const machineName = sidebarMachineHeads.find((head) => head.machine === machine)?.name ?? null
-    const project = startProjectOn(machineName, openedProjects.machines, focusedId, openedProjects.selected)
-    const folder = draftFolderOn(project, looseFolderOf({ local: startFolder ?? '', homes: machineHomes.homes }, machineName))
-    if (folder !== null) openDraft(machine, { folder, message: '' })
-    // Only while this computer's start folder is not known yet: the palette goes on to the draft in the folder it takes.
-    else setOpenProject(sessionRequestFrom('folder'))
-  }, [focusedMachineNumber, sidebarMachineHeads, openedProjects.machines, openedProjects.selected, focusedId, startFolder, machineHomes.homes, setOpenProject, openDraft])
-  // New terminal: a shell pane in the Terminal view; in the Chat view the chat's own terminal, in the side panel or its drawer.
-  const newTerminalHere = useCallback((machine?: number, folder?: string) => {
-    if (!chatView) newTerminal(machine, folder)
-    else if (canDock && focusedSession !== undefined && !isShell(focusedSession)) toggleTerminal()
-    else flash(NO_CHAT_TO_DOCK)
-  }, [chatView, newTerminal, canDock, focusedSession, toggleTerminal, flash])
-  // The Open a project palette is the one way in: the Open folder key and command land in this computer's folders.
-  const openFolder = useCallback(() => { setOpenProject(sessionRequestFrom('folder')) }, [setOpenProject])
-  const openProjectFromKey = useCallback<OpenProject>(() => { setOpenProject(sessionRequestFrom('folder')) }, [setOpenProject])
   const addMachine = useCallback(() => { setOpenProject(ADD_MACHINE) }, [setOpenProject])
-  const { runShortcut } = useShortcutRunner({ openProject: openProjectFromKey, newSession, focusedMachineNumber, newTerminal: newTerminalHere, setSettingsSection, preferences, split, stepPaneFocus: sessionSplits.stepPaneFocus, closeFocusedSplit: sessionSplits.closeFocusedSplit, setLayout, layout, askToClose, endSessions, toggleSidebar, setPaletteOpen, sessions, focusedSession, flash, showSessionById, setFocusMode, setShortcutsOpen, setTextSize, toggleInspect, setFindOpen, online, setWorktreeFrom, toggleTerminal, setPreferences, confirm, sidebarHidden: sidebarMode === 'hidden', sessionOrder: sidebarSessions, inspectOpen, showPanelView, changePanel, addMachine, root })
+  const { runShortcut } = useShortcutRunner({ focusedMachineNumber, newTerminal, setSettingsSection, preferences, split, stepPaneFocus: sessionSplits.stepPaneFocus, closeFocusedSplit: sessionSplits.closeFocusedSplit, setLayout, layout, askToClose, endSessions, toggleSidebar, setPaletteOpen, sessions, focusedSession, flash, showSessionById, setFocusMode, setShortcutsOpen, setTextSize, toggleInspect, setFindOpen, online, setWorktreeFrom, toggleTerminal, sidebarHidden: sidebarMode === 'hidden', sessionOrder: sidebarSessions, inspectOpen, showPanelView, changePanel, addMachine, root })
 
   // Captured on the window before xterm sees the key, so only these few keys leave the shell.
   const overlayOpen = paletteOpen
@@ -390,16 +319,15 @@ export function useWorkspaceState() {
   // A name is typed in its row where the full sidebar shows; the rail and Focus mode ask in a dialog.
   // The request of a terminal session whose dialog is open (`useOutsideAsks`).
   const [openAsk, setOpenAsk] = useState<OpenAsk | null>(null)
-  const dialogOpen = openAsk !== null || settingsSection !== null || renameId !== null || getFileId !== null || specialistsId !== null || newChatOpen || worktreeFrom !== null || projectWorktreeFrom !== null || renamingMachine !== null || recentOpen || importOpen || openProject !== null || openWorktreeFor !== null || workspaceFor !== null
+  const dialogOpen = openAsk !== null || settingsSection !== null || renameId !== null || specialistsId !== null || worktreeIn !== null || worktreeFrom !== null || projectWorktreeFrom !== null || renamingMachine !== null || recentOpen || openProject !== null || openWorktreeFor !== null
   // After a restart, the sessions it cut mid-reply, asked about once no other dialog is up.
   const cutOff = useMemo(() => cutOffSessions(sessions, dismissedRestores), [sessions, dismissedRestores])
   const cutOffOpen = cutOff.length > 0 && online && !dialogOpen && !welcomeOpen
-  const modalOpen = dialogOpen || overlayOpen || cutOffOpen
-  const offerImport = useCallback(() => { setImportOpen(true) }, [setImportOpen])
-  useImportOffer(online && !dialogOpen && !welcomeOpen && !cutOffOpen && !overlayOpen, offerImport)
-  // Only the New session draft is up, with no dialog over it.
-  const onNewChatPage = newChatOpen && settingsSection === null && renameId === null && getFileId === null && specialistsId === null && renamingMachine === null && !recentOpen && openProject === null && openWorktreeFor === null && worktreeFrom === null && projectWorktreeFrom === null
-  useShortcutKeys({ runShortcut, dialogOpen, onNewChatPage, overlayOpen, paletteOpen, focusMode, drawerShown, welcomeOpen, shortcutsOpen, setPaletteOpen, setSettingsSection, setNewChatOpen, setDrawerOpen, setFocusMode, platform, keyOverrides: preferences.keyOverrides })
+  // Every paused session, put off or not: what the panes and the sidebar show, and what the count reopens.
+  const pausedCount = useMemo(() => cutOffSessions(sessions, new Set()).length, [sessions])
+  const showPaused = useCallback(() => { setDismissedRestores(new Set()) }, [setDismissedRestores])
+  const modalOpen = dialogOpen || overlayOpen || (cutOffOpen && !preferences.autoResume)
+  useShortcutKeys({ runShortcut, dialogOpen, overlayOpen, paletteOpen, focusMode, drawerShown, welcomeOpen, shortcutsOpen, setPaletteOpen, setSettingsSection, setDrawerOpen, setFocusMode, platform, keyOverrides: preferences.keyOverrides })
 
   // The folder each session sits in, for the notices and the palette.
   const projectOf = useMemo(() => new Map(sessions.map((member) => [member.id, { name: folderNameOf(member), key: member.repoRoot ?? member.cwd }])), [sessions])
@@ -430,7 +358,7 @@ export function useWorkspaceState() {
   // A restore writes the checkout `repoPaneOf` names, so that one is compared. A chat in its project's main checkout
   // has no worktree of its own.
   const sharedFolderRefusalOf = useCallback((session: SessionView): string | null => {
-    const checkout = session.checkout ?? (isChatSession(session.conversation) ? session.repoRoot : null)
+    const checkout = session.checkout ?? null
     return sharedCheckoutRefusal(sessions, { machine: session.machine, checkout }, new Set([session.id, ...(ownedShells.get(session.id) ?? [])]))
   }, [sessions, ownedShells])
   const inspectTerm = focusedSession ? repoPaneOf(focusedSession) : null
@@ -445,62 +373,59 @@ export function useWorkspaceState() {
       .then(() => queryClient.invalidateQueries({ queryKey: ['conversations'] }))
       .catch((error: unknown) => { console.warn('Could not mark the session seen', error) })
   }, [online, windowFocused, viewedId, viewedStatus, queryClient])
-  const { answerSession, sendTo, resumeInterrupted } = useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores, startAsChat: chatView ? startNewChat : null })
+  const { answerSession, sendTo, resumeInterrupted } = useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores })
   // Back after an outage: a toast, unless a restart cut replies, which the cut-off dialog asks about instead.
   const cutOffCount = cutOff.length
   const sayBack = useCallback(() => { sayBackOnline(cutOffCount) }, [cutOffCount])
   const putOff = useCallback((listed: readonly SessionView[]) => {
     setDismissedRestores((current) => new Set([...current, ...listed.map((session) => session.id)]))
   }, [])
-  // Continue: a chat starts again and is told to carry on; a terminal agent runs its resume command in its pane.
+  // Continue: the agent runs its resume command in its pane.
   const continueCut = useCallback((session: SessionView) => {
     putOff([session])
-    if (session.chatCutOff === true) {
-      continueCutChat(session).catch((error: unknown) => { toast.failed(`Could not continue ${displayName(session)}`, error) })
-    } else {
-      resumeInterrupted(session)
-    }
+    resumeInterrupted(session)
   }, [putOff, resumeInterrupted])
-  const continueCutOff = useCallback((ticked: readonly SessionView[]) => {
+  const resumeAfterRestart = useCallback((picked: readonly SessionView[], always: boolean) => {
     putOff(cutOff)
-    for (const session of ticked) continueCut(session)
-  }, [cutOff, putOff, continueCut])
+    // In place: resuming several does not walk the window through each of them.
+    for (const session of picked) resumeInterrupted(session, false)
+    if (always) setPreferences((current) => ({ ...current, autoResume: true }))
+    toast.info(`${String(picked.length)} session${picked.length === 1 ? '' : 's'} resumed`, { id: 'resumed', duration: RESUMED_TOAST_MS })
+  }, [cutOff, putOff, resumeInterrupted, setPreferences])
+  useAutoResume(preferences.autoResume && cutOffOpen, cutOff, resumeAfterRestart)
   const notNowCutOff = useCallback(() => { putOff(cutOff) }, [cutOff, putOff])
   const service = useServiceStage({ online, mismatch: Boolean(mismatch), onBack: sayBack })
   const moveToWorktree = useMoveToWorktree({ sessionMap, sendTo })
 
-  // A chat says what its session asks in its own cards; a terminal cannot.
-  const asksOutsidePane = useCallback((session: SessionView) => shownAs(session).view === 'terminal', [])
   // A request said by its own toast (`useOutsideAsks`) is not said a second time by the plain needs-you card.
-  const saidByOwnToast = useCallback((session: SessionView) => asksOutsidePane(session) && asksOutside(session), [asksOutsidePane])
+  const saidByOwnToast = useCallback((session: SessionView) => asksOutside(session), [])
   useSessionAlerts({ sessions, sessionMap, machines, projectOf, online, focusedId, preferences, showSessionById, answerSession, saidByOwnToast })
+  useConnectInstalledAgents()
   useStopToasts({ sessions, listed: sessionsQuery.data !== undefined, online, showSessionById })
   const paneOfSession = useLatest((sessionId: string) => layout.arrangements.flatMap((each) => each.panes).find((pane) => pane.sessionId === sessionId && !pane.doc)?.id)
   const restartSession = useCallback((sessionId: string) => { const paneId = paneOfSession(sessionId); if (paneId !== undefined) restartPane(paneId) }, [paneOfSession, restartPane])
   const closeSessionPane = useCallback((sessionId: string) => { const paneId = paneOfSession(sessionId); if (paneId !== undefined) closePaneById(paneId) }, [paneOfSession, closePaneById])
-  useOutsideAsks({ openAsk, setOpenAsk, sessions: paneSessions, asksOutsidePane, listed: sessionsQuery.data !== undefined, online, showSessionById, restartSession, closeSessionPane })
-  useMachineToasts({ heads, updating: updateProgress, onRetry: retryNamed, onUpdate: (name, action) => { setUpdateAsk({ name, action }) } })
+  useOutsideAsks({ openAsk, setOpenAsk, sessions: paneSessions, listed: sessionsQuery.data !== undefined, online, showSessionById, restartSession, closeSessionPane })
   // With broadcast on, what is typed in one pane also goes to the layout's other panes, but only the idle ones: never into a busy agent.
   const mirrorInput = useCallback((fromSessionId: string, data: string | Uint8Array) => {
     const showing = activeArrangement(layout)
     if (!showing?.broadcast || typeof data !== 'string') return
     for (const pane of showing.panes) {
       const other = pane.sessionId === fromSessionId ? undefined : sessionMap.get(pane.sessionId)
-      if (other?.status === 'idle' && !isChatSession(other.conversation)) void sendTo(other, data).catch((error: unknown) => { toast.failed('Could not broadcast to a pane', error) })
+      if (other?.status === 'idle') void sendTo(other, data).catch((error: unknown) => { toast.failed('Could not broadcast to a pane', error) })
     }
   }, [layout, sessionMap, sendTo])
   // The project the palette's Workspace… opens, found only while the palette is open, as its items are.
-  const workspaceTarget = useMemo(() => (paletteOpen ? workspaceTargetOf(openedProjects.machines, focusedId, openedProjects.selected) : null), [paletteOpen, openedProjects.machines, openedProjects.selected, focusedId])
-  const { paletteItems, paletteOutputItem } = usePaletteItems({ workspaceTarget, setWorkspaceFor, setGetFileId, paletteOpen, platform, layout, sessions, projectOf, showSessionById, home, newSession, focusedMachineNumber, newTerminal: newTerminalHere, chatView, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, openFolder, setSavedOpen, setImportOpen, setOpenProject })
+  const { paletteItems, paletteOutputItem } = usePaletteItems({ paletteOpen, platform, layout, sessions, projectOf, showSessionById, focusedMachineNumber, newTerminal, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setOpenProject })
   const { offlineDetail, restartOffer, appBehindOffer } = useServiceOffers({ mismatch, serviceNewer, restartStatusQuery, refetchSessions, updater, restartNow, sessionsQuery, restartServiceWhenIdle: preferences.restartServiceWhenIdle, starting, afterAppUpdate })
   const { tab, mountedTabs } = useMountedTabs({ layout })
   const canStart = online && !starting
   // The slim width is the window's, not a choice: the saved width comes back with a wider window.
   const sidebarWidth = liveSidebarWidth ?? dockedSidebarWidth(preferences.sidebarWidth, slim, sidebarWidthPicked)
-  const rootStyle = { ...themeStyle(theme), ...sizeVariables(preferences, sidebarWidth) } as CSSProperties
+  const rootStyle = { ...themeStyle(theme), ...sizeVariables(sidebarWidth) } as CSSProperties
 
   useAttentionBadge(sessions, sessionsQuery.data !== undefined)
   // Until the first list arrives nothing is known about the sessions: "none running" would be a guess, and wrong.
   const sessionsListed = sessionsQuery.data !== undefined
-  return { hiddenShells, pullRequests, showPanelView, showFilesOf, confirm, pendingConfirm, openDocument, sessionsListed, inspectRefusal, signInGitHub, gitHubSignInsEnded, terminalOpen, terminalShown, canDock, toggleTerminal, dockFocused, setDockFocused, tabsOf, toggleInspect, signInAgent, activeTerminals, setActiveTerminals, closeAgentTerminals, ownsTerminals, repoPaneOf, sharedFolderRefusalOf, inspectOpen, focusMode, inspectTerm, focusedSession, projectOf, turnDiff, setTurnDiff, setInspectOpen, panelOf, changePanel, pinTerminal, unpinTerminals, panelFocused, setPanelFocused, flash, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, newSession, focusedMachineNumber, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, tracks, showSessionById, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, openWorktreeFor, setOpenWorktreeFor, heads, sessions, home, getFileId, setGetFileId, getFile, updateAsk, setUpdateAsk, updateNamed, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, pullsOf, setPullsOf, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, newChatOpen, newChatMachine, setNewChatMachine, newChatAgent, setNewChatAgent, newChatSeed, setNewChatSeed, newChatWithSummary, forkChat, sidebarMachineHeads, setNewChatOpen, startNewChat, warmNewChat, findOpen, terminalHandles, setFindOpen, dismissedRestores, resumeInterrupted, setDismissedRestores, cutOff, cutOffOpen, continueCut, continueCutOff, notNowCutOff, failures, mismatch, retryAt, offlineDetail, service, sessionsQuery, restartOffer, appBehindOffer, refetchSessions, tab, mountedTabs, layout, narrow, setLayout, closingPanes, canStart, starting, theme, setTextSize, sidebarSessions, openSubagent, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, newTerminal: newTerminalHere, chatView, showSubagent, addAgentTerminal, copyPathOf, copyText, endSession, endSessions, updateProgress, skippedVersion, setSkippedVersion, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, reducedMotion, setRoot, rootStyle, machineSaid, paneSessions, agentTerminals, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, showChanges, setOpenSubagent, openPanel, startChatHere, handoffSession, look, modalOpen, mirrorInput, openPath, pasteImage, split, closePaneById, sendTo, restartPane, moveToWorktree, recentOpen, setRecentOpen, reopenSession, savedOpen, setSavedOpen, resumeSaved, resumeEnded, importOpen, setImportOpen, importChats, workspaceFor, setWorkspaceFor, openSaved, opening, closeSessions, specialistsId, setSpecialistsId, afterAppUpdate, startAgent, openDraft, openProject, setOpenProject, openedProjects, startFolder, machineHomes, openAsk, setOpenAsk, splitsOf, paneCountOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit }
+  return { pausedCount, showPaused, worktreeIn, setWorktreeIn, showPanelView, showFilesOf, confirm, pendingConfirm, openDocument, sessionsListed, inspectRefusal, signInGitHub, gitHubSignInsEnded, terminalOpen, terminalShown, canDock, toggleTerminal, dockFocused, setDockFocused, tabsOf, toggleInspect, signInAgent, activeTerminals, setActiveTerminals, closeAgentTerminals, ownsTerminals, repoPaneOf, sharedFolderRefusalOf, inspectOpen, focusMode, inspectTerm, focusedSession, projectOf, turnDiff, setTurnDiff, setInspectOpen, panelOf, changePanel, pinTerminal, unpinTerminals, panelFocused, setPanelFocused, flash, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, focusedMachineNumber, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, tracks, showSessionById, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, openWorktreeFor, setOpenWorktreeFor, heads, sessions, home, updateAsk, setUpdateAsk, updateNamed, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, sidebarMachineHeads, startNewChat, findOpen, terminalHandles, setFindOpen, dismissedRestores, resumeInterrupted, setDismissedRestores, cutOff, cutOffOpen, continueCut, resumeAfterRestart, notNowCutOff, failures, mismatch, retryAt, offlineDetail, service, sessionsQuery, restartOffer, appBehindOffer, refetchSessions, tab, mountedTabs, layout, narrow, setLayout, closingPanes, canStart, starting, theme, setTextSize, sidebarSessions, openSubagent, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, newTerminal, showSubagent, addAgentTerminal, copyPathOf, copyText, endSession, endSessions, updateProgress, skippedVersion, setSkippedVersion, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, reducedMotion, setRoot, rootStyle, machineSaid, paneSessions, agentTerminals, outsidePanes, dropId, dragId, dropLeaf, dropZone, dragLeaf, showChanges, setOpenSubagent, openPanel, handoffSession, look, modalOpen, mirrorInput, openPath, pasteImage, split, closePaneById, sendTo, restartPane, moveToWorktree, recentOpen, setRecentOpen, reopenSession, resumeEnded, closeSessions, specialistsId, setSpecialistsId, afterAppUpdate, startAgent, openProject, setOpenProject, openedProjects, startFolder, machineHomes, openAsk, setOpenAsk, splitsOf, paneCountOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit }
 }

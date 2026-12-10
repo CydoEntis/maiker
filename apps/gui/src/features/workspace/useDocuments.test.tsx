@@ -1,9 +1,6 @@
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
-import { registerDraft } from '@/features/documents/draftGuard'
-import { activeArrangement, documentPaneReplaced, openArrangement, openDocumentBeside, type Layout } from './model/layout'
+import { activeArrangement, openArrangement, openDocumentBeside, type Layout } from './model/layout'
 import { useDocuments } from './useDocuments'
 
 vi.mock('@/lib/toast', () => ({ toast: { failed: vi.fn(), info: vi.fn(), error: vi.fn() } }))
@@ -24,30 +21,9 @@ function setup() {
   return { ...hook, setLayout, layout, doc, now: () => current }
 }
 
-describe('opening another document over one with a draft', () => {
-  it('says which pane another file would take the place of, and none for the same file', () => {
-    const { layout } = setup()
-    expect(documentPaneReplaced(layout, 'chat', 'docs/other.md')?.doc?.path).toBe('README.md')
-    expect(documentPaneReplaced(layout, 'chat', 'README.md')).toBeNull()
-    expect(documentPaneReplaced(layout, 'nobody', 'x.md')).toBeNull()
-  })
+describe('opening another document', () => {
 
-  it('asks first, and points the pane at the other file only after Discard', async () => {
-    const { result, setLayout, doc, now } = setup()
-    forgotten.push(registerDraft('d', { path: 'README.md', owner: { paneId: doc?.id ?? '', sessionId: 'chat' }, save: vi.fn(() => Promise.resolve(true)), discard: vi.fn() }))
-    render(<DraftGuardHost />)
-    act(() => { result.current.openDocument('chat', 'docs/other.md') })
-    expect(setLayout).not.toHaveBeenCalled()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Keep editing' }))
-    expect(setLayout).not.toHaveBeenCalled()
-    act(() => { result.current.openDocument('chat', 'docs/other.md') })
-    await user.click(await screen.findByRole('button', { name: 'Discard' }))
-    await waitFor(() => { expect(setLayout).toHaveBeenCalled() })
-    expect(activeArrangement(now())?.panes.find((pane) => pane.doc)?.doc?.path).toBe('docs/other.md')
-  })
-
-  it('opens at once with no draft, and takes no layout change for a session that has no pane', () => {
+  it('opens at once, and takes no layout change for a session that has no pane', () => {
     const { result, setLayout } = setup()
     act(() => { result.current.openDocument('build/chat', 'docs/other.md') })
     act(() => { result.current.openDocument('chat', 'docs/other.md') })

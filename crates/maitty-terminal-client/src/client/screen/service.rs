@@ -312,12 +312,12 @@ pub(in crate::client) fn draw_service_down(app: &mut App, f: &mut Frame, area: R
     let (title, body) = if away.starting {
         (
             format!("{} Reconnecting…", app.working_frame()),
-            "Found the service. Picking your chats back up.".to_string(),
+            "Found the service. Picking your sessions back up.".to_string(),
         )
     } else {
         (
             "Maiker can't reach its background service".to_string(),
-            "Nothing works until it is back, but your chats are safe and will reconnect on their own. If it stays like this, start the service again."
+            "Nothing works until it is back, but your sessions are safe and will reconnect on their own. If it stays like this, start the service again."
                 .to_string(),
         )
     };

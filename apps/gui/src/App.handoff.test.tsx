@@ -1,4 +1,5 @@
 import { LOCAL_MACHINE } from '@/api/machines'
+import { forgetConnectedAgents } from '@/features/workspace/model/agentHooks'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
@@ -89,8 +90,6 @@ vi.mock('./TerminalView', () => ({
 }))
 
 const HOME = '/home/casey'
-/** About one frame: when the web view runs a glide's change. */
-const GLIDE_FRAME_MS = 20
 
 function term(pane: number, cwd: string, extra: Partial<Conversation> = {}): Conversation {
   return {
@@ -128,6 +127,12 @@ const seedArrangement = (...sessionIds: string[]) => {
 }
 const setSettings = (extra: Record<string, unknown> = {}) => { window.localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ ...TERMINAL_VIEW, ...extra })) }
 
+/** Picks an entry of a pane header's menu. */
+async function fromPaneMenu(user: ReturnType<typeof userEvent.setup>, scope: Pick<typeof screen, 'getByRole'>, entry: string) {
+  await user.click(scope.getByRole('button', { name: 'Pane menu' }))
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${entry}`) }))
+}
+
 describe('desktop terminal multiplexer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -158,79 +163,23 @@ describe('desktop terminal multiplexer', () => {
     expect(screen.getByRole('region', { name: /^Terminal 1: ~/ })).toBeInTheDocument()
   })
 
-  it('opens the draft in the start folder as No project from New session (Ctrl+Shift+T) when no project is open, and starts nothing', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
+  it('connects the status hooks of the installed agents as it opens, so one typed into a terminal reports', async () => {
+    forgetConnectedAgents()
+    daemon.agentsInstalled.mockResolvedValue(['claude', 'codex', 'opencode'])
+
     renderDesktopApp()
-    await screen.findByRole('heading', { name: 'Nothing running' })
 
-    await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-
-    const draft = await screen.findByRole('region', { name: 'New session' })
-    expect(await within(draft).findByRole('button', { name: 'Project: No project' })).toBeInTheDocument()
-    expect(within(draft).getByRole('heading', { name: 'What are we building today?' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('menu', { name: 'Start' })).not.toBeInTheDocument()
-    expect(daemon.startShellSession).not.toHaveBeenCalled()
-    expect(daemon.startAcpChat).not.toHaveBeenCalled()
-    expect(daemon.startChatSession).not.toHaveBeenCalled()
+    await waitFor(() => { expect(daemon.connectAgent.mock.calls.map((call: readonly unknown[]) => call[0]).sort()).toEqual(['claude', 'codex']) })
   })
 
-  it('opens the draft as No project from New session (Ctrl+Shift+T) while projects are open but none is in front, asking for no project', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    window.localStorage.setItem('maiker.gui.opened-projects.v1', JSON.stringify({ 'this computer': [`${HOME}/shop`] }))
-    const user = userEvent.setup()
-    renderDesktopApp()
-    await screen.findByRole('heading', { name: 'Nothing running' })
-
-    await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-
-    const draft = await screen.findByRole('region', { name: 'New session' })
-    expect(await within(draft).findByRole('button', { name: 'Project: No project' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
-    expect(daemon.startAcpChat).not.toHaveBeenCalled()
-  })
-
-  it('opens the draft as No project with the agent a number key names, from the empty state, though a project is open', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    window.localStorage.setItem('maiker.gui.opened-projects.v1', JSON.stringify({ 'this computer': [`${HOME}/shop`] }))
-    daemon.agentsInstalled.mockResolvedValue(['claude', 'codex'])
+  it('opens a terminal at once from the empty state, with nothing to fill in first', async () => {
     const user = userEvent.setup()
     renderDesktopApp()
     const empty = await screen.findByRole('region', { name: 'Nothing running' })
-    const agents = await within(empty).findAllByRole('button', { name: /^Start .+ in No project$/ })
-    expect(agents).toHaveLength(2)
 
-    // A number typed while Settings is open is not the empty state's.
-    await user.keyboard('{Control>},{/Control}')
-    await user.keyboard('2')
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument()
+    await user.click(within(empty).getByRole('button', { name: 'New terminal' }))
 
-    await user.keyboard('2')
-
-    const draft = await screen.findByRole('region', { name: 'New session' })
-    expect(await within(draft).findByRole('button', { name: 'Project: No project' })).toBeInTheDocument()
-    const picked = agents[1]?.getAttribute('aria-label')?.replace(/^Start (.+) in No project$/, '$1') ?? ''
-    expect(within(draft).getByRole('textbox', { name: `Message ${picked}` })).toBeInTheDocument()
-    expect(daemon.startAgentSession).not.toHaveBeenCalled()
-    expect(daemon.startChatSession).not.toHaveBeenCalled()
-  })
-
-  it('starts the picked agent at once in the Terminal view, with no chat draft, from the empty state', async () => {
-    setSettings({ openSessionsIn: 'terminal' })
-    window.localStorage.setItem('maiker.gui.opened-projects.v1', JSON.stringify({ 'this computer': [`${HOME}/shop`] }))
-    daemon.agentsInstalled.mockResolvedValue(['claude', 'codex'])
-    const user = userEvent.setup()
-    renderDesktopApp()
-    const empty = await screen.findByRole('region', { name: 'Nothing running' })
-    await within(empty).findAllByRole('button', { name: /^Start .+ in No project$/ })
-
-    await user.keyboard('1')
-
-    await waitFor(() => { expect(daemon.startAgentSession).toHaveBeenCalled() })
-    expect(daemon.startAgentSession.mock.calls[0]).toContain(HOME)
-    expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument()
+    await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(HOME) })
   })
 
   it('starts a terminal in a project\'s folder from the project\'s menu in the Terminal view', async () => {
@@ -239,8 +188,8 @@ describe('desktop terminal multiplexer', () => {
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
 
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in a' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Terminal' }))
+    await user.click(screen.getByRole('button', { name: 'New terminal or worktree in a' }))
+    await user.click(await screen.findByRole('menuitem', { name: /New terminal/ }))
 
     await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(`${HOME}/a`) })
   })
@@ -298,7 +247,7 @@ describe('desktop terminal multiplexer', () => {
     await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(`${HOME}/code`) })
   })
 
-  it('lists the project opened last first, each with all its sessions in the order they were made, each named by its folder', async () => {
+  it('lists the project opened last first, each with all its sessions in the order they were made, a shell named by its folder', async () => {
     daemon.loadConversations.mockResolvedValue([
       term(9, `${HOME}/Downloads`),
       inRepo(3, `${HOME}/code/maiker`, `${HOME}/code/maiker/crates/maitty-core`, { agent: 'codex', status: 'working' }),
@@ -310,7 +259,7 @@ describe('desktop terminal multiplexer', () => {
     const sidebar = await screen.findByRole('navigation', { name: 'Sessions' })
     await within(sidebar).findByRole('button', { name: 'maiker, shell, idle' })
     const rows = within(sidebar).getAllByRole('button', { name: /, (shell|codex), / }).map((row) => row.getAttribute('aria-label'))
-    expect(rows).toEqual(['Downloads, shell, idle', 'docs, shell, needs you', 'maiker, shell, idle', 'maiker, codex, working'])
+    expect(rows).toEqual(['Downloads, shell, idle', 'docs, shell, needs you', 'maiker, shell, idle', 'New session, codex, working'])
     expect(within(sidebar).getAllByRole('list').map((list) => list.getAttribute('aria-label'))).toEqual(['Downloads', 'docs', 'maiker'])
     expect(sidebar).not.toHaveTextContent(`${DAEMON_NAME} ·`)
   })
@@ -375,7 +324,7 @@ describe('desktop terminal multiplexer', () => {
     expect(screen.getByRole('region', { name: 'Split 1: ~/code/maiker/apps, focused' })).toBeInTheDocument()
 
     await user.keyboard('{Control>}{Shift>}w{/Shift}{/Control}')
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close terminal' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' }))
     await waitFor(() => { expect(screen.queryByRole('region', { name: /^Split 1:/ })).not.toBeInTheDocument() })
     expect(screen.getByRole('region', { name: /^Terminal 1/ })).toBeInTheDocument()
     expect(daemon.closeSession).toHaveBeenCalledTimes(1)
@@ -391,15 +340,15 @@ describe('desktop terminal multiplexer', () => {
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
     daemon.loadConversations.mockResolvedValue([a, other, term(7, `${HOME}/a`)])
-    await user.click(within(screen.getByRole('region', { name: /^Terminal 1/ })).getByRole('button', { name: 'Split down' }))
+    await fromPaneMenu(user, within(screen.getByRole('region', { name: /^Terminal 1/ })), 'Split down')
     await screen.findByRole('region', { name: /^Split 1:/ })
 
     await user.click(screen.getByRole('button', { name: 'b, shell, idle' }))
     await user.click(screen.getByRole('button', { name: 'a, shell, idle' }))
     expect(await screen.findByRole('region', { name: /^Split 1:/ })).toBeInTheDocument()
 
-    await user.click(within(screen.getByRole('region', { name: /^Terminal 1/ })).getByRole('button', { name: 'Close terminal' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close terminal' }))
+    await fromPaneMenu(user, within(screen.getByRole('region', { name: /^Terminal 1/ })), 'Close terminal')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' }))
     await waitFor(() => { expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't7' })) })
     expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't2' }))
     expect(daemon.closeSession).not.toHaveBeenCalledWith(expect.objectContaining({ id: 't3' }))
@@ -431,13 +380,13 @@ describe('desktop terminal multiplexer', () => {
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
 
-    await user.click(screen.getByRole('button', { name: 'Close terminal' }))
+    await fromPaneMenu(user, screen, 'Close terminal')
     const question = await screen.findByRole('alertdialog')
     expect(daemon.closeSession).not.toHaveBeenCalled()
     await user.keyboard('{Alt>}{Shift>}={/Shift}{/Alt}')
     expect(daemon.startShellSession).not.toHaveBeenCalled()
 
-    await user.click(within(question).getByRole('button', { name: 'Close terminal' }))
+    await user.click(within(question).getByRole('button', { name: 'Close' }))
     await waitFor(() => { expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't2' })) })
     await waitFor(() => { expect(screen.queryByRole('region', { name: 'Shell in ~/a' })).not.toBeInTheDocument() })
   })
@@ -457,7 +406,7 @@ describe('desktop terminal multiplexer', () => {
     const question = await screen.findByRole('alertdialog')
     await user.click(within(question).getByRole('checkbox', { name: 'Don’t ask again' }))
     daemon.loadConversations.mockResolvedValue([a])
-    await user.click(within(question).getByRole('button', { name: 'Close terminal' }))
+    await user.click(within(question).getByRole('button', { name: 'Close' }))
     await waitFor(() => { expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't7' })) })
     await waitFor(() => { expect(screen.queryByRole('region', { name: /^Split 1:/ })).not.toBeInTheDocument() })
 
@@ -478,8 +427,8 @@ describe('desktop terminal multiplexer', () => {
     let ended: () => void = () => undefined
     daemon.closeSession.mockReturnValue(new Promise<void>((resolve) => { ended = resolve }))
 
-    await user.click(within(screen.getByRole('region', { name: 'Terminal 1: ~/a' })).getByRole('button', { name: 'Close terminal' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close terminal' }))
+    await fromPaneMenu(user, within(screen.getByRole('region', { name: 'Terminal 1: ~/a' })), 'Close terminal')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' }))
     await waitFor(() => { expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't2' })) })
     fireEvent.contextMenu(third)
     await user.click(await screen.findByRole('menuitem', { name: 'Maximize pane' }))
@@ -502,12 +451,12 @@ describe('desktop terminal multiplexer', () => {
     await screen.findByRole('region', { name: /^Terminal 2:.*focused/ })
 
     await user.keyboard('{Control>}{Shift>}w{/Shift}{/Control}')
-    expect(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close session' })).toBeInTheDocument()
+    expect(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' })).toBeInTheDocument()
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     await user.keyboard('{Shift>}{F6}{/Shift}')
     await user.keyboard('{Control>}{Shift>}w{/Shift}{/Control}')
-    expect(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close session' })).toBeInTheDocument()
+    expect(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' })).toBeInTheDocument()
 
     expect(daemon.archiveConversationOnDaemon).not.toHaveBeenCalled()
   })
@@ -531,9 +480,9 @@ describe('desktop terminal multiplexer', () => {
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
 
-    await user.click(screen.getByRole('button', { name: 'Close session' }))
+    await fromPaneMenu(user, screen, 'Close session')
     expect(daemon.closeSession).not.toHaveBeenCalled()
-await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close session' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' }))
 
     await waitFor(() => { expect(daemon.closeSession).toHaveBeenCalledWith(expect.objectContaining({ id: 't2' })) })
   })
@@ -545,8 +494,8 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
 
-    await user.click(screen.getByRole('button', { name: 'Close session' }))
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close session' }))
+    await fromPaneMenu(user, screen, 'Close session')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Close' }))
 
     await waitFor(() => { expect(daemon.closeSession.mock.calls.map(([conversation]) => conversation.id).sort()).toEqual(['t2', 't3']) })
   })
@@ -613,7 +562,7 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     daemon.loadConversations.mockResolvedValue([])
     await act(async () => { await client.refetchQueries({ queryKey: ['conversations'] }) })
 
-    await user.click(screen.getByRole('button', { name: 'Close terminal' }))
+    await fromPaneMenu(user, screen, 'Close terminal')
 
     await waitFor(() => { expect(screen.queryByRole('region', { name: /^Terminal 1:/ })).not.toBeInTheDocument() })
     expect(daemon.archiveConversationOnDaemon).not.toHaveBeenCalled()
@@ -690,11 +639,10 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     renderDesktopApp()
 
     const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/a/ })
-    for (const name of ['Split right', 'Split down', 'Close session']) expect(within(pane).getByRole('button', { name })).toBeInTheDocument()
+    for (const name of ['Split right', 'Pane menu']) expect(within(pane).getByRole('button', { name })).toBeInTheDocument()
     expect(within(pane).getByRole('meter', { name: 'Context' })).toHaveAttribute('aria-valuenow', '62')
-    expect(within(pane).getByRole('img', { name: /^Permissions/ })).toBeInTheDocument()
     // The header's three buttons are every button in the pane: none is drawn from what the CLI shows.
-    expect(within(pane).getAllByRole('button')).toHaveLength(3)
+    expect(within(pane).getAllByRole('button')).toHaveLength(2)
   })
 
   it('keeps every session as it was after one lost read, and reads again', async () => {
@@ -708,7 +656,7 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     await act(async () => { await client.refetchQueries({ queryKey: ['conversations'] }) })
 
     expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'a, codex, working' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New session, codex, working' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Shell in ~/a' })).not.toHaveAttribute('data-input-disabled', 'true')
     await waitFor(() => { expect(daemon.loadConversations).toHaveBeenCalledTimes(3) }, { timeout: 3000 })
     expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
@@ -726,10 +674,10 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
     expect(await screen.findByText('Reconnecting…')).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     // The row says only that it is unknown; "last seen working" now lives in its tooltip and hover card.
-    expect(screen.getByRole('button', { name: 'a, codex, offline' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New session, codex, offline' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Shell in ~/a' })).toHaveAttribute('data-input-disabled', 'true')
-    expect(screen.getByRole('button', { name: 'Open a project' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'a, codex, offline' })).not.toHaveClass('mx-fx-working')
+    expect(screen.getAllByRole('button', { name: 'New session' })[0]).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New session, codex, offline' })).not.toHaveClass('mx-fx-working')
     // The sidebar's foot never says it a second time.
     expect(screen.queryByText(`Reconnecting to ${DAEMON_NAME}…`)).toBeNull()
 
@@ -750,7 +698,7 @@ await user.click(within(await screen.findByRole('alertdialog')).getByRole('butto
 
     const title = `${APP_NAME} can’t reach its background service`
     const dialog = await screen.findByRole('alertdialog', { name: title }, { timeout: OFFLINE_AFTER_MS + 1000 })
-    expect(dialog).toHaveTextContent('your chats are safe and will reconnect on their own')
+    expect(dialog).toHaveTextContent('your sessions are safe and will reconnect on their own')
     expect(document.querySelector('[data-veil="window"]')).not.toBeNull()
 
     // Not now leaves a red Offline chip in the title bar, which opens the dialog again.
@@ -1095,14 +1043,14 @@ describe('desktop overlays and pane tools', () => {
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
-    await user.click(await within(dialog).findByRole('radio', { name: /Terminal/ }))
-    await user.click(within(dialog).getByRole('button', { name: 'Start' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Open my first terminal' }))
+    await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalled() })
     expect(screen.queryByRole('dialog', { name: 'Set up Maiker' })).not.toBeInTheDocument()
     const empty = await screen.findByRole('region', { name: 'Nothing running' })
-    expect(await within(empty).findByRole('button', { name: /^Start .+ in No project$/ })).toBeInTheDocument()
+    expect(within(empty).getByRole('button', { name: 'New terminal' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Side panel tip', hidden: true })).toBeInTheDocument()
-    expect(JSON.parse(window.localStorage.getItem('maiker.gui.settings.v1') ?? '{}')).toMatchObject({ openSessionsIn: 'terminal' })
 
     app.unmount()
     renderDesktopApp({ firstRun: true })
@@ -1182,306 +1130,6 @@ describe('desktop overlays and pane tools', () => {
     expect(await screen.findAllByText('◉ Broadcast')).toHaveLength(2)
     await fromPalette()
     await waitFor(() => { expect(screen.queryByText('◉ Broadcast')).not.toBeInTheDocument() })
-  })
-})
-
-describe('the Chat view, agent starts and the terminal under a chat', () => {
-  const claude = (pane: number, cwd: string) => term(pane, cwd, { agent: 'claude', status: 'idle' })
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-    window.localStorage.clear()
-    daemon.defaultSessionFolder.mockResolvedValue(HOME)
-    daemon.startShellSession.mockResolvedValue(undefined)
-    daemon.startAgentSession.mockResolvedValue(undefined)
-    daemon.sendTerminalInput.mockResolvedValue(undefined)
-    daemon.agentsInstalled.mockResolvedValue(['claude', 'codex', 'opencode'])
-    daemon.loadConversations.mockResolvedValue([])
-    daemon.daemonSaidRemoved.mockImplementation(() => false)
-  })
-
-  it('leaves a plain Ctrl+letter to the chat box and takes the window\'s own keys from it', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('button', { name: 'a, 1 session' })
-    await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-    const box = within(await screen.findByRole('region', { name: 'New session' })).getByRole('textbox', { name: /^Message / })
-    await user.click(box)
-
-    for (const letter of ['k', 'o', 'w', 'f']) await user.keyboard(`{Control>}${letter}{/Control}`)
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'New session' })).toBeInTheDocument()
-    expect(box).toHaveFocus()
-
-    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
-  })
-
-  it('opens the draft in the project of the session in front from New session, and starts nothing until the first message is sent', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('button', { name: 'a, 1 session' })
-
-    await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-
-    const draft = await screen.findByRole('region', { name: 'New session' })
-    expect(within(draft).getByRole('heading', { name: 'What should we build in a?' })).toBeInTheDocument()
-    expect(within(draft).getByRole('button', { name: `${HOME}/a: a` })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Open a project' })).not.toBeInTheDocument()
-    expect(daemon.startAgentSession).not.toHaveBeenCalled()
-
-    // What the daemon lists once it has started the chat: a conversation of its own, with no pane.
-    const chat: Conversation = { id: '5', generation: 1, execution: 'Structured', title: 'fix the cart', named: true, project: 'a', folder: `${HOME}/a`, cwd: `${HOME}/a`, repo: null, branch: 'working tree', provider: 'Claude', status: 'idle', updated: null, model: '', permission: '', context: null, nativePane: null, hasDiff: false, agent: 'claude', process: 'claude', chat: { conversation: 5, generation: 1 }, details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null } } }
-    daemon.loadConversations.mockResolvedValue([chat])
-    daemon.startChatSession.mockResolvedValue({ id: 5, generation: 1 })
-    daemon.renameConversationOnDaemon.mockResolvedValue(undefined)
-    daemon.submitMessage.mockResolvedValue(null)
-    await user.type(within(draft).getByRole('textbox', { name: /^Message / }), 'fix the cart{Enter}')
-
-    // ADR 0020: the Chat view starts a chat the daemon owns, never the agent's terminal program.
-    await waitFor(() => { expect(daemon.startChatSession).toHaveBeenCalledWith(`${HOME}/a`, 'claude', null, expect.stringMatching(/^(workspace-write|full-access)$/), 0) })
-    expect(daemon.startAgentSession).not.toHaveBeenCalled()
-    expect(daemon.startShellSession).not.toHaveBeenCalled()
-    // The chat it started is listed and is what the window shows: it must never run where nobody sees it.
-    await waitFor(() => { expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument() })
-    expect(await screen.findByRole('button', { name: /^fix the cart, claude/ })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Message Claude' })).toBeInTheDocument()
-  })
-
-  // A chat the daemon lists once it has started it from the draft: a conversation of its own, with no pane.
-  const startedChat = (id: number, folder: string): Conversation => ({ id: String(id), generation: 1, execution: 'Structured', title: 'fix the cart', named: true, project: 'a', folder, cwd: folder, repo: null, branch: 'working tree', provider: 'Claude', status: 'working', updated: null, model: '', permission: '', context: null, nativePane: null, hasDiff: false, agent: 'claude', process: 'claude', chat: { conversation: id, generation: 1 }, details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null } } })
-  /**
-   * Panes glide as in the desktop web view: the browser runs the change a frame after it was asked for, and the glide ends
-   * after that. Returns the undo.
-   */
-  const glideLikeTheWebView = () => {
-    // Only the part of a View Transition that `movePanes` reads.
-    const doc = document as unknown as { startViewTransition?: (update: () => void) => { finished: Promise<void> } }
-    // The glide asks whether motion is reduced, which this test window cannot answer on its own.
-    const before = Object.getOwnPropertyDescriptor(window, 'matchMedia')
-    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) })
-    doc.startViewTransition = (update) => ({ finished: new Promise((resolve) => { setTimeout(() => { update(); resolve() }, GLIDE_FRAME_MS) }) })
-    return () => {
-      delete doc.startViewTransition
-      if (before === undefined) delete (window as { matchMedia?: unknown }).matchMedia
-      else Object.defineProperty(window, 'matchMedia', before)
-    }
-  }
-  /** Opens the draft beside a running session and sends it; the daemon starts chat 6 and lists it from then on. */
-  const sendFromDraft = async (user: ReturnType<typeof userEvent.setup>) => {
-    daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('button', { name: 'a, 1 session' })
-    await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-    const draft = await screen.findByRole('region', { name: 'New session' })
-    daemon.startChatSession.mockImplementation(() => {
-      daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`), startedChat(6, `${HOME}/a`)])
-      return Promise.resolve({ id: 6, generation: 1 })
-    })
-    daemon.renameConversationOnDaemon.mockResolvedValue(undefined)
-    daemon.submitMessage.mockResolvedValue(null)
-    await user.type(within(draft).getByRole('textbox', { name: /^Message / }), 'fix the cart{Enter}')
-    await waitFor(() => { expect(screen.queryByRole('region', { name: 'New session' })).not.toBeInTheDocument() })
-    const pane = document.querySelector<HTMLElement>('.mx-pane[data-session-id="6"]')
-    if (pane === null) throw new Error('the started chat has no pane')
-    return pane
-  }
-
-  it('keeps the message sent from the draft where it was when the chat takes over, with no skeleton before the history has it', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const pane = await sendFromDraft(userEvent.setup())
-
-    // The draft drew the message and the working line; the chat draws the same at once, not a skeleton and then the message.
-    expect(within(pane).getByLabelText('Sending')).toHaveTextContent('fix the cart')
-    await new Promise((resolve) => { setTimeout(resolve, 300) })
-    expect(within(pane).queryByRole('status', { name: 'Reading the conversation' })).not.toBeInTheDocument()
-    expect(within(pane).getByLabelText('Sending')).toHaveTextContent('fix the cart')
-    // The start sent it once; the chat does not send it again.
-    expect(daemon.submitMessage).toHaveBeenCalledTimes(1)
-  })
-
-  it('gives the keys to the draft\'s box when it opens, and to the started chat\'s box once it is shown', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const undo = glideLikeTheWebView()
-    try {
-      const user = userEvent.setup()
-      daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`)])
-      renderDesktopApp()
-      await screen.findByRole('button', { name: 'a, 1 session' })
-      await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-      const draft = await screen.findByRole('region', { name: 'New session' })
-      await waitFor(() => { expect(within(draft).getByRole('textbox', { name: /^Message / })).toHaveFocus() })
-      daemon.startChatSession.mockImplementation(() => {
-        daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`), startedChat(6, `${HOME}/a`)])
-        return Promise.resolve({ id: 6, generation: 1 })
-      })
-      daemon.renameConversationOnDaemon.mockResolvedValue(undefined)
-      daemon.submitMessage.mockResolvedValue(null)
-      await user.keyboard('fix the cart{Enter}')
-      await waitFor(() => { expect(document.querySelector('.mx-pane[data-session-id="6"]')).not.toBeNull() })
-      const pane = document.querySelector<HTMLElement>('.mx-pane[data-session-id="6"]')
-      if (pane === null) throw new Error('the started chat has no pane')
-      await waitFor(() => { expect(within(pane).getByRole('textbox', { name: 'Message Claude' })).toHaveFocus() })
-      await user.keyboard('and the tests')
-      expect(within(pane).getByRole('textbox', { name: 'Message Claude' })).toHaveValue('and the tests')
-    } finally {
-      undo()
-    }
-  })
-
-  it('does not show the empty draft again while the started chat glides in', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const undo = glideLikeTheWebView()
-    try {
-      let emptyAgain = false
-      const watch = new MutationObserver(() => { if (screen.queryByRole('heading', { name: 'What should we build in a?' }) !== null) emptyAgain = true })
-      const user = userEvent.setup()
-      daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`)])
-      renderDesktopApp()
-      await screen.findByRole('button', { name: 'a, 1 session' })
-      await user.keyboard('{Control>}{Shift>}t{/Shift}{/Control}')
-      const draft = await screen.findByRole('region', { name: 'New session' })
-      daemon.startChatSession.mockImplementation(() => {
-        daemon.loadConversations.mockResolvedValue([claude(5, `${HOME}/a`), startedChat(6, `${HOME}/a`)])
-        return Promise.resolve({ id: 6, generation: 1 })
-      })
-      daemon.renameConversationOnDaemon.mockResolvedValue(undefined)
-      daemon.submitMessage.mockResolvedValue(null)
-      await user.type(within(draft).getByRole('textbox', { name: /^Message / }), 'fix the cart')
-      watch.observe(document.body, { childList: true, subtree: true })
-      await user.keyboard('{Enter}')
-      await waitFor(() => { expect(document.querySelector('.mx-pane[data-session-id="6"]')).not.toBeNull() })
-      watch.disconnect()
-      expect(emptyAgain).toBe(false)
-    } finally {
-      undo()
-    }
-  })
-
-  it('runs an agent without a chat, OpenCode, in a new shell, typed and entered, from the palette', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
-    renderDesktopApp()
-    await screen.findByRole('heading', { name: 'Nothing running' })
-    daemon.loadConversations.mockResolvedValue([term(5, HOME)])
-
-    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
-    const box = within(await screen.findByRole('dialog', { name: 'Command palette' })).getByRole('combobox')
-    await user.type(box, 'Start OpenCode{Enter}')
-
-    await waitFor(() => { expect(daemon.sendTerminalInput).toHaveBeenCalledWith({ id: 't5', generation: 0 }, 'opencode\r') })
-    expect(daemon.startAgentSession).not.toHaveBeenCalled()
-  })
-
-  it('shows no plain shell in the Chat view: not in the sidebar and not as a pane, and it is back in the Terminal view', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`), claude(3, `${HOME}/b`)])
-    renderDesktopApp()
-
-    await screen.findByRole('button', { name: 'New session, claude, idle' })
-    expect(screen.queryByRole('region', { name: 'Shell in ~/a' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^a, shell/ })).not.toBeInTheDocument()
-    expect(daemon.startShellSession).not.toHaveBeenCalled()
-  })
-
-  it('keeps an agent started in a terminal a terminal in the Chat view', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    daemon.loadConversations.mockResolvedValue([claude(3, `${HOME}/b`)])
-    renderDesktopApp()
-
-    const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })
-    expect(within(pane).getByRole('region', { name: 'Shell in ~/b' })).toBeInTheDocument()
-    expect(within(pane).queryByRole('region', { name: 'Chat' })).not.toBeInTheDocument()
-  })
-
-  it('gives a chat pane a header with only its close button, and Rename and Close session on a right-click of it', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([startedChat(3, `${HOME}/b`)])
-    renderDesktopApp()
-
-    const pane = await screen.findByRole('region', { name: /^Terminal 1: ~\/b/ })
-    const close = within(pane).getByRole('button', { name: 'Close session' })
-    for (const name of ['More pane actions', 'Split right', 'Split down']) expect(within(pane).queryByRole('button', { name })).not.toBeInTheDocument()
-
-    const header = close.parentElement
-    if (header === null) throw new Error('the close button has no header')
-    fireEvent.contextMenu(header)
-    const menu = await screen.findByRole('menu')
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(2)
-    expect(within(menu).getByRole('menuitem', { name: /^Close session/ })).toBeInTheDocument()
-    await user.click(within(menu).getByRole('menuitem', { name: /^Rename/ }))
-    expect(await screen.findByRole('dialog', { name: /Rename/ })).toBeInTheDocument()
-  })
-
-  it('offers no terminal in the command palette in the Chat view, and opens the chat\'s own on the Terminal key', async () => {
-    setSettings({ openSessionsIn: 'chat' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([claude(2, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('button', { name: 'New session, claude, idle' })
-
-    await user.click(screen.getByRole('button', { name: /Commands/ }))
-    const palette = await screen.findByRole('dialog', { name: 'Command palette' })
-    // A loose shell is the Terminal view's; in the Chat view a chat's terminal is its own, on its key.
-    expect(within(palette).queryByRole('option', { name: /terminal/i })).not.toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    await user.keyboard('{Control>}`{/Control}')
-
-    await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(`${HOME}/a`) })
-  })
-
-  it('shows and hides the side panel from the one title-bar button, which says whether it is showing', async () => {
-    setSettings({ openSessionsIn: 'terminal' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('region', { name: 'Shell in ~/a' })
-    const button = screen.getByRole('button', { name: 'Side panel' })
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-
-    await user.click(button)
-    expect(await screen.findByRole('complementary', { name: 'Side panel' })).toBeInTheDocument()
-    expect(button).toHaveAttribute('aria-pressed', 'true')
-
-    await user.click(button)
-    await waitFor(() => { expect(screen.queryByRole('complementary', { name: 'Side panel' })).not.toBeInTheDocument() })
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-  })
-
-  it('opens the command palette and the shortcut sheet from the status bar hints', async () => {
-    setSettings({ openSessionsIn: 'terminal' })
-    const user = userEvent.setup()
-    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
-    renderDesktopApp()
-    await screen.findByRole('region', { name: 'Shell in ~/a' })
-    const bar = within(screen.getByRole('contentinfo', { name: 'Status bar' }))
-
-    await user.click(bar.getByRole('button', { name: /Commands/ }))
-    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument() })
-
-    await user.click(bar.getByRole('button', { name: /Shortcuts/ }))
-    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
-  })
-
-  it('closes the pane of a session the daemon says has left, instead of keeping it beside an empty sidebar', async () => {
-    setSettings({ openSessionsIn: 'terminal' })
-    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
-    const { client } = renderDesktopApp()
-    await screen.findByRole('region', { name: 'Shell in ~/a' })
-
-    daemon.daemonSaidRemoved.mockImplementation((id) => id === 't2')
-    daemon.loadConversations.mockResolvedValue([])
-    await act(async () => { await client.refetchQueries({ queryKey: ['conversations'] }) })
-
-    await screen.findByRole('heading', { name: 'Nothing running' })
-    expect(screen.queryByRole('region', { name: /^Terminal \d/ })).not.toBeInTheDocument()
   })
 })
 

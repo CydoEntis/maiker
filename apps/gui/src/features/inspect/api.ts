@@ -23,7 +23,6 @@ const BranchSchema = z.object({ name: z.string(), current: z.boolean() })
 const WorktreeSchema = z.object({ path: z.string(), branch: z.string(), main: z.boolean(), repo: z.string() })
 const SnapshotSchema = z.object({ commit: z.string(), at: Count, why: z.string() })
 const ReferenceSchema = z.object({ name: z.string(), kind: z.string(), bytes: Count, modified: Count })
-const FoundFilesSchema = z.object({ paths: z.array(z.string()), truncated: z.boolean() })
 
 export type RepoDiff = z.infer<typeof DiffSchema>
 export type RepoWorktree = z.infer<typeof WorktreeSchema>
@@ -54,7 +53,7 @@ export const repoTree = (term: number, path: string | null, machine: number = LO
 export const repoLocate = (term: number, path: string) => ask(term, { Locate: { path } }, 'Located', z.string())
 export const repoFile = (term: number, path: string) => ask(term, { File: { path } }, 'File', z.string())
 /**
- * A text file and its version (opaque; equal for equal bytes), which a later `saveProjectFile` names to notice a change made meanwhile.
+ * A text file and its version (opaque; equal for equal bytes), equal when the file has not changed.
  * Another machine's daemon answers for a markdown document only; an empty version there means its text was changed to be shown safely, so it is not to be saved.
  */
 export const repoFileStamped = (term: number, path: string, machine: number = LOCAL_MACHINE) =>
@@ -66,21 +65,6 @@ export const repoBranches = (term: number) => ask(term, 'Branches', 'Branches', 
 export const repoWorktrees = (term: number) => ask(term, 'Worktrees', 'Worktrees', z.array(WorktreeSchema))
 export const repoSnapshots = (term: number) => ask(term, 'Snapshots', 'Snapshots', z.array(SnapshotSchema))
 export const repoReferences = (term: number) => ask(term, 'References', 'References', z.array(ReferenceSchema))
-/** Files whose path holds `query`, best first, relative to the checkout's top; `truncated` when the daemon stopped looking early. */
-export const repoFindFiles = (term: number, query: string, limit: number) =>
-  ask(term, { FindFiles: { query, limit } }, 'Files', FoundFilesSchema)
-
-/** Put the pane's checkout back as it was in one of the daemon's snapshots; resolves to how many files changed. */
-export async function restoreSnapshot(term: number, commit: string): Promise<number> {
-  if (!isTauri()) throw new Error('Restoring is only available in the desktop app')
-  return Count.parse(await invoke<unknown>('restore_snapshot', { term, commit }))
-}
-
-/** How many files restoring one of the daemon's snapshots would change now; nothing is changed. */
-export async function restoreCount(term: number, commit: string): Promise<number> {
-  if (!isTauri()) throw new Error('Restoring is only available in the desktop app')
-  return Count.parse(await invoke<unknown>('snapshot_restore_count', { term, commit }))
-}
 
 /** What names a checkout on another machine: the pane there that is in it. Nothing on this computer, whose checkout is named by its folder. */
 const paneArg = (term: number | undefined): { term?: number } => (term === undefined ? {} : { term })
@@ -102,19 +86,6 @@ export async function commitAll(folder: string, message: string, machine: number
 export async function discardFile(folder: string, path: string, machine: number, term?: number): Promise<void> {
   if (!isTauri()) throw new Error('Discarding is only available in the desktop app')
   await invoke('git_discard_file', { machine, folder, path, ...paneArg(term) })
-}
-
-const SavedSchema = z.union([z.literal('ChangedOnDisk'), z.object({ Saved: z.object({ version: z.string() }) })])
-export type SaveResult = { readonly kind: 'saved'; readonly version: string } | { readonly kind: 'changed' }
-
-/**
- * Saves `contents` over an existing file when it is still `version` (null: whatever is there, only after the person
- * chose to overwrite). A file changed meanwhile is the `changed` result, with nothing written.
- */
-export async function saveProjectFile(term: number, machine: number, path: string, contents: string, version: string | null): Promise<SaveResult> {
-  if (!isTauri()) throw new Error('Editing is only available in the desktop app')
-  const reply = SavedSchema.parse(await invoke<unknown>('save_project_file', { machine, term, path, contents, version }))
-  return reply === 'ChangedOnDisk' ? { kind: 'changed' } : { kind: 'saved', version: reply.Saved.version }
 }
 
 /** What the daemon's refusal says when the running service is older than this app (it cannot save with a version check). */

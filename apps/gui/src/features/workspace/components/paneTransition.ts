@@ -20,10 +20,33 @@ function namePanes(): HTMLElement[] {
 const reducedMotion = (): boolean =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.mx-app[data-motion="reduced"]') !== null
 
+const GLIDE_MS = 200
+const GLIDE_EASING = 'cubic-bezier(.2, .8, .2, 1)'
+
+/**
+ * The glide without View Transitions: each pane is measured, moved, then animated from where it was by a transform, so
+ * nothing inside it is laid out again while it travels. A pane that did not move is left alone.
+ */
+function slidePanes(update: () => void): Promise<void> {
+  const before = new Map(panesNow().map((pane) => [pane.dataset.sessionId, pane.getBoundingClientRect()]))
+  flushSync(update)
+  const glides = panesNow().flatMap((pane) => {
+    const was = before.get(pane.dataset.sessionId)
+    const now = pane.getBoundingClientRect()
+    if (was === undefined || now.width === 0 || now.height === 0 || typeof pane.animate !== 'function') return []
+    if (was.left === now.left && was.top === now.top && was.width === now.width && was.height === now.height) return []
+    const from = `translate(${String(was.left - now.left)}px, ${String(was.top - now.top)}px) scale(${String(was.width / now.width)}, ${String(was.height / now.height)})`
+    return [pane.animate([{ transformOrigin: '0 0', transform: from }, { transformOrigin: '0 0', transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASING })]
+  })
+  // A glide cut short by the next one rejects; the panes are in their places either way.
+  return Promise.allSettled(glides.map((glide) => glide.finished)).then(() => undefined)
+}
+
 /**
  * Runs a change that moves panes (a swap, a split, a pane opening or closing, maximize) so they glide to their new places and sizes. The browser snapshots the panes before and after,
- * so the text inside never reflows in between: only pictures of the panes slide. Without View Transitions, with Reduce
- * motion on, or on Linux, the change just happens: WebKitGTK (2.52.6) crashes the whole window in a transition.
+ * so the text inside never reflows in between: only pictures of the panes slide. Without View Transitions, and on Linux,
+ * where WebKitGTK (2.52.6) crashes the whole window in one, the panes slide by transform instead (`slidePanes`). With
+ * Reduce motion on the change just happens.
  */
 export function movePanes(update: () => void): void {
   void placePanes(update)
@@ -36,12 +59,17 @@ export function movePanes(update: () => void): void {
  */
 export function placePanes(update: () => void): Promise<void> {
   const doc = document as Document & Transitions
-  if (typeof doc.startViewTransition !== 'function' || isLinuxWebView() || reducedMotion() || panesNow().length < MIN_PANES) {
+  const panes = panesNow()
+  const slides = typeof doc.startViewTransition !== 'function' || isLinuxWebView()
+  // Nothing on screen to move, or no way to animate it.
+  const still = panes.length < MIN_PANES || (slides && !panes.some((pane) => typeof pane.animate === 'function'))
+  if (still || reducedMotion()) {
     update()
     return Promise.resolve()
   }
+  if (slides) return slidePanes(update)
   namePanes()
-  const transition = doc.startViewTransition(() => {
+  const transition = (doc as Required<Transitions>).startViewTransition(() => {
     flushSync(update)
     namePanes()
   })

@@ -1,26 +1,27 @@
 import { Fragment, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { FolderPlus } from 'lucide-react'
+import { Plus, WifiOff } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { helperDiff, helperLinks, helpersWord, helperSummary, summarySpoken } from '../model/helpers'
-import { machineTitle, type MachineHead, type UpdateAction } from '../model/machines'
+import { downSentence, machineTitle, type MachineHead, type UpdateAction } from '../model/machines'
 import { sameProject, type MachineProjects, type OpenedProject } from '../model/openedProjects'
 import type { SessionView } from '../model/session'
 import { rowTitle } from '../model/sidebar'
-import { filterChoices, helpersFoldKey, machineFoldKey, machineSections, NO_FILTER, passesFilter, sidebarOrder, type MachineSection, type ProjectGroup, type SessionNode, type SidebarFilter, type SidebarSort } from '../model/sidebarTree'
+import { helpersFoldKey, machineFoldKey, machineSections, NO_FILTER, sidebarOrder, type MachineSection, type ProjectGroup, type SessionNode, type SidebarSort } from '../model/sidebarTree'
 import { Collapse } from './Collapse'
 import { Icon } from './glyphs'
 import { machineMenuEntries, type MachineActions } from './machineMenu'
 import { MachineTag } from './MachineTag'
 import { MenuPopup, type MenuEntry } from './MenuPopup'
+import { colourMenuEntry } from './colourMenu'
+import { machineColourKey, projectColourKey } from '@/data/colourChoices'
 import { isMenuKey } from './menuPoint'
 import { projectContextMenu, projectPlusMenu, type ProjectActions, type ProjectTarget } from './projectMenu'
 import { ProjectBadge } from './ProjectBadge'
 import { RowHoverHost } from './RowHoverHost'
 import { sessionMenuEntries } from './sessionMenu'
 import { SessionRow } from './SessionRow'
-import { SidebarFilterMenu } from './SidebarFilterMenu'
 import { SidebarRail } from './SidebarRail'
 import { SidebarResizer } from './SidebarResizer'
 import { useHeldRow } from './useHeldRow'
@@ -65,8 +66,13 @@ export type SidebarProps = {
   onResize: (width: number) => void
   onResizeEnd: (width: number) => void
   onAddMachine: () => void
+  /** The Machines button at the foot (`SidebarMachines`); without one the foot only adds a machine. */
+  /** The agents' usage limits, above the foot. */
+  usage?: ReactNode
+  machinesMenu?: ReactNode
   /** Shows Open a project, starting nothing: a machine's folders, or every source when no machine is named (null). */
-  onOpenProject: (machine: number | null) => void
+  /** A new terminal: on `machine`, or beside the session in front when null. */
+  onNewTerminal: (machine: number | null) => void
   /** What a project heading's menus do; without it a heading only folds. */
   projectActions?: ProjectActions | undefined
   onMachineSettings: () => void
@@ -94,7 +100,6 @@ export type SidebarProps = {
   onEndSession: (id: string) => void
   onOpenSettings: () => void
   /** The foot's pull-request button: how many need the person across the opened projects, and what a press opens. */
-  pullRequests?: { needYou: number; onOpen: () => void } | undefined
   /** The update button, beside Settings; it draws nothing while no update waits. Given at the foot's size and at the rail's. */
   update?: { foot: ReactNode; rail: ReactNode } | undefined
   /** How far an install or update of each remote machine has got, by machine name, 0 to 100; absent when none runs. */
@@ -130,14 +135,6 @@ export function Sidebar(props: SidebarProps) {
   )
 }
 
-/** The filter as it can still apply: a project or a machine that is no longer listed narrows nothing. */
-function validFilter(filter: SidebarFilter, choices: ReturnType<typeof filterChoices>): SidebarFilter {
-  return {
-    project: choices.projects.some((choice) => choice.name === filter.project) ? filter.project : null,
-    machine: choices.machines.some((choice) => choice.key === filter.machine) ? filter.machine : null,
-  }
-}
-
 function Expanded(props: SidebarProps) {
   const tip = useTipWithKeys()
   const shortcutText = useShortcutText()
@@ -146,22 +143,17 @@ function Expanded(props: SidebarProps) {
   const hover = useHoverController()
   const endHover = () => { hover.leave() }
   const beginHover = (id: string, element: HTMLElement) => { hover.enter(id, () => cardAnchor(element)) }
-  const choices = filterChoices(props.machines, props.projects)
-  const [picked, setPicked] = useState<SidebarFilter>(NO_FILTER)
+  // The search field under the header: null while it is closed.
+  const [search, setSearch] = useState<string | null>(null)
+  const needle = (search ?? '').trim().toLowerCase()
   const held = useHeldRow(props.focusedId, props.sessions)
-  // The project just opened or picked is shown whatever the filter said: opening a project and not seeing it reads as a failure.
   const selected = props.selectedProject
-  const [filteredFor, setFilteredFor] = useState(selected)
-  const everything = sidebarOrder(props.machines, props.projects, NO_FILTER, null, props.sort, props.opened)
-  const listedSelected = selected === null ? null : everything.projects.find((group) => sameProject(group.project, selected)) ?? null
-  const valid = validFilter(picked, choices)
-  const hidesSelected = selected !== filteredFor && listedSelected !== null && !passesFilter(valid, listedSelected)
-  if (selected !== filteredFor) {
-    setFilteredFor(selected)
-    if (hidesSelected) setPicked(NO_FILTER)
-  }
-  const filter = hidesSelected ? NO_FILTER : valid
-  const order = sidebarOrder(props.machines, props.projects, filter, held, props.sort, props.opened)
+  const order = sidebarOrder(props.machines, props.projects, NO_FILTER, held, props.sort, props.opened)
+  const listedSelected = selected === null ? null : order.projects.find((group) => sameProject(group.project, selected)) ?? null
+  const named = (session: SessionView) => rowTitle(session).toLowerCase().includes(needle)
+  const shown = needle === '' ? order.projects : order.projects
+    .map((group) => ({ ...group, rows: group.rows.filter((node) => named(node.session) || node.helpers.some(named)) }))
+    .filter((group) => group.rows.length > 0)
   // The project just opened or picked is unfolded, so its sessions show.
   const revealKeys = listedSelected === null ? [] : [listedSelected.key, machineFoldKey(listedSelected.head)]
   const folds = useSidebarFolds(selected === null ? null : `${selected.machineName ?? ''}\n${selected.folder}\n${String(props.askedProjects ?? 0)}`, revealKeys)
@@ -188,11 +180,11 @@ function Expanded(props: SidebarProps) {
     at,
     items: sessionMenuEntries(props, session, shortcutText('close'), { onRename: () => { rename(session.id) }, worktreeHint: shortcutText('new-worktree') }),
   })
-  const machineActions: MachineActions = { onRetry: props.onRetryMachine, onSignIn: props.onSignInMachine, onCopyCommand: props.onCopyCommand, onRename: props.onRenameMachine, onUpdate: props.onUpdateMachine, onSettings: props.onMachineSettings, onOpenProject: props.canStart ? props.onOpenProject : undefined }
+  const machineActions: MachineActions = { onRetry: props.onRetryMachine, onSignIn: props.onSignInMachine, onCopyCommand: props.onCopyCommand, onRename: props.onRenameMachine, onUpdate: props.onUpdateMachine, onSettings: props.onMachineSettings, onNewTerminalOn: props.canStart ? props.onNewTerminal : undefined }
 
-  const sections = machineSections(props.machines, order.projects, filter.project !== null || filter.machine !== null)
+  const sections = machineSections(props.machines, shown, needle !== '')
   const machineTag = (head: MachineHead, name: string) => (
-    <MachineTag head={head} progress={props.updateProgress?.[name]} onMenu={(event) => { openMenu(event, { title: machineTitle(head), at: under(event.currentTarget), items: machineMenuEntries(head, name, machineActions) }) }} onUpdate={() => { const fix = head.updateAction; if (fix !== null) props.onUpdateMachine(name, fix) }} />
+    <MachineTag head={head} progress={props.updateProgress?.[name]} onMenu={(event) => { openMenu(event, { title: machineTitle(head), at: under(event.currentTarget), items: [...machineMenuEntries(head, name, machineActions), 'separator', colourMenuEntry(machineColourKey(name))] }) }} onUpdate={() => { const fix = head.updateAction; if (fix !== null) props.onUpdateMachine(name, fix) }} />
   )
 
   const targetOf = (group: ProjectGroup): ProjectTarget => ({
@@ -207,6 +199,11 @@ function Expanded(props: SidebarProps) {
     installed: props.installedAgents,
     loose: group.loose,
   })
+  /** A project's menu, with its colour at the end; the No project group is no project, so it has none. */
+  const projectMenu = (actions: NonNullable<SidebarProps['projectActions']>, group: ProjectGroup): MenuEntry[] => {
+    const entries = projectContextMenu(actions, targetOf(group), shortcutText)
+    return group.loose ? entries : [...entries, 'separator', colourMenuEntry(projectColourKey(group.name))]
+  }
   /** A heading's parts that open a menu: its `+`, its right-click and its machine tag. Null where the window gave no actions. */
   const headOf = (group: ProjectGroup): HeadMenus => {
     const actions = props.projectActions
@@ -217,8 +214,8 @@ function Expanded(props: SidebarProps) {
         const row = event.currentTarget.closest('[data-project]') ?? event.currentTarget
         openMenu(event, { title: `New in ${group.name}`, at: under(row), items: plus.items, context: <><Icon name={name === null ? 'monitor' : 'server'} size={12} /><span>{plus.context}</span></> })
       },
-      onContextMenu: actions === undefined ? undefined : (event) => { openMenu(event, { owner: group.key, title: group.name, at: { x: event.clientX, y: event.clientY }, items: projectContextMenu(actions, targetOf(group), shortcutText) }) },
-      onKeyDown: actions === undefined ? undefined : (event) => { if (isMenuKey(event)) openMenu(event, { owner: group.key, title: group.name, at: under(event.currentTarget), items: projectContextMenu(actions, targetOf(group), shortcutText) }) },
+      onContextMenu: actions === undefined ? undefined : (event) => { openMenu(event, { owner: group.key, title: group.name, at: { x: event.clientX, y: event.clientY }, items: projectMenu(actions, group) }) },
+      onKeyDown: actions === undefined ? undefined : (event) => { if (isMenuKey(event)) openMenu(event, { owner: group.key, title: group.name, at: under(event.currentTarget), items: projectMenu(actions, group) }) },
       // Under a machine's heading the project does not say the machine again.
       tag: name === null || sections !== null ? null : machineTag(group.head, name),
     }
@@ -255,6 +252,9 @@ function Expanded(props: SidebarProps) {
   ))
 
   const nothingListed = order.projects.length === 0
+  const newSessionRow = (machine: number | null) => (
+    <button type="button" className="mx-sb-new" disabled={!props.canStart} onClick={() => { props.onNewTerminal(machine) }}><Icon name="plus" size={13} />New session</button>
+  )
   const renderProject = (group: ProjectGroup) => (
     <Project key={group.key} group={group} open={folds.isOpen(group.key)} onToggle={() => { folds.toggle(group.key) }} menus={headOf(group)}>
       {renderRows(group.rows)}
@@ -264,12 +264,14 @@ function Expanded(props: SidebarProps) {
     <div className="mx-sidebar-expanded">
       <div className="mx-sb-top">
         <IconButton large label="Hide sidebar" tip={tip('Hide sidebar', 'toggle-sidebar')} onClick={props.onToggleRail}><Icon name="panelLeft" /></IconButton>
-        <span className="mx-sb-title">Chats</span>
+        <span className="mx-sb-title">Sessions</span>
         <span className="mx-spacer" />
-        <IconButton large label="Search" tip={tip('Search', 'palette')} onClick={props.onSearch}><Icon name="search" /></IconButton>
-        <SidebarFilterMenu projects={choices.projects} machines={choices.machines} filter={filter} onFilter={setPicked} sort={props.sort} onSort={props.onSort} />
-        <IconButton large label="Open a project" tip={tip('Open a project', 'open-folder')} disabled={!props.canStart} onClick={() => { props.onOpenProject(null) }}><FolderPlus strokeWidth={1.9} aria-hidden="true" /></IconButton>
+        <IconButton large label="Search" tip="Search sessions" on={search !== null} aria-pressed={search !== null} onClick={() => { setSearch(search === null ? '' : null) }}><Icon name="search" /></IconButton>
+        <IconButton large label="New session" tip={tip('New session', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       </div>
+      {search !== null && (
+        <input className="mx-sb-search" aria-label="Search sessions" placeholder="Search sessions" value={search} spellCheck={false} autoFocus onChange={(event) => { setSearch(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(null) } }} />
+      )}
       <div className="mx-sb-body">
         <div className="mx-sb-list" onScroll={endHover}>
           {!props.listed && props.sessions.length === 0 && <p className="mx-sb-note">Looking for your sessions…</p>}
@@ -277,23 +279,23 @@ function Expanded(props: SidebarProps) {
           {props.listed && props.sessions.length === 0 && nothingListed && (
             <div className="mx-sb-empty">
               <b>No sessions yet</b>
-              <span>Open a project, then start a session in it. It shows here, with the ones that need you on top.</span>
+              <span>Start a terminal and run any agent in it. It shows here, with the ones that need you on top.</span>
             </div>
           )}
+          {needle !== '' && shown.length === 0 && <p className="mx-sb-note">No session matches.</p>}
           {sections === null
-            ? order.projects.map(renderProject)
+            ? <>{shown.map(renderProject)}{needle === '' && !nothingListed && newSessionRow(null)}</>
             : sections.map((section) => (
-              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)}>
+              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} canStart={props.canStart} newRow={needle === '' && !section.head.down ? newSessionRow(section.head.machine) : null}>
                 {section.projects.map(renderProject)}
               </Machine>
             ))}
         </div>
       </div>
+      {props.usage}
       <div className="mx-sb-foot">
         {/* The service's state is the title bar's chip, so the foot never says it a second time. */}
-        <IconButton large label="Add a remote machine" onClick={props.onAddMachine}><Icon name="serverPlus" /></IconButton>
-        {props.pullRequests && <PullRequestsButton {...props.pullRequests} />}
-        <span className="mx-spacer" />
+        {props.machinesMenu ?? <><IconButton large label="Add a remote machine" onClick={props.onAddMachine}><Icon name="serverPlus" /></IconButton><span className="mx-spacer" /></>}
         {props.update?.foot}
         <IconButton large label="Settings" tip={tip('Settings', 'settings')} onClick={props.onOpenSettings}><Icon name="gear" /></IconButton>
       </div>
@@ -306,40 +308,33 @@ function Expanded(props: SidebarProps) {
 /**
  * One machine and its projects. Another machine's name is its tag, which says whether it is connected and opens its
  * menu. Folded, the heading carries the most urgent mark under it, so nothing that needs the person goes unseen.
+ * A terminal starts there from the heading's `+`, or from a button in its place while the machine has no project.
  */
-function Machine({ section, open, onToggle, tag, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; children: ReactNode }) {
+function Machine({ section, open, onToggle, tag, onNewTerminal, canStart, newRow, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; /** Null while the machine is down. */ onNewTerminal: (() => void) | null; canStart: boolean; newRow: ReactNode; children: ReactNode }) {
   const title = machineTitle(section.head)
   const state = section.mark === null || section.mark === 'idle' ? null : section.mark
+  const empty = section.projects.length === 0
+  const startWords = section.head.name === null ? 'New terminal here' : `New terminal on ${title}`
   return (
     <section className="mx-sb-machine" aria-label={title}>
       <div className="mx-sb-machine-head">
         <button type="button" className="mx-sb-machine-fold" aria-expanded={open} aria-label={`${title}${open || state === null ? '' : `, ${PROJECT_STATE_WORDS[state]}`}`} onClick={onToggle}>
           <span className={`mx-sb-caret${open ? ' is-open' : ''}`} aria-hidden="true"><Icon name="caret" /></span>
-          {tag === null && <span>{title}</span>}
+          {tag === null && <><Icon name="monitor" size={12} /><span>{title}</span></>}
         </button>
         {tag}
         <span className="mx-spacer" />
-        {section.projects.length === 0 && <span className="mx-sb-head-note">No projects</span>}
+        {section.head.down && <span className="mx-sb-head-note is-down" role="img" aria-label="Offline" title={downSentence(section.head)}><WifiOff size={13} aria-hidden="true" /></span>}
         {state !== null && !open && <span className="mx-sb-head-state" aria-hidden="true" title={PROJECT_STATE_WORDS[state]}><StatusIcon status={state} size={SUMMARY_MARK_PX} /></span>}
+        {!empty && onNewTerminal !== null && (
+          <IconButton className="mx-sb-add" label={startWords} disabled={!canStart} onClick={onNewTerminal}><Icon name="plus" /></IconButton>
+        )}
       </div>
-      <Collapse open={open}>{children}</Collapse>
+      <Collapse open={open}>
+        {empty ? newRow !== null && <p className="mx-sb-note">No projects yet</p> : children}
+        {newRow}
+      </Collapse>
     </section>
-  )
-}
-
-/** `count` pull requests need the person, as the button's name and its badge's tooltip say it. */
-function needYouWords(count: number): string {
-  return count === 1 ? '1 pull request needs you' : `${String(count)} pull requests need you`
-}
-
-/** The foot's pull-request button. Its badge counts only the pull requests that need the person; with none it has no badge. */
-function PullRequestsButton({ needYou, onOpen }: { needYou: number; onOpen: () => void }) {
-  const waiting = needYou > 0
-  return (
-    <IconButton large label={waiting ? `Pull requests, ${needYouWords(needYou)}` : 'Pull requests'} tip={waiting ? needYouWords(needYou) : 'Pull requests'} onClick={onOpen}>
-      <Icon name="pullRequest" />
-      {waiting && <span className="mx-sb-foot-count" aria-hidden="true">{needYou}</span>}
-    </IconButton>
   )
 }
 
@@ -428,7 +423,7 @@ function Project({ group, open, onToggle, menus, children }: { group: ProjectGro
         {!empty && <span className={`mx-sb-caret is-quiet${open ? ' is-open' : ''}`} aria-hidden="true"><Icon name="caret" /></span>}
         {/* With no session the heading itself opens this menu from the keyboard, so the + is only the pointer's second way in. */}
         {onPlus !== null && (
-          <IconButton className="mx-sb-add" label={`New session or worktree in ${group.name}`} {...(empty ? { tabIndex: -1, 'aria-hidden': true } : { 'aria-haspopup': 'menu' as const })} onClick={onPlus}>
+          <IconButton className="mx-sb-add" label={`New terminal or worktree in ${group.name}`} {...(empty ? { tabIndex: -1, 'aria-hidden': true } : { 'aria-haspopup': 'menu' as const })} onClick={onPlus}>
             <Icon name="plus" />
           </IconButton>
         )}

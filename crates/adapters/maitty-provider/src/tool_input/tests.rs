@@ -76,88 +76,9 @@ fn each_tool_keeps_the_input_fields_the_chat_view_reads() {
     }
 }
 
-#[test]
-fn approval_commands_name_the_target() {
-    let cases = [
-        ("Bash", json!({ "command": "cargo test" }), "cargo test"),
-        (
-            "Edit",
-            json!({ "file_path": "src/a.rs", "old_string": "x" }),
-            "Edit: src/a.rs",
-        ),
-        (
-            "Write",
-            json!({ "file_path": "b.txt", "content": "c" }),
-            "Write: b.txt",
-        ),
-        (
-            "WebFetch",
-            json!({ "url": "https://example.com/x" }),
-            "WebFetch: https://example.com/x",
-        ),
-        (
-            "Grep",
-            json!({ "pattern": "todo", "path": "src" }),
-            "Grep: src",
-        ),
-        ("Custom", json!({ "weird": 1 }), "Custom: {\"weird\":1}"),
-    ];
-    for (tool, input, expected) in cases {
-        assert_eq!(approval_command(tool, &input), expected, "{tool}");
-    }
-}
 
-#[test]
-fn an_approval_summary_is_one_cleaned_cut_line() {
-    let input = json!({ "prompt": format!("first\u{1b}[31m line\nsecond{}", "z".repeat(500)) });
-    assert_eq!(input_summary(&input), "first line");
-    let long = json!({ "description": "d".repeat(500) });
-    assert_eq!(input_summary(&long).chars().count(), MAX_SUMMARY_CHARS);
-}
 
-/// Edit tools become file-change previews; other tools and malformed edits have none.
-#[test]
-fn edit_tools_become_file_change_previews_and_nothing_else_does() {
-    let cases = [
-        (
-            "Edit",
-            json!({ "file_path": "a.rs", "old_string": "x\nz", "new_string": "y" }),
-            json!([{ "path": "a.rs", "kind": "update", "diff": "-x\n-z\n+y" }]),
-        ),
-        (
-            "MultiEdit",
-            json!({ "file_path": "a.rs", "edits": [
-                { "old_string": "1", "new_string": "2" },
-                { "old_string": "", "new_string": "3" },
-            ] }),
-            json!([{ "path": "a.rs", "kind": "update", "diff": "-1\n+2\n+3" }]),
-        ),
-        (
-            "Write",
-            json!({ "file_path": "b.txt", "content": "one\ntwo" }),
-            json!([{ "path": "b.txt", "kind": "write", "diff": "+one\n+two" }]),
-        ),
-        ("Bash", json!({ "command": "ls" }), Value::Null),
-        ("Edit", json!({ "file_path": "a.rs" }), Value::Null),
-        ("Write", json!({ "content": "c" }), Value::Null),
-    ];
-    for (tool, input, expected) in cases {
-        assert_eq!(
-            file_change_previews(tool, &input),
-            expected.as_array().cloned(),
-            "{tool}"
-        );
-    }
-}
 
-#[test]
-fn a_preview_diff_is_cut() {
-    let input = json!({ "file_path": "big.txt", "content": "line\n".repeat(20_000) });
-    let previews = file_change_previews("Write", &input).unwrap();
-    let diff = previews[0]["diff"].as_str().unwrap();
-    assert!(diff.len() <= MAX_PREVIEW_BYTES + TRUNCATED.len());
-    assert!(diff.ends_with(TRUNCATED));
-}
 
 #[test]
 fn clean_text_keeps_the_joiner_inside_an_emoji_and_spells_it_out_anywhere_else() {

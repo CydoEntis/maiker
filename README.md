@@ -17,7 +17,7 @@ on Windows, macOS and Linux.
 and you can use either one, or both at once:
 
 - **The terminal app** (`maiker`) runs in any terminal, also over ssh.
-- **The desktop app** shows each agent as a chat beside its terminal, with a side panel for the code.
+- **The desktop app** shows each agent's terminal, with a side panel for the code.
 
 ## Highlights
 
@@ -26,11 +26,9 @@ and you can use either one, or both at once:
   from its process and screen. An agent that has gone quiet for ten minutes is flagged, and so is
   one calling the same tool over and over.
 - **Nothing is lost.** Closing the window doesn't stop your agents. After a crash or a reboot,
-  Maiker reopens them in the right folders and resumes their conversations. A session you closed
+  Maiker reopens them in the right folders and offers to resume their conversations. A session you closed
   can be reopened from **Recent sessions**.
-- **Chat with any agent.** In the desktop app an agent opens as a chat: answer its questions with
-  buttons, queue messages while it works, name files with `@`, review what each turn changed, and
-  undo a turn's file changes with **Edit from here**. Its terminal is one click away.
+- **Every agent works as it ships.** You use each agent's own terminal interface.
 - **See its helpers work.** When an agent starts a subagent, such as a reviewer or a builder, it
   shows under its session with its own steps, live. See [Specialists and workflows](docs/workflows.md).
 - **Each agent in its own branch.** New agents get their own Git worktree, so they never edit the
@@ -41,7 +39,7 @@ and you can use either one, or both at once:
 - **Other machines.** Add a computer you reach over ssh, and its sessions show beside your own.
 - **Agents that work together.** Agents can list, read, message and start other sessions through
   MCP tools, within limits you set.
-- **Your look.** 50 themes (25 dark and 25 light) with every colour configurable, floating or
+- **Your look.** 14 themes, dark and light, with every colour configurable, floating or
   tiled panes, and rebindable shortcuts.
 
 ## Install
@@ -62,8 +60,8 @@ The installer picks the build for your machine, verifies its checksum and needs 
 rights. It then runs `maiker integrate`, which connects every agent installed on the machine (see
 [Connect your agents](#connect-your-agents)); set `AGENT_NO_INTEGRATE=1` to skip that. You can
 also download an archive from [Releases](https://github.com/CydoEntis/maiker/releases), or build
-from source with `cargo install --git https://github.com/CydoEntis/maiker maiker`. There is no macOS
-release; on a Mac, the terminal app builds from source.
+from source with `cargo install --git https://github.com/CydoEntis/maiker maiker`. On a Mac this
+installs the terminal app; there is no Mac desktop app.
 
 **Desktop app:** download the installer for your system from
 [Releases](https://github.com/CydoEntis/maiker/releases). It includes its own copy of the
@@ -126,8 +124,8 @@ app when you're happy.
 
 1. Open a terminal in your project and run `maiker`.
 2. Press `Ctrl+T` (or click a machine's **+** in the sidebar) and a shell opens at once where you
-   are; type `claude` (or any agent) in it. `Ctrl+Space` then `n` opens **New session** for another
-   folder or machine.
+   are; type `claude` (or any agent) in it. `cd` anywhere and the
+   session moves to that project.
 3. Watch the sidebar. Each machine lists its sessions with a status mark: teal spinner working,
    yellow needs you, green finished, red stopped, grey idle. Click a row to go to that session.
 4. Press `Ctrl+Space`, then `q` to step away. Your agents keep running; run `maiker` to come back.
@@ -138,21 +136,22 @@ app when you're happy.
 <details>
 <summary><strong>Desktop app</strong></summary>
 
-1. Open Maiker. Click **New chat** at the top of the sidebar (`Ctrl+Shift+T`, `⌘T` on a Mac).
-2. Pick a project, write what you want done and press Enter. With **Own copy** on (the default)
-   the agent works in its own worktree and branch. **Also start with** sends the same message to
-   other agents too, each in its own worktree.
-3. The sidebar groups sessions by status: **Needs you**, **Working**, **Finished** and **Idle**.
-   When an agent asks something, its chat shows a card with the answers as buttons.
-4. Open the side panel from the pane header to see **Changes**, **Files** and the agent's
-   **Terminal**. Commit and open a pull request from Changes.
+1. Open Maiker and click **New terminal** (`Ctrl+Shift+T`, `⌘T` on a Mac).
+2. `cd` to your project and run your agent. The terminal moves under that project in the sidebar.
+   A project's **+** opens another terminal there, or a new worktree on its own branch.
+3. The sidebar shows which sessions need you, are working or are done.
+   When an agent asks something, answer it in its terminal.
+4. Open the side panel from the pane header to see **Changes** and **Files**. Commit and open
+   a pull request from Changes.
 5. Close the window whenever you like. The agents keep running.
-
-More in [the desktop chat](docs/guide.md#the-desktop-chat).
 
 </details>
 
 ## Set up
+
+**Permissions.** Agents ask before changing files or running commands, as they normally do. To let
+the ones Maiker starts for you (resumed sessions, handoffs, helpers) run without asking, turn on
+**Bypass Permissions** for that agent in Settings.
 
 ### Connect your agents
 
@@ -259,7 +258,7 @@ told to look at them before UI work. See [References](docs/guide.md#references).
 <summary><strong>Agents that steer agents</strong> (MCP)</summary>
 
 `maiker integrate mcp` gives your agents tools to list, read, message, wait on and start other
-sessions, and to ask you for a secret without it going into the chat. `[mcp] scope` and
+sessions, and to ask you for a secret without it going into the conversation. `[mcp] scope` and
 `[mcp] approve` set how far they reach, and **Settings › Sessions** sets whether an agent may start
 helpers and how many at once. See [Agents that steer agents](docs/guide.md#agents-that-steer-agents-mcp).
 
@@ -282,13 +281,12 @@ key is a single key, and only `?`, `S` and `_` need Shift. Press `?` to see them
 
 | | |
 |---|---|
-| **Sessions** | `n` new session · `t` new shell · `j` / `k` next / previous · `1`–`9` jump to session · `r` rename · `/` filter · `i` inbox |
+| **Sessions** | `n` / `t` new terminal · `j` / `k` next / previous · `1`–`9` jump to session · `r` rename · `/` filter · `i` inbox |
 | **Panes** | `s` split right · `S` split down · `tab` focus next pane · `z` zoom · `x` close · `m` move · `Ctrl`+arrows resize |
 | **Window** | `f` files · `c` changes · `u` usage and cost · `,` settings · `b` toggle the sidebar · `?` keys help |
 | **Maiker** | `Space` search commands · `.` menu · `h` history · `Ctrl+V` paste an image · `q` step away |
 
-**Desktop app.** `Ctrl+Shift+T` new chat (`⌘T` on a Mac) · `Ctrl+Shift+A` new chat at once with
-the default agent · `Ctrl+Shift+N` new worktree (`⌘⇧N`).
+**Desktop app.** `Ctrl+Shift+T` new terminal (`⌘T` on a Mac) · `Ctrl+Shift+N` new worktree (`⌘⇧N`).
 
 Every screen's own keys are in [shortcuts](docs/shortcuts.md).
 
@@ -331,13 +329,13 @@ Every option is described in [`config.example.toml`](config.example.toml).
 
 ## Requirements
 
-- Windows or Linux. On a Mac, the terminal app builds from source.
+- Windows or Linux, or macOS for the terminal app.
 - For the terminal app, a terminal with true colour. A [Nerd Font](https://www.nerdfonts.com) adds icons.
 - Optional: `git` for worktrees, branches and changes; the GitHub CLI (`gh`) for pull requests.
 
 ## Learn more
 
-- [Guide](docs/guide.md): sessions, panes, alerts, checks, worktrees, machines, the desktop chat and more.
+- [Guide](docs/guide.md): sessions, panes, alerts, checks, worktrees, machines and more.
 - [Specialists and workflows](docs/workflows.md): specialists, subagents, and what Maiker shows of a workflow.
 - [Shortcuts](docs/shortcuts.md): every key, by screen.
 - [Agent status](docs/agent-status.md): how status is detected and what each integration adds.

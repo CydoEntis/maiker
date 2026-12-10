@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { Dialog, DialogPortal, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { MaikerMark } from '@/components/ui/maiker-mark'
 import { APP_NAME } from '@/brand'
-import type { PaneView } from '@/features/workspace/model/chatView'
 import { useInstalledAgents } from '@/features/workspace/model/newChatHost'
-import { DEFAULT_LIGHT_THEME, DEFAULT_THEME, findTheme, THEMES } from '@/features/workspace/theme/themes'
 import { IntroMark, INTRO_MS, INTRO_STILL_MS } from './IntroMark'
-import { SetupScreen } from './SetupScreen'
-import { StyleScreen } from './StyleScreen'
-import { backFrom, continueFrom, keyStep, SCREENS, settingsFromSetup, skipFrom, stepTheme, type KeyTarget, type SetupSettings, type Stage, type Step } from './setup'
+import { MaikerMark } from '@/components/ui/maiker-mark'
+import { AgentsStep } from './AgentsStep'
+import { FolderStep } from './FolderStep'
+import { LookStep, type Look } from './LookStep'
+import { settingsFromSetup, STEPS, type SetupSettings, type Stage, type Step } from './setup'
 import { useAgentInstalls } from './useAgentInstalls'
 import { useProjectsFolder } from './useProjectsFolder'
 import './onboarding.css'
@@ -18,73 +17,69 @@ import './onboarding.css'
 type Props = {
   /** This computer's home folder, spelled out; empty until it is known. */
   home: string
-  /** The saved projects folder; empty means the home folder. */
+  /** The saved start folder; empty means the home folder. */
   startFolder: string
   /** Opens the system's folder picker; the path picked, or null when cancelled. */
   onChooseFolder: (current: string) => Promise<string | null>
-  /** The theme the window is in, by name: where the carousel starts. */
-  theme: string
-  /** Shows a theme on the whole window without saving it; null goes back to the saved one. */
-  onPreviewTheme: (name: string | null) => void
+  /** Theme and font as they are now. */
+  look: Look
+  systemDark: boolean
   reducedMotion: boolean
   /** The themed window root the setup mounts in, so it reads the theme's tokens. */
   portalContainer: HTMLElement | null
-  /** The last button: what to save. The window is then ready to start a session with no project. */
-  onFinish: (settings: SetupSettings) => void
-  /** Skip or Esc: nothing is saved. */
-  onSkip: () => void
+  /** The last button, Skip or Esc: what to save, and the folder to open the first terminal in (null for a skip). */
+  onFinish: (settings: SetupSettings & Partial<Look>, openIn: string | null) => void
 }
 
-/** The themes of one kind, by name, in the carousel's order: the setup asks dark or light first, then slides through those. */
-const themeNamesOf = (light: boolean): string[] => THEMES.filter((entry) => entry.light === light).map((entry) => entry.name)
 const HEADING_ID = 'mx-onb-h'
 
-/** What a key landed on, for `keyStep`. A radio is not an action: Enter never picks one, so there it continues. */
-function keyTargetOf(target: HTMLElement): KeyTarget {
-  if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return 'field'
-  if (target.closest('[data-slot="radio-group"]') !== null) return 'choice'
-  return target.tagName === 'BUTTON' ? 'action' : 'other'
+const [FIRST_STEP] = STEPS
+
+const HEADINGS: Record<Step, { title: string; lead: string }> = {
+  agents: { title: `Welcome to ${APP_NAME}`, lead: `Open a terminal, type an agent’s name, and ${APP_NAME} tells you which ones need you.` },
+  look: { title: 'Make it yours', lead: 'Swipe through themes. Every card is a live preview.' },
+  folder: { title: 'Where’s your code?', lead: 'New terminals will start in this folder.' },
 }
 
 /**
- * The first run: the mark draws itself over the blurred app while the scans start, then one window of two screens,
- * setup and style. It ends ready to start a session, in the start folder with no project (`onFinish`), or by Skip (`onSkip`).
+ * The first run: the mark draws itself over the blurred app while the scans start, then one decision a screen. The last
+ * button saves the choices and opens the first terminal; Skip or Esc saves them and opens none.
  */
-export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreviewTheme, reducedMotion, portalContainer, onFinish, onSkip }: Props) {
+export function Onboarding({ home, startFolder, onChooseFolder, look, systemDark, reducedMotion, portalContainer, onFinish }: Props) {
   const [stage, setStage] = useState<Stage>('intro')
-  const [view, setView] = useState<PaneView>('chat')
-  const [slid, setSlid] = useState<string | null>(null)
   // Both scans and the installer are mounted with the drawing, so they run while it draws.
   const found = useInstalledAgents()
   const installs = useAgentInstalls()
   const folder = useProjectsFolder(home, startFolder.trim(), onChooseFolder)
   const heading = useRef<HTMLHeadingElement>(null)
-  const shownTheme = slid ?? theme
-  const light = THEMES.find((entry) => entry.name === shownTheme)?.light ?? false
+  // Picked here and saved at the end, so the window does not change its colours under the pointer.
+  const [picks, setPicks] = useState<Partial<Look>>({})
+  const onLook = useCallback((patch: Partial<Look>) => { setPicks((current) => ({ ...current, ...patch })) }, [])
 
   useEffect(() => {
     if (stage !== 'intro') return undefined
-    const timer = setTimeout(() => { setStage('setup') }, reducedMotion ? INTRO_STILL_MS : INTRO_MS)
+    const timer = setTimeout(() => { setStage(FIRST_STEP) }, reducedMotion ? INTRO_STILL_MS : INTRO_MS)
     return () => { clearTimeout(timer) }
   }, [stage, reducedMotion])
 
-  // The heading, not the first button, so Enter reads as "continue" and a screen reader starts at the top of each screen.
+  // The heading, not the first button, so Enter reads as "go on" and a screen reader starts at the top.
   useEffect(() => {
     if (stage !== 'intro') heading.current?.focus({ preventScroll: true })
   }, [stage])
 
-  // A preview never outlives the setup, however it goes away.
-  useEffect(() => () => { onPreviewTheme(null) }, [onPreviewTheme])
-
-  const slideTo = (name: string) => { setSlid(name); onPreviewTheme(name) }
-  // Picking the other kind starts its carousel at that kind's own default theme.
-  const pickKind = (wantLight: boolean) => { if (wantLight !== light) slideTo(wantLight ? DEFAULT_LIGHT_THEME : DEFAULT_THEME) }
-
-  const take = (step: Step) => {
-    if ('stage' in step) { setStage(step.stage); return }
-    if (step.end === 'skip') { onSkip(); return }
+  const finish = (open: boolean) => {
     const path = folder.path === '' ? home : folder.path
-    onFinish(settingsFromSetup({ folder: path, home, view, theme: slid === null ? null : findTheme(slid) }))
+    onFinish({ ...picks, ...settingsFromSetup({ folder: path, home }) }, open ? path : null)
+  }
+  const skip = () => { finish(false) }
+
+  const step = stage === 'intro' ? FIRST_STEP : stage
+  const index = STEPS.indexOf(step)
+  const back = STEPS[index - 1]
+  const forward = () => {
+    const next = STEPS[index + 1]
+    if (next === undefined) finish(true)
+    else setStage(next)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -92,18 +87,14 @@ export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreview
     if (!event.currentTarget.contains(event.target as Node)) return
     if (stage === 'intro') {
       // Esc reaches `onEscapeKeyDown`, which does the same.
-      if (event.key !== 'Escape') { event.preventDefault(); setStage('setup') }
+      if (event.key !== 'Escape') { event.preventDefault(); setStage(FIRST_STEP) }
       return
     }
-    const step = keyStep(stage, event.key, keyTargetOf(event.target as HTMLElement))
-    if (step === null) return
+    // On a button or a choice Enter belongs to that control.
+    if (event.key !== 'Enter' || (event.target as HTMLElement).closest('button, input') !== null) return
     event.preventDefault()
-    if (step.kind === 'continue') take(continueFrom(stage))
-    else slideTo(stepTheme(themeNamesOf(light), shownTheme, step.by))
+    forward()
   }
-
-  const screen = SCREENS.indexOf(stage === 'style' ? 'style' : 'setup')
-  const progress = `Step ${String(screen + 1)} of ${String(SCREENS.length)}`
 
   return (
     <Dialog open>
@@ -116,41 +107,35 @@ export function Onboarding({ home, startFolder, onChooseFolder, theme, onPreview
           data-stage={stage}
           aria-describedby={undefined}
           onKeyDown={onKeyDown}
-          onPointerDown={() => { if (stage === 'intro') setStage('setup') }}
-          // Esc is the window's Skip, and a click outside does nothing: only Skip or the last button ends the setup.
-          onEscapeKeyDown={(event) => { event.preventDefault(); take(skipFrom(stage)) }}
+          onPointerDown={() => { if (stage === 'intro') setStage(FIRST_STEP) }}
+          // Esc is the window's Skip, and a click outside does nothing: only Skip or the last button ends it.
+          onEscapeKeyDown={(event) => { event.preventDefault(); if (stage === 'intro') setStage(FIRST_STEP); else skip() }}
           onInteractOutside={(event) => { event.preventDefault() }}
         >
           <DialogTitle className="mx-onb-sr">Set up {APP_NAME}</DialogTitle>
           {stage === 'intro' && <div className="mx-onb-sr" role="status">Opening {APP_NAME}. Press any key to skip.</div>}
           <IntroMark gone={stage !== 'intro'} />
           {stage !== 'intro' && (
-            <div className="mx-onb-window">
-              <div className="mx-onb-sr" aria-live="polite">{progress}</div>
-              <div className="mx-onb-head">
-                <MaikerMark width={24} height={19} decorative />
-                <span className="mx-onb-dots" role="img" aria-label={progress}>
-                  {SCREENS.map((name, index) => <i key={name} data-at={index === screen ? 'now' : index < screen ? 'done' : 'todo'} />)}
+            <section aria-labelledby={HEADING_ID} className="mx-onb-window">
+              <button type="button" className="mx-onb-link mx-onb-skip" onClick={skip}>Skip</button>
+              <div key={step} className="mx-onb-body">
+                <header className="mx-onb-head">
+                  {step === FIRST_STEP && <MaikerMark width={48} height={38} decorative />}
+                  <h2 id={HEADING_ID} tabIndex={-1} ref={heading} className="mx-onb-title">{HEADINGS[step].title}</h2>
+                  <p className="mx-onb-lead">{HEADINGS[step].lead}</p>
+                </header>
+                {step === 'agents' && <AgentsStep found={found} installs={installs} />}
+                {step === 'look' && <LookStep look={{ ...look, ...picks }} systemDark={systemDark} portalContainer={portalContainer} onLook={onLook} />}
+                {step === 'folder' && <FolderStep folder={folder} home={home} />}
+              </div>
+              <footer className="mx-onb-foot">
+                <span>{back !== undefined && <Button variant="ghost" size="xl" onClick={() => { setStage(back) }}>Back</Button>}</span>
+                <span className="mx-onb-dots" role="img" aria-label={`Step ${String(index + 1)} of ${String(STEPS.length)}`}>
+                  {STEPS.map((name) => <i key={name} data-on={name === step} />)}
                 </span>
-                <span className="flex-1" />
-                <Button variant="ghost" size="md" className="font-normal text-(--dim)" onClick={onSkip}>Skip</Button>
-              </div>
-              <div className="mx-onb-body">
-                <section key={stage} aria-labelledby={HEADING_ID} className="mx-onb-screen" data-screen={stage}>
-                  {stage === 'setup'
-                    ? <SetupScreen headingId={HEADING_ID} headingRef={heading} folder={folder} found={found} installs={installs} portalContainer={portalContainer} />
-                    : <StyleScreen headingId={HEADING_ID} headingRef={heading} view={view} onView={setView} theme={shownTheme} onTheme={slideTo} light={light} onLight={pickKind} names={themeNamesOf(light)} />}
-                </section>
-              </div>
-              <div className="mx-onb-foot">
-                {stage === 'style' && <Button variant="ghost" size="lg" onClick={() => { setStage(backFrom(stage)) }}>Back</Button>}
-                <span className="flex-1" />
-                {/* The key that presses it sits inside, after the word, as every button with a key draws it. */}
-                <Button variant="primary" size="xl" keyHint="⏎" aria-label={stage === 'style' ? 'Start' : 'Continue'} onClick={() => { take(continueFrom(stage)) }}>
-                  {stage === 'style' ? 'Start' : 'Continue'}
-                </Button>
-              </div>
-            </div>
+                <Button variant="primary" size="xl" className="mx-onb-go" onClick={forward}>{index === STEPS.length - 1 ? 'Open my first terminal' : 'Continue'}</Button>
+              </footer>
+            </section>
           )}
         </DialogPrimitive.Content>
       </DialogPortal>

@@ -1,4 +1,5 @@
-import { ApprovedCommands } from './ApprovedCommands'
+import { ProjectBadge } from '@/features/workspace/components/ProjectBadge'
+import { PROJECT_ICON_STYLES, type ProjectIconStyle } from '@/features/workspace/components/projectIconContext'
 import { HelpersSection } from './HelpersSection'
 import { toast } from '@/lib/toast'
 import type { UpdaterState } from '@/features/updates/useUpdater'
@@ -9,20 +10,15 @@ import { ThemePicker } from './ThemePicker'
 import { Panel } from '@/components/ui/panel'
 import { PickerSelect, type PickerGroup, type PickerItem } from './PickerSelect'
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
-import { ViewSwitch } from '@/features/workspace/components/ViewSwitch'
 import { Switch } from '@/components/ui/switch'
 import type { GitHubSignIn } from './GitHubSection'
 import { MachinesPage } from './MachinesPage'
 import { UpdateBox } from './UpdateBox'
 import { ProblemsPage } from '@/features/problems/ProblemsPage'
 import { UpdatesPage } from './UpdatesPage'
-import { ExtensionsSection } from '@/features/extensions/ExtensionsSection'
-import type { ExtensionProject } from '@/features/extensions/projects'
 import { captureCombo, comboChord, HOTKEY_GROUPS, hotkeyRows, isOwnKey, KEY_CAPTURE_ATTRIBUTE, matchShortcut, takenBy, withoutAction, writeChord, type KeyOverrides, type Platform, type ShortcutAction } from '@/features/workspace/model/shortcuts'
-import { type ChatAgent, type PaneView } from '@/features/workspace/model/chatView'
-import { asksFirst, confirmAsk, withSkipped } from '@/features/confirm/confirm'
-import { ConfirmHost } from '@/features/confirm/ConfirmDialog'
-import { AGENT_LABEL } from '@/features/chat/modelName'
+import { type ChatAgent } from '@/features/workspace/model/chatView'
+import { AGENT_LABEL } from '@/features/agents/modelName'
 import { Keycaps } from '@/features/shortcuts/Keycaps'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { explainError } from '@/lib/error-message'
@@ -34,9 +30,9 @@ import type { AddMachineOptions, Added, Grant, HostChoice, MachineActivity, Upda
 import type { MachineHead, UpdateAction } from '@/features/workspace/model/machines'
 import { UsagePage } from '@/features/usage/UsagePage'
 import type { OpenSession } from '@/features/usage/UsageTable'
-import { BYPASS_AGENTS, bypasses, type ChatFont, CHAT_TEXT_SIZES, INTERFACE_SIZES, LINE_HEIGHT_CHOICES, SCROLL_SPEED_CHOICES, SCROLLBACK_CHOICES, SIDEBAR_WIDTH_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, type CursorStyle, type ScrollbackLines, type ScrollSpeed, type TerminalLineHeight, type SettingsPreferences } from '../preferences'
+import { BYPASS_AGENTS, bypasses, INTERFACE_SIZES, LINE_HEIGHT_CHOICES, SCROLL_SPEED_CHOICES, SCROLLBACK_CHOICES, SIDEBAR_WIDTH_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, type CursorStyle, type ScrollbackLines, type ScrollSpeed, type TerminalLineHeight, type SettingsPreferences } from '../preferences'
 
-export type DesktopSettingsSection = 'general' | 'appearance' | 'notifications' | 'keys' | 'chat' | 'permissions' | 'helpers' | 'terminal' | 'extensions' | 'machines' | 'updates' | 'problems' | 'usage'
+export type DesktopSettingsSection = 'general' | 'appearance' | 'terminal' | 'keys' | 'notifications' | 'agents' | 'machines' | 'updates' | 'usage'
 
 /** The other machines, for the Machines page: what the window knows of each, and what it can ask of the host. */
 export type MachinesInfo = {
@@ -135,8 +131,6 @@ type DesktopSettingsProps = {
   onSignInAgent?: (agent: 'claude' | 'codex') => void
   /** Starts GitHub's own sign-in in a terminal on a machine, and how many of those have ended; without it the GitHub page offers no sign-in. */
   github?: GitHubSignIn
-  /** The projects the open sessions work in, for Settings › Extensions to look at one. */
-  extensionProjects?: readonly ExtensionProject[]
   onClose: () => void
 }
 
@@ -150,43 +144,35 @@ const NAV: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: 'general', label: 'General', path: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4' },
       { id: 'appearance', label: 'Appearance', path: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.9-.8-1.3-.8-2.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.4-4-7.6-9-7.6zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01' },
-      { id: 'notifications', label: 'Notifications', path: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0' },
-      { id: 'updates', label: 'Updates & repair', path: 'M21 12a9 9 0 1 1-3-6.7M21 4v5h-5' },
-      { id: 'problems', label: 'Problems', path: 'M12 3 2 20h20zM12 10v4M12 17h.01' },
-      { id: 'keys', label: 'Hotkeys', path: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8' },
-    ],
-  },
-  {
-    label: 'AGENTS',
-    items: [
-      { id: 'chat', label: 'Chat', path: 'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z' },
-      { id: 'permissions', label: 'Permissions', path: 'M12 3 5 6v6c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9V6z' },
-      { id: 'helpers', label: 'Helpers', path: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8' },
       { id: 'terminal', label: 'Terminal', path: 'M4 7V4h16v3M9 20h6M12 4v16' },
-      { id: 'extensions', label: 'Extensions', path: 'M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M7 6h10v12H7z' },
+      { id: 'keys', label: 'Hotkeys', path: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8' },
+      { id: 'notifications', label: 'Notifications', path: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0' },
     ],
   },
   {
-    label: 'MACHINES',
+    label: 'AGENTS & MACHINES',
     items: [
+      { id: 'agents', label: 'Agents', path: 'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z' },
       { id: 'machines', label: 'Remote machines', path: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01M17 7h.01M17 17h.01' },
+    ],
+  },
+  {
+    label: 'HELP',
+    items: [
+      { id: 'updates', label: 'Updates & help', path: 'M21 12a9 9 0 1 1-3-6.7M21 4v5h-5' },
     ],
   },
 ]
 
 const PAGE: Record<DesktopSettingsSection, [string, string]> = {
-  general: ['General', 'How sessions open, where they start and what happens to them.'],
+  general: ['General', 'Where sessions start and what happens to them.'],
   appearance: ['Appearance', 'Your theme, motion and the sidebar.'],
-  notifications: ['Notifications', 'When the system should tell you a session needs you.'],
-  keys: ['Hotkeys', 'Everything the window handles before the shell does.'],
-  chat: ['Chat', 'Which agent a chat starts, who it is signed in as, and how it is drawn.'],
-  permissions: ['Permissions', 'What your agents may run without asking.'],
-  helpers: ['Helpers', 'Sessions an agent starts for itself, and how many run at once.'],
   terminal: ['Terminal', 'How every pane renders. Changes apply instantly.'],
-  extensions: ['Extensions', 'Skills, plugins and MCP servers for Claude Code and Codex, for you and for a project.'],
+  keys: ['Hotkeys', 'Everything the window handles before the shell does.'],
+  notifications: ['Notifications', 'When the system should tell you a session needs you.'],
+  agents: ['Agents', 'Their accounts, what they may run without asking, and their helpers.'],
   machines: ['Remote machines', 'Other computers whose sessions show up in your sidebar.'],
-  updates: ['Updates & repair', 'What can update, what version it is on, and how to fix it when an update did not take.'],
-  problems: ['Problems', 'What went wrong lately, and a report of it to copy or save.'],
+  updates: ['Updates & help', 'Versions and updates, repairs, and what went wrong lately.'],
   usage: ['Usage & cost', 'What the agents reported using, by session. Never estimated.'],
 }
 
@@ -213,9 +199,6 @@ export function DesktopSettings(props: DesktopSettingsProps) {
   const [saved, flashSaved] = useSavedFlash()
   const onChange = (next: SettingsPreferences) => { change(next); flashSaved() }
   const update = <K extends keyof SettingsPreferences>(key: K, value: SettingsPreferences[K]) => { onChange({ ...preferences, [key]: value }) }
-  // One change, not two: the view and a ticked "Don't ask again" are saved together, so neither overwrites the other.
-  const switchView = (view: PaneView, dontAskAgain: boolean) => { onChange({ ...preferences, openSessionsIn: view, confirmSkipped: dontAskAgain ? withSkipped(preferences.confirmSkipped, 'switch-view') : preferences.confirmSkipped }) }
-
   // Focus lands on the current section, not the first control; Radix traps it and gives it back on close.
   const focusSection = (event: Event) => {
     event.preventDefault()
@@ -278,18 +261,14 @@ export function DesktopSettings(props: DesktopSettingsProps) {
 
   const page = (id: DesktopSettingsSection): ReactNode => {
     switch (id) {
-      case 'general': return <GeneralSection preferences={preferences} update={update} onSwitchView={switchView} onChooseFolder={props.onChooseFolder} onShowWelcome={props.onShowWelcome} />
-      case 'chat': return <><ChatSection preferences={preferences} update={update} /><AgentsSection onSignIn={props.onSignInAgent} /></>
-      case 'permissions': return <><BypassSection preferences={preferences} update={update} /><ApprovedCommands /></>
-      case 'helpers': return <HelpersSection />
+      case 'general': return <GeneralSection preferences={preferences} update={update} onChooseFolder={props.onChooseFolder} onShowWelcome={props.onShowWelcome} />
+      case 'agents': return <><AgentsSection onSignIn={props.onSignInAgent} /><BypassSection preferences={preferences} update={update} /><HelpersSection /></>
       case 'terminal': return <TerminalSection preferences={preferences} update={update} />
-      case 'appearance': return <><AppearanceSection preferences={preferences} update={update} systemDark={props.systemDark} onPreviewTheme={props.onPreviewTheme} /><SidebarSection preferences={preferences} update={update} /></>
+      case 'appearance': return <><AppearanceSection preferences={preferences} update={update} systemDark={props.systemDark} onPreviewTheme={props.onPreviewTheme} /><PaneColourSection preferences={preferences} update={update} /><SidebarSection preferences={preferences} update={update} /></>
       case 'usage': return <UsageSection usage={props.usage} />
       case 'notifications': return <NotificationsSection preferences={preferences} update={update} onTestNotice={props.onTestNotice} />
       case 'machines': return <MachinesPage daemon={props.daemon} machines={props.machines} github={props.github} appVersion={props.appVersion} />
-      case 'updates': return <UpdatesPage updates={props.updates} appVersion={props.appVersion} machines={props.machines} />
-      case 'problems': return <ProblemsPage />
-      case 'extensions': return <ExtensionsSection projects={props.extensionProjects ?? []} />
+      case 'updates': return <><UpdatesPage updates={props.updates} appVersion={props.appVersion} machines={props.machines} /><UpdateSettingsSection preferences={preferences} update={update} /><ProblemsPage /></>
       case 'keys': return <HotkeysSection platform={props.platform} overrides={preferences.keyOverrides} onOverrides={(next) => { update('keyOverrides', next) }} />
     }
   }
@@ -425,9 +404,9 @@ function SegmentedChoice<T extends string | number>({ label, value, options, onC
 }
 
 const BYPASS_DETAIL: Readonly<Record<ChatAgent, string>> = {
-  claude: 'New Claude sessions start in Bypass permissions and ask about nothing. A new chat can still pick another mode.',
-  codex: 'New Codex sessions start with approvals and the sandbox off, so they run commands and edit files without asking.',
-  gemini: 'New Gemini sessions start in its yolo mode, which approves every tool call without asking.',
+  claude: 'Claude sessions Maiker starts (resumed, handed off, helpers) ask about nothing. One you type yourself uses what you type.',
+  codex: 'Codex sessions Maiker starts have approvals and the sandbox off, so they run commands and edit files without asking.',
+  gemini: 'Gemini sessions Maiker starts run in its yolo mode, which approves every tool call without asking.',
 }
 
 /** One switch per agent that can start without permission prompts; shared with the terminal app (`[permissions.bypass]`). */
@@ -435,7 +414,7 @@ function BypassSection({ preferences, update }: { preferences: SettingsPreferenc
   return (
     <Card
       title="Bypass Permissions"
-      foot="On for every agent unless you turn it off. The agent can change files and run commands without asking, so turn it off for any agent you want to approve each step. Only sessions started after a change get it; sessions already running keep how they started."
+      foot="Off unless you turn it on. With it on, the agent can change files and run commands without asking. Only sessions started after a change get it; sessions already running keep how they started."
     >
       {BYPASS_AGENTS.map((agent) => (
         <Row key={agent} label={AGENT_LABEL[agent]} detail={BYPASS_DETAIL[agent]}>
@@ -464,13 +443,12 @@ function useSavedFlash(): [boolean, () => void] {
   return [shown, flash]
 }
 
-function GeneralSection({ preferences, update, onSwitchView, onChooseFolder, onShowWelcome }: { preferences: SettingsPreferences; update: Update; onSwitchView: (view: PaneView, dontAskAgain: boolean) => void; onChooseFolder: ((current: string) => Promise<string | null>) | undefined; onShowWelcome: () => void }) {
+function GeneralSection({ preferences, update, onChooseFolder, onShowWelcome }: { preferences: SettingsPreferences; update: Update; onChooseFolder: ((current: string) => Promise<string | null>) | undefined; onShowWelcome: () => void }) {
   // The folder comes from the system's folder picker, which only offers one that exists, so nothing is typed or checked.
   const home = preferences.startFolder === ''
   const setStart = (folder: string) => { update('startFolder', folder) }
   return (
     <>
-      <SessionViewCard preferences={preferences} onSwitchView={onSwitchView} />
       <Card
         title="Start folder"
         foot="Every new session opens a shell here. Leave it empty for your home folder. Projects appear in the sidebar when a session cds into a git repo."
@@ -490,7 +468,7 @@ function GeneralSection({ preferences, update, onSwitchView, onChooseFolder, onS
       </Card>
       <Card
         title="Export folder"
-        foot="Code blocks and tables you save from a chat go here. An existing file is never replaced; the new one gets a number."
+        foot="Code blocks and tables you save from a document go here. An existing file is never replaced; the new one gets a number."
       >
         <div className="mx-scard-body">
           <div className="mx-folder-row">
@@ -504,36 +482,17 @@ function GeneralSection({ preferences, update, onSwitchView, onChooseFolder, onS
           </div>
         </div>
       </Card>
-      <Card title="Window">
-        <Row label="Status bar" detail="A line at the bottom with the version, updates, usage and the Commands and Shortcuts keys.">
-          <Switch aria-label="Status bar" checked={preferences.statusBar} onCheckedChange={(value) => { update('statusBar', value) }} />
-        </Row>
-      </Card>
-      <Card title="Updates">
-        <Row label="Download updates automatically" detail="A new release is fetched in the background. Installing waits until you restart.">
-          <Switch aria-label="Download updates automatically" checked={preferences.autoDownloadUpdates} onCheckedChange={(value) => { update('autoDownloadUpdates', value) }} />
-        </Row>
-        <Row label="Install updates when idle" detail="Never while an agent is working.">
-          <Switch aria-label="Install updates when idle" checked={preferences.restartWhenIdle} onCheckedChange={(value) => { update('restartWhenIdle', value) }} />
-        </Row>
-        <Row label="Restart the service when idle" detail="After an update, an older service restarts by itself once no agent is working, waiting on you or starting. Sessions come back.">
-          <Switch aria-label="Restart the service when idle" checked={preferences.restartServiceWhenIdle} onCheckedChange={(value) => { update('restartServiceWhenIdle', value) }} />
-        </Row>
-        <Row label="Open the update window" detail="Once a day at most, when an update waits. Off: only the arrow by Settings shows it.">
-          <Switch aria-label="Open the update window" checked={preferences.openUpdateWindow} onCheckedChange={(value) => { update('openUpdateWindow', value) }} />
-        </Row>
-        <Row label="Update remote machines too" detail="After this computer updates, each machine follows once its agents are idle. Off: click Update on each one.">
-          <Switch aria-label="Update remote machines too" checked={preferences.updateMachines} onCheckedChange={(value) => { update('updateMachines', value) }} />
-        </Row>
-      </Card>
       <Card title="Sessions">
         <Row label="Reopen layout on launch" detail="Restore the panes and splits you had last time.">
           <Switch aria-label="Reopen layout on launch" checked={preferences.restoreLayout} onCheckedChange={(value) => { update('restoreLayout', value) }} />
         </Row>
-        <Row label="Welcome" detail="Replay the setup: how you like to work and where to start.">
+        <Row label="Resume without asking" detail="After a restart or crash, pick up every session without showing Welcome back.">
+          <Switch aria-label="Resume without asking" checked={preferences.autoResume} onCheckedChange={(value) => { update('autoResume', value) }} />
+        </Row>
+        <Row label="Welcome" detail="Replay the first-run setup.">
           <button type="button" className="mx-scard-button" onClick={onShowWelcome}>Show the welcome again</button>
         </Row>
-        <Row label="Questions you turned off" detail="Asks again before closing a session, switching the view and anything else you ticked “Don’t ask again” on.">
+        <Row label="Questions you turned off" detail="Asks again before closing a session and anything else you ticked “Don’t ask again” on.">
           <button type="button" className="mx-scard-button" disabled={preferences.confirmSkipped.length === 0} onClick={() => { update('confirmSkipped', []) }}>Ask again</button>
         </Row>
       </Card>
@@ -559,7 +518,7 @@ const LINE_HEIGHTS: ReadonlyArray<readonly [TerminalLineHeight, string]> = LINE_
 const SCROLL_SPEEDS: ReadonlyArray<readonly [ScrollSpeed, string]> = SCROLL_SPEED_CHOICES.map((speed) => [speed, speed === 1 ? 'Normal' : `${String(speed)}×`] as const)
 
 /** The font picker: Geist Mono (saved as empty) and the monospace families installed here, each set in its own face. */
-function FontFamilyField({ value, onCommit }: { value: string; onCommit: (family: string) => void }) {
+export function FontFamilyField({ value, onCommit }: { value: string; onCommit: (family: string) => void }) {
   const [installed, setInstalled] = useState<string[]>([])
   // Measured after the first paint so opening the page is not held up by it.
   useEffect(() => {
@@ -601,8 +560,8 @@ function TerminalSection({ preferences, update }: { preferences: SettingsPrefere
         </Row>
       </Card>
       <Card title="Panes">
-        <Row label="Terminals open in" detail="Where the terminal opens beside the chat: under it, on its right, or in its place. The terminal's own bar changes it too.">
-          <SegmentedChoice label="Terminals open in" value={preferences.terminalDock} options={DOCK_OPTIONS} onChange={(value) => { update('terminalDock', value) }} />
+        <Row label="Extra terminal opens" detail="Where a session's second terminal goes: under it, on its right, or in its place. That terminal's own bar changes it too.">
+          <SegmentedChoice label="Extra terminal opens" value={preferences.terminalDock} options={DOCK_OPTIONS} onChange={(value) => { update('terminalDock', value) }} />
         </Row>
         <Row label="Lines kept per pane" detail="Older output is dropped from this window. The Maiker service keeps the full history.">
           <SegmentedChoice label="Lines kept per pane" value={preferences.scrollback} options={SCROLLBACKS} onChange={(value) => { update('scrollback', value) }} />
@@ -632,25 +591,6 @@ function TerminalSection({ preferences, update }: { preferences: SettingsPrefere
 
 const MODE_OPTIONS = [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']] as const
 
-/** Chat or Terminal for every new session. It heads General, the page Settings opens on, so it is the first thing seen. */
-function SessionViewCard({ preferences, onSwitchView }: { preferences: SettingsPreferences; onSwitchView: (view: PaneView, dontAskAgain: boolean) => void }) {
-  // The view asked for, while the question about it is open. Open sessions stay what they are (ADR 0020), which is the surprise it explains.
-  const [switchTo, setSwitchTo] = useState<PaneView | null>(null)
-  const pickView = (view: PaneView) => {
-    if (view === preferences.openSessionsIn) return
-    if (asksFirst(preferences.confirmSkipped, 'switch-view')) setSwitchTo(view)
-    else onSwitchView(view, false)
-  }
-  return (
-    <Card title="Session view">
-      <Row label="Open sessions in" detail="What a new session is: a chat, or the agent’s own CLI in a terminal. Sessions already open stay as they are.">
-        <ViewSwitch view={preferences.openSessionsIn} onChange={pickView} />
-        <ConfirmHost pending={switchTo === null ? null : { ask: confirmAsk('switch-view', switchTo), answer: (confirmed, dontAskAgain) => { setSwitchTo(null); if (confirmed) onSwitchView(switchTo, dontAskAgain) } }} />
-      </Row>
-    </Card>
-  )
-}
-
 function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: { preferences: SettingsPreferences; update: Update; systemDark: boolean; onPreviewTheme: (name: string | null) => void }) {
   const darkInUse = preferences.themeMode === 'dark' || (preferences.themeMode === 'system' && systemDark)
   return (
@@ -670,11 +610,18 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
         <Row label="Interface size" detail="Draws the whole window larger or smaller: text, icons, panes and dialogs together.">
           <SegmentedChoice label="Interface size" value={preferences.interfaceSize} options={INTERFACE_SIZE_OPTIONS} onChange={(value) => { update('interfaceSize', value) }} />
         </Row>
-        <Row label="Chat text size" detail="On top of the interface size: everything in the chat, its messages, its cards and its message box.">
-          <SegmentedChoice label="Chat text size" value={preferences.chatTextSize} options={CHAT_TEXT_SIZE_OPTIONS} onChange={(value) => { update('chatTextSize', value) }} />
+      </Card>
+      <Card title="Project icons">
+        <Row label="Style" detail="What sits beside each project's name in the sidebar.">
+          <SegmentedChoice label="Project icons" value={preferences.projectIconStyle} options={PROJECT_ICON_STYLES.map((style) => [style, <span key={style} className="mx-icon-choice"><ProjectBadge name="Maiker" look={{ style, tint: preferences.projectIconTint }} />{PROJECT_ICON_NAMES[style]}</span>] as const)} onChange={(value) => { update('projectIconStyle', value) }} />
         </Row>
-        <Row label="Chat font" detail="The typeface of the chat's messages. Code stays in the monospace.">
-          <SegmentedChoice label="Chat font" value={preferences.chatFont} options={CHAT_FONT_OPTIONS} onChange={(value) => { update('chatFont', value) }} />
+        <Row label="Icon colour" detail="Each project's own colour, or all gray.">
+          <SegmentedChoice label="Icon colour" value={preferences.projectIconTint} options={PROJECT_TINT_OPTIONS} onChange={(value) => { update('projectIconTint', value) }} />
+        </Row>
+      </Card>
+      <Card title="Documents">
+        <Row label="Colour file names" detail="Draws a file's name in the colour of its type (TypeScript, Rust, Markdown and so on). Off shows plain names.">
+          <Switch aria-label="Colour file names" checked={preferences.colourFileNames} onCheckedChange={(value) => { update('colourFileNames', value) }} />
         </Row>
       </Card>
       <Card title="Motion">
@@ -686,27 +633,8 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
   )
 }
 
-/** How chats start and how they are drawn. */
-function ChatSection({ preferences, update }: { preferences: SettingsPreferences; update: Update }) {
-  return (
-    <>
-      <Card title="Chat view">
-        <Row label="Default agent" detail="The agent a new session starts. A plain terminal is always one click away.">
-          <SegmentedChoice label="Default agent" value={preferences.defaultAgent} options={AGENT_OPTIONS} onChange={(value) => { update('defaultAgent', value) }} />
-        </Row>
-        <Row label="Chat width" detail="How wide the messages and the message box run. Auto grows with the pane.">
-          <SegmentedChoice label="Chat width" value={preferences.chatWidth} options={CHAT_WIDTH_OPTIONS} onChange={(value) => { update('chatWidth', value) }} />
-        </Row>
-        <Row label="Hide successful tool calls" detail="Leaves out the file reads and searches that worked. Commands, edits, other tools and anything that failed still show.">
-          <Switch aria-label="Hide successful tool calls" checked={preferences.hideSuccessfulTools} onCheckedChange={(value) => { update('hideSuccessfulTools', value) }} />
-        </Row>
-        <Row label="Colour file names" detail="Draws a file's name in the message in the colour of its type (TypeScript, Rust, Markdown and so on). Off shows plain names.">
-          <Switch aria-label="Colour file names" checked={preferences.colourFileNames} onCheckedChange={(value) => { update('colourFileNames', value) }} />
-        </Row>
-      </Card>
-    </>
-  )
-}
+const PROJECT_ICON_NAMES: Readonly<Record<ProjectIconStyle, string>> = { letters: 'Letters', swatch: 'Swatch', folder: 'Folder', filled: 'Filled' }
+const PROJECT_TINT_OPTIONS = [['colour', 'Colour'], ['gray', 'Grayscale']] as const
 
 const ACCOUNT_AGENTS = [['claude', 'Claude'], ['codex', 'Codex']] as const
 type AccountAgent = (typeof ACCOUNT_AGENTS)[number][0]
@@ -776,7 +704,46 @@ function AgentsSection({ onSignIn }: { onSignIn: ((agent: AccountAgent) => void)
   )
 }
 
-/** Which side the sidebar sits on, and how large it is. */
+/** When updates are fetched, installed and passed on to other machines. */
+function UpdateSettingsSection({ preferences, update }: { preferences: SettingsPreferences; update: Update }) {
+  return (
+    <Card title="Automatic updates">
+      <Row label="Download updates automatically" detail="A new release is fetched in the background. Installing waits until you restart.">
+        <Switch aria-label="Download updates automatically" checked={preferences.autoDownloadUpdates} onCheckedChange={(value) => { update('autoDownloadUpdates', value) }} />
+      </Row>
+      <Row label="Install updates when idle" detail="Never while an agent is working.">
+        <Switch aria-label="Install updates when idle" checked={preferences.restartWhenIdle} onCheckedChange={(value) => { update('restartWhenIdle', value) }} />
+      </Row>
+      <Row label="Restart the service when idle" detail="After an update, an older service restarts by itself once no agent is working, waiting on you or starting. Sessions come back.">
+        <Switch aria-label="Restart the service when idle" checked={preferences.restartServiceWhenIdle} onCheckedChange={(value) => { update('restartServiceWhenIdle', value) }} />
+      </Row>
+      <Row label="Open the update window" detail="Once a day at most, when an update waits. Off: only the arrow by Settings shows it.">
+        <Switch aria-label="Open the update window" checked={preferences.openUpdateWindow} onCheckedChange={(value) => { update('openUpdateWindow', value) }} />
+      </Row>
+      <Row label="Update remote machines too" detail="After this computer updates, each machine follows once its agents are idle. Off: click Update on each one.">
+        <Switch aria-label="Update remote machines too" checked={preferences.updateMachines} onCheckedChange={(value) => { update('updateMachines', value) }} />
+      </Row>
+    </Card>
+  )
+}
+
+const PANE_COLOUR_OPTIONS = [['off', 'Off'], ['project', 'Project'], ['machine', 'Machine']] as const
+
+/** Colour on the panes, so one is not mistaken for another. */
+function PaneColourSection({ preferences, update }: { preferences: SettingsPreferences; update: Update }) {
+  return (
+    <Card title="Panes">
+      <Row label="Colour panes by" detail="Edges each pane in its project's or machine's colour, as the sidebar shows it, brighter on the one you are typing in. By machine, this computer stays plain.">
+        <SegmentedChoice label="Colour panes by" value={preferences.paneColourBy} options={PANE_COLOUR_OPTIONS} onChange={(value) => { update('paneColourBy', value) }} />
+      </Row>
+      <Row label="Tint pane backgrounds" detail="A faint wash of the same colour over the whole pane.">
+        <Switch aria-label="Tint pane backgrounds" checked={preferences.paneTint} onCheckedChange={(value) => { update('paneTint', value) }} />
+      </Row>
+    </Card>
+  )
+}
+
+/** Which side the sidebar sits on and how wide it is, and its usage limits. */
 function SidebarSection({ preferences, update }: { preferences: SettingsPreferences; update: Update }) {
   return (
     <>
@@ -784,10 +751,13 @@ function SidebarSection({ preferences, update }: { preferences: SettingsPreferen
         <Row label="Sidebar position" detail="Which side of the window the sidebar sits on. Inspect opens from the other side.">
           <SegmentedChoice label="Sidebar position" value={preferences.sidebarSide} options={SIDE_OPTIONS} onChange={(value) => { update('sidebarSide', value) }} />
         </Row>
-      </Card>
-      <Card title="Sidebar size">
         <Row label="Sidebar width" detail="Drag the sidebar's edge to change it, or focus the edge and use the arrow keys.">
           <button type="button" className="mx-text-button" disabled={preferences.sidebarWidth === SIDEBAR_WIDTH_DEFAULT} onClick={() => { update('sidebarWidth', SIDEBAR_WIDTH_DEFAULT) }}>Reset</button>
+        </Row>
+      </Card>
+      <Card title="Window">
+        <Row label="Usage limits" detail="Each agent's 5-hour and weekly limits, at the bottom of the sidebar.">
+          <Switch aria-label="Usage limits" checked={preferences.statusBar} onCheckedChange={(value) => { update('statusBar', value) }} />
         </Row>
       </Card>
     </>
@@ -817,7 +787,7 @@ function HotkeysSection({ platform, overrides, onOverrides }: { platform: Platfo
     onOverrides(isOwnKey(captured.combo, action, platform) ? withoutAction(overrides, action) : { ...overrides, [action]: captured.combo })
   }
 
-  const meta = <span className="mx-scard-meta">{platform === 'mac' ? 'The same keys in Chat and Terminal view. ⌘ here, Ctrl+Shift on Windows and Linux.' : 'The same keys in Chat and Terminal view. ⌘ on macOS.'}</span>
+  const meta = <span className="mx-scard-meta">{platform === 'mac' ? '⌘ here, Ctrl+Shift on Windows and Linux.' : '⌘ on macOS.'}</span>
   const last = HOTKEY_GROUPS[HOTKEY_GROUPS.length - 1]
   // One card a group, in the order and the names of the Ctrl+/ sheet, so the two read the same.
   return (
@@ -882,11 +852,7 @@ function UsageSection({ usage }: { usage: UsageInfo }) {
   return <UsagePage {...usage} />
 }
 
-const AGENT_OPTIONS = [['claude', 'Claude'], ['codex', 'Codex']] as const
-const CHAT_WIDTH_OPTIONS = [['auto', 'Auto'], ['narrow', 'Narrow'], ['wide', 'Wide'], ['full', 'Full']] as const
-const CHAT_TEXT_SIZE_OPTIONS: ReadonlyArray<readonly [number, string]> = CHAT_TEXT_SIZES.map((size) => [size, `${String(size)}%`] as const)
 const INTERFACE_SIZE_OPTIONS: ReadonlyArray<readonly [number, string]> = INTERFACE_SIZES.map((size) => [size, `${String(size)}%`] as const)
-const CHAT_FONT_OPTIONS: ReadonlyArray<readonly [ChatFont, string]> = [['inter', 'Inter'], ['system', 'System'], ['serif', 'Serif'], ['mono', 'Mono']]
 
 /** Native notifications: sent only while the window is in the background, for the session you are not looking at. A stopped agent has its own toast, with no switch. */
 function NotificationsSection({ preferences, update, onTestNotice }: { preferences: SettingsPreferences; update: Update; onTestNotice: (() => void) | undefined }) {

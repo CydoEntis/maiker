@@ -4,7 +4,7 @@
  * - `wait` for the agents at work to finish, then restart: the person already chose to update, so it is not asked again;
  * - `ask` first, with what a restart would stop.
  * Right after an app update the service's update is part of it (one update, no second question); otherwise the
- * restart is unasked only under Settings › General › Install updates when idle.
+ * restart is unasked only under Settings › Updates & help › Install updates when idle.
  */
 export type ServiceStep = 'restart' | 'wait' | 'ask'
 

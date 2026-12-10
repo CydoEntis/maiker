@@ -26,6 +26,7 @@ function rowIcon(row: HoverRow, session: SessionView): ReactNode {
     case 'machine': return <Icon name={session.machineName === null ? 'monitor' : 'server'} size={ICON_PX} />
     case 'agent': return <AppIcon process={session.process} size={MARK_PX} />
     case 'active': return <Icon name="clock" size={ICON_PX} />
+    case 'why': return <Icon name="search" size={ICON_PX} />
   }
 }
 

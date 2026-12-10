@@ -1,6 +1,6 @@
 # 0021. Agents run over ACP are installed from the ACP registry
 
-- **Status:** Accepted
+- **Status:** Superseded by 0023
 - **Date:** 2026-11-21
 
 ## Context

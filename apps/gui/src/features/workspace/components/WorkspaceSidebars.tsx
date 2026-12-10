@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { SidebarMachines } from './SidebarMachines'
+import { SidebarUsage } from './SidebarUsage'
+import { useEffect, useState } from 'react'
 import { Panel } from '@/components/ui/panel'
-import { toast } from '@/lib/toast'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { projectOfSession } from '../model/startProject'
 import { projectName } from '../model/sidebarTree'
@@ -8,8 +9,7 @@ import { useInstalledAgents } from '../model/newChatHost'
 import { Sidebar } from './Sidebar'
 import { useWorkspace } from '../workspaceContext'
 import { UpdateButton } from '@/features/updates/UpdateButton'
-import { useChatPrefetch } from '../useChatPrefetch'
-import { ADD_MACHINE, PROJECT_FROM_SOURCES, projectRequestFor } from '../useOpenProject'
+import { ADD_MACHINE, } from '../useOpenProject'
 import { useProjectActions } from '../useProjectActions'
 
 const noop = () => undefined
@@ -45,8 +45,7 @@ function useSidebarSlide(mode: SidebarMode | 'hidden'): { drawn: SidebarMode | n
 
 /** The sidebar: the docked column or the rail, and the full one in a drawer over a narrow window. */
 export function WorkspaceSidebars() {
-  const { updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, setPullsOf, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, pullRequests, focusedSession } = useWorkspace()
-  const warmChat = useChatPrefetch(useCallback((id: string) => sessionMap.get(id), [sessionMap]))
+  const { newTerminal, updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, setPreferences, setPaletteOpen, setSettingsSection, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, saveName, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, focusedSession } = useWorkspace()
   const projectActionsFor = useProjectActions()
   const installedAgents = useInstalledAgents()
   // A session's own New worktree can move its chat into the new worktree, which only this computer's can; another
@@ -89,9 +88,10 @@ export function WorkspaceSidebars() {
       width={sidebarWidth}
       onResize={setLiveSidebarWidth}
       onResizeEnd={keepSidebarWidth}
-      onHoverSession={warmChat}
       onAddMachine={() => { afterPick(); setOpenProject(ADD_MACHINE) }}
-      onOpenProject={(machine) => { afterPick(); setOpenProject(machine === null ? PROJECT_FROM_SOURCES : projectRequestFor(machine)) }}
+      machinesMenu={<SidebarMachines afterPick={afterPick} />}
+      usage={mode === 'rail' ? undefined : <SidebarUsage />}
+      onNewTerminal={(machine) => { afterPick(); if (machine === null) newTerminal(focusedSession?.machine, focusedSession?.cwd); else newTerminal(machine) }}
       projectActions={projectActionsFor(afterPick)}
       onMachineSettings={() => { afterPick(); setSettingsSection('machines') }}
       onRetryMachine={retryNamed}
@@ -107,15 +107,6 @@ export function WorkspaceSidebars() {
       onOpenWorktree={(id) => { afterPick(); openWorktreeOf(id) }}
       onEndSession={endSession}
       onOpenSettings={() => { afterPick(); setSettingsSection('general') }}
-      pullRequests={{
-        needYou: pullRequests.needsYou,
-        onOpen: () => {
-          afterPick()
-          // The list is a project's, found through the session in front, so with none there is no project to list.
-          if (focusedSession === undefined) toast.info('Open a session to see its project’s pull requests')
-          else setPullsOf(focusedSession.id)
-        },
-      }}
       updateProgress={updateProgress}
       update={{
         foot: <UpdateButton large offer={updateOffer} service={serviceNotice} onOpen={() => { afterPick(); setUpdateWindowOpen(true) }} />,

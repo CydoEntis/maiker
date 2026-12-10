@@ -1,3 +1,4 @@
+import type { DropZone } from '../model/splitTree'
 import type { CSSProperties, ReactNode } from 'react'
 import { AGENT_LEAF, layoutOf, type PaneRect, type SplitTree as Tree } from '../model/splitTree'
 import { TreeSplitHandle } from './SplitHandle'
@@ -32,16 +33,21 @@ function steady(a: PaneRect, b: PaneRect): number {
   return a.id.localeCompare(b.id)
 }
 
+/** What the preview says for each place a dragged pane can be let go. */
+const DROP_WORDS: Readonly<Record<DropZone, string>> = { left: 'Move left', right: 'Move right', top: 'Move above', bottom: 'Move below', middle: 'Swap' }
+
 /**
  * A session's panes, each placed from the tree (`model/splitTree.ts`). The panes are siblings in one box, in an order
  * that does not follow the tree, so a split or a close moves and sizes them without mounting any terminal again.
  */
-export function SplitTree({ tree, leafKeyOf, dropLeaf, renderPane, onResize }: {
+export function SplitTree({ tree, leafKeyOf, dropLeaf, dropZone = 'middle', renderPane, onResize }: {
   tree: Tree
   /** Each pane for a drag (`leafKey`), carried on its box so a drop finds it. */
   leafKeyOf: (id: string) => string
   /** The pane another of the session's panes is held over, which it would trade places with. */
   dropLeaf: string | null
+  /** Where on that pane it is held, so the preview shows what letting go would do. */
+  dropZone?: DropZone
   renderPane: (id: string) => ReactNode
   /** The branch at `path` gets a new share for its first side; `null` halves it. */
   onResize: (path: string, ratio: number | null) => void
@@ -54,7 +60,7 @@ export function SplitTree({ tree, leafKeyOf, dropLeaf, renderPane, onResize }: {
         return (
           <div key={rect.id} className="mx-split-leaf" data-leaf={key} style={placeOf(rect)}>
             {renderPane(rect.id)}
-            {dropLeaf === key && <span className="mx-pane-drop" aria-hidden="true">Drop to swap</span>}
+            {dropLeaf === key && <span className={`mx-pane-drop is-${dropZone}`} aria-hidden="true">{DROP_WORDS[dropZone]}</span>}
           </div>
         )
       })}

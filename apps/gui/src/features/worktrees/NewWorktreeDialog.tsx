@@ -35,8 +35,8 @@ async function branchListsOn(machine: number, folder: string): Promise<BranchLis
 }
 
 type Props = {
-  /** The daemon's pane number of the session the worktree is made from. */
-  term: number
+  /** The daemon's pane number of the session the worktree is made from; none when the project has no session, and `folder` says where. */
+  term?: number
   repoName: string
   /** The machine the session is on, whose daemon makes the worktree. Other worktrees are managed on this computer only. */
   machine: number
@@ -49,13 +49,13 @@ type Props = {
   task?: string
   /** The branch the session is on: "the current commit" is that branch's tip, and the menu says so. */
   fromBranch?: string
-  /** Offered when the dialog opens from a chat that can move: the same name, but the chat continues in the new folder instead of a new session starting there. */
+  /** Offered when the dialog opens from a session that can move: the same name, but it continues in the new folder instead of a new session starting there. */
   move?: { blocked: string | null; run: (branch: string) => Promise<void> }
   onCreate: (branch: string, base: string | null) => Promise<void>
   onCancel: () => void
 }
 
-/** ⌘⇧N: a new branch in a folder of its own next to the repo, with a session open in it. */
+/** ⌘⇧N: a new branch in a folder of its own next to the repo, with a terminal open in it. */
 export function NewWorktreeDialog({ term, repoName, machine, folder, task = '', fromBranch, move, onCreate, onCancel }: Props) {
   const [branch, setBranch] = useState('')
   const [touched, setTouched] = useState(false)
@@ -67,13 +67,14 @@ export function NewWorktreeDialog({ term, repoName, machine, folder, task = '', 
   const [moving, setMoving] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const remote = machine !== LOCAL_MACHINE
-  const branches = useRepoQuery(term, ['branches'], () => repoBranches(term), false, !remote)
-  const worktrees = useRepoQuery(term, ['worktrees'], () => repoWorktrees(term), false, !remote)
-  const there = useQuery({ queryKey: ['new-worktree-branches', machine, folder], queryFn: () => branchListsOn(machine, folder ?? ''), enabled: remote && folder !== undefined, retry: false })
+  const byFolder = remote || term === undefined
+  const branches = useRepoQuery(term ?? -1, ['branches'], () => repoBranches(term ?? -1), false, !byFolder)
+  const worktrees = useRepoQuery(term ?? -1, ['worktrees'], () => repoWorktrees(term ?? -1), false, !byFolder)
+  const there = useQuery({ queryKey: ['new-worktree-branches', machine, folder], queryFn: () => branchListsOn(machine, folder ?? ''), enabled: byFolder && folder !== undefined, retry: false })
   const here = useMemo(() => branches.data !== undefined && worktrees.data !== undefined
     ? { branches: branches.data.map((candidate) => candidate.name), worktreeBranches: worktrees.data.map((entry) => entry.branch) }
     : undefined, [branches.data, worktrees.data])
-  const known: BranchLists | undefined = remote ? there.data : here
+  const known: BranchLists | undefined = byFolder ? there.data : here
 
   useEffect(() => {
     input.current?.focus()
@@ -133,7 +134,7 @@ export function NewWorktreeDialog({ term, repoName, machine, folder, task = '', 
                 <input id="mx-wt-branch" ref={input} value={branch} placeholder="feat/my-change" spellCheck={false} autoComplete="off" {...fieldErrorProps(BRANCH_ERROR_ID, shown)} onBlur={() => { if (name !== '') setChecked(true) }} onChange={(event) => { setBranch(event.target.value); setTouched(true); setError(null) }} />
                 {shown !== null && <FieldError id={BRANCH_ERROR_ID}>{shown}</FieldError>}
               </div>
-              {moving ? <p className="mx-wt-note">The chat restarts in the new folder and continues the same conversation. Edits not yet committed stay in the old folder.</p> : existing
+              {moving ? <p className="mx-wt-note">The agent restarts in the new folder and continues the same conversation. Edits not yet committed stay in the old folder.</p> : existing
                 ? <p className="mx-wt-note">That branch exists; the worktree checks it out.</p>
                 : (
                   <div className="mx-wt-field">
@@ -153,7 +154,7 @@ export function NewWorktreeDialog({ term, repoName, machine, folder, task = '', 
               {move !== undefined && (
                 <div className="mx-wt-move">
                   <div className="mx-wt-move-text">
-                    <label id="mx-wt-move-label" htmlFor="mx-wt-move">Move this chat into the worktree</label>
+                    <label id="mx-wt-move-label" htmlFor="mx-wt-move">Move this session into the worktree</label>
                     <small id="mx-wt-move-hint" className="mx-wt-hint">{move.blocked ?? 'Off starts a new session there'}</small>
                   </div>
                   <Switch id="mx-wt-move" checked={moving} disabled={move.blocked !== null} aria-labelledby="mx-wt-move-label" aria-describedby="mx-wt-move-hint" onCheckedChange={setMoving} />
@@ -167,7 +168,7 @@ export function NewWorktreeDialog({ term, repoName, machine, folder, task = '', 
           </div>
           <footer className="mx-wt-foot">
             <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={working}>{working ? (moving ? 'Moving…' : 'Creating…') : moving ? 'Move chat' : 'Create worktree'}</Button>
+            <Button type="submit" variant="primary" disabled={working}>{working ? (moving ? 'Moving…' : 'Creating…') : moving ? 'Move session' : 'Create worktree'}</Button>
           </footer>
         </form>
       </DialogContent>

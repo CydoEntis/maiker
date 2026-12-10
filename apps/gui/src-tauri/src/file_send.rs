@@ -339,12 +339,6 @@ pub(crate) struct Ending {
     transfer: String,
 }
 
-impl Ending {
-    pub(crate) fn new(handle: tauri::AppHandle, transfer: String) -> Ending {
-        Ending { handle, transfer }
-    }
-}
-
 impl Drop for Ending {
     fn drop(&mut self) {
         self.handle.state::<Transfers>().end(&self.transfer);

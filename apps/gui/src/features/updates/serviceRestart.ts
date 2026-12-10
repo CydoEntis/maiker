@@ -14,7 +14,7 @@ export const SERVICE_STATUS_POLL_MS = 60_000
 const BUSY_STATUSES: ReadonlySet<string> = new Set(['working', 'needs-you', 'unknown'])
 
 export type ServiceRestartReading = {
-  /** Settings › General › Restart the service when idle. */
+  /** Settings › Updates & help › Restart the service when idle. */
   enabled: boolean
   /** A restart is already running (this window started it). */
   restarting: boolean

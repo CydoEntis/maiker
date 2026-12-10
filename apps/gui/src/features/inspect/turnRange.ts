@@ -31,11 +31,6 @@ function beforeIn(sorted: readonly RepoSnapshot[], turn: TurnSpan): RepoSnapshot
   return lastBy(sorted, turn.startedAtMs + startSlack)
 }
 
-/** The last snapshot taken by a turn's start, which may carry another turn's label; undefined when none from then is kept. */
-export function snapshotBefore(snapshots: readonly RepoSnapshot[], turn: TurnSpan): RepoSnapshot | undefined {
-  return beforeIn(oldestFirst(snapshots), turn)
-}
-
 /**
  * The snapshots a turn's diff runs between: the last one taken by its start and the last one taken by its end, either
  * of which may carry another turn's label. Only a turn that edited files is asked about, so no newer snapshot by its

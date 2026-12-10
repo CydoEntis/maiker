@@ -1,6 +1,6 @@
 # 0019. ACP is for agents without an adapter, and what it claims is labelled
 
-- **Status:** Accepted
+- **Status:** Superseded by 0023
 - **Date:** 2026-11-20
 
 ## Context
@@ -28,7 +28,7 @@ for an agent nobody here has pinned, and how the protocol change reaches install
   ACP library, one process per conversation. The daemon offers the agent no file or terminal methods and no MCP
   servers. A permission request shows the agent's own options; Maiker never chooses one, never
   remembers one, and never moves a running session to a wider mode. The rules are in
-  [stack/acp.md](../stack/acp.md).
+  `stack/acp.md`.
 
 ## Alternatives considered
 

@@ -47,3 +47,4 @@ holds the history; an ADR states only what is true now.
 | [0020](0020-the-chat-view-talks-to-the-agent-directly.md) | The chat view talks to the agent directly, never through a terminal |
 | [0021](0021-acp-agents-are-installed-from-the-registry.md) | Agents run over ACP are installed from the ACP registry |
 | [0022](0022-a-pane-host-keeps-terminals-running-across-an-update.md) | A pane host keeps terminals running across a daemon update (proposed) |
+| [0023](0023-the-desktop-app-shows-terminals-only.md) | The desktop app shows terminals only; there is no chat view |

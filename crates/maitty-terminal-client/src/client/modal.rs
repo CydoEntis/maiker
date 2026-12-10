@@ -381,7 +381,7 @@ pub const SETTINGS: &[Setting] = &[
         label: "Default agent",
         kind: Kind::Choice(crate::config::NEW_AGENTS),
         cat: Cat::General,
-        help: concat!("Used for new chats. You can still pick per chat. last used is the last one you started from ", env!("APP_NAME"), "."),
+        help: concat!("Used for new sessions. You can still pick per session. last used is the last one you started from ", env!("APP_NAME"), "."),
     },
     Setting {
         path: "sessions.where",
@@ -399,10 +399,10 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         path: "worktree.per_agent",
-        label: "Own worktree for new chats",
+        label: "Own worktree for new sessions",
         kind: Kind::Bool,
         cat: Cat::General,
-        help: "Each new chat gets its own branch folder, so two chats never edit the same files.",
+        help: "Each new session gets its own branch folder, so two sessions never edit the same files.",
     },
     Setting {
         path: "worktree.base_on_default",
@@ -431,10 +431,10 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         path: "restore.enabled",
-        label: "Restore chats when Maiker starts",
+        label: "Restore sessions at startup",
         kind: Kind::Bool,
         cat: Cat::General,
-        help: "Reopens every chat that was open, at the same place.",
+        help: "Reopens every session that was open, at the same place.",
     },
     Setting {
         path: "restore.agents",
@@ -442,20 +442,6 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         cat: Cat::Sessions,
         help: "Restart agents in their last conversation (claude --resume, codex resume).",
-    },
-    Setting {
-        path: "restore.conversations",
-        label: "Resume chat conversations",
-        kind: Kind::Bool,
-        cat: Cat::Sessions,
-        help: "After a restart, chat conversations that were running pick up on the same provider session.",
-    },
-    Setting {
-        path: "restore.continue_turn",
-        label: "Continue chat turns",
-        kind: Kind::Bool,
-        cat: Cat::Sessions,
-        help: "A resumed chat conversation is sent \"Continue where you left off.\" once, at most 3 times in 5 minutes.",
     },
     Setting {
         path: "restore.commands",
@@ -838,7 +824,7 @@ mod tests {
         // A directory cannot be a config file: failed saves retain the browser and applied theme.
         unsafe { std::env::set_var(concat!(env!("APP_ENV"), "_CONFIG"), &dir) };
         app.open_themes_on(false);
-        app.on_paste("solarized dark".into());
+        app.on_paste("dracula".into());
         app.on_key(super::super::KeyEvent::new(
             super::super::KeyCode::Enter,
             super::super::KeyModifiers::NONE,
@@ -846,7 +832,7 @@ mod tests {
         app.on_bg(bg_rx.blocking_recv().unwrap());
         assert_eq!(app.cfg.theme, "tokyo-night");
         assert!(
-            matches!(&app.mode, super::super::Mode::Themes { query, saving: false, .. } if query == "solarized dark")
+            matches!(&app.mode, super::super::Mode::Themes { query, saving: false, .. } if query == "dracula")
         );
         // SAFETY: this existing config-save test owns <APP>_CONFIG; all prior jobs have completed.
         unsafe { std::env::set_var(concat!(env!("APP_ENV"), "_CONFIG"), &file) };

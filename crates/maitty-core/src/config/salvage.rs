@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn one_setting_that_cannot_be_used_leaves_the_rest_as_the_person_set_them() {
-        let cfg = load_files("prefix = 'ctrl-b'\nscrollback = 'lots'\n[ui]\ncursor = 'wobbly'\nsplash = false\n[mcp]\ngrants = ['read']\n", None);
+        let cfg = load_files("prefix = 'ctrl-b'\nscrollback = 'lots'\n[ui]\ncursor = 'wobbly'\nsplash = false\n[mcp]\ngrants = ['read']\n[permissions.bypass]\nclaude = true\n", None);
         assert_eq!(cfg.prefix, "ctrl-b");
         assert_eq!(cfg.scrollback, Config::default().scrollback);
         assert!(!cfg.ui.splash && cfg.ui.cursor == Config::default().ui.cursor);

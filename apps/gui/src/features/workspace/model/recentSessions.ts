@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { closedSessions, readyClosedFolder, reopenClosedSession, savedConversations, type ClosedSession } from '@/api/daemon'
+import { closedSessions, readyClosedFolder, reopenClosedSession, type ClosedSession } from '@/api/daemon'
 import { errorMessage } from '@/lib/error-message'
 import { LOCAL_MACHINE } from '@/api/machines'
-import { DEFAULT_PICK } from '@/features/chat/agentChoice'
-import type { NewChatRequest } from '../components/NewChatPage'
+import { DEFAULT_PICK } from '@/features/agents/agentChoice'
+import type { NewChatRequest } from './startRequest'
 import { resumeWords } from './moveToWorktree'
-import { BYPASS_FLAG, savedName } from './newChatHost'
 import type { SessionView } from './session'
-
-/** A saved conversation's resume start: in its folder as it is, with no branch made, named as its agent named it and aged from when it was last used. */
-export function savedStart(folder: string, agent: 'claude' | 'codex', id: string, saved: { name: string; lastActive: number } | null = null): NewChatRequest {
-  return {
-    folder, agent, model: DEFAULT_PICK, reasoning: DEFAULT_PICK, mode: 'default', message: '', branch: null, machine: LOCAL_MACHINE, machineName: 'This computer', resume: id,
-    ...(saved === null ? {} : { name: saved.name, lastActive: saved.lastActive }),
-  }
-}
 
 /** What a reopen says when the service is too old to take it: the window offers the restart beside it. */
 export const RESTART_TO_REOPEN = 'The Maiker service needs a restart to reopen it.'
@@ -23,7 +14,6 @@ export const RESTART_TO_REOPEN = 'The Maiker service needs a restart to reopen i
 export const FOLDER_GONE = 'folder removed; cannot be made again'
 export const NO_CONVERSATION = 'no conversation to resume'
 export const NOT_HERE = 'cannot be reopened here'
-export const CHAT_VIEW_ONLY = 'its agent runs only in the Chat view'
 
 /** What the Recent sessions list knows: nothing yet, the list, or why there is none. */
 export type RecentRead = { kind: 'loading' } | { kind: 'listed'; list: readonly ClosedSession[] } | { kind: 'older' } | { kind: 'failed' }
@@ -90,52 +80,6 @@ export async function reopenRemoved(closed: ClosedSession, start: (request: NewC
   await start(request)
 }
 
-/** Why a Gemini session starts a new conversation: the app knows no way to continue one of Gemini's. */
-const GEMINI_FRESH = 'Gemini cannot continue a conversation from here'
-
-/** An agent's name as the service runs one over ACP by it: lower-case letters, digits, `-` and `_`. */
-const ACP_NAME = /^[a-z0-9_-]{1,64}$/
-
-/**
- * How a project's saved session is opened again from its Workspace panel, or skipped with why. `request` is its start:
- * in its folder, or, when the folder is gone (`remake`), in the one the service makes again. Claude and Codex resume
- * their conversation, in the view Settings picks. Gemini starts a new conversation in its terminal (`terminal`), which
- * `fresh` says. Any other agent is a chat run over ACP, saved under the agent's own name: it is loaded by its id, and
- * when the agent cannot load it a new one starts there instead (`openSaved`); an ACP chat runs only in the Chat view.
- */
-export type ReopenPlan =
-  | { kind: 'open'; request: NewChatRequest; remake: boolean; terminal: boolean; fresh: string | null }
-  | { kind: 'skip'; why: string }
-
-export function reopenPlan(saved: ClosedSession, chatView: boolean): ReopenPlan {
-  if (!saved.folder_present && !remakeable(saved)) return { kind: 'skip', why: FOLDER_GONE }
-  const remake = !saved.folder_present
-  const named: Partial<Pick<NewChatRequest, 'name'>> = saved.title === null ? {} : { name: saved.title }
-  const base: Omit<NewChatRequest, 'agent' | 'resume'> = { folder: saved.cwd, model: DEFAULT_PICK, reasoning: DEFAULT_PICK, mode: 'default', message: '', branch: null, machine: LOCAL_MACHINE, machineName: 'This computer' }
-  const agent = resumableAgent(saved.agent)
-  if (agent !== null) {
-    // The id is typed on the agent's command line, so one the shared rule refuses is never started.
-    if (resumeWords(agent, saved.session) === null) return { kind: 'skip', why: NO_CONVERSATION }
-    return { kind: 'open', request: { ...base, agent, resume: saved.session }, remake, terminal: false, fresh: null }
-  }
-  if (saved.agent === 'gemini') return { kind: 'open', request: { ...base, agent: 'gemini', resume: null, ...named }, remake, terminal: true, fresh: GEMINI_FRESH }
-  // "acp" names no agent: it is how the closed list writes a chat whose agent it did not keep.
-  if (saved.agent === 'acp' || !ACP_NAME.test(saved.agent)) return { kind: 'skip', why: NOT_HERE }
-  if (!chatView) return { kind: 'skip', why: CHAT_VIEW_ONLY }
-  // The request's own agent is a stand-in: a start with `acp` runs that agent, as the New session draft's does.
-  return { kind: 'open', request: { ...base, agent: 'claude', acp: saved.agent, resume: saved.session, ...named }, remake, terminal: false, fresh: null }
-}
-
-/**
- * The folder a plan starts in: the saved one, or, when it is gone, the one the service makes again. Null when an older
- * service reopened the session itself (`remakeFolder`).
- */
-export async function plannedRequest(saved: ClosedSession, plan: Extract<ReopenPlan, { kind: 'open' }>): Promise<NewChatRequest | null> {
-  if (!plan.remake) return plan.request
-  const folder = await remakeFolder(saved)
-  return folder === null ? null : { ...plan.request, folder }
-}
-
 /**
  * The start that resumes an ended session's own conversation in its folder, or why it cannot be: only Claude and Codex
  * resume, only from this computer, and only with the conversation id the daemon reported before the session ended.
@@ -147,39 +91,6 @@ export function endedResume(session: Pick<SessionView, 'process' | 'machine' | '
   const id = session.agentSession ?? null
   if (id === null || resumeWords(agent, id) === null) return { kind: 'refused', why: 'No conversation was saved to resume' }
   return { kind: 'request', request: { folder: session.cwd, agent, model: DEFAULT_PICK, reasoning: DEFAULT_PICK, mode: 'default', message: '', branch: null, machine: LOCAL_MACHINE, machineName: 'This computer', resume: id } }
-}
-
-/**
- * The chat that takes up the conversation of a terminal agent a restart cut, from the command its daemon offers
- * (`claude --resume <id>`, `codex resume <id>`), with the bypass that command names. Null when only the terminal can
- * run it: another machine's session, another agent, or a command that names no conversation (`codex resume --last`).
- */
-export function interruptedStart(session: Pick<SessionView, 'machine' | 'cwd' | 'interrupted'>): NewChatRequest | null {
-  if (session.machine !== LOCAL_MACHINE || session.interrupted === null) return null
-  const agent = resumableAgent(session.interrupted.agent)
-  if (agent === null) return null
-  const words = session.interrupted.resume.trim().split(/\s+/)
-  const at = words.indexOf(agent === 'claude' ? '--resume' : 'resume')
-  const id = at < 0 ? undefined : words[at + 1]
-  if (id === undefined || resumeWords(agent, id) === null) return null
-  return { ...savedStart(session.cwd, agent, id), bypass: words.includes(BYPASS_FLAG[agent]) }
-}
-
-/**
- * `request` named as its chat is to be listed: the name a person gave the session, else what the agent's own saved
- * list calls the conversation. Without either it starts unnamed, since a name never holds up a resume.
- */
-export async function namedForResume(request: NewChatRequest, given: string | null): Promise<NewChatRequest> {
-  if (given !== null) return { ...request, name: given }
-  const agent = resumableAgent(request.agent)
-  if (agent === null) return request
-  try {
-    const saved = (await savedConversations(agent, request.folder))?.find((candidate) => candidate.id === request.resume)
-    return saved === undefined ? request : { ...request, name: savedName(saved), lastActive: saved.last_active }
-  } catch (error) {
-    console.warn('Could not read what the resumed conversation is called', error)
-    return request
-  }
 }
 
 /** This computer's closed sessions, read off the UI thread when the list opens; `retry` asks again. */

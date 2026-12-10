@@ -1,8 +1,6 @@
 import { type Dispatch, type SetStateAction, useCallback, useState } from 'react'
-import { chatFolder } from '@/api/conversationKey'
 import { toast } from '@/lib/toast'
 import { guardLocal } from '@/lib/localOnly'
-import { isChatSession } from './model/chatSession'
 import type { RepoSurfaceKind, SingleSurfaceKind } from '@/features/inspect/panelTabs'
 import type { TurnSpan } from '@/features/inspect/turnRange'
 import { focusPane, type Layout } from './model/layout'
@@ -22,10 +20,9 @@ export function useTurnDiff(focusedId: string | null) {
   return [turnDiff, setTurnDiff] as const
 }
 
-/** What the daemon of `session`'s machine is asked about its repository through: its pane, or a chat's own folder. */
+/** What the daemon of `session`'s machine is asked about its repository through: its pane. */
 export function repoPlace(session: SessionView): number | null {
-  if (!isChatSession(session.conversation)) return session.pane
-  return session.conversation.nativePane ?? (session.conversation.chat === undefined ? null : chatFolder(session.conversation.chat.conversation))
+  return session.pane
 }
 
 /** Why the side panel has nothing for `session`, or null when it has: a session of another machine needs something its daemon can be asked about. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { chatFreeForSubagents, hasFault, displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, tildePath, toSessionView, truncatePrompt } from './session'
+import { hasFault, displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, tildePath, toSessionView, truncatePrompt } from './session'
 import { markSeen, START_SETTLE_MS, trackSessions } from './tracking'
 import { bypassFor, knownStartFolder, resolveStartFolder } from './startFolder'
 
@@ -291,11 +291,5 @@ describe('a chat after a restart or with sub agents', () => {
   it('has a stop to announce only when the daemon says why', () => {
     expect(hasFault(chat({ stopReason: null }))).toBe(false)
     expect(hasFault(chat({ stopReason: 'Claude Code exited' }))).toBe(true)
-  })
-
-  it('is free while the daemon holds it working for its sub agents alone', () => {
-    expect(chatFreeForSubagents(chat({ ownTurnOver: true }), 'working')).toBe(true)
-    expect(chatFreeForSubagents(chat({ ownTurnOver: false }), 'working')).toBe(false)
-    expect(chatFreeForSubagents(chat({ ownTurnOver: true }), 'done')).toBe(false)
   })
 })

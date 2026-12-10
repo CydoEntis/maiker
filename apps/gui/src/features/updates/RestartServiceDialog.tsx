@@ -42,7 +42,7 @@ export function RestartServiceDialog({ open, onOpenChange, force = false, report
     repairLocalService(force).then(
       async (after) => {
         onOpenChange(false)
-        toast.success('Service restarted', { description: after.sessionCount === 0 ? 'The service is up to date.' : `The service is up to date. Your ${String(after.sessionCount)} chat${after.sessionCount === 1 ? '' : 's'} came back asleep.` })
+        toast.success('Service restarted', { description: after.sessionCount === 0 ? 'The service is up to date.' : `The service is up to date. Your ${String(after.sessionCount)} session${after.sessionCount === 1 ? '' : 's'} came back asleep.` })
         await queryClient.invalidateQueries()
       },
       (error: unknown) => {

@@ -7,5 +7,5 @@ import { toast } from '@/lib/toast'
  */
 export function sayBackOnline(cutOff: number): void {
   if (cutOff > 0) return
-  toast.success('Back online', { id: 'service-back', description: 'All chats reconnected. Nothing was lost.' })
+  toast.success('Back online', { id: 'service-back', description: 'All sessions reconnected. Nothing was lost.' })
 }

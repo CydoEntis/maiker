@@ -498,9 +498,9 @@ struct Section {
 /// The sidebar's own bare keys (`Mode::Side` reads them, see `side_keys.rs`); not in the keymap.
 const SIDEBAR_KEYS: [(&str, &str); 9] = [
     ("n", "New session"),
-    ("F2", "Rename chat"),
-    ("del", "Close chat"),
-    ("shift+F10", "Chat menu"),
+    ("F2", "Rename session"),
+    ("del", "Close session"),
+    ("shift+F10", "Session menu"),
     ("g", "Group by status or machine"),
     ("s", "Sort"),
     ("f", "Group and sort menu"),

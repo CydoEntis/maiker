@@ -48,7 +48,7 @@ function closingProjectCopy({ name, running }: ClosingProject): ConfirmCopy {
   const body = running.length === 0
     ? 'It leaves the sidebar.'
     : `${listed(running)} ${running.length === 1 ? 'stops' : 'stop'}, and the project leaves the sidebar.`
-  return { title: `Close ${name}?`, body, note: 'The folder and its git history stay on disk, and you can open it again any time.', confirmLabel: 'Close project', danger: true }
+  return { title: `Close ${name}?`, body, note: 'The folder and its git history stay on disk, and you can open it again any time.', confirmLabel: 'Close', danger: true }
 }
 
 /** A plain shell, or the shells of one terminal tab, about to be closed. */
@@ -73,21 +73,19 @@ function discardingCopy({ path, change }: DiscardingFile): ConfirmCopy {
 /** A machine whose old service is about to be restarted: its name, and how many sessions that ends when it said. */
 export type RestartingService = { name: string; sessions: number | null }
 
-type View = 'chat' | 'terminal'
 
-const VIEW_NAME: Readonly<Record<View, string>> = { chat: 'Chat', terminal: 'Terminal' }
 
 function closingSessionCopy(closing: ClosingSessions): ConfirmCopy {
   if ('count' in closing) {
-    return { title: `Close ${String(closing.count)} sessions?`, body: 'Closing stops any agent that is still working. The sessions leave the sidebar.', note: 'Their branches and any changes stay on disk.', confirmLabel: 'Close sessions', danger: true }
+    return { title: `Close ${String(closing.count)} sessions?`, body: 'Closing stops any agent that is still working. The sessions leave the sidebar.', note: 'Their branches and any changes stay on disk.', confirmLabel: 'Close', danger: true }
   }
   if ('names' in closing) {
-    return { title: `Close ${String(closing.names.length)} sessions?`, body: `${listed(closing.names)} stop, and they leave the sidebar.`, note: 'Their branches and any changes stay on disk.', confirmLabel: 'Close sessions', danger: true }
+    return { title: `Close ${String(closing.names.length)} sessions?`, body: `${listed(closing.names)} stop, and they leave the sidebar.`, note: 'Their branches and any changes stay on disk.', confirmLabel: 'Close', danger: true }
   }
   const interrupts = closing.state === 'working'
     ? `${closing.agent} is still working. Closing stops it mid-turn. `
     : closing.state === 'needs' ? `${closing.agent} is waiting for your answer. Closing stops it. ` : ''
-  return { title: `Close “${closing.name}”?`, body: `${interrupts}The session leaves the sidebar.`, note: keptOnDisk(closing), confirmLabel: 'Close session', danger: true }
+  return { title: `Close “${closing.name}”?`, body: `${interrupts}The session leaves the sidebar.`, note: keptOnDisk(closing), confirmLabel: 'Close', danger: true }
 }
 
 function keptOnDisk({ branch, worktree }: ClosingSession): string {
@@ -103,14 +101,7 @@ function keptOnDisk({ branch, worktree }: ClosingSession): string {
  */
 const CONFIRMS = {
   'close-session': closingSessionCopy,
-  'close-terminal': ({ name }: ClosingTerminal): ConfirmCopy => ({ title: `Close ${name}?`, body: 'Anything still running in this terminal stops.', confirmLabel: 'Close terminal', danger: true }),
-  'switch-view': (view: View): ConfirmCopy => ({
-    title: `Open new sessions in ${VIEW_NAME[view]}?`,
-    body: `Going forward, every new session opens in ${VIEW_NAME[view]} view. Sessions that are already open stay as they are.`,
-    note: 'You can change this any time in Settings › Appearance.',
-    confirmLabel: `Switch to ${VIEW_NAME[view]}`,
-    danger: false,
-  }),
+  'close-terminal': ({ name }: ClosingTerminal): ConfirmCopy => ({ title: `Close ${name}?`, body: 'Anything still running in this terminal stops.', confirmLabel: 'Close', danger: true }),
   'close-project': closingProjectCopy,
   'discard-file': discardingCopy,
   'restart-machine-service': ({ name, sessions }: RestartingService): ConfirmCopy => ({

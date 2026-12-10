@@ -1,4 +1,3 @@
-import { isChatSession } from './chatSession'
 import type { SecretAsk, SessionView } from './session'
 import { isShell, projectOf, rowTitle } from './sidebar'
 
@@ -22,7 +21,7 @@ export type OutsideAsk =
 export function outsideAsksOf(session: SessionView): OutsideAsk[] {
   const asks: OutsideAsk[] = []
   if (session.ended) {
-    if (!isShell(session) && !isChatSession(session.conversation)) asks.push({ kind: 'ended', key: `ended:${session.id}`, sessionId: session.id })
+    if (!isShell(session)) asks.push({ kind: 'ended', key: `ended:${session.id}`, sessionId: session.id })
     // An ended session can be given nothing: what it asked went with it.
     return asks
   }

@@ -23,12 +23,6 @@ export function ago(unixSeconds: number, nowSeconds: number): string {
   return `${String(Math.floor(seconds / DAY))}d ago`
 }
 
-/** The folder part of a repo-relative path ('' for a file at the top). */
-export function parentOf(path: string): string {
-  const cut = path.lastIndexOf('/')
-  return cut < 0 ? '' : path.slice(0, cut)
-}
-
 export function joinPath(folder: string, name: string): string {
   return folder ? `${folder}/${name}` : name
 }

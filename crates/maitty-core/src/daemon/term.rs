@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
+/// Far past any real screen.
+const MAX_COLS: u16 = 2000;
+const MAX_ROWS: u16 = 1000;
 const MAX_PENDING_MARKS: usize = 64;
 /// How long a spinner in an agent's title may stand still before it no longer says the agent
 /// works: a turning one changes many times a second.
@@ -222,6 +225,8 @@ pub struct Term {
     pub subagent_activity: Vec<SubagentActivity>,
     /// The shell reports its directory itself (OSC 7 / 9;9); trust that over process scans.
     pub cwd_reported: bool,
+    /// `cwd` came from the running agent; process scans leave it alone until that agent ends.
+    pub cwd_from_agent: bool,
     /// Stopped by an older the app version; resumes when focused.
     pub asleep: bool,
     /// Text and background colour answered to OSC 10 / 11 queries.
@@ -1174,6 +1179,7 @@ impl Term {
             subagent_hooks_seen: false,
             subagent_activity: Vec::new(),
             cwd_reported: false,
+            cwd_from_agent: false,
             asleep: false,
             win32_input: false,
             done_held: None,
@@ -1259,14 +1265,13 @@ impl Term {
         let mut cwd_changed = false;
         // Same for a folder the pane reports while an agent runs in it.
         if let Some(dir) = find_cwd_report(data)
-            && dir != self.cwd
             && self.agent.is_none()
         {
-            self.cwd = dir;
-            cwd_changed = true;
-        }
-        if cwd_changed {
             self.cwd_reported = true;
+            if dir != self.cwd {
+                self.cwd = dir;
+                cwd_changed = true;
+            }
         }
         self.ring.extend(data);
         self.output_changed = true;
@@ -1505,7 +1510,8 @@ impl Term {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
-        let (cols, rows) = (cols.max(2), rows.max(2));
+        // The screen is held cell by cell, so an absurd size would run the daemon out of memory.
+        let (cols, rows) = (cols.clamp(2, MAX_COLS), rows.clamp(2, MAX_ROWS));
         if (cols, rows) == (self.cols, self.rows) {
             return;
         }
@@ -1625,14 +1631,7 @@ pub fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// The start of 2020, in seconds since 1970.
-const YEAR_2020: u64 = 1_577_836_800;
 
-/// Seconds since 2020: below 2^31, the most a chat's number may be for a client to write it beside
-/// a machine's or as a folder's place (`chat_folder`), until the year 2088.
-pub fn seconds_since_2020() -> u64 {
-    unix_now().saturating_sub(YEAR_2020)
-}
 
 /// Writes waiting for a pane's input. A pane that stops reading loses what doesn't fit,
 /// rather than stalling the daemon (and every other pane) on a blocked write.

@@ -495,7 +495,7 @@ mod screen_tests {
         let o = draw(&mut app, 160, 45);
         show(&o);
         assert!(
-            o.contains("Commands") && o.contains("New chat"),
+            o.contains("Commands") && o.contains("New session"),
             "nothing typed shows the short list of commands\n{o}"
         );
         // Every command the old palette listed can be found by name.
@@ -1526,13 +1526,13 @@ mod screen_tests {
         let key = |c: KeyCode| KeyEvent::new(c, KeyModifiers::NONE);
         let cmd = super::screen::np_command(&app, "claude", 1, "fix the login bug").unwrap();
         assert!(
-            cmd.starts_with("claude --dangerously-skip-permissions --model fable ")
+            cmd.starts_with("claude --model fable ")
                 && cmd.contains("fix the login bug"),
             "{cmd}"
         );
         assert_eq!(
             super::screen::np_command(&app, "claude", 0, "  ").as_deref(),
-            Some("claude --dangerously-skip-permissions")
+            Some("claude")
         );
         assert_eq!(super::screen::np_command(&app, "shell", 0, "x"), None);
         app.screen_new(0, false);
@@ -1549,7 +1549,7 @@ mod screen_tests {
             "the task row shows what you typed"
         );
         assert!(
-            o.contains("Runs: claude --dangerously-skip-permissions --model fable"),
+            o.contains("Runs: claude --model fable"),
             "and what will run"
         );
         app.on_key(key(KeyCode::Esc));
@@ -6343,7 +6343,7 @@ mod settings_v8_tests {
             (Cat::General, "Alt+arrows move between panes"),
             (Cat::General, "Leader waits for next key"),
             (Cat::Agents, "Sessions may start helpers"),
-            (Cat::General, "Restore chats when Maiker starts"),
+            (Cat::General, "Restore sessions at startup"),
             (Cat::Alerts, "Phone: say what it's doing"),
             (Cat::Agents, "Subagents in the sidebar"),
         ] {

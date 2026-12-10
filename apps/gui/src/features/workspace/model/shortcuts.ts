@@ -20,31 +20,17 @@ export function isMacPlatform(userAgent: string): boolean {
   return detectPlatform(userAgent) === 'mac'
 }
 
-/**
- * The shortcuts that still work on the New session dialog. It is a page, not a dialog: the window's own keys and the ones
- * that leave for another session work from it. The ones that act on the pane it covers do not.
- */
-export const NEW_CHAT_PAGE_ACTIONS: ReadonlySet<ShortcutAction> = new Set<ShortcutAction>([
-  'palette', 'jump-needs', 'session-next', 'session-previous', 'go-to-session', 'focus-sidebar', 'focus-previous', 'focus-next', 'new-terminal', 'open-folder', 'add-machine', 'toggle-sidebar', 'usage', 'settings', 'text-larger', 'text-smaller', 'shortcuts',
-])
-
 export type ShortcutAction =
-  | 'open-folder'
   | 'palette'
   | 'session-next'
   | 'session-previous'
   | 'go-to-session'
   | 'jump-needs'
-  | 'focus-chat'
   | 'focus-sidebar'
   | 'find'
-  | 'new-session'
   | 'new-worktree'
   | 'new-terminal'
   | 'close'
-  | 'switch-view'
-  | 'model-picker'
-  | 'mode-picker'
   | 'fetch'
   | 'inspect'
   | 'toggle-sidebar'
@@ -111,24 +97,18 @@ const MINUS = '−'
 
 /** Every action of the window with its keys. An action with no key is reached from the command palette. */
 export const BINDINGS: readonly Binding[] = [
-  { action: 'open-folder', label: 'Open a project', group: 'Go to', mac: [cmd('O')], other: [ctrlShift('O')] },
   { action: 'palette', label: 'Command palette', group: 'Go to', mac: [cmd('K')], other: [ctrlShift('P')] },
   // Alt with an arrow or a digit is the TUI's way too. Ctrl with a digit is a control code in a terminal.
   { action: 'session-next', label: 'Next session', group: 'Go to', mac: [cmd(DOWN, 'alt')], other: [alt(DOWN)] },
   { action: 'session-previous', label: 'Previous session', group: 'Go to', mac: [cmd(UP, 'alt')], other: [alt(UP)] },
   { action: 'go-to-session', label: 'Session 1 to 9', group: 'Go to', mac: [cmd(DIGIT_RANGE)], other: [alt(DIGIT_RANGE)], fixed: true },
   { action: 'jump-needs', label: 'Next session that needs you', group: 'Go to', mac: [cmd('J')], other: [ctrlShift('J')] },
-  { action: 'focus-chat', label: 'Focus the chat box', group: 'Go to', mac: [cmd('L')], other: [ctrlShift('L')] },
   { action: 'focus-sidebar', label: 'Focus the sidebar', group: 'Go to', mac: [cmd('S', 'shift')], other: [ctrlShift('S')] },
   { action: 'find', label: 'Find in the pane or every session', group: 'Go to', mac: [cmd('F')], other: [ctrlShift('F')] },
 
-  { action: 'new-session', label: 'New session', group: 'Sessions', mac: [cmd('T')], other: [ctrlShift('T')] },
   { action: 'new-worktree', label: 'New worktree', group: 'Sessions', mac: [cmd('N', 'shift')], other: [ctrlShift('N')] },
-  { action: 'new-terminal', label: 'New terminal', group: 'Sessions', mac: [cmd('T', 'shift')], other: [ctrlShift('`')] },
+  { action: 'new-terminal', label: 'New terminal', group: 'Sessions', mac: [cmd('T'), cmd('T', 'shift')], other: [ctrlShift('T'), ctrlShift('`')] },
   { action: 'close', label: 'Close the session, or the focused split', group: 'Sessions', mac: [cmd('W')], other: [ctrlShift('W')] },
-  { action: 'switch-view', label: 'Switch between Chat and Terminal view', group: 'Sessions', mac: [cmd('Y', 'shift')], other: [ctrlShift('Y')] },
-  { action: 'model-picker', label: 'Agent and model picker', group: 'Sessions', mac: [cmd('A', 'shift')], other: [ctrlShift('A')] },
-  { action: 'mode-picker', label: 'Permission mode', group: 'Sessions', mac: [cmd('K', 'shift')], other: [ctrlShift('K')] },
   { action: 'fetch', label: 'Fetch the repository', group: 'Sessions', mac: [], other: [] },
 
   { action: 'inspect', label: 'Show or hide the side panel', group: 'Side panel', mac: [cmd('B')], other: [ctrlShift('B')] },

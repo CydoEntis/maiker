@@ -3,16 +3,6 @@ import { HOTKEY_GROUPS, hotkeyRows, type Chord, type Platform } from '@/features
 import { useKeyOverrides } from './platform'
 import { Icon } from '@/features/workspace/components/glyphs'
 
-/** Keys the chat answers itself, so they are not in the window's table (README: In chat). */
-const CHAT_KEYS: ReadonlyArray<{ action: string; chord: Chord }> = [
-  { action: 'Send', chord: ['Enter'] },
-  { action: 'New line', chord: ['Shift', 'Enter'] },
-  { action: 'Allow once', chord: ['Y'] },
-  { action: 'Allow for session', chord: ['A'] },
-  { action: 'Deny', chord: ['N'] },
-  { action: 'Stop the agent', chord: ['Esc'] },
-]
-
 /** The dialog itself takes the focus as it opens, so no control shows a focus ring nobody asked for. */
 const focusDialog = (event: Event) => {
   event.preventDefault()
@@ -28,7 +18,7 @@ function Row({ action, chord }: { action: string; chord: Chord }) {
   )
 }
 
-/** Every shortcut the window handles, grouped, from the same table Settings > Hotkeys reads, and the chat's own keys. */
+/** Every shortcut the window handles, grouped, from the same table Settings > Hotkeys reads. */
 export function ShortcutOverlay({ platform, portalContainer, onClose }: { platform: Platform; portalContainer: HTMLElement | null; onClose: () => void }) {
   const rows = hotkeyRows(platform, useKeyOverrides())
   return (
@@ -48,10 +38,6 @@ export function ShortcutOverlay({ platform, portalContainer, onClose }: { platfo
                 {rows.filter((row) => row.group === group).map((row) => <Row key={row.action} action={row.action} chord={row.chords[0] ?? []} />)}
               </section>
             ))}
-            <section aria-label="In chat" className="mx-keys-group">
-              <h3>In chat</h3>
-              {CHAT_KEYS.map((row) => <Row key={row.action} action={row.action} chord={row.chord} />)}
-            </section>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

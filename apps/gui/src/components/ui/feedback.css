@@ -101,7 +101,7 @@
 .mx-alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .mx-app .mx-alert[role="alertdialog"] .mx-alert-actions { margin: 12px -24px 0; padding: 14px 24px 16px; border-top: 1px solid var(--line); }
 .mx-app .mx-alert[role="alertdialog"] > :last-child:not(.mx-alert-actions) { margin-bottom: 20px; }
-.mx-alert-actions .mx-fb-end { margin-left: auto; }
+
 .mx-alert-count { margin-left: auto; font: 400 11.5px var(--mono); color: var(--dim); white-space: nowrap; }
 .mx-alert-facts { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; padding: 10px 12px; border-radius: var(--r-control); background: var(--m-well); list-style: none; font-size: 12.5px; line-height: 1.5; color: var(--fg2); }
 .mx-alert-facts li { display: flex; gap: 8px; }

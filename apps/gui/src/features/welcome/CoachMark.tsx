@@ -38,7 +38,7 @@ export function CoachMark({ panelShown, covered }: Props) {
   return (
     <div className="mx-coach" role="status" aria-label="Side panel tip">
       <span>
-        <b>Files, changes, terminals and pull requests</b> open in the side panel.
+        <b>Files, changes and extra terminals</b> open in the side panel.
         {chord !== undefined && <> Press <Keycaps chord={chord} labelled /> any time.</>}
       </span>
       <Button variant="ghost" size="sm" className="self-end" onClick={dismissCoachMark}>Got it</Button>

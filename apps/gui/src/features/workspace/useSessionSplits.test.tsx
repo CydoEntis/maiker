@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { daemonSaidEnded } from '@/api/daemon'
 import type { Conversation } from '@/data/preview'
-import { toast } from '@/lib/toast'
 import { type Layout, openArrangement } from './model/layout'
 import { toSessionView, type SessionView } from './model/session'
 import { writeSessionSplits } from './model/splitStorage'
@@ -37,7 +36,7 @@ function setup(first: Setup) {
     const { splitOwned, ...store } = useSplitStore(sessionMap)
     const splits = useSessionSplits({
       ...store, nameShell, sessionMap, layout, setLayout,
-      shownAsTerminal: () => props.chat !== true, online: true, listed: props.listed ?? true,
+      online: true, listed: props.listed ?? true,
       runStart: async (folder, place) => { started.push(await folder()); if (props.nextShell !== undefined) place(props.nextShell); return true },
       closeAgentTerminals, endSessions,
     })
@@ -90,18 +89,6 @@ describe('splitting a session', () => {
     expect(leavesOf(result.current.splitsOf(owner).tree)).toEqual([AGENT_LEAF, 't8', 't9', 't7'])
   })
 
-  it('shows no splits and starts none where the session is a chat', async () => {
-    const owner = shell(2)
-    writeSessionSplits(new Map([['t2', tree('t7')]]))
-    const { result, started } = setup({ sessions: [owner, marked(7)], chat: true, nextShell: 't8' })
-
-    expect(result.current.splitsOf(owner)).toBe(UNSPLIT)
-    expect(result.current.splitRefusalOf(owner)).not.toBeNull()
-    await act(async () => { result.current.split(null, 'right'); await Promise.resolve() })
-    expect(started).toEqual([])
-    expect(toast.info).toHaveBeenCalledTimes(1)
-  })
-
   it('says why a full session, an ended one and one on another machine cannot be split', () => {
     const owner = shell(2)
     const panes = Array.from({ length: MAX_SESSION_PANES - 1 }, (_, index) => index + 10)
@@ -146,14 +133,14 @@ describe('what a session’s splits follow', () => {
     expect(result.current.saved.size).toBe(0)
   })
 
-  it('never takes a pane an agent runs in for a split, even under the split’s mark', () => {
+  it('keeps a split an agent was started in, and never ends that agent with its session', () => {
     saved()
     vi.mocked(daemonSaidEnded).mockReturnValue(true)
     const owner = shell(2)
     const agent = marked(7, { agent: 'claude' })
     const { result, rerender, endSessions } = setup({ sessions: [owner, agent, marked(8)] })
 
-    expect(result.current.splitOwned.get('t2')).toEqual(['t8'])
+    expect(result.current.splitOwned.get('t2')).toEqual(['t7', 't8'])
     rerender({ sessions: [agent, marked(8)] })
     expect(endSessions).toHaveBeenCalledWith(['t8'])
   })

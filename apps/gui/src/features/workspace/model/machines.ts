@@ -4,7 +4,6 @@ import type { Conversation } from '@/data/preview'
 import type { FailureKind, MachineState } from '@/api/machines'
 import { LOCAL_MACHINE, machineNameOf } from '@/api/machines'
 import type { Layout } from './layout'
-import { isListedChatSession } from './chatSession'
 
 /** What the window holds of one other machine: how its line is, and the sessions it last listed. */
 export type RemoteMachine = {
@@ -27,7 +26,7 @@ export function remoteTerminals(machines: ReadonlyMap<number, RemoteMachine>): C
     .sort((a, b) => a.state.name.localeCompare(b.state.name, undefined, { sensitivity: 'base' }))
     .flatMap((machine) => {
       // Its terminal sessions, and the chat sessions its daemon started that are not put away.
-      const terminals = machine.conversations.filter((item) => item.kind === 'terminal' || isListedChatSession(item))
+      const terminals = machine.conversations.filter((item) => item.kind === 'terminal')
       return machine.state.state === 'connected' ? terminals : markConversationsDisconnected([...terminals])
     })
 }
@@ -189,15 +188,6 @@ export const THIS_COMPUTER = 'this computer'
 /** This computer's header, which the sidebar shows even when there is no other machine. */
 export const LOCAL_HEAD: MachineHead = { key: 'machine-0', machine: LOCAL_MACHINE, name: null, label: THIS_COMPUTER, chip: null, why: null, failure: null, fixCommand: null, said: null, loginCommand: null, target: null, down: false, downSince: null, grants: { clipboard: false, notices: false }, updateCommand: null, updateAction: null }
 
-/**
- * The number of the machine named `name` (null: this computer) when it can be asked something now, else null: a machine
- * whose line is down, or one the window has not been told about.
- */
-export function connectedMachine(heads: readonly MachineHead[], name: string | null): number | null {
-  if (name === null) return LOCAL_MACHINE
-  return heads.find((head) => head.name?.toLowerCase() === name.toLowerCase() && head.chip?.tone === 'ok')?.machine ?? null
-}
-
 function nicknameOf(nicknames: Readonly<Record<string, string>>, name: string): { nickname: string } | Record<string, never> {
   const nickname = nicknames[name.toLowerCase()]
   return nickname === undefined ? {} : { nickname }
@@ -211,17 +201,6 @@ export function versionWord(head: MachineHead): string | null {
   if (!head.down) return null
   if (head.updateAction !== null) return UPDATE_WORDS[head.updateAction].state
   return head.failure === 'update-here' ? 'newer than this app' : null
-}
-
-/**
- * The part of a chat's machine problem that says the machine only needs its Maiker updated, with the update to ask for
- * (none when this app is the older one); nothing for a machine that is down for another reason.
- */
-export function updateProblem(head: MachineHead, ask: (name: string, action: UpdateAction) => void): { update: { word: string; onUpdate: (() => void) | null } } | Record<string, never> {
-  const word = versionWord(head)
-  if (word === null || head.name === null) return {}
-  const { name, updateAction } = head
-  return { update: { word, onUpdate: updateAction === null ? null : () => { ask(name, updateAction) } } }
 }
 
 /**

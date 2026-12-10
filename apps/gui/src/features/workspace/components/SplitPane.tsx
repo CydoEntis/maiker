@@ -1,3 +1,4 @@
+import { paneColour, paneColourProps } from '../model/paneColour'
 import { useState } from 'react'
 import { TerminalView } from '@/TerminalView'
 import { IconButton } from '@/components/ui/icon-button'
@@ -7,12 +8,13 @@ import type { SessionView } from '../model/session'
 import { projectOf } from '../model/sidebar'
 import type { SplitDir } from '../model/splitTree'
 import { splitName } from '../useSessionSplits'
+import { AppIcon, Icon } from './glyphs'
 import { useWorkspace } from '../workspaceContext'
 import { beginPointerDrag } from './dragSession'
-import { Icon } from './glyphs'
 import { MenuPopup, type MenuEntry } from './MenuPopup'
 import { menuPoint } from './menuPoint'
 import { focusTerminalFromPadding, isPaneMenuTarget } from './paneEvents'
+import { PausedBar } from './PausedBar'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
 const CLEAR_SCREEN = '\x0c'
@@ -30,6 +32,9 @@ export function SplitPlaceholder({ id }: { id: string }) {
   return <section className="mx-pane is-terminal is-card is-placeholder" aria-hidden="true" data-session-id={id}><div className="mx-pane-head" /></section>
 }
 
+/** How many colours the split badges go round. */
+const SPLIT_TONES = 5
+
 export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRefusal, onFocus, onSplit, onClose }: {
   /** The arrangement's pane this split is drawn in: what a session dropped on it lands on. */
   slotId: string
@@ -45,11 +50,13 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
   onSplit: (direction: SplitDir) => void
   onClose: () => void
 }) {
-  const { preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, root, sendTo, copyPathOf, dockFocused, panelFocused } = useWorkspace()
+  const { preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, root, sendTo, copyPathOf, dockFocused, panelFocused, resumeInterrupted } = useWorkspace()
   const shortcutText = useShortcutText()
   const tip = useTipWithKeys()
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const name = splitName(number)
+  // A split wears its session's colour: they belong together.
+  const colouring = paneColourProps(paneColour(owner, preferences.paneColourBy), preferences.paneTint)
   const unsplittable = splitRefusal !== null
   const why = splitRefusal === null ? {} : { why: splitRefusal }
   const menuItems: MenuEntry[] = [
@@ -64,7 +71,8 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
   return (
     <>
       <section
-        className={`mx-pane is-terminal is-card${focused ? ' is-focused' : ''}`}
+        className={`mx-pane is-terminal is-card${shell.interrupted ? ' is-paused' : ''}${focused ? ' is-focused' : ''}${colouring.className}`}
+        style={colouring.style}
         aria-label={`${name}: ${shell.cwdLabel}${focused ? ', focused' : ''}`}
         data-session-id={shell.id}
         data-pane={slotId}
@@ -77,20 +85,19 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
       >
         <div
           className="mx-pane-head is-draggable"
-          title="Drag to move this pane"
           onPointerDown={(event) => {
             // Buttons in the header keep their own clicks; only the bar itself starts a drag.
             if (!(event.target instanceof Element && event.target.closest('button, input'))) beginPointerDrag(event, { kind: 'pane', id: slotId, label: name, leaf })
           }}
         >
           <span className="mx-pane-title" title={shell.cwd}>
+            <AppIcon process={shell.process} size={20} />
             <span className="mx-pane-project">{projectOf(owner)}</span>
-            <span className="mx-pane-slash" aria-hidden="true">/</span>
-            <span className="mx-pane-name">{name}</span>
+            <span className="mx-pane-split" data-tone={((number ?? 1) - 1) % SPLIT_TONES} role="img" aria-label={name}>{number ?? 1}</span>
           </span>
-          <IconButton label="Split right" tip={splitRefusal ?? tip('Split right', 'split-right')} disabled={unsplittable} onClick={() => { onSplit('right') }}><Icon name="splitRight" /></IconButton>
-          <IconButton label="Split down" tip={splitRefusal ?? tip('Split down', 'split-down')} disabled={unsplittable} onClick={() => { onSplit('down') }}><Icon name="splitDown" /></IconButton>
-          <IconButton label="Close split" tip={tip('Close split', 'close')} onClick={onClose}><Icon name="close" /></IconButton>
+          <IconButton large label="Split right" tip={splitRefusal ?? tip('Split right', 'split-right')} disabled={unsplittable} onClick={() => { onSplit('right') }}><Icon name="splitRight" /></IconButton>
+          <IconButton large label="Split down" tip={splitRefusal ?? tip('Split down', 'split-down')} disabled={unsplittable} onClick={() => { onSplit('down') }}><Icon name="splitDown" /></IconButton>
+          <IconButton large label="Close split" tip={tip('Close split', 'close')} onClick={onClose}><Icon name="close" /></IconButton>
         </div>
         <div className="mx-pane-body" onMouseDown={focusTerminalFromPadding}>
           <TerminalView
@@ -111,6 +118,7 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
               else terminalHandles.current.delete(shell.id)
             }}
           />
+          {shell.interrupted && <PausedBar onResume={() => { resumeInterrupted(shell) }} />}
         </div>
       </section>
       {/* Beside the pane, not in it: a pane has `contain: paint`, which would place the menu's fixed anchor from the pane's corner. */}

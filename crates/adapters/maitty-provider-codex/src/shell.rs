@@ -12,7 +12,7 @@ const WRAPPERS: [(&str, &[&str]); 5] = [
 
 /// `/usr/bin/bash -lc 'echo hi'` as the person would type it: `echo hi`. A line that is not exactly
 /// a shell, its words and one command is returned as it is, so nothing it would run is ever hidden.
-pub fn typed(line: &str) -> String {
+pub(crate) fn typed(line: &str) -> String {
     unwrapped(line).unwrap_or_else(|| line.to_owned())
 }
 

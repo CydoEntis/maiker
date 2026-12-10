@@ -11,21 +11,10 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Saved {
-    #[serde(default)]
-    pub conversations: Vec<crate::conversation::Conversation>,
-    #[serde(default)]
-    pub pending_starts: Vec<crate::conversation::PendingStart>,
-    #[serde(default)]
-    pub conversation_operations: Vec<crate::conversation::Operation>,
-    /// When the daemon told a resumed conversation to continue; see `continue_turn`.
-    #[serde(default)]
-    pub turn_continues: super::conversation::continue_turn::Continues,
-    /// Chat conversations that were in a turn when this was saved: what a restart cut.
-    #[serde(default)]
-    pub turns_in_flight: Vec<crate::conversation::ConversationId>,
-    /// Chats a restart left asleep that nobody has opened since, so the next one wakes them too.
-    #[serde(default)]
-    pub asleep: Vec<crate::conversation::ConversationId>,
+    /// Chat sessions an older version saved, read so they can be offered as recent sessions
+    /// (`remember_old_chats`) and never written again.
+    #[serde(default, skip_serializing)]
+    pub conversations: Vec<serde_json::Value>,
     pub workspaces: Vec<SavedWs>,
     /// Index into `workspaces`.
     pub active: usize,
@@ -297,12 +286,6 @@ pub(super) fn save_session_ticket(
         "session save requires an absolute file path"
     );
     anyhow::ensure!(ticket > 0, "session save requires a revision");
-    crate::conversation::validate_metadata(
-        &saved.conversations,
-        &saved.pending_starts,
-        &saved.conversation_operations,
-    )
-    .map_err(|e| anyhow::anyhow!("invalid conversation registry: {e:?}"))?;
     let bytes = serde_json::to_vec_pretty(saved).context("encoding saved session")?;
     let dir = path
         .parent()
@@ -348,10 +331,6 @@ pub(super) fn save_session_ticket(
     Ok(SessionCommit::Committed)
 }
 
-#[cfg(test)]
-pub(super) fn save_in(path: &Path, saved: &Saved) -> Result<()> {
-    save_session_ticket(path, next_session_ticket()?, saved).map(|_| ())
-}
 
 pub fn forget() {
     if cfg!(test) {
@@ -761,13 +740,14 @@ mod tests {
     use super::*;
     use crate::protocol::CheckState;
 
+
     #[test]
     fn session_newer_commit_fences_an_older_full_snapshot() {
         let dir = scratch_dir();
         let path = dir.path().join("session.json");
         let old = Saved::default();
         let new = Saved {
-            conversations: vec![crate::test_support::conversation()],
+            made_worktrees: vec![dir.path().join("a")],
             ..Default::default()
         };
         let old_ticket = next_session_ticket().unwrap();
@@ -783,7 +763,7 @@ mod tests {
             }
         );
         let actual: Saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(actual.conversations, new.conversations);
+        assert_eq!(actual.made_worktrees, new.made_worktrees);
         assert_eq!(files_in(dir.path()), ["session.json"]);
     }
 
@@ -837,55 +817,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn conversation_metadata_is_private_atomic_and_independent_of_output() {
-        let dir = scratch_dir();
-        let path = dir.path().join("session.json");
-        let record = crate::test_support::conversation();
-        let saved = Saved {
-            conversations: vec![record.clone()],
-            ..Default::default()
-        };
-        save_in(&path, &saved).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let back: Saved = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.conversations, [record]);
-        assert_eq!(files_in(dir.path()), ["session.json"]);
-        assert!(
-            !text.contains("approval")
-                && !text.contains("prompt")
-                && !text.contains("response")
-                && !text.contains("token")
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-            assert_eq!(
-                std::fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777,
-                0o700
-            );
-        }
-    }
 
-    #[test]
-    fn invalid_registry_cannot_replace_a_valid_saved_session() {
-        let dir = scratch_dir();
-        let path = dir.path().join("session.json");
-        let record = crate::test_support::conversation();
-        let mut saved = Saved {
-            conversations: vec![record.clone()],
-            ..Default::default()
-        };
-        save_in(&path, &saved).unwrap();
-        let previous = std::fs::read(&path).unwrap();
-        saved.conversations.push(record);
-        assert!(save_in(&path, &saved).is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), previous);
-    }
 
     #[test]
     fn legacy_saved_sessions_have_no_conversation_authority() {

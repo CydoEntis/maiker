@@ -7,8 +7,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { withSkipped, type DiscardingFile, type SkippedConfirms } from '@/features/confirm/confirm'
 import { ConfirmHost } from '@/features/confirm/ConfirmDialog'
 import { useConfirm } from '@/features/confirm/useConfirm'
-import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
-import { registerDraft } from '@/features/documents/draftGuard'
 import { toast } from '@/lib/toast'
 import type { Arrangement } from './model/layout'
 import type { SessionView } from './model/session'
@@ -33,7 +31,6 @@ function Window({ session, file, closePaneById, flash }: { session: SessionView;
     <WorkspaceContext.Provider value={workspace}>
       <DiscardButton session={session} file={file} />
       <ConfirmHost pending={pending} />
-      <DraftGuardHost />
     </WorkspaceContext.Provider>
   )
 }
@@ -131,24 +128,5 @@ describe('discarding a file’s changes', () => {
     expect(vi.mocked(toast.failed).mock.calls[0]?.[1]).toBe('`src/new.ts` has a merge conflict: resolve it or stop the merge first')
     expect(closePaneById).not.toHaveBeenCalled()
     expect(flash).not.toHaveBeenCalled()
-  })
-
-  it('asks about an unsaved draft of that file first, and keeping it calls the discard off', async () => {
-    const user = userEvent.setup()
-    const draft = { path: 'src/a.ts', owner: { paneId: 'p2', sessionId: 's1' }, save: vi.fn(() => Promise.resolve(true)), discard: vi.fn() }
-    const forget = registerDraft('draft-a', draft)
-    open({ path: 'src/a.ts', change: 'edited' })
-    await user.click(screen.getByRole('button', { name: 'Discard file' }))
-    await user.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await user.click(await screen.findByRole('button', { name: 'Keep editing' }))
-    expect(discards()).toHaveLength(0)
-    expect(draft.discard).not.toHaveBeenCalled()
-    // Asked again, the draft is thrown away with the file's changes.
-    await user.click(screen.getByRole('button', { name: 'Discard file' }))
-    await user.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await user.click(await screen.findByRole('button', { name: 'Discard' }))
-    await waitFor(() => { expect(discards()).toHaveLength(1) })
-    expect(draft.discard).toHaveBeenCalledTimes(1)
-    forget()
   })
 })

@@ -2,9 +2,9 @@ import { clearProblems, reportProblem, useProblems } from '@/lib/problems'
 import { useMinute } from '@/lib/clock'
 import { Card } from '@/features/settings/components/DesktopSettings'
 import { ExportLogsCard } from '@/features/settings/components/ExportLogsCard'
-import { agoWords } from '@/features/chat/problem'
+import { agoWords } from '@/features/agents/problem'
 
-/** Settings › Problems: the errors this window showed, newest first, each with its report, and the logs on their own. */
+/** Settings › Updates & help, last: the errors this window showed, newest first, each with its report, and the logs on their own. */
 export function ProblemsPage() {
   const problems = useProblems()
   const now = useMinute()

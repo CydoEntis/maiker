@@ -558,7 +558,7 @@ mod tests {
             ],
         );
         let text = frame(&mut app, "search with what chats printed");
-        assert!(text.contains("In chats") && text.contains("running migrate step 2"), "{text}");
+        assert!(text.contains("In sessions") && text.contains("running migrate step 2"), "{text}");
         assert!(!text.contains("step 1"), "the newest line of each session only: {text}");
         assert!(text.contains(&name), "{text}");
         let Mode::KeyMap(km) = &app.mode else { panic!("search closed") };

@@ -56,10 +56,11 @@ describe('hover, focus and press motion', () => {
   })
 
   // A control does not lift, shrink or slide when it is hovered or pressed; press is a deeper fill. Allowed: a switch's knob,
-  // which is what the switch moves, and the skip link, which is off screen until it has focus.
+  // which is what the switch moves, the skip link, which is off screen until it has focus, and the first run's theme
+  // carousel, whose picked card is full size and the others smaller.
   it('never moves or scales a control for hover, focus or press', () => {
     expect(
-      offenders(({ selector, body }) => STATE.test(selector) && /(translate|scale)/.test(body), [/mx-switch\[aria-checked="true"\] \.mx-switch-knob/, /settings-row input\[type="checkbox"\]:checked::before/]),
+      offenders(({ selector, body }) => STATE.test(selector) && /(translate|scale)/.test(body), [/mx-switch\[aria-checked="true"\] \.mx-switch-knob/, /settings-row input\[type="checkbox"\]:checked::before/, /^\.mx-onb-slide\[aria-pressed="true"\]$/]),
     ).toEqual([])
   })
 

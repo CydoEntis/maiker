@@ -1,26 +1,16 @@
-//! How big the two largest things the daemon sends routinely are on the wire: a full page of chat
-//! history and the session list. Each test builds one, encodes the message the daemon sends it in
-//! (`protocol::encode`, named MessagePack) and fails when it outgrows its budget. A budget is
-//! the size measured when it was set, plus 20%; `docs/PERFORMANCE.md` lists both.
+//! How big the largest thing the daemon sends routinely is on the wire: the session list. The test
+//! builds one, encodes the message the daemon sends it in (`protocol::encode`, named MessagePack)
+//! and fails when it outgrows its budget: the size measured when it was set, plus 20%
+//! (`docs/PERFORMANCE.md`).
 //!
 //! The fixtures use fixed values and ordered maps, so a size changes only when what the daemon
 //! sends changes.
 
-use super::conversation::history::{
-    Completeness, Content, Entry, History, ItemState, MAX_READ_BYTES, MAX_READ_ENTRIES, Role,
-    SourceId, Update,
-};
-use crate::conversation::history::Page;
-use crate::conversation::{ConversationId, ExecutionKind, Provider, ReadResult, RecoveryState};
 use crate::layout::Node;
 use crate::protocol::*;
-use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The page as a `ServerMsg::Reply(Reply::ConversationRead(..))` carries it. Measured 2026-11-13 on
-/// `dev` at dcb1091d2 with the command in `within_budget`: 106,173 bytes, plus 20%.
-const PAGE_BUDGET_BYTES: usize = 127_408;
 /// The list as a `ServerMsg::State` carries it. Measured 2026-11-13 on `dev` at dcb1091d2 with the
 /// command in `within_budget`: 352,302 bytes, plus 20%.
 const SNAPSHOT_BUDGET_BYTES: usize = 422_763;
@@ -33,7 +23,6 @@ const PROJECTS: [&str; 5] = [
     "dev-deck",
     "plane-sync",
 ];
-const ENTRIES_PER_TURN: usize = 8;
 /// About 2026-11-13, in unix seconds; every time in the fixtures is an offset from it.
 const NOW: u64 = 1_794_000_000;
 
@@ -55,140 +44,6 @@ fn within_budget(what: &str, encoded: usize, budget: usize) {
 /// `len` bytes of plain English, the same every run.
 fn prose(len: usize) -> String {
     PROSE.repeat(len / PROSE.len() + 1)[..len].to_string()
-}
-
-fn source(turn: usize, item: usize) -> SourceId {
-    SourceId {
-        conversation: ConversationId(7),
-        turn: format!("019a5c1e-7b2d-7c40-9e11-{turn:012}"),
-        item: if item == 0 {
-            String::new()
-        } else {
-            format!("item_{turn:04}_{item:02}")
-        },
-    }
-}
-
-fn tool(label: &str, kind: &str, output: String, input: Option<serde_json::Value>) -> Content {
-    Content::Tool {
-        kind: kind.into(),
-        label: label.into(),
-        output,
-        input,
-        exit_code: Some(0),
-        duration_ms: Some(4_812),
-    }
-}
-
-/// One finished turn, as a person and an agent produce it: the turn's own status row, the
-/// prompt, a short reply, a file read, a test run, an edit with its diff, a plan, and the
-/// closing reply.
-fn turn_contents() -> [Content; ENTRIES_PER_TURN] {
-    let file = "crates/maitty-core/src/daemon/conversation/history.rs";
-    [
-        Content::TurnStatus,
-        Content::Message {
-            role: Role::User,
-            text: prose(240),
-        },
-        Content::Message {
-            role: Role::Assistant,
-            text: prose(300),
-        },
-        tool(
-            &format!("Read {file}"),
-            "commandExecution",
-            prose(1_200),
-            Some(json!({ "file_path": format!("/home/dev/src/maiker/{file}") })),
-        ),
-        tool(
-            "cargo test -p maitty-core history",
-            "commandExecution",
-            prose(1_000),
-            Some(json!({
-                "command": "cargo test -p maitty-core history",
-                "description": "Run the history tests",
-            })),
-        ),
-        tool(
-            &format!("Edited {file}"),
-            "fileChange",
-            format!("{file} (update)\n@@ -320,7 +320,9 @@\n{}", prose(800)),
-            None,
-        ),
-        tool("Plan", "plan", prose(350), None),
-        Content::Message {
-            role: Role::Assistant,
-            text: prose(700),
-        },
-    ]
-}
-
-fn history_entries() -> Vec<Entry> {
-    let started = NOW * 1000;
-    (0..MAX_READ_ENTRIES / ENTRIES_PER_TURN)
-        .flat_map(|turn| {
-            turn_contents()
-                .into_iter()
-                .enumerate()
-                .map(move |(item, content)| Entry {
-                    source: source(turn, item),
-                    content,
-                    state: ItemState::Completed,
-                    started_at_ms: Some(started + (turn * 60_000 + item * 1_000) as u64),
-                    completed_at_ms: Some(started + (turn * 60_000 + item * 1_000 + 900) as u64),
-                })
-        })
-        .collect()
-}
-
-#[test]
-fn a_full_history_page_stays_within_its_wire_budget() {
-    let mut history = History::new(ConversationId(7));
-    for entry in history_entries() {
-        history.apply(Update::UpsertItem(entry)).unwrap();
-    }
-    history.set_completeness(Completeness::Complete).unwrap();
-
-    let page = history
-        .read(None, MAX_READ_ENTRIES, MAX_READ_BYTES)
-        .unwrap();
-
-    assert_eq!(
-        page.entries.len(),
-        MAX_READ_ENTRIES,
-        "the page is a full one"
-    );
-    // The cursor's epoch comes from the clock, but it is always above 2^32 and so always encodes
-    // as the same nine bytes.
-    within_budget(
-        "A history page of 128 entries",
-        encode(&ServerMsg::Reply(Reply::ConversationRead(read_result(
-            page,
-        ))))
-        .unwrap()
-        .len(),
-        PAGE_BUDGET_BYTES,
-    );
-}
-
-/// The reply a chat's read gets, carrying only the page.
-fn read_result(history: Page) -> ReadResult {
-    ReadResult {
-        conversation: ConversationId(7),
-        generation: 1,
-        status: Status::Done,
-        receipt: None,
-        history,
-        error: None,
-        signed_out: false,
-        checks: Vec::new(),
-        approvals: Vec::new(),
-        answered_approvals: Vec::new(),
-        cancelling: false,
-        queued: Vec::new(),
-        meta: None,
-    }
 }
 
 fn project_of(i: u32) -> &'static str {
@@ -333,7 +188,7 @@ fn pane(i: u32) -> TermInfo {
         "codex"
     };
     TermInfo {
-        conversation_id: Some(ConversationId(1_000 + u64::from(i))),
+        conversation_id: None,
         id: i + 1,
         cols: 160,
         rows: 48,
@@ -414,38 +269,6 @@ fn pane(i: u32) -> TermInfo {
     }
 }
 
-fn conversation(i: u32) -> ConversationSummary {
-    ConversationSummary {
-        id: ConversationId(1_000 + u64::from(i)),
-        generation: 3,
-        provider: if i.is_multiple_of(2) {
-            Provider::Claude
-        } else {
-            Provider::Codex
-        },
-        execution: ExecutionKind::Native,
-        cwd: checkout_of(i),
-        worktree: Some(checkout_of(i)),
-        state: RecoveryState::Running,
-        status: status_of(i),
-        native_term: Some(i + 1),
-        checks: checks_of(i),
-        title: Some(format!("Keep session {i:02} in the sidebar")),
-        archived: false,
-        root: Some(root_of(i)),
-        branch: Some(branch_of(i)),
-        helpers: Vec::new(),
-        own_turn_over: false,
-        helper_ask: Vec::new(),
-        capabilities: None,
-        agent: None,
-        status_since: Some(1_780_000_000),
-        interrupted: false,
-        session: None,
-        usage: Default::default(),
-        error: None,
-    }
-}
 
 /// A project with its sessions, one tab each, and its worktrees.
 fn workspace(index: u32) -> WorkspaceInfo {
@@ -495,7 +318,8 @@ fn workspace(index: u32) -> WorkspaceInfo {
 /// a secret request, plan limits, the day's work, and two panes that just left.
 fn snapshot() -> Snapshot {
     Snapshot {
-        conversations: (0..SESSIONS).map(conversation).collect(),
+        restored_at: None,
+        conversations: Vec::new(),
         daemon_version: "0.76.0".into(),
         daemon_id: Some("d4f1c0a2-6b3e-4e8f-a1d7-3c9b2e5f8a01".into()),
         workspaces: (0..PROJECTS.len() as u32).map(workspace).collect(),

@@ -1,0 +1,11 @@
+/* A session whose agent a restart stopped: its last output dimmed, with a small bar floating over it to bring it back. */
+.mx-pane.is-paused .mx-pane-body > :not(.mx-paused-bar) { opacity: .5; }
+.mx-pause-mark { flex: none; width: 12px; height: 12px; color: var(--needs); }
+/* Out of the body's flow: a child of it is stretched to share the room with the terminal. */
+.mx-paused-bar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border: 1px solid var(--line2); border-radius: 999px; background: var(--t2); box-shadow: 0 4px 14px rgba(0, 0, 0, calc(.22 * var(--shk))); font: 500 13px var(--ui); color: var(--fg); white-space: nowrap; cursor: default; }
+.mx-paused-bar button { border: 0; border-radius: 999px; font: 500 12.5px var(--ui); cursor: pointer; }
+.mx-paused-bar button:focus-visible { box-shadow: var(--focus-edge); }
+.mx-paused-bar .mx-paused-all { margin-left: 6px; padding: 5px 10px; background: none; color: var(--muted); }
+.mx-paused-bar .mx-paused-all:hover { background: var(--m-hover); color: var(--fg); }
+.mx-paused-bar .mx-paused-go { padding: 6px 16px; background: var(--fg); color: var(--t0); font-weight: 600; }
+.mx-sb-row-paused { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; }

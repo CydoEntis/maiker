@@ -4,7 +4,6 @@
 //! scanner, background git work and client connections talk to it through a single
 //! channel, so there is no locking around the model.
 
-mod agent_commands;
 mod agent_sign_in;
 mod answering;
 mod approvals;
@@ -21,9 +20,8 @@ mod commit;
 mod commands;
 mod contain;
 pub(crate) use contain::children_die_with_us as contain_children;
-mod conversation;
+mod transcripts;
 mod discard;
-mod extensions;
 mod failure;
 mod folder_git;
 mod folders;
@@ -43,10 +41,6 @@ mod pane_terminal;
 mod permission_ask;
 mod persist;
 mod pr;
-mod pr_list;
-#[cfg(unix)]
-mod provider_groups;
-mod providers;
 mod reopen;
 mod pull_request;
 mod repeats;
@@ -134,62 +128,28 @@ const LOSS_HOLD_AT_MOST: Duration = Duration::from_secs(60);
 /// faster than it is read never empties the queue.
 const EVENTS_AT_ONCE: usize = 1024;
 
-pub(crate) enum ConversationFileResponse {
-    Entries(Vec<crate::conversation::ConversationFileEntry>),
-    Content(String),
-}
 
 #[allow(clippy::large_enum_variant)]
 pub enum Ev {
+    HelperReadReady {
+        client: ClientId,
+        result: Result<crate::protocol::HelperRecord, String>,
+    },
     /// A client said Hello: whether it attaches, its surface, and whether it wants every
     /// pane's replay up front.
     Connected(ClientId, mpsc::Sender<ServerMsg>, bool, Surface, bool),
-    StructuredConnected {
-        id: ClientId,
-        tx: mpsc::Sender<ServerMsg>,
-        attach: bool,
-        claim: StructuredIdentity,
-    },
     /// The connection's request comes from inside this pane (with this secret).
     From(ClientId, TermId, String),
     Msg(ClientId, ClientMsg),
     Disconnected(ClientId),
-    Conversation(conversation::Event),
-    ConversationValidated {
-        token: u64,
-        result: Result<conversation::transport::Launch, String>,
-    },
-    /// A background read of a followed pane's transcript finished (ADR 0003).
-    FollowRead(Box<conversation::follow::Done>),
-    /// The transcript of a saved session a chat was opened on has been read, or why it was not.
-    SavedHistory(Box<conversation::follow::Saved>),
+    /// A background look at a transcript for a new session name finished.
+    TitleRead(transcripts::titles::TitleSeen),
     /// A background look at a Claude pane's config folder finished (`hook_repair`).
     HookFolderChecked(Box<hook_repair::Checked>),
-    ConversationStorage {
-        id: crate::conversation::ConversationId,
-        revision: Option<u64>,
-        result: Result<(), String>,
-    },
-    ConversationChecksResolved {
-        id: crate::conversation::ConversationId,
-        generation: u64,
-        run: u64,
-        resolved: Vec<check_source::Resolved>,
-        tree: Option<String>,
-    },
-    ConversationCheckRan {
-        id: crate::conversation::ConversationId,
-        generation: u64,
-        run: u64,
-        name: String,
-        result: check::CheckRun,
-    },
-    ConversationChecksStale(Vec<conversation::checks::StaleFound>),
     SessionSaved {
         ticket: u64,
         text: String,
         result: Result<persist::SessionCommit, String>,
-        barrier: Option<u64>,
     },
     Output(TermId, Vec<u8>),
     Exited(TermId),
@@ -201,8 +161,6 @@ pub enum Ev {
     Diffs(HashMap<PathBuf, (u32, u32, u32)>),
     /// What each pane's folder has checked out, with the folder it was read for.
     Heads(Vec<(TermId, PathBuf, Option<crate::gitfs::Head>)>),
-    /// The folders chats were in when the poll began, and what those that answered have checked out.
-    ChatHeads(Vec<PathBuf>, Vec<(PathBuf, Option<crate::gitfs::Head>)>),
     /// Panes whose output a background save could not write.
     OutputsUnsaved(Vec<TermId>),
     Prs(Vec<(pr::Place, pr::Read)>),
@@ -216,21 +174,6 @@ pub enum Ev {
         /// The repo's setup (its on_create hook) has run: open what was asked for.
         set_up: bool,
         result: Result<(PathBuf, String), String>,
-    },
-    /// The worktree a chat session on a branch starts in is made (or failed): start it, ADR 0003.
-    ChatWorktreeCreated {
-        client: ClientId,
-        settings: crate::conversation::LaunchSettings,
-        branch: String,
-        /// The repo's setup (its on_create hook) has run.
-        set_up: bool,
-        result: Result<(PathBuf, String), String>,
-    },
-    /// The copy a fork starts on is made: its session id, or why not.
-    ConversationForkMade {
-        client: ClientId,
-        settings: crate::conversation::LaunchSettings,
-        result: Result<String, String>,
     },
     WorktreeRemoved {
         client: ClientId,
@@ -304,11 +247,6 @@ pub enum Ev {
         tag: u64,
         report: crate::protocol::GitHubReport,
     },
-    /// `gh` listed (or could not list) the open pull requests of the repository `folder` is in.
-    PullRequestsListed {
-        folder: PathBuf,
-        answer: crate::protocol::GitHubAnswer<crate::protocol::ProjectPulls>,
-    },
     /// A GitHub list `gh` was asked for off the loop, as the reply to send.
     Answered {
         client: ClientId,
@@ -327,10 +265,6 @@ pub enum Ev {
         cmd: Option<String>,
         result: Result<reopen::Ready, String>,
     },
-    HelperReadReady {
-        client: ClientId,
-        result: Result<crate::protocol::HelperRecord, String>,
-    },
     SpecialistsReady {
         client: ClientId,
         list: crate::specialists::SpecialistList,
@@ -344,27 +278,10 @@ pub enum Ev {
     RepositoriesFound {
         found: repo_index::Found,
     },
-    SideAnswerReady {
-        client: ClientId,
-        tag: u64,
-        answer: crate::protocol::SideAnswer,
-    },
     RepoReady {
         client: ClientId,
         tag: u64,
         result: Result<crate::repo::RepoReply, String>,
-    },
-    ConversationDiffReady {
-        client: ClientId,
-        id: crate::conversation::ConversationId,
-        generation: u64,
-        result: Result<crate::conversation::ConversationDiff, String>,
-    },
-    ConversationFilesReady {
-        client: ClientId,
-        id: crate::conversation::ConversationId,
-        generation: u64,
-        result: Result<ConversationFileResponse, String>,
     },
     /// A worktree hook ran: what to tell people.
     HookRan(String),
@@ -459,7 +376,6 @@ struct Client {
     /// The pane it acts from (its secret checked): what it may do is that pane's grants.
     /// None: you (the app's window, or a terminal outside the app).
     from: Option<TermId>,
-    structured: Option<conversation::Owner>,
     rejected: bool,
     /// Its queue filled up (a stalled terminal, a slow SSH link): it's dropped, and can
     /// attach again for a fresh copy of everything.
@@ -492,6 +408,8 @@ impl Client {
 }
 
 struct Daemon {
+    /// How far each Claude pane's transcript has been read for a new name.
+    watched_titles: HashMap<TermId, transcripts::titles::Watched>,
     cfg: Config,
     agents: Vec<CompiledAgent>,
     /// Claude's config folder when no account or config names another; `None` skips the check
@@ -516,6 +434,8 @@ struct Daemon {
     scan: Arc<Mutex<scan::Shared>>,
     dirty: bool,
     had_terms: bool,
+    /// See `Snapshot::restored_at`.
+    restored_at: Option<u64>,
     empty_since: Instant,
     /// Background git work in flight; the server stays up until it lands.
     pending_ops: u32,
@@ -526,11 +446,8 @@ struct Daemon {
     /// The agents' sign-ins this daemon runs on a window's request.
     sign_ins: agent_sign_in::SignIns,
     prs: pr::Prs,
-    /// Projects' open pull requests, as clients asked for them (`Query::PullRequests`).
-    pr_lists: pr_list::Lists,
     last_secret_files: Instant,
     git_busy: bool,
-    chat_heads: answering::ChatHeads,
     /// Lines added and removed against HEAD, by checkout (`git::diff_counts`).
     diff_counts: HashMap<PathBuf, (u32, u32, u32)>,
     last_git: Instant,
@@ -549,7 +466,6 @@ struct Daemon {
     ended: HashMap<TermId, RemovalReason>,
     /// The daemon was told to stop: a pane that ends from here on ended for that.
     stopping: bool,
-    conversation_news: conversation::news::News,
     /// What was last noted for whoever replaces this server (see `restart`).
     last_activity: Option<crate::restart::Activity>,
     /// Where check output tails are kept.
@@ -567,78 +483,16 @@ struct Daemon {
     helper_projects_file: PathBuf,
     /// Worktrees the app created; closing the last thing in one removes it.
     made_worktrees: Vec<PathBuf>,
-    conversations: Vec<crate::conversation::Conversation>,
-    pending_starts: Vec<crate::conversation::PendingStart>,
-    conversation_operations: Vec<crate::conversation::Operation>,
     refusals: failure::Refusals,
-    /// Chat conversations that were running when the previous daemon went away, with the
-    /// generation they were fenced to, and not started since: asleep until a client first reads
-    /// one (`wake_conversation`) or a person resumes it. Each is started by the daemon once.
-    resumable_conversations: Vec<(crate::conversation::ConversationId, u64)>,
-    /// Chat conversations whose turn was cut: those of `resumable_conversations` that were
-    /// Running, not mid-transfer, with a turn in flight, and those whose agent died mid-turn.
-    cut_conversations: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    /// Conversations the daemon is resuming that get the continue message once the resume
-    /// succeeds, with the generation that resume runs at.
-    turns_to_continue: BTreeMap<crate::conversation::ConversationId, u64>,
-    turn_continues: conversation::continue_turn::Continues,
-    conversation_states: BTreeMap<crate::conversation::ConversationId, conversation::State>,
-    /// Each chat's status as last listed and when it became that (unix seconds), for a row's age.
-    /// Kept apart from `conversation_states` so the many places that set a status need not stamp it.
-    conversation_since: HashMap<crate::conversation::ConversationId, (Status, u64)>,
-    /// Conversations whose agent was stopped on purpose, so its exit is not a failure.
-    conversation_ending: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    /// Chats whose saved history is being read off the daemon's thread, so a start of one is
-    /// refused as already under way.
-    saved_reads: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    /// Chats a failed saved-history read has already put back to sleep once, so one that keeps
-    /// failing is not woken again by every read.
-    wake_retried: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    /// Chats admitted on a Claude Code or Codex version nobody ran the adapter against; their capabilities
-    /// are reported as advertised, not pinned.
-    conversation_untested_cli: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    /// Chats closed with an undo window, and when each was: ended for real when the window passes.
-    conversation_closing: std::collections::BTreeMap<crate::conversation::ConversationId, Instant>,
-    /// Commands you approved "always in this project" for chats, read once at start.
-    chat_allowed: conversation::allowed::Allowed,
-    chat_allowed_file: PathBuf,
-    conversation_requests: BTreeMap<u64, conversation::commands::Pending>,
-    conversation_request_id: u64,
-    conversation_barriers: BTreeMap<u64, u64>,
-    conversation_histories:
-        BTreeMap<crate::conversation::ConversationId, conversation::history::History>,
-    /// Agents running in desktop panes, followed read-only through their own transcripts.
-    followed: Vec<conversation::follow::Followed>,
     /// Follow-ups and held messages sent with an operation, so a retry is not typed twice.
     terminal_sends: terminal_sends::TerminalSends,
-    /// Messages sent while a turn ran, per conversation, delivered in order as turns end.
-    conversation_queues:
-        BTreeMap<crate::conversation::ConversationId, Vec<conversation::commands::QueuedSend>>,
-    /// The messages each conversation most recently acknowledged, newest last and bounded, so a
-    /// retry of a send or a send-now for one of them is answered and never sent twice. The
-    /// conversation's single receipt cannot do this once a message is sent out of turn.
-    conversation_recent:
-        BTreeMap<crate::conversation::ConversationId, std::collections::VecDeque<crate::conversation::Operation>>,
-    /// The last conversation id given, so an id is not reused while the daemon lives.
-    last_conversation_id: u64,
-    /// The least a new conversation id may be: the time, so an id is not reused after this daemon
-    /// either. Tests count from 1.
-    conversation_clock: fn() -> u64,
-    /// Tests read transcripts from a scratch "home" instead of the real one.
-    #[cfg(test)]
-    followed_home: Option<PathBuf>,
     /// Tests note why each pane snapshot was asked for instead of taking it.
     #[cfg(test)]
     pane_snapshots: Vec<String>,
-    conversation_cache: Option<conversation::history_storage::Cache>,
-    conversation_cache_dirty: std::collections::BTreeSet<crate::conversation::ConversationId>,
-    conversation_cache_writes: BTreeMap<crate::conversation::ConversationId, u64>,
     session_path: PathBuf,
     session_saved_ticket: u64,
     /// Session writes dispatched and not yet reported back (see `dispatch_session_save`).
     saves_in_flight: u32,
-    conversation_runtimes: conversation::Registry,
-    conversation_history: conversation::history::Attachments,
     /// What sessions cost, as it was reported (when, US dollars), over the last day.
     /// Costs reported over the last day: (when, cost, agent, folder).
     spent: Vec<(u64, f64, String, String)>,
@@ -732,15 +586,6 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
         tracing::info!("daemon {} (protocol {PROTOCOL_VERSION}) listening on {}", env!("APP_VERSION"), ipc::socket_id());
         // Lets `<app> kill-server` from another version stop it (it can't talk to this one).
         let _ = std::fs::write(ipc::pid_file(), std::process::id().to_string());
-        // A previous daemon that was killed could not stop its providers: this one holds the socket
-        // now, so what that daemon left is stopped before anything is restored.
-        #[cfg(unix)]
-        {
-            provider_groups::enable(ipc::providers_file());
-            if let Err(error) = tokio::task::spawn_blocking(provider_groups::sweep_previous).await {
-                tracing::warn!("sweeping providers a previous daemon left: {error}");
-            }
-        }
         let (tx, rx) = mpsc::channel::<Ev>(4096);
 
         let accept_tx = tx.clone();
@@ -800,19 +645,10 @@ pub fn run(on_start: impl FnOnce()) -> Result<()> {
             Ok(p) => d.helper_projects = p,
             Err(e) => tracing::warn!("helper projects: {e:#}; every project asks again"),
         }
-        match conversation::allowed::Allowed::load(&d.chat_allowed_file) {
-            Ok(a) => d.chat_allowed = a,
-            Err(e) => tracing::warn!("chat allowed commands: {e:#}; every command asks again"),
-        }
         d.drop_saved_outputs();
         let accepted = d.cfg.restore.enabled
             && persist::load().is_some_and(|saved| d.restore_startup(saved));
         d.end_unclaimed_hosted(accepted);
-        if let Err(e) = d.initialize_conversation_cache().await {
-            // Nothing is read from or written to the cache then, so what is on disk stays as it is.
-            tracing::error!("chat history cache: {e:#}; chats read their history from their agent");
-        }
-        d.resume_conversations();
         d.run(rx).await;
         Ok(())
     });
@@ -919,7 +755,7 @@ async fn serve(
     ev: mpsc::Sender<Ev>,
 ) {
     let (mut r, mut w) = ipc::framed(stream);
-    let (theirs, attach, from, structured, surface, replays) = match ipc::recv_client(&mut r).await
+    let (theirs, attach, from, surface, replays) = match ipc::recv_client(&mut r).await
     {
         Ok(Some(ClientMsg::Hello {
             version,
@@ -928,9 +764,7 @@ async fn serve(
             structured,
             surface,
             replays,
-        })) if from.is_none() || structured.is_none() => {
-            (version, attach, from, structured, surface, replays)
-        }
+        })) if structured.is_none() => (version, attach, from, surface, replays),
         _ => return,
     };
     if ipc::send(
@@ -946,15 +780,7 @@ async fn serve(
         return;
     }
     let (tx, mut rx) = mpsc::channel::<ServerMsg>(CLIENT_QUEUE);
-    let connected = match structured {
-        Some(claim) => Ev::StructuredConnected {
-            id,
-            tx,
-            attach,
-            claim,
-        },
-        None => Ev::Connected(id, tx, attach, surface, replays),
-    };
+    let connected = Ev::Connected(id, tx, attach, surface, replays);
     if ev.send(connected).await.is_err() {
         return;
     }
@@ -1080,20 +906,8 @@ impl Grant {
 impl Daemon {
     fn client_is_agent(&self, id: ClientId) -> bool {
         self.clients.get(&id).is_some_and(|client| {
-            client.from.is_some() || client.structured.is_some() || client.rejected
+            client.from.is_some() || client.rejected
         })
-    }
-    fn conversation_generation_current(&self, owner: conversation::Owner) -> bool {
-        self.conversations
-            .iter()
-            .any(|record| record.id == owner.conversation && record.generation == owner.generation)
-            || self.pending_starts.iter().any(|pending| {
-                pending.id == owner.conversation && pending.generation == owner.generation
-            })
-    }
-    fn structured_current(&self, owner: conversation::Owner) -> bool {
-        self.conversation_runtimes.authenticates(owner)
-            && self.conversation_generation_current(owner)
     }
     /// May this connection do `g` (to pane `target`)? You always may; a pane may do anything
     /// to itself, and the rest per its grants.
@@ -1109,19 +923,6 @@ impl Daemon {
             .is_some_and(|client| client.rejected)
         {
             anyhow::bail!("Structured runtime identity was rejected");
-        }
-        if self
-            .clients
-            .get(&client)
-            .is_some_and(|client| client.structured.is_some())
-        {
-            if self.cfg.mcp.grants.iter().any(|grant| grant == g.name()) {
-                return Ok(());
-            }
-            anyhow::bail!(
-                "this structured runtime may not {} through {APP_COMMAND}",
-                g.says()
-            );
         }
         let Some(from) = self.clients.get(&client).and_then(|c| c.from) else {
             return Ok(());
@@ -1148,113 +949,9 @@ impl Daemon {
 
     /// The grant a command needs.
     fn may_command(&self, client: ClientId, cmd: &Command) -> anyhow::Result<()> {
-        let structured = self
-            .clients
-            .get(&client)
-            .is_some_and(|client| client.structured.is_some());
-        if structured
-            && matches!(
-                cmd,
-                Command::ConversationStart { .. }
-                    | Command::ConversationFork { .. }
-                    | Command::NewTab { .. }
-                    | Command::NewFleet { .. }
-                    | Command::NewShip { .. }
-                    | Command::Split { .. }
-                    | Command::BranchWorktree { .. }
-                    | Command::Popup { .. }
-                    // A helper is an agent on a task. A bare shell is not one, and nothing a chat
-                    // could do with it goes through the helper consent (ADR 0016).
-                    | Command::NewWorkspace { cmd: None, .. }
-                    | Command::NewWorktree { cmd: None, agent: None, .. }
-            )
-        {
-            anyhow::bail!(
-                "A chat may start only helpers: an agent on a task, in a new session or worktree"
-            );
-        }
         match cmd {
-            Command::ConversationSend { .. } if structured => self.may(client, Grant::Write, None),
-            Command::ConversationApprove { .. } | Command::ConversationAnswerInput { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can answer provider requests")
-            }
-            Command::ConversationApprove { .. } => self.may(client, Grant::Respond, None),
-            Command::ConversationAnswerInput { .. } => self.may(client, Grant::Respond, None),
-            Command::ConversationCancel { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can cancel a structured turn")
-            }
-            Command::ConversationCancel { .. } => self.may(client, Grant::Write, None),
-            Command::ConversationEnd { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can end a conversation")
-            }
-            Command::ConversationEnd { .. } => self.may(client, Grant::Write, None),
-            Command::ConversationClose { .. } | Command::ConversationUndoClose { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can close a conversation")
-            }
-            Command::ConversationClose { .. } | Command::ConversationUndoClose { .. } => {
-                self.may(client, Grant::Write, None)
-            }
-            Command::ConversationAllowAlways { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can answer provider requests")
-            }
-            Command::ConversationAllowAlways { .. } => self.may(client, Grant::Respond, None),
-            Command::ForgetAllowedCommand { .. } if self.client_is_agent(client) => {
-                anyhow::bail!("taking back an approval is yours to do, not a pane's")
-            }
-            Command::ForgetAllowedCommand { .. } => self.may(client, Grant::Respond, None),
-            Command::ConversationDequeue { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can remove a queued message")
-            }
-            Command::ConversationDequeue { .. } => self.may(client, Grant::Write, None),
-            Command::ConversationSendNow { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can send a queued message now")
-            }
-            Command::ConversationSendNow { .. } => self.may(client, Grant::Write, None),
             Command::SetSetting { .. }
-                if structured
-                    || self
+                if self
                         .clients
                         .get(&client)
                         .is_some_and(|client| client.from.is_some()) =>
@@ -1262,48 +959,8 @@ impl Daemon {
                 anyhow::bail!("Only a human client can change settings")
             }
             Command::SetSetting { .. } => Ok(()),
-            Command::ConversationSetPermissions { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a person can change a chat's permissions, from the app")
-            }
-            // It can widen what an agent may do without asking, so it takes the grant to administer.
-            Command::ConversationSetPermissions { .. } => self.may(client, Grant::Admin, None),
-            Command::ConversationRename { .. }
-            | Command::ConversationArchive { .. }
-            | Command::ConversationActiveAt { .. }
-            | Command::ConversationMarkSeen { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can rename or put away a conversation")
-            }
-            Command::ConversationRename { .. }
-            | Command::ConversationArchive { .. }
-            | Command::ConversationActiveAt { .. }
-            | Command::ConversationMarkSeen { .. } => self.may(client, Grant::Write, None),
-            Command::ConversationTerminalInput { .. }
-            | Command::ConversationTerminalResize { .. }
-                if structured
-                    || self
-                        .clients
-                        .get(&client)
-                        .is_some_and(|client| client.from.is_some()) =>
-            {
-                anyhow::bail!("Only a human client can type into a native conversation terminal")
-            }
-            Command::ConversationTerminalInput { .. }
-            | Command::ConversationTerminalResize { .. } => self.may(client, Grant::Write, None),
             Command::TerminalInput { .. } | Command::TerminalResize { .. }
-                if structured
-                    || self
+                if self
                         .clients
                         .get(&client)
                         .is_some_and(|client| client.from.is_some()) =>
@@ -1314,8 +971,7 @@ impl Daemon {
                 self.may(client, Grant::Write, Some(*term))
             }
             Command::Prewarm { .. } | Command::DropPrewarm
-                if structured
-                    || self
+                if self
                         .clients
                         .get(&client)
                         .is_some_and(|client| client.from.is_some()) =>
@@ -1404,15 +1060,6 @@ impl Daemon {
             // The pane's own claim never counts, so a pane may not accept its own failure.
             Command::OverrideCheck { term, .. } | Command::UndoOverride { term, .. } => {
                 if self.clients.get(&client).and_then(|c| c.from) == Some(*term)
-                    || self
-                        .clients
-                        .get(&client)
-                        .and_then(|c| c.structured)
-                        .is_some_and(|owner| {
-                            self.terms.get(term).is_some_and(|pane| {
-                                pane.conversation_id == Some(owner.conversation)
-                            })
-                        })
                 {
                     anyhow::bail!("a pane may not override its own check; that is yours to decide");
                 }
@@ -1471,8 +1118,18 @@ impl Daemon {
             {
                 anyhow::bail!("starting helpers is yours to allow, not a pane's")
             }
-            _ if structured => {
-                anyhow::bail!("This control is not supported for structured runtime callers")
+            // Both kill the agent in the pane and start it again, so another pane's takes the
+            // grant that closing it would.
+            Command::ReloadAgent { term } | Command::MoveToWorktree { term, .. } => {
+                self.may_use_terminal(client, *term)?;
+                if self.clients.get(&client).and_then(|c| c.from) == Some(*term) {
+                    Ok(())
+                } else {
+                    self.may(client, Grant::Admin, Some(*term))
+                }
+            }
+            Command::TeachAgent { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("teaching the app a new agent is yours to do, not a pane's")
             }
             _ => Ok(()),
         }
@@ -1519,6 +1176,7 @@ impl Daemon {
         scan::start(scan.clone(), tx.clone());
         let hook_jobs = hook_thread(tx.clone());
         Daemon {
+            watched_titles: HashMap::new(),
             cfg,
             agents,
             claude_folder: hook_repair::default_claude_folder(),
@@ -1535,16 +1193,15 @@ impl Daemon {
             scan,
             dirty: false,
             had_terms: false,
+            restored_at: None,
             empty_since: Instant::now(),
             pending_ops: 0,
             questions: Vec::new(),
             secrets: secrets::Secrets::default(),
             sign_ins: agent_sign_in::SignIns::default(),
             prs: pr::Prs::default(),
-            pr_lists: pr_list::Lists::default(),
             last_secret_files: Instant::now(),
             git_busy: false,
-            chat_heads: Default::default(),
             diff_counts: HashMap::new(),
             last_git: crate::clock::ago(GIT_POLL_EVERY),
             last_save: Instant::now(),
@@ -1555,7 +1212,6 @@ impl Daemon {
             listed: HashMap::new(),
             ended: HashMap::new(),
             stopping: false,
-            conversation_news: conversation::news::News::default(),
             last_activity: None,
             check_dir: persist::check_output_dir(),
             resolver: check_source::resolve,
@@ -1569,40 +1225,10 @@ impl Daemon {
             helper_projects: helpers::Projects::default(),
             helper_projects_file: helpers::path(),
             made_worktrees: Vec::new(),
-            conversations: Vec::new(),
-            pending_starts: Vec::new(),
-            conversation_operations: Vec::new(),
             refusals: failure::Refusals::default(),
-            resumable_conversations: Vec::new(),
-            cut_conversations: std::collections::BTreeSet::new(),
-            turns_to_continue: BTreeMap::new(),
-            turn_continues: conversation::continue_turn::Continues::default(),
-            conversation_states: BTreeMap::new(),
-            conversation_since: HashMap::new(),
-            conversation_ending: std::collections::BTreeSet::new(),
-            saved_reads: std::collections::BTreeSet::new(),
-            wake_retried: std::collections::BTreeSet::new(),
-            conversation_untested_cli: std::collections::BTreeSet::new(),
-            conversation_closing: std::collections::BTreeMap::new(),
-            chat_allowed: conversation::allowed::Allowed::default(),
-            chat_allowed_file: conversation::allowed::path(),
-            conversation_requests: BTreeMap::new(),
-            conversation_request_id: 0,
-            conversation_barriers: BTreeMap::new(),
-            conversation_histories: BTreeMap::new(),
-            followed: Vec::new(),
             terminal_sends: terminal_sends::TerminalSends::default(),
-            conversation_queues: BTreeMap::new(),
-            conversation_recent: BTreeMap::new(),
-            last_conversation_id: 0,
-            conversation_clock: if cfg!(test) { || 0 } else { term::seconds_since_2020 },
-            #[cfg(test)]
-            followed_home: None,
             #[cfg(test)]
             pane_snapshots: Vec::new(),
-            conversation_cache: None,
-            conversation_cache_dirty: Default::default(),
-            conversation_cache_writes: Default::default(),
             session_path: if cfg!(test) {
                 PathBuf::new()
             } else {
@@ -1610,8 +1236,6 @@ impl Daemon {
             },
             session_saved_ticket: 0,
             saves_in_flight: 0,
-            conversation_runtimes: conversation::Registry::default(),
-            conversation_history: conversation::history::Attachments::default(),
             spent: Vec::new(),
             turns: Vec::new(),
             usage_store: if cfg!(test) {
@@ -1704,7 +1328,6 @@ impl Daemon {
                 _ = tick.tick() => {
                     self.sync_scan_interval();
                     self.finish_closes();
-                    self.finish_chat_closes();
                     self.close_ended_agents();
                     self.guarded("Starting waiting helpers", Self::start_waiting_helpers);
                     self.expire_warm();
@@ -1716,10 +1339,9 @@ impl Daemon {
                     self.guarded("Plan limits", Self::drop_ended_limits);
                     self.guarded("Codex session reading", Self::poll_codex);
                     self.guarded("Effort reading", Self::poll_effort);
-                    self.guarded("Following terminal agents' chats", Self::follow_tick);
+                    self.guarded("Session names", Self::titles_tick);
                     self.guarded("Hook watching", Self::hook_watch_tick);
                     self.guarded("Lost hook reports", Self::note_lost_reports);
-                    self.deliver_queued();
                     self.guarded("Usage saving", |d| d.usage_store.save_if_due(term::unix_now()));
                     self.guarded("Git status", Self::poll_git);
                     self.guarded("Secret expiry", Self::sweep_secrets);
@@ -1732,7 +1354,6 @@ impl Daemon {
                     if self.last_save.elapsed() > SAVE_EVERY {
                         self.last_save = Instant::now();
                         self.persist(false);
-                        self.save_conversation_caches();
                     }
                     if self.last_output_save.elapsed() > OUTPUT_SAVE_EVERY && !self.losing() {
                         self.last_output_save = Instant::now();
@@ -1740,8 +1361,6 @@ impl Daemon {
                     }
                 }
             }
-            self.publish_conversation_news();
-            self.note_conversation_status_times();
             if self.dirty {
                 self.dirty = false;
                 self.sync_scan_roots();
@@ -1784,25 +1403,12 @@ impl Daemon {
                 .filter(|t| t.status == status && !(self.cfg.restore.keep_running && t.hosted()))
                 .count()
         };
-        let structured: Vec<_> = self
-            .conversation_summaries()
-            .into_iter()
-            .filter(|c| c.native_term.is_none())
-            .collect();
         crate::restart::Activity {
             pid: std::process::id(),
             version: env!("APP_VERSION").into(),
-            sessions: live().count() + structured.len(),
-            working: cut(Status::Working)
-                + structured
-                    .iter()
-                    .filter(|c| c.status == Status::Working)
-                    .count(),
-            waiting: cut(Status::Blocked)
-                + structured
-                    .iter()
-                    .filter(|c| c.status == Status::Blocked)
-                    .count(),
+            sessions: live().count(),
+            working: cut(Status::Working),
+            waiting: cut(Status::Blocked),
         }
     }
 
@@ -1850,8 +1456,6 @@ impl Daemon {
         // A window still showing the app (empty projects, the splash) keeps it open: closing
         // the last pane mustn't close the app under you.
         if !self.terms.is_empty()
-            || !self.conversations.is_empty()
-            || !self.pending_starts.is_empty()
             || self.pending_ops > 0
             || self.clients.values().any(|c| c.attach)
             || self.losing()
@@ -1975,12 +1579,7 @@ impl Daemon {
 
     fn broadcast(&self, filter: impl Fn(&Client) -> bool, msg: ServerMsg) {
         for c in self.clients.values().filter(|c| {
-            !c.rejected
-                && filter(c)
-                && c.structured.is_none_or(|owner| {
-                    self.structured_current(owner)
-                        && self.cfg.mcp.grants.iter().any(|grant| grant == "read")
-                })
+            !c.rejected && filter(c)
         }) {
             c.push(msg.clone());
         }
@@ -1999,11 +1598,7 @@ impl Daemon {
 
     fn send(&self, client: ClientId, msg: ServerMsg) {
         if let Some(c) = self.clients.get(&client) {
-            if (c.rejected
-                || c.structured
-                    .is_some_and(|owner| !self.structured_current(owner)))
-                && !matches!(&msg, ServerMsg::Error(_) | ServerMsg::Bye)
-            {
+            if c.rejected && !matches!(&msg, ServerMsg::Error(_) | ServerMsg::Bye) {
                 c.push(ServerMsg::Error(
                     "Structured runtime identity is stale or rejected".into(),
                 ));
@@ -2046,8 +1641,7 @@ impl Daemon {
         if self.git_busy || self.last_git.elapsed() < GIT_POLL_EVERY {
             return;
         }
-        let chats = self.chat_folders();
-        if self.workspaces.is_empty() && chats.is_empty() {
+        if self.workspaces.is_empty() {
             return;
         }
         let panes: Vec<(TermId, PathBuf)> = self.terms.values().map(|t| (t.id, t.cwd.clone())).collect();
@@ -2072,7 +1666,6 @@ impl Daemon {
         };
         let tx = self.tx.clone();
         let stale_probes = self.stale_probes();
-        let conversation_stale_probes = self.conversation_stale_probes();
         tokio::task::spawn_blocking(move || {
             // Sent however this ends: without it git is never asked again.
             let mut done = GitPoll { tx: tx.clone(), read: Vec::new() };
@@ -2083,13 +1676,7 @@ impl Daemon {
                 Some((term, cwd, seen.head))
             });
             let _ = tx.blocking_send(Ev::Heads(heads.collect()));
-            let read = chats
-                .iter()
-                .filter_map(|folder| Some((folder.clone(), answering::look(folder, answering::ASKED_WITHIN)?.head)))
-                .collect();
-            let _ = tx.blocking_send(Ev::ChatHeads(chats, read));
             check_stale::report(&stale_probes, &tx);
-            conversation::checks::report_stale(&conversation_stale_probes, &tx);
             let mut res: Vec<(WsId, Option<GitInfo>)> = dirs
                 .into_iter()
                 .map(|(id, dir)| (id, git::status(&dir)))
@@ -2138,7 +1725,6 @@ impl Daemon {
                     attach,
                     surface,
                     from: None,
-                    structured: None,
                     rejected: false,
                     behind: std::cell::Cell::new(false),
                 };
@@ -2162,77 +1748,6 @@ impl Daemon {
                 }
                 self.clients.insert(id, c);
             }
-            Ev::StructuredConnected {
-                id,
-                tx,
-                attach,
-                claim,
-            } => {
-                let owner = self
-                    .conversation_runtimes
-                    .authenticate(&claim)
-                    .filter(|owner| self.conversation_generation_current(*owner));
-                let Some(owner) = owner else {
-                    self.clients.insert(
-                        id,
-                        Client {
-                            tx,
-                            attach: false,
-                            surface: Surface::Terminal,
-                            from: None,
-                            structured: None,
-                            rejected: true,
-                            behind: std::cell::Cell::new(false),
-                        },
-                    );
-                    self.send(
-                        id,
-                        ServerMsg::Error(
-                            "Structured runtime identity is invalid or no longer live".into(),
-                        ),
-                    );
-                    return;
-                };
-                let c = Client {
-                    tx,
-                    attach,
-                    surface: Surface::Terminal,
-                    from: None,
-                    structured: Some(owner),
-                    rejected: false,
-                    behind: std::cell::Cell::new(false),
-                };
-                self.clients.insert(id, c);
-                if attach {
-                    if let Err(error) = self.may(id, Grant::Read, None) {
-                        self.send(id, ServerMsg::Error(format!("{error:#}")));
-                        if let Some(client) = self.clients.get_mut(&id) {
-                            client.rejected = true;
-                            client.attach = false;
-                        }
-                        return;
-                    }
-                    let snap = self.snapshot_for(Surface::Terminal);
-                    self.note_attached(id, Surface::Terminal, &snap);
-                    self.send(id, ServerMsg::State(snap));
-                    self.sent_state.remove(&Surface::Terminal);
-                    for term in self
-                        .terms
-                        .values()
-                        .filter(|t| self.shown_to(t.id, Surface::Terminal))
-                    {
-                        self.send(
-                            id,
-                            ServerMsg::Replay {
-                                term: term.id,
-                                cols: term.cols,
-                                rows: term.rows,
-                                data: term.replay(),
-                            },
-                        );
-                    }
-                }
-            }
             Ev::From(id, term, token) => {
                 // Only with the pane's secret: anything else can't claim to be it.
                 let ok = self
@@ -2246,7 +1761,6 @@ impl Daemon {
                 }
             }
             Ev::Disconnected(id) => {
-                self.conversation_history.detach(id);
                 self.clients.remove(&id);
                 self.withdraw_secret_requests(id);
                 // The agent that asked went away (cancelled, killed): its question goes too.
@@ -2264,15 +1778,10 @@ impl Daemon {
                     self.dirty = true;
                 }
             }
-            Ev::Conversation(event) => self.conversation_event(event),
-            Ev::ConversationValidated { token, result } => {
-                self.conversation_validated(token, result)
-            }
             Ev::SessionSaved {
                 ticket,
                 text,
                 result,
-                barrier,
             } => {
                 self.saves_in_flight = self.saves_in_flight.saturating_sub(1);
                 if matches!(result, Ok(persist::SessionCommit::Committed))
@@ -2281,56 +1790,13 @@ impl Daemon {
                     self.session_saved_ticket = ticket;
                     self.last_saved = text;
                 }
-                self.conversation_save_completed(barrier, result);
             }
-            Ev::FollowRead(done) => self.follow_read_done(*done),
-            Ev::SavedHistory(saved) => self.saved_history_read(*saved),
+            Ev::HelperReadReady { client, result } => match result {
+                Ok(record) => self.send(client, ServerMsg::Reply(Reply::HelperRead(record))),
+                Err(e) => self.send(client, ServerMsg::Error(e)),
+            },
+            Ev::TitleRead(read) => self.title_read(read),
             Ev::HookFolderChecked(done) => self.hook_checked(*done),
-            Ev::ConversationStorage {
-                id,
-                revision,
-                result,
-            } => {
-                if let Some(revision) = revision {
-                    if self.conversation_cache_writes.get(&id) == Some(&revision) {
-                        self.conversation_cache_writes.remove(&id);
-                    }
-                    if result.is_ok()
-                        && self
-                            .conversation_histories
-                            .get(&id)
-                            .is_some_and(|h| h.revision == revision)
-                    {
-                        self.conversation_cache_dirty.remove(&id);
-                    }
-                }
-                if let Err(error) = result {
-                    self.conversation_states.entry(id).or_default().error = Some(error.clone());
-                    self.broadcast(|client| client.attach, ServerMsg::Error(error));
-                }
-                if revision.is_some_and(|revision| {
-                    self.conversation_histories
-                        .get(&id)
-                        .is_some_and(|h| h.revision > revision)
-                }) {
-                    self.cache_conversation(id);
-                }
-            }
-            Ev::ConversationChecksResolved {
-                id,
-                generation,
-                run,
-                resolved,
-                tree,
-            } => self.conversation_checks_resolved(id, generation, run, resolved, tree),
-            Ev::ConversationCheckRan {
-                id,
-                generation,
-                run,
-                name,
-                result,
-            } => self.conversation_check_ran(id, generation, run, &name, result),
-            Ev::ConversationChecksStale(found) => self.conversation_checks_went_stale(found),
             Ev::Msg(id, msg) => self.message(id, msg),
             Ev::Output(tid, data) => {
                 let Some(t) = self.terms.get_mut(&tid) else {
@@ -2426,7 +1892,7 @@ impl Daemon {
                         t.remote = f.remote;
                         self.dirty = true;
                     }
-                    if !t.cwd_reported
+                    if !(t.cwd_reported || t.cwd_from_agent && t.agent.is_some())
                         && let Some(c) = f.cwd.filter(|c| *c != t.cwd && answering::is_dir(c))
                     {
                         t.cwd = c;
@@ -2483,12 +1949,6 @@ impl Daemon {
                     if t.waiting.is_some() {
                         continue;
                     }
-                    // A conversation pane's agent and exact session are assigned by the
-                    // daemon when it starts the provider. Process-name detection is only a
-                    // best-effort status signal; for example Codex can appear as `node`.
-                    if t.conversation_id.is_some() && t.agent != f.agent {
-                        continue;
-                    }
                     // Started as this agent (woken, moved, restored) and its process isn't up
                     // yet: it is still that agent, not a shell that lost its name and its
                     // conversation.
@@ -2507,7 +1967,7 @@ impl Daemon {
                                 t.refresh_head();
                                 // The shell's process folder is stale (PowerShell never moves
                                 // it); don't let the next scan put it back.
-                                t.cwd_reported = true;
+                                t.cwd_from_agent = true;
                             }
                             started.push(f.term);
                         }
@@ -2531,6 +1991,7 @@ impl Daemon {
                         }
                         t.last_turn_end = Instant::now();
                         if f.agent.is_none() {
+                            t.cwd_from_agent = false;
                             t.session = None;
                             t.summary.clear();
                             agent_ended = true;
@@ -2539,7 +2000,6 @@ impl Daemon {
                             // pane it was started as ends with it, unless an agent is back or
                             // someone types (`Daemon::close_ended_agents`).
                             if t.agent.is_some()
-                                && t.conversation_id.is_none()
                                 && t.owner == Surface::Desktop
                                 && t.began_as_agent
                                 && !t.popup
@@ -2604,7 +2064,6 @@ impl Daemon {
                     }
                 }
             }
-            Ev::ChatHeads(folders, read) => self.dirty |= self.chat_heads.polled(&folders, read),
             Ev::OutputsUnsaved(terms) => self.outputs_unsaved(&terms),
             Ev::Diffs(counts) => {
                 if self.diff_counts != counts {
@@ -2718,14 +2177,6 @@ impl Daemon {
                 }
                 self.dirty = true;
             }
-            Ev::ChatWorktreeCreated {
-                client,
-                settings,
-                branch,
-                set_up,
-                result,
-            } => self.chat_worktree_created(client, settings, branch, set_up, result),
-            Ev::ConversationForkMade { client, settings, result } => self.conversation_fork_made(client, settings, result),
             Ev::BranchWorktreeMade {
                 client,
                 set_up,
@@ -2828,10 +2279,6 @@ impl Daemon {
                 tag,
                 listing,
             } => self.send(client, ServerMsg::Reply(Reply::Folders { tag, listing })),
-            Ev::HelperReadReady { client, result } => match result {
-                Ok(record) => self.send(client, ServerMsg::Reply(Reply::HelperRead(record))),
-                Err(e) => self.send(client, ServerMsg::Error(e)),
-            },
             Ev::SpecialistsReady { client, list } => {
                 self.send(client, ServerMsg::Reply(Reply::Specialists(list)));
             }
@@ -2854,11 +2301,6 @@ impl Daemon {
                 tag,
                 report,
             } => self.send(client, ServerMsg::Reply(Reply::GitHubAccounts { tag, report })),
-            Ev::PullRequestsListed { folder, answer } => {
-                for (client, tag) in self.pr_lists.finished(&folder, &answer, Instant::now()) {
-                    self.send(client, ServerMsg::Reply(Reply::PullRequests { tag, answer: answer.clone() }));
-                }
-            }
             Ev::Answered { client, reply } => self.send(client, ServerMsg::Reply(reply)),
             Ev::SavedConversationsReady { client, tag, found } => {
                 self.send(client, ServerMsg::Reply(Reply::SavedConversations { tag, found }));
@@ -2872,9 +2314,6 @@ impl Daemon {
                     }
                 }
             }
-            Ev::SideAnswerReady { client, tag, answer } => {
-                self.send(client, ServerMsg::Reply(Reply::SideAnswer { tag, answer }));
-            }
             Ev::RepoReady {
                 client,
                 tag,
@@ -2883,57 +2322,6 @@ impl Daemon {
                 Ok(reply) => self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply })),
                 Err(e) => self.send(client, ServerMsg::Error(e)),
             },
-            Ev::ConversationDiffReady {
-                client,
-                id,
-                generation,
-                result,
-            } => {
-                if !self.clients.contains_key(&client) {
-                    return;
-                }
-                if !self.conversations.iter().any(|conversation| {
-                    conversation.id == id && conversation.generation == generation
-                }) {
-                    self.send(
-                        client,
-                        ServerMsg::Error("Conversation changed while reading its diff".into()),
-                    );
-                    return;
-                }
-                match result {
-                    Ok(diff) => self.send(client, ServerMsg::Reply(Reply::ConversationDiff(diff))),
-                    Err(error) => self.send(client, ServerMsg::Error(error)),
-                }
-            }
-            Ev::ConversationFilesReady {
-                client,
-                id,
-                generation,
-                result,
-            } => {
-                if !self.clients.contains_key(&client) {
-                    return;
-                }
-                if !self.conversations.iter().any(|conversation| {
-                    conversation.id == id && conversation.generation == generation
-                }) {
-                    self.send(
-                        client,
-                        ServerMsg::Error("Conversation changed while reading project files".into()),
-                    );
-                    return;
-                }
-                match result {
-                    Ok(ConversationFileResponse::Entries(entries)) => {
-                        self.send(client, ServerMsg::Reply(Reply::ConversationFiles(entries)))
-                    }
-                    Ok(ConversationFileResponse::Content(content)) => {
-                        self.send(client, ServerMsg::Reply(Reply::ConversationFile(content)))
-                    }
-                    Err(error) => self.send(client, ServerMsg::Error(error)),
-                }
-            }
             Ev::MoveReady {
                 client,
                 term,
@@ -3049,38 +2437,8 @@ impl Daemon {
             );
             return;
         }
-        if let Some(owner) = self
-            .clients
-            .get(&client)
-            .and_then(|client| client.structured)
-            && !self.structured_current(owner)
-        {
-            self.send(
-                client,
-                ServerMsg::Error("Structured runtime identity is stale or revoked".into()),
-            );
-            return;
-        }
         if matches!(msg, ClientMsg::Input { .. } | ClientMsg::Command(_)) {
             self.last_used = Some(client);
-        }
-        if self
-            .clients
-            .get(&client)
-            .is_some_and(|client| client.structured.is_some())
-        {
-            let allowed = match &msg {
-                ClientMsg::Query(_) => self.may(client, Grant::Read, None),
-                ClientMsg::Resize { .. } => self.may(client, Grant::Write, None),
-                ClientMsg::Hook { .. } | ClientMsg::Usage { .. } => Err(anyhow::anyhow!(
-                    "Structured callers cannot report pane status or usage"
-                )),
-                _ => Ok(()),
-            };
-            if let Err(error) = allowed {
-                self.send(client, ServerMsg::Error(format!("{error:#}")));
-                return;
-            }
         }
         match msg {
             ClientMsg::Hello { .. } => {}
@@ -3153,7 +2511,10 @@ impl Daemon {
                 }
             }
             ClientMsg::Resize { term, cols, rows } => {
-                if let Err(e) = self.may_use_terminal(client, term) {
+                if let Err(e) = self
+                    .may_use_terminal(client, term)
+                    .and_then(|()| self.may(client, Grant::Write, Some(term)))
+                {
                     self.send(client, ServerMsg::Error(format!("{e:#}")));
                     return;
                 }
@@ -3219,164 +2580,16 @@ impl Daemon {
             }
             ClientMsg::Query(q) => {
                 let reply = match q {
-                    Query::List
-                        if self
-                            .clients
-                            .get(&client)
-                            .is_some_and(|client| client.structured.is_some())
-                            && self.may(client, Grant::Read, None).is_err() =>
-                    {
-                        ServerMsg::Error("Structured runtime lacks the read grant".into())
-                    }
-                    Query::ConversationRead { id, cursor, limit } => {
-                        if let Err(error) = self.conversation_read(client, id, cursor, limit) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                        }
-                        return;
-                    }
-                    Query::ConversationDiff { id, generation } => {
-                        if let Err(error) = self.may(client, Grant::Read, None) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                            return;
-                        }
-                        let Some(conversation) =
-                            self.conversations.iter().find(|item| item.id == id)
-                        else {
-                            self.send(client, ServerMsg::Error("No such conversation".into()));
-                            return;
-                        };
-                        if conversation.generation != generation {
-                            self.send(
-                                client,
-                                ServerMsg::Error("Conversation diff request is stale".into()),
-                            );
-                            return;
-                        }
-                        let dir = conversation
-                            .binding
-                            .worktree
-                            .as_ref()
-                            .unwrap_or(&conversation.binding.cwd)
-                            .clone();
-                        let tx = self.tx.clone();
-                        tokio::task::spawn_blocking(move || {
-                            let result =
-                                git::conversation_diff(&dir).map_err(|error| format!("{error:#}"));
-                            let _ = tx.blocking_send(Ev::ConversationDiffReady {
-                                client,
-                                id,
-                                generation,
-                                result,
-                            });
-                        });
-                        return;
-                    }
-                    query @ Query::ConversationFiles { .. }
-                    | query @ Query::ConversationFileRead { .. } => {
-                        let (id, generation, path, list) = match query {
-                            Query::ConversationFiles {
-                                id,
-                                generation,
-                                path,
-                            } => (id, generation, path, true),
-                            Query::ConversationFileRead {
-                                id,
-                                generation,
-                                path,
-                            } => (id, generation, Some(path), false),
-                            _ => unreachable!(),
-                        };
-                        if let Err(error) = self.may(client, Grant::Read, None) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                            return;
-                        }
-                        let Some(conversation) =
-                            self.conversations.iter().find(|item| item.id == id)
-                        else {
-                            self.send(client, ServerMsg::Error("No such conversation".into()));
-                            return;
-                        };
-                        if conversation.generation != generation {
-                            self.send(
-                                client,
-                                ServerMsg::Error("Conversation file request is stale".into()),
-                            );
-                            return;
-                        }
-                        let dir = conversation
-                            .binding
-                            .worktree
-                            .as_ref()
-                            .unwrap_or(&conversation.binding.cwd)
-                            .clone();
-                        let tx = self.tx.clone();
-                        tokio::task::spawn_blocking(move || {
-                            let result = if list {
-                                git::conversation_files(&dir, path.as_deref())
-                                    .map(ConversationFileResponse::Entries)
-                                    .map_err(|error| format!("{error:#}"))
-                            } else {
-                                git::conversation_file(&dir, path.as_deref().unwrap_or_default())
-                                    .map(ConversationFileResponse::Content)
-                                    .map_err(|error| format!("{error:#}"))
-                            };
-                            let _ = tx.blocking_send(Ev::ConversationFilesReady {
-                                client,
-                                id,
-                                generation,
-                                result,
-                            });
-                        });
-                        return;
-                    }
-                    Query::ConversationTerminalScreen { id, generation } => {
-                        if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
-                        }) {
-                            self.send(
-                                client,
-                                ServerMsg::Error(
-                                    "Only a human client can view a native conversation terminal"
-                                        .into(),
-                                ),
-                            );
-                            return;
-                        }
-                        if let Err(error) = self.may(client, Grant::Read, None) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                            return;
-                        }
-                        let screen = self.conversation_terminal_screen(id, generation);
-                        match screen {
-                            Ok(screen) => ServerMsg::Reply(Reply::Text(screen)),
-                            Err(error) => ServerMsg::Error(format!("{error:#}")),
-                        }
-                    }
-                    Query::ConversationTerminalReplay { id, generation } => {
-                        if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
-                        }) {
-                            self.send(
-                                client,
-                                ServerMsg::Error(
-                                    "Only a human client can view a native conversation terminal"
-                                        .into(),
-                                ),
-                            );
-                            return;
-                        }
-                        if let Err(error) = self.may(client, Grant::Read, None) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                            return;
-                        }
-                        match self.conversation_terminal_replay(id, generation) {
-                            Ok(replay) => ServerMsg::Reply(Reply::TerminalReplay(replay)),
-                            Err(error) => ServerMsg::Error(format!("{error:#}")),
-                        }
-                    }
+                    Query::ConversationRead { .. }
+                    | Query::ConversationDiff { .. }
+                    | Query::ConversationFiles { .. }
+                    | Query::ConversationFileRead { .. }
+                    | Query::ConversationTerminalScreen { .. }
+                    | Query::ConversationTerminalReplay { .. }
+                    | Query::SideAnswer { .. } => ServerMsg::Error(commands::CHATS_GONE.into()),
                     Query::TerminalScreen { .. } | Query::TerminalReplay { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can view a terminal this way".into())
@@ -3399,14 +2612,14 @@ impl Daemon {
                     },
                     Query::PaneSearch { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can search terminals".into())
                     }
                     Query::UsageReport { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can read usage".into())
@@ -3438,28 +2651,10 @@ impl Daemon {
                     Query::AllowedCommands if self.client_is_agent(client) => {
                         ServerMsg::Error("Only a human client can read the approved commands".into())
                     }
-                    Query::AllowedCommands => {
-                        // The file is shared by every daemon, so it is read as it is now.
-                        match conversation::allowed::Allowed::load(&self.chat_allowed_file) {
-                            Ok(fresh) => self.chat_allowed = fresh,
-                            Err(e) => tracing::warn!("chat allowed commands: {e:#}"),
-                        }
-                        ServerMsg::Reply(Reply::AllowedCommands(
-                            self.chat_allowed
-                                .rules
-                                .iter()
-                                .map(|rule| crate::protocol::AllowedCommand {
-                                    project: rule.project.clone(),
-                                    command: rule.command.clone(),
-                                    command_sha256: rule.command_sha256.clone(),
-                                    at: rule.at,
-                                })
-                                .collect(),
-                        ))
-                    }
+                    Query::AllowedCommands => ServerMsg::Reply(Reply::AllowedCommands(Vec::new())),
                     Query::Settings
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can read settings".into())
@@ -3472,7 +2667,7 @@ impl Daemon {
                     }
                     Query::ListFolders { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can list folders".into())
@@ -3495,7 +2690,7 @@ impl Daemon {
                     }
                     Query::CreateFolder { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can make a folder".into())
@@ -3525,10 +2720,10 @@ impl Daemon {
                             Ok(file) => {
                                 let tx = self.tx.clone();
                                 tokio::task::spawn_blocking(move || {
-                                    let result = conversation::follow::user_home()
+                                    let result = transcripts::user_home()
                                         .ok_or("The home folder is unknown")
                                         .and_then(|home| {
-                                            conversation::helper_record::read(file, &home, usage::codex_helper_file)
+                                            transcripts::helper::read(file, &home, usage::codex_helper_file)
                                                 .map_err(|failure| failure.words())
                                         })
                                         .map(|record| crate::protocol::HelperRecord {
@@ -3554,7 +2749,7 @@ impl Daemon {
                             Ok(cwd) => {
                                 let tx = self.tx.clone();
                                 tokio::task::spawn_blocking(move || {
-                                    let home = conversation::follow::user_home();
+                                    let home = transcripts::user_home();
                                     let codex = usage::codex_home();
                                     let list = specialists::list(
                                         term,
@@ -3571,51 +2766,36 @@ impl Daemon {
                     }
                     Query::CloneRepo { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can clone a repository".into())
                     }
                     Query::AgentSignIn { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can sign an agent in".into())
                     }
                     Query::FolderGit { .. } | Query::MachineFacts { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can ask about a folder's branches or the machine".into())
                     }
-                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. } | Query::PullRequests { .. }
+                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can ask about this machine's GitHub account".into())
                     }
-                    Query::AgentCommands { .. }
-                        if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
-                        }) =>
-                    {
-                        ServerMsg::Error("Only a human client can list an agent's commands on this machine".into())
-                    }
-                    Query::AgentCommands { agent, folder, tag } => {
-                        let tx = self.tx.clone();
-                        tokio::spawn(async move {
-                            let answer = agent_commands::answer(agent, folder).await;
-                            let reply = Reply::AgentCommands { tag, answer };
-                            let _ = tx.send(Ev::Answered { client, reply }).await;
-                        });
-                        return;
-                    }
+                    Query::AgentCommands { .. } => ServerMsg::Error(commands::CHATS_GONE.into()),
                     Query::Repositories { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can list the repositories on this machine".into())
@@ -3633,25 +2813,12 @@ impl Daemon {
                             }
                         }
                     }
-                    Query::Extensions { .. }
-                        if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
-                        }) =>
-                    {
-                        ServerMsg::Error("Only a human client can change the extensions of this machine".into())
-                    }
-                    Query::Extensions { request, tag } => {
-                        let tx = self.tx.clone();
-                        tokio::task::spawn_blocking(move || {
-                            let answer = extensions::answer(request);
-                            let reply = Reply::Extensions { tag, answer };
-                            let _ = tx.blocking_send(Ev::Answered { client, reply });
-                        });
-                        return;
+                    Query::Extensions { .. } | Query::PullRequests { .. } => {
+                        ServerMsg::Error("This was removed from Maiker".into())
                     }
                     Query::GitIdentities { .. } | Query::GitIdentityRule { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can ask or change who commits on this machine".into())
@@ -3683,26 +2850,6 @@ impl Daemon {
                             let _ = tx.blocking_send(Ev::Answered { client, reply });
                         });
                         return;
-                    }
-                    Query::PullRequests { folder, fresh, tag } => {
-                        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-                        let resolved = (folder.len() <= folders::PATH_MAX_BYTES).then(|| folders::resolve(&folder, home.as_deref())).flatten();
-                        let asked = match &resolved {
-                            Some(folder) => self.pr_lists.ask(folder, fresh, (client, tag), Instant::now()),
-                            None => pr_list::Ask::Answer(crate::protocol::GitHubAnswer::Failed("Choose the folder by its full path".into())),
-                        };
-                        match (asked, resolved) {
-                            (pr_list::Ask::Answer(answer), _) => ServerMsg::Reply(Reply::PullRequests { tag, answer }),
-                            (pr_list::Ask::Run, Some(folder)) => {
-                                let tx = self.tx.clone();
-                                tokio::task::spawn_blocking(move || {
-                                    let answer = pr_list::list(&folder);
-                                    let _ = tx.blocking_send(Ev::PullRequestsListed { folder, answer });
-                                });
-                                return;
-                            }
-                            (pr_list::Ask::Wait | pr_list::Ask::Run, _) => return,
-                        }
                     }
                     Query::GitHubOwners { tag } => {
                         let tx = self.tx.clone();
@@ -3796,10 +2943,10 @@ impl Daemon {
                             );
                             return;
                         };
-                        let stores = conversation::saved::Stores::of_this_user(home.as_deref());
+                        let stores = transcripts::saved::Stores::of_this_user(home.as_deref());
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let found = conversation::saved::list(&agent, &folder, &stores);
+                            let found = transcripts::saved::list(&agent, &folder, &stores);
                             let _ = tx.blocking_send(Ev::SavedConversationsReady { client, tag, found });
                         });
                         return;
@@ -3809,11 +2956,11 @@ impl Daemon {
                     }
                     Query::ImportableChats { tag } => {
                         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
-                        let stores = conversation::saved::Stores::of_this_user(home.as_deref());
+                        let stores = transcripts::saved::Stores::of_this_user(home.as_deref());
                         let held = self.held_agent_sessions();
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let chats = conversation::saved::importable(&stores, &held);
+                            let chats = transcripts::saved::importable(&stores, &held);
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
                         });
                         return;
@@ -3829,32 +2976,6 @@ impl Daemon {
                             let text = failure::log_end(&file, crate::protocol::SERVICE_LOG_MAX_BYTES)
                                 .unwrap_or_else(|error| format!("(the log could not be read: {error})"));
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::Text(text) });
-                        });
-                        return;
-                    }
-                    Query::SideAnswer { .. } if self.client_is_agent(client) => {
-                        ServerMsg::Error("Only a human client can ask beside a conversation".into())
-                    }
-                    Query::SideAnswer { id, ask, tag } => {
-                        if let Err(error) = self.may(client, Grant::Read, None) {
-                            self.send(client, ServerMsg::Error(format!("{error:#}")));
-                            return;
-                        }
-                        let target = match conversation::side::refusal(&ask) {
-                            Some(reason) => Err(crate::protocol::SideAnswer::Failed { reason }),
-                            None => self.side_target(client, id),
-                        };
-                        let target = match target {
-                            Ok(target) => target,
-                            Err(answer) => {
-                                self.send(client, ServerMsg::Reply(Reply::SideAnswer { tag, answer }));
-                                return;
-                            }
-                        };
-                        let tx = self.tx.clone();
-                        tokio::spawn(async move {
-                            let answer = conversation::side::answer(target, ask).await;
-                            let _ = tx.send(Ev::SideAnswerReady { client, tag, answer }).await;
                         });
                         return;
                     }
@@ -3893,7 +3014,7 @@ impl Daemon {
                     }
                     Query::Git { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can change a checkout this way".into())
@@ -3917,7 +3038,7 @@ impl Daemon {
                     }
                     Query::DiscardFile { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error("Only a human client can discard a file's changes".into())
@@ -3941,7 +3062,7 @@ impl Daemon {
                     }
                     Query::Repo { .. }
                         if self.clients.get(&client).is_some_and(|client| {
-                            client.from.is_some() || client.structured.is_some()
+                            client.from.is_some()
                         }) =>
                     {
                         ServerMsg::Error(
@@ -4037,8 +3158,7 @@ impl Daemon {
         ws.tab().map(|t| t.focus)
     }
 
-    /// Whether an app may see this pane. A pane that is gone is shown to nobody's list it can
-    /// act on anyway, so only a pane we know to belong to the other app is hidden.
+
     /// Where a pane's helper keeps its record, from the pane's own verified reports: the helper
     /// must be one they named, in a pane this client is shown.
     fn helper_file(
@@ -4046,7 +3166,7 @@ impl Daemon {
         client: ClientId,
         term: TermId,
         helper: &str,
-    ) -> Result<conversation::helper_record::HelperFile, &'static str> {
+    ) -> Result<transcripts::helper::HelperFile, &'static str> {
         let t = self
             .terms
             .get(&term)
@@ -4057,12 +3177,12 @@ impl Daemon {
         }
         let session = t.session.clone().ok_or("The pane's agent has not said which session it is")?;
         match t.agent.as_deref() {
-            Some("claude") => Ok(conversation::helper_record::HelperFile::Claude {
+            Some("claude") => Ok(transcripts::helper::HelperFile::Claude {
                 transcript: t.transcript.clone().ok_or("The pane's agent has not named its transcript")?,
                 session,
                 helper: helper.to_string(),
             }),
-            Some("codex") => Ok(conversation::helper_record::HelperFile::Codex {
+            Some("codex") => Ok(transcripts::helper::HelperFile::Codex {
                 parent: session,
                 helper: helper.to_string(),
             }),
@@ -4105,8 +3225,6 @@ impl Daemon {
                     .all(|t| self.shown_to(*t, surface))
             })
         });
-        snap.conversations
-            .retain(|c| c.native_term.is_none_or(|t| self.shown_to(t, surface)));
         if snap
             .active_ws
             .is_some_and(|id| !snap.workspaces.iter().any(|ws| ws.id == id))
@@ -4135,7 +3253,7 @@ impl Daemon {
                 (
                     t.id,
                     TermInfo {
-                        conversation_id: t.conversation_id,
+                        conversation_id: None,
                         id: t.id,
                         cols: t.cols,
                         rows: t.rows,
@@ -4231,9 +3349,10 @@ impl Daemon {
             .filter(|id| workspaces.iter().any(|w| w.id == *id))
             .or_else(|| workspaces.first().map(|w| w.id));
         Snapshot {
-            conversations: self.conversation_summaries(),
+            conversations: Vec::new(),
             daemon_version: env!("APP_VERSION").into(),
             daemon_id: Some(self.id.clone()),
+            restored_at: self.restored_at,
             workspaces,
             active_ws,
             terms,
@@ -4318,16 +3437,11 @@ impl Daemon {
         let noted = self.next_starter.take();
         let by = noted.or_else(|| {
             let client = self.clients.get(&client)?;
-            client.from.map(Starter::Pane).or_else(|| {
-                client
-                    .structured
-                    .filter(|owner| self.structured_current(*owner))
-                    .map(|owner| Starter::Chat(owner.conversation))
-            })
+            client.from.map(Starter::Pane)
         })?;
         match by {
             Starter::Pane(term) => self.terms.contains_key(&term),
-            Starter::Chat(id) => self.conversations.iter().any(|record| record.id == id),
+            Starter::Chat(_) => false,
         }
         .then_some(by)
     }
@@ -4340,17 +3454,6 @@ impl Daemon {
         // A worktree asked for earlier was let through then: don't strand it now.
         let let_through = self.next_starter.is_some();
         let by = self.starter(client);
-        // A chat's runtime that is no longer the current one starts nothing, and is never read as
-        // a person, who is not asked and not counted.
-        if by.is_none()
-            && !let_through
-            && self
-                .clients
-                .get(&client)
-                .is_some_and(|client| client.structured.is_some())
-        {
-            anyhow::bail!("This chat's runtime is no longer current, so it starts nothing");
-        }
         if let Some(by) = by
             && !let_through
         {
@@ -4359,18 +3462,6 @@ impl Daemon {
         Ok(by)
     }
 
-    /// A chat started as a helper is not held for a slot: past the limit it is refused, with
-    /// what to do instead.
-    fn room_for_chat_helper(&self, by: helpers::Starter) -> Result<()> {
-        let most = self.cfg.helpers_at_once();
-        let busy = self.busy_helpers(by, None);
-        if busy >= most {
-            anyhow::bail!(
-                "{busy} helpers are already working, and {most} at once is the limit (Settings, Sessions). Wait for one to finish, then start this one."
-            );
-        }
-        Ok(())
-    }
 
     /// Whether a start from `by` in `cwd` is held for a free slot. Each helper runs builds and
     /// tests of its own, and an agent that starts ten takes the whole machine: past
@@ -4417,10 +3508,8 @@ impl Daemon {
     fn busy_helpers(
         &self,
         by: helpers::Starter,
-        except: Option<crate::conversation::ConversationId>,
     ) -> usize {
-        let native = self
-            .terms
+        self.terms
             .values()
             .filter(|t| {
                 (by.pane().is_some_and(|pane| t.started_by == Some(pane))
@@ -4429,29 +3518,7 @@ impl Daemon {
                     && t.waiting.is_none()
                     && (t.status == Status::Working || t.born.elapsed() < HELPER_SETTLES)
             })
-            .count();
-        // Only a pane starts a chat as its helper; a chat's own starts are sessions.
-        let Some(by) = by.pane() else {
-            return native;
-        };
-        native
-            + self
-                .conversation_states
-                .iter()
-                .filter(|(id, state)| {
-                    Some(**id) != except
-                        && state.started_by == Some(by)
-                        && (self.conversation_runtimes.owns(**id)
-                            || self
-                                .conversation_requests
-                                .values()
-                                .any(|p| p.conversation() == **id))
-                        && (state.status == Status::Working
-                            || state
-                                .started_at
-                                .is_some_and(|at| at.elapsed() < HELPER_SETTLES))
-                })
-                .count()
+            .count()
     }
 
     /// The app a new session belongs to, which is the only app that lists it. A person's start
@@ -4599,14 +3666,6 @@ impl Daemon {
         let Some(t) = self.terms.get_mut(&term) else {
             return;
         };
-        // A conversation-backed terminal belongs to a conversation that outlives the window
-        // and is listed on its own, so hiding the terminal would leave the two disagreeing.
-        if t.conversation_id.is_some() {
-            let tops = self.worktrees_of(&[term]);
-            self.close_term(term);
-            self.cleanup_worktrees(client, tops);
-            return;
-        }
         // A second close keeps the first one's clock.
         if t.closing.is_none() {
             t.closing = Some((Instant::now(), client));

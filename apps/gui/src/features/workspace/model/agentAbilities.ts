@@ -1,5 +1,5 @@
-import { CODEX_START_MODES, PICKABLE_MODES } from '@/features/chat/chatMeta'
-import { ANSWER_KEYS, CODEX_ANSWER_KEYS } from '@/features/chat/permissionAsk'
+import { CODEX_START_MODES, PICKABLE_MODES } from '@/features/agents/chatMeta'
+import { ANSWER_KEYS, CODEX_ANSWER_KEYS } from '@/features/agents/permissionAsk'
 import type { ChatAgent, StructuredAgent } from './chatView'
 
 /** Where the composer's slash commands come from, and how Codex's differ. */
@@ -121,13 +121,4 @@ export type StructuredAbility = 'structuredChat' | 'resumeSaved' | 'discoversMod
 /** Whether the agent has the ability, narrowing it to a `StructuredAgent` for the daemon call behind it. */
 export function hasAbility(agent: string, ability: StructuredAbility): agent is StructuredAgent {
   return abilitiesOf(agent)[ability]
-}
-
-/**
- * Whether Send now goes into the turn that is running, instead of stopping it. The daemon reports it for each chat it
- * runs, since it depends on the agent's version; with no report (an older daemon) no
- * agent is known to, so the turn is said to be interrupted.
- */
-export function steersIntoTurn(reported: boolean | undefined): boolean {
-  return reported ?? false
 }

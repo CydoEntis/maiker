@@ -113,17 +113,16 @@ impl Daemon {
 
     /// Write the session file if it changed. `force` saves even while `losing`.
     pub(super) fn persist(&mut self, force: bool) {
-        drop(self.schedule_session_save(force, None));
+        drop(self.schedule_session_save(force));
     }
 
     pub(super) fn persist_shutdown(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        self.schedule_session_save(true, None)
+        self.schedule_session_save(true)
     }
 
     fn schedule_session_save(
         &mut self,
         force: bool,
-        barrier: Option<u64>,
     ) -> Option<tokio::task::JoinHandle<()>> {
         if (cfg!(test) && self.session_path.as_os_str().is_empty())
             || !self.cfg.restore.enabled
@@ -131,7 +130,7 @@ impl Daemon {
         {
             return None;
         }
-        match self.dispatch_session_save(barrier) {
+        match self.dispatch_session_save() {
             Ok(task) => task,
             Err(e) => {
                 tracing::warn!("saving session: {e:#}");
@@ -140,22 +139,12 @@ impl Daemon {
         }
     }
 
-    pub(super) fn persist_barrier(&mut self, token: u64) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.cfg.restore.enabled,
-            "structured operations require session restoration"
-        );
-        drop(self.dispatch_session_save(Some(token))?);
-        Ok(())
-    }
 
     /// Write the session file off the loop. None when the file already holds this session and
-    /// no write is on its way (one in flight may land something newer than this): a barrier
-    /// still needs its own write acknowledged, nothing else does, and the periodic save would
-    /// otherwise fsync the same bytes every two seconds.
+    /// no write is on its way (one in flight may land something newer than this), so the
+    /// periodic save does not fsync the same bytes every two seconds.
     fn dispatch_session_save(
         &mut self,
-        barrier: Option<u64>,
     ) -> anyhow::Result<Option<tokio::task::JoinHandle<()>>> {
         anyhow::ensure!(
             self.session_path.is_absolute(),
@@ -163,14 +152,11 @@ impl Daemon {
         );
         let saved = self.saved();
         let text = serde_json::to_string(&saved)?;
-        if barrier.is_none() && text == self.last_saved && self.saves_in_flight == 0 {
+        if text == self.last_saved && self.saves_in_flight == 0 {
             return Ok(None);
         }
         let ticket = persist::next_session_ticket()?;
         self.saves_in_flight += 1;
-        if let Some(token) = barrier {
-            self.conversation_barriers.insert(token, ticket);
-        }
         let path = self.session_path.clone();
         let tx = self.tx.clone();
         Ok(Some(tokio::task::spawn_blocking(move || {
@@ -181,7 +167,6 @@ impl Daemon {
                 ticket,
                 text,
                 result,
-                barrier,
             });
         })))
     }
@@ -400,32 +385,10 @@ impl Daemon {
             workspaces,
             active,
             made_worktrees: self.made_worktrees.clone(),
-            conversations: self.conversations.clone(),
-            pending_starts: self.pending_starts.clone(),
-            conversation_operations: self.conversation_operations.clone(),
-            turn_continues: self.turn_continues.clone(),
-            turns_in_flight: self.turns_in_flight(),
-            asleep: self.resumable_conversations.iter().map(|(id, _)| *id).collect(),
+            conversations: Vec::new(),
         }
     }
 
-    /// Chat conversations in a turn: running, reconciled with their history, and working. A
-    /// conversation still starting up is working too, but its history is not read yet.
-    fn turns_in_flight(&self) -> Vec<crate::conversation::ConversationId> {
-        self.conversations
-            .iter()
-            .filter(|c| {
-                // A cut chat nobody took up yet is still cut after the next restart.
-                self.waits_after_cut(c.id)
-                    || c.state == crate::conversation::RecoveryState::Running
-                        && self
-                            .conversation_states
-                            .get(&c.id)
-                            .is_some_and(|state| state.history_ready && state.turn_open())
-            })
-            .map(|c| c.id)
-            .collect()
-    }
 
     /// The agent a command line starts (`codex "…"`, `"C:\…\claude.exe" …`), by its program,
     /// for a pane whose record lost which agent it was.
@@ -568,64 +531,10 @@ impl Daemon {
         }
     }
 
-    /// What a daemon start does with the chats that were running when the last daemon went away
-    /// (ADR 0003). None is started here: each waits, asleep, until a client first reads it
-    /// (`wake_conversation`), so a restart does not start every agent at once. The exception is a
-    /// chat cut mid-turn while `restore.continue_turn` is on: the person asked for those to carry
-    /// on by themselves, so they start now and are told to continue.
-    pub(super) fn resume_conversations(&mut self) {
-        if !self.cfg.restore.conversations || !self.cfg.restore.continue_turn {
-            return;
-        }
-        let cut: Vec<_> = self
-            .resumable_conversations
-            .iter()
-            .filter(|(id, _)| self.cut_conversations.contains(id))
-            .copied()
-            .collect();
-        for (id, generation) in cut {
-            self.resume_asleep(id, generation, true);
-        }
-    }
 
-    /// Starts a chat left asleep by a restart the first time a client reads it: what opening a
-    /// chat after a restart does. A chat whose turn was cut is not started: it waits for a person
-    /// to take it up (it is listed `interrupted`), since it would otherwise sit at its prompt as
-    /// if the cut reply had finished.
-    pub(super) fn wake_conversation(&mut self, id: crate::conversation::ConversationId) {
-        if !self.cfg.restore.conversations || self.cut_conversations.contains(&id) {
-            return;
-        }
-        if let Some(&(_, generation)) = self.resumable_conversations.iter().find(|(asleep, _)| *asleep == id) {
-            self.resume_asleep(id, generation, false);
-        }
-    }
 
-    /// Starts an asleep chat on its own provider session. Each is tried once: it leaves the list
-    /// here, so a runtime that fails stays failed until a person resumes it.
-    fn resume_asleep(&mut self, id: crate::conversation::ConversationId, generation: u64, continues: bool) {
-        self.resumable_conversations.retain(|(asleep, _)| *asleep != id);
-        let target = crate::conversation::StartTarget::Conversation { id, generation };
-        match self.conversation_start(conversation::commands::DAEMON_REQUESTER, target) {
-            Ok(()) if continues => self.continue_when_resumed(id),
-            Ok(()) => {}
-            Err(error) => tracing::warn!("conversation {} was not resumed: {error:#}", id.0),
-        }
-    }
 
-    /// A chat a restart cut mid-turn that nobody has taken up yet: what the desktop app lists for
-    /// the person to continue or leave.
-    pub(super) fn waits_after_cut(&self, id: crate::conversation::ConversationId) -> bool {
-        self.cut_conversations.contains(&id)
-            && self.resumable_conversations.iter().any(|(asleep, _)| *asleep == id)
-    }
 
-    /// A chat a restart left asleep that a first read will start.
-    pub(super) fn is_asleep(&self, id: crate::conversation::ConversationId) -> bool {
-        self.cfg.restore.conversations
-            && !self.cut_conversations.contains(&id)
-            && self.resumable_conversations.iter().any(|(asleep, _)| *asleep == id)
-    }
 
     /// Whether the saved session was accepted.
     pub(super) fn restore_startup(&mut self, saved: persist::Saved) -> bool {
@@ -708,56 +617,15 @@ impl Daemon {
     /// Whether the saved session was accepted. A refused one leaves the daemon empty, so the
     /// caller keeps the file before the next save replaces it.
     pub(super) fn restore(&mut self, mut saved: persist::Saved) -> bool {
-        if let Err(e) = crate::conversation::validate_metadata(
-            &saved.conversations,
-            &saved.pending_starts,
-            &saved.conversation_operations,
-        ) {
-            tracing::warn!("refusing invalid conversation registry: {e:?}");
-            return false;
-        }
-        let mut resumable = Vec::new();
-        let mut cut = std::collections::BTreeSet::new();
-        for record in &mut saved.conversations {
-            // Left asleep by the last daemon and never opened: it had no writer to fence, and waits on.
-            let still_asleep = record.state == crate::conversation::RecoveryState::RecoveryRequired
-                && saved.asleep.contains(&record.id);
-            let was_in_turn = (still_asleep || record.state == crate::conversation::RecoveryState::Running)
-                && saved.turns_in_flight.contains(&record.id);
-            match record.recover() {
-                Ok(fenced)
-                    if (fenced || still_asleep)
-                        && record.execution == crate::conversation::ExecutionKind::Structured =>
-                {
-                    resumable.push((record.id, record.generation));
-                    if was_in_turn {
-                        cut.insert(record.id);
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    tracing::warn!("refusing conversation recovery: {e:?}");
-                    return false;
-                }
-            }
-        }
-        self.resumable_conversations = resumable;
-        self.cut_conversations = cut;
-        self.turn_continues = std::mem::take(&mut saved.turn_continues);
-        self.conversations = std::mem::take(&mut saved.conversations);
-        // Nothing resumes a start that had no identity when the daemon went away, and a failed one
-        // cannot be told from one cut off. A chat the provider did create is still in its own store.
-        self.dirty |= !saved.pending_starts.is_empty();
-        saved.pending_starts.clear();
-        self.conversation_operations = std::mem::take(&mut saved.conversation_operations);
+        self.remember_old_chats(std::mem::take(&mut saved.conversations));
         self.made_worktrees = std::mem::take(&mut saved.made_worktrees);
         let check_dir = self.check_dir.clone();
         let mut restored = 0;
+        let mut started_again = false;
         // Every pane's new id by its saved one, and who started it by the saved id: panes come
         // back in any order, so the links are made once all of them are up.
         let mut ids: HashMap<TermId, TermId> = HashMap::new();
         let mut started: Vec<(TermId, TermId)> = Vec::new();
-        let mut started_by_chat: Vec<(TermId, crate::conversation::ConversationId)> = Vec::new();
         let mut owned: Vec<(TermId, TermId)> = Vec::new();
         let mut held: Vec<(TermId, helper_queue::Waiting)> = Vec::new();
         let mut resuming = HashSet::new();
@@ -805,14 +673,12 @@ impl Daemon {
                         Some(_) => None,
                         None => self.restore_cmd_once(&mut pane, &cwd, &mut resuming),
                     };
-                    // An agent that died mid-turn is not started again on its own, whichever app
-                    // owns the session: resumed, it would sit at its prompt as if it had finished,
-                    // and nothing would say its turn was cut. The pane comes back as a shell and
-                    // offers the resume command.
+                    // No agent is started again on its own: the pane comes back as a shell and
+                    // offers the resume command, so the person picks which ones to bring back.
                     let interrupted = pane
-                        .was_working
-                        .then(|| pane.agent.clone().zip(cmd.clone()))
-                        .flatten()
+                        .agent
+                        .clone()
+                        .zip(cmd.clone())
                         .map(|(agent, resume)| Interrupted { agent, resume })
                         .or_else(|| pane.interrupted.clone());
                     let cmd = cmd.filter(|_| interrupted.is_none());
@@ -869,13 +735,13 @@ impl Daemon {
                             map.insert(old, new);
                             ids.insert(old, new);
                             started.extend(pane.started_by.map(|by| (new, by)));
-                            started_by_chat.extend(pane.started_by_chat.map(|chat| (new, chat)));
                             owned.extend(pane.tab_of.map(|owner| (new, owner)));
                             // Its turn went on while no daemon ran; the next hook says how it ended.
                             if adopted.is_some() && pane.was_working && pane.agent.is_some() {
                                 self.set_status(new, Status::Working, "kept running by the pane host through a server restart, mid-turn");
                             }
                             restored += 1;
+                            started_again |= adopted.is_none();
                         }
                         Err(e) => {
                             self.panes_not_restored += 1;
@@ -930,12 +796,6 @@ impl Daemon {
             // The session that started it didn't come back: it's on its own.
             self.started(term, ids.get(&by).copied().map(helpers::Starter::Pane));
         }
-        for (term, chat) in started_by_chat {
-            // A chat that is gone from the saved conversations started nothing that is still its.
-            if self.conversations.iter().any(|record| record.id == chat) {
-                self.started(term, Some(helpers::Starter::Chat(chat)));
-            }
-        }
         for (term, owner) in owned {
             if let Some(t) = self.terms.get_mut(&term) {
                 t.tab_of = ids.get(&owner).copied();
@@ -949,6 +809,9 @@ impl Daemon {
             .get(saved.active)
             .or(self.workspaces.first())
             .map(|w| w.id);
+        if started_again {
+            self.restored_at = Some(term::unix_now());
+        }
         self.dirty = true;
         tracing::info!(
             "restored {} workspaces, {restored} panes",

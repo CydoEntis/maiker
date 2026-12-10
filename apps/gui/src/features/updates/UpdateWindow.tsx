@@ -36,12 +36,12 @@ function titleOf(offer: Offer | null): string {
 
 /** What the service part says: in plain words, since "the service is still on 0.87" read as the update having failed. */
 function serviceWords(service: ServiceNotice): string {
-  const behind = `The background service that keeps your chats running is still on ${service.version}.`
+  const behind = `The background service that keeps your sessions running is still on ${service.version}.`
   if (!service.canRestart) return `${behind} Its sessions are not saved, so ${APP_NAME} leaves it running until you restart it yourself.`
   const waitingOn = service.waitingOn === undefined ? '' : ` It is waiting for “${service.waitingOn}”.`
   return service.waitingForIdle
-    ? `${behind} ${APP_NAME} finishes updating it when no chat is busy, or you can finish now. Your chats come back.${waitingOn}`
-    : `${behind} Finish now to update it. Your chats come back.`
+    ? `${behind} ${APP_NAME} finishes updating it when no session is busy, or you can finish now. Your sessions come back.${waitingOn}`
+    : `${behind} Finish now to update it. Your sessions come back.`
 }
 
 /**

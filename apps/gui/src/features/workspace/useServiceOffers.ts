@@ -32,7 +32,7 @@ export function useServiceOffers({ mismatch, serviceNewer, restartStatusQuery, r
   updater: ReturnType<typeof useUpdater>
   restartNow: () => void
   sessionsQuery: UseQueryResult<Conversation[]>
-  /** Settings › General › Restart the service when idle. */
+  /** Settings › Updates & help › Restart the service when idle. */
   restartServiceWhenIdle: boolean
   /** A session is being started from this window. */
   starting: boolean

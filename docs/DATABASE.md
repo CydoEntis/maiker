@@ -196,10 +196,9 @@ its own process exits with a failure status (`portable-pty`'s exit status, not s
 the daemon did not stop it on purpose (`kill_tree`, an asleep agent, or the daemon stopping). A
 hidden spare is never recorded. A conversation's terminal closes at once, with no undo window, and
 is recorded then like any pane; what its hooks never reported (agent, conversation id, name) comes
-from its conversation's binding and title. A chat is recorded when its undo
-window passes (`finish_chat_closes`). An agent running inside a pane's shell is not the pane's
+from its conversation's binding and title. An agent running inside a pane's shell is not the pane's
 process, so its own exit code is not seen; that pane is recorded when it is closed while the agent
-still runs. A structured chat whose provider fails is not recorded yet.
+still runs.
 
 The file is written private, synced and renamed over the old one, off the loop each time the list
 changes, and once more when the daemon exits; a failed write is tried again with the next one. It
@@ -229,51 +228,4 @@ dropped.
 
 ## Project-specific: structured history cache foundation
 
-`daemon/conversation/history_storage.rs` is a private structured display cache,
-not a database or a replacement for provider-native context. `Cache::for_session`
-derives `<data>/session-<socket>.history/` from the existing session snapshot path.
-Conversation directories and immutable page filenames use numeric Maiker IDs;
-native IDs never become paths. Pages hold at most 128 entries / 256 KiB, or one larger entry.
-
-A synced, atomically replaced `manifest.json` commits the revision, a SHA-256
-binding fingerprint, completeness and the exact page list with lengths/digests.
-Readers consult only that manifest; missing/corrupt pages fail explicitly and
-require native hydration. Temporary/orphan files never prove completeness.
-Streaming drafts are excluded from durable pages. Metadata snapshots remain
-content-free.
-
-One cache owner per daemon/socket serializes writes and policy changes. Prepared
-writes carry a policy epoch; disabled or superseded writes cannot recreate
-content. Older queued revisions cannot replace newer committed revisions.
-`restore.output = false` or `restore.enabled = false` deletes/prevents this cache;
-cleanup failure is explicit. Startup and reload apply these policies in production.
-
-`pending_starts` defaults empty and records identity creation intent before the
-provider can create a thread. An interrupted intent remains unresolved and never
-automatically starts another thread. Complete bindings include verified structured
-launch settings; the generic Codex `session_id` means exact `Thread.id`, never
-the shared tree's `Thread.sessionId`.
-
-`conversation_operations` defaults empty. It stores one monotonic operation
-watermark, prompt digest and uncertain/acknowledged turn receipt per conversation,
-including when output retention is disabled. It stores no prompt body or general
-request ledger. Metadata restoration must be enabled for structured mutations.
-All full snapshots use a capture-time ticket and one resolved-path writer lock;
-an older completion cannot overwrite a newer committed intent or receipt.
-
-`turns_in_flight` defaults empty. It lists the conversation IDs that were in a
-turn when the snapshot was taken: Running, history reconciled, and working. A
-restart sends the continue message only to those. A conversation still starting
-up is not listed, so a daemon that stops then sends nothing for it. After a crash
-the list can be one save interval old (longer while saves are held because panes
-are being lost), so a turn that ended just before may still get one message; the
-cap below bounds that.
-
-`turn_continues` defaults empty. It maps a conversation ID to the unix seconds at
-which the daemon told it to continue after a resume (`restore.continue_turn`), at
-most three per conversation, and holds no message text. It is in the session file
-because the limit of three in five minutes has to hold for a daemon that restarts
-in a loop: a count kept in memory would start at zero with each daemon. The time
-is recorded before the send, and the send commits the snapshot before the message
-reaches the provider. Times older than five minutes are dropped at the next send;
-a time ahead of the clock still counts.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)). History caches an older version wrote are no longer read.

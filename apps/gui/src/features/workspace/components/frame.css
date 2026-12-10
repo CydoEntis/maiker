@@ -1,7 +1,7 @@
 /*
  * The window frame: the title bar, the cards under it and the gaps between them, as handoff v5 draws them. The cards'
  * fill and edge are the panel role (material.css); this file places them. Every colour is a role token; corners follow
- * `--r-*`; the gaps are `--frame-*` (tokens.css). The status bar under the cards is `status-bar.css`.
+ * `--r-*`; the gaps are `--frame-*` (tokens.css).
  */
 
 /* The title bar: 36px on the window's ground. All of it drags the window except its buttons; on macOS the traffic
@@ -27,7 +27,6 @@
 .mx-app-icon.is-flat.size-16, .mx-sidebar .mx-app-icon.is-flat.size-16 { width: 16px; height: 16px; font-size: 7px; }
 .mx-app-icon.is-dimmed { opacity: .45; }
 
-
 /* The main area: one card. One pane fills it edge to edge; split panes drop the shared card and each become a card
    of their own, the frame's gap apart. */
 .mx-app .mx-main-wrap { padding: 0; }
@@ -41,4 +40,12 @@
 /* The pane clips to inside its border, so the ring is its border plus a 1px ring just inside it, together 2px. */
 .mx-app .mx-pane.is-card.is-focused { border-color: var(--pane-focus-line); }
 .mx-app .mx-pane.is-card.is-focused::after { content: ''; position: absolute; inset: 0; z-index: 40; border-radius: calc(var(--r-panel) - 1px); box-shadow: inset 0 0 0 1px var(--pane-focus-line); pointer-events: none; }
+
+/* A pane with a colour (Settings › Appearance › Colour panes by) wears it on its edge, faint at rest and full where the
+   keys are. A pane alone has it too: that is when it is easiest to forget which machine you are typing into. */
+.mx-app .mx-pane.is-coloured.is-coloured { border: 1px solid color-mix(in srgb, var(--pane-colour) 45%, transparent); }
+.mx-app .mx-pane.is-coloured.is-focused { border-color: var(--pane-colour); }
+.mx-app .mx-pane.is-coloured.is-focused::after { box-shadow: inset 0 0 0 1px var(--pane-colour); }
+/* The wash lies over the pane, since the terminal paints its own ground; it takes no pointer. */
+.mx-app .mx-pane.is-tinted::before { content: ''; position: absolute; inset: 0; z-index: 39; background: var(--pane-colour); opacity: .06; pointer-events: none; }
 

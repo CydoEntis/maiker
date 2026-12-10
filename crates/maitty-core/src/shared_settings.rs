@@ -297,7 +297,7 @@ mod tests {
         let dir = dir("bypass");
         let file = dir.join("config.toml");
         std::fs::write(&file, FIXTURE).unwrap();
-        assert!(read(&load(&file)).bypass_off.is_empty(), "all on by default");
+        assert_eq!(read(&load(&file)).bypass_off, ["claude", "codex", "gemini"], "all off by default");
         apply_to(
             &file,
             SettingKey::BypassOff,

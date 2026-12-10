@@ -22,9 +22,9 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 /// What replaces a masked secret.
-pub const MASK: &str = "[redacted]";
+pub(crate) const MASK: &str = "[redacted]";
 /// What replaces the text of a secret file's content, diff or edit.
-pub const OMITTED: &str = "[content of a secret file omitted]";
+pub(crate) const OMITTED: &str = "[content of a secret file omitted]";
 const MASKED_KEY: &str = "[redacted private key]";
 /// Added to a tool input whose text was omitted: how many bytes of text that was.
 const OMITTED_BYTES_FIELD: &str = "omitted_bytes";
@@ -246,7 +246,7 @@ fn is_secret_value(name: &str, inner: &str, quoted: bool, separator: &str) -> bo
 
 /// `value` with every string in it masked and every value under a secret-named key masked, for a
 /// tool input. Returns whether anything changed.
-pub fn redact_input(value: &mut Value) -> bool {
+pub(crate) fn redact_input(value: &mut Value) -> bool {
     match value {
         Value::String(text) => redact_in_place(text),
         Value::Array(items) => items.iter_mut().fold(false, |any, item| redact_input(item) | any),
@@ -288,7 +288,7 @@ pub fn redact_in_place(text: &mut String) -> bool {
 /// Whether a file path names a file that holds credentials: `.env` (not the `.example`, `.sample`
 /// or `.template` copies), keys and certificates, credential stores, and anything under `.aws`,
 /// `.ssh` or `.gnupg`. Judged on the path alone; case-insensitive; `\` and `/` both separate.
-pub fn is_secret_path(path: &str) -> bool {
+pub(crate) fn is_secret_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let mut components = lower.split(['/', '\\']).filter(|part| !part.is_empty());
     let Some(name) = components.next_back() else {
@@ -339,7 +339,7 @@ const KEPT_FIELDS: [&str; 8] = [
 ];
 
 /// Whether a tool input acts on a secret file.
-pub fn input_targets_secret_file(input: &Value) -> bool {
+pub(crate) fn input_targets_secret_file(input: &Value) -> bool {
     PATH_FIELDS
         .iter()
         .filter_map(|field| input.get(field).and_then(Value::as_str))
@@ -349,7 +349,7 @@ pub fn input_targets_secret_file(input: &Value) -> bool {
 /// Replaces the text of a tool input that acts on a secret file with [`OMITTED`], keeping the
 /// path, flags, numbers and the shape of lists, and recording how many bytes were left out.
 /// Returns whether anything was omitted.
-pub fn omit_secret_file_content(input: &mut Value) -> bool {
+pub(crate) fn omit_secret_file_content(input: &mut Value) -> bool {
     if !input_targets_secret_file(input) {
         return false;
     }

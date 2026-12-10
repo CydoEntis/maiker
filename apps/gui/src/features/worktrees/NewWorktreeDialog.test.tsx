@@ -43,20 +43,20 @@ async function open(onCreate = vi.fn<(branch: string, base: string | null) => Pr
 }
 
 describe('the new worktree dialog', () => {
-  it('says which branch the current commit is on, and can move the chat there instead of starting a session', async () => {
+  it('says which branch the current commit is on, and can move the session there instead of starting a session', async () => {
     const user = userEvent.setup()
     const run = vi.fn<(branch: string) => Promise<void>>(() => Promise.resolve())
     const { field, onCreate } = await open(undefined, 'Add dark mode', { fromBranch: 'red-kite', move: { blocked: null, run } })
     expect(screen.getAllByText('The current commit of red-kite').length).toBeGreaterThan(0)
-    await user.click(screen.getByRole('switch', { name: 'Move this chat into the worktree' }))
-    await user.click(screen.getByRole('button', { name: 'Move chat' }))
+    await user.click(screen.getByRole('switch', { name: 'Move this session into the worktree' }))
+    await user.click(screen.getByRole('button', { name: 'Move session' }))
     expect(run).toHaveBeenCalledWith((field as HTMLInputElement).value)
     expect(onCreate).not.toHaveBeenCalled()
   })
 
   it('shows why a chat cannot move and keeps the box off', async () => {
     await open(undefined, undefined, { move: { blocked: 'Wait until the agent is idle', run: vi.fn(() => Promise.resolve()) } })
-    expect(screen.getByRole('switch', { name: 'Move this chat into the worktree' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Move this session into the worktree' })).toBeDisabled()
   })
 
   it('suggests a name made from what the session is working on, and uses the one you type instead', async () => {

@@ -1,0 +1,104 @@
+
+
+.mx-pane-body.is-chat > :not(.mx-chat-layer) { visibility: hidden; }
+
+/* While the agent works the chat shows one line (`LiveBox`): what it is doing, the clock and how to stop. */
+@keyframes mxPhrasePulse { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+
+/* Rich text in a reply. */
+.mx-md-rule { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+/* A table (design: TableCard) is a card like a code block: a 36px head row, then the table with a rule under its head and
+   between its rows. */
+/* A table is not a card: rows on the page between hairlines, so a long answer is not a stack of boxes. Code, diffs and commands keep theirs. */
+.mx-md-tablecard { display: flex; min-width: 0; flex-direction: column; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow: hidden; }
+.mx-md-tableacts { display: flex; min-height: 36px; align-items: center; gap: 8px; padding: 0; border-bottom: 1px solid var(--line); }
+.mx-md-tabletitle { font: 600 11px var(--mono); color: var(--muted); }
+.mx-md-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.45; }
+/* The message breaks long words anywhere, which let a narrow column shrink to one letter a line. A cell keeps its words whole; a table too wide for the column scrolls in its own region. */
+.mx-md-table :is(th, td) { padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+/* With no card round it, the first column lines up with the text above. */
+.mx-md-table :is(th, td):first-child { padding-left: 0; }
+.mx-md-table th { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mx-md-table tbody tr:last-child td { border-bottom: 0; }
+.mx-md-table td { color: var(--fg2); }
+.mx-md-table td.mx-md-num { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* A list: a dim bullet or number in a 12px slot, then the item; bold lead words are in the text colour. */
+.mx-md-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; line-height: 1.6; }
+.mx-md-list > li { display: flex; gap: 10px; }
+.mx-md-list > li::before { content: attr(data-bullet); flex: none; min-width: 12px; color: var(--dim); }
+.mx-md-list > li[data-task]::before { content: none; }
+/* A task: a flat 14px box in the 12px bullet slot's place; the unticked and the ticked box are the same size, so ticking moves nothing. */
+.mx-task-box { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: 5px; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--dim); border-radius: var(--r-badge); background: transparent; color: transparent; }
+.mx-task-box[data-checked] { border-color: var(--ok); background: var(--ok); color: var(--main, var(--bg)); }
+.mx-task-box[data-checked] + .mx-md-item { color: var(--dim); }
+.mx-task-tick { width: 10px; height: 10px; }
+/* The text faces have no italic of their own, and the app draws none unless asked. */
+.mx-md-em { font-synthesis: style; }
+.mx-md-item { min-width: 0; color: var(--fg2); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A note (Heads up): a 2px hairline edge and no box; its lead in the text colour. Amber is kept for "needs you". */
+.mx-md-quote { display: flex; gap: 10px; padding: 8px 12px; border-radius: var(--r-control); background: var(--m-well); font-size: 13.5px; line-height: 1.55; }
+.mx-md-quote-lead { flex: none; font-weight: 600; color: var(--fg); }
+.mx-md-quote-text { min-width: 0; color: var(--fg2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.mx-code-body { margin: 0; padding: 8px 0; overflow-x: auto; overflow-y: hidden; font-family: var(--mono); font-size: 12.5px; line-height: 1.7; white-space: pre; color: var(--fg); }
+.mx-code-body .code-line { display: flex; min-width: max-content; }
+.mx-code-num { flex: none; width: 34px; padding-right: 12px; text-align: right; color: var(--dim); user-select: none; }
+/* A ```diff fence: each line by its sign, tinted as the chat's own edit diffs are. */
+.mx-code-body .code-line.is-add { background: color-mix(in srgb, var(--done) 10%, transparent); color: var(--done); }
+.mx-code-body .code-line.is-del { background: color-mix(in srgb, var(--err) 10%, transparent); color: var(--err); }
+.mx-code-body .code-line.is-hunk { color: var(--link); }
+.mx-code-text { padding-right: 14px; white-space: pre; }
+
+/* A block (`Block`): a command, a diff or a code block. A hairline box on the well; its 34px head opens it. */
+.mx-block { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--m-card); border: 1px solid var(--line); border-radius: var(--r-panel); }
+.mx-block.is-waiting { border-color: var(--needs); }
+.mx-block-head { display: flex; min-width: 0; min-height: 34px; align-items: center; padding: 0 8px 0 0; font-size: 12.5px; color: var(--fg2); }
+.mx-block-head.is-open { border-bottom: 1px solid var(--line); }
+.mx-block-head.is-static { gap: 8px; padding: 0 10px 0 12px; }
+.mx-block-toggle { display: flex; flex: 1; min-width: 0; align-items: center; align-self: stretch; gap: 8px; padding: 0 10px 0 12px; text-align: left; outline: none; }
+.mx-block-toggle:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.mx-block-toggle:focus-visible { box-shadow: var(--focus-edge); }
+
+/* What the block is: one line that cuts with an ellipsis, never wraps, so a long command or path cannot push the head wider than the column. */
+.mx-block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--mono); color: var(--fg); }
+
+.mx-block-action { flex: none; height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 12px; color: var(--dim); white-space: nowrap; outline: none; }
+.mx-block-action:hover { color: var(--fg); background: var(--m-hover); }
+.mx-block-action:focus-visible { box-shadow: var(--focus-edge); }
+
+/* A side answer above the box, as wide as the messages; a long one scrolls inside it so the conversation stays in sight. */
+.mx-aside { flex: none; align-self: center; width: calc(100% - 40px); max-width: max(760px, min(1100px, 62%)); margin: 6px 20px 2px; }
+/* It floats over the end of the chat like the selection bar: the float material (material.css), the panel corner, no rules
+   inside; it rises in. A side question (/btw) carries the accent badge, so it reads as an aside and not the conversation. */
+.mx-aside { border-radius: var(--r-panel); overflow: hidden; animation: mxRise var(--t-base) var(--ease); }
+
+.mx-aside-body { max-height: 38vh; overflow-y: auto; padding-top: 0; font-size: 13px; }
+
+.mx-aside-wait { margin: 0; color: var(--muted); }
+
+.mx-signin-code { font: 600 14px var(--mono); letter-spacing: .06em; padding: 1px 6px; border-radius: var(--r-badge); background: color-mix(in oklab, var(--link) 14%, transparent); user-select: all; }
+
+/* The needs-you cards (`WaitingCard`, handoff 5): calm cards on the floating surface, stacked directly above the chat
+   box at its width. The material (ground, hairline, shadow) is the one float's (material.css); the only colour is the
+   amber `!` in the head. Each rises in, 0.2s. */
+@keyframes mxRise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.mx-sub-note { margin: 0; font-size: 12.5px; color: var(--dim); }
+
+/* An agent's mark in the chat is a flat glyph in its own colour: no tile, no gradient, no ring behind it (design: the mark
+   is never set on a coloured square). It covers the model chip, the agent picker and any mark in the feed. */
+:is(.mx-chat, .mx-model-icon) .mx-app-icon:is(.is-claude, .is-codex, .is-gemini, .is-deepseek, .is-opencode, .is-rust, .is-shell, .is-tinted, .is-flat) { background: none; box-shadow: none; }
+:is(.mx-chat, .mx-model-icon) .mx-app-icon.is-shell { color: var(--dim); }
+:is(.mx-chat, .mx-model-icon) .mx-app-icon svg { width: 100%; height: 100%; }
+
+/* A question the agent asked in plain words: a quiet Reply at its right edge, its room (56px) always kept. */
+.mx-md-list > li.has-reply, p.has-reply { position: relative; padding-right: 56px; }
+.mx-ask-reply { position: absolute; top: 0; right: 0; height: 24px; padding: 0 8px; border-radius: var(--r-control); font-size: 12px; line-height: 24px; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.has-reply:hover > .mx-ask-reply, .has-reply:focus-within > .mx-ask-reply, .mx-ask-reply:focus-visible { opacity: 1; }
+.mx-ask-reply:hover { color: var(--fg); }
+.mx-ask-reply:focus-visible { outline: none; box-shadow: var(--focus-edge); }
+@media (hover: none) { .mx-ask-reply { opacity: 1; } }
+
+/* A file's name in a message, in its type's colour (`--tone` from `typeTone`); the Chat setting "Colour file names" turns it off. */
+:root[data-file-colours="on"] .mx-file-name { color: var(--tone); background: color-mix(in oklab, var(--tone) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 30%, transparent); }
+

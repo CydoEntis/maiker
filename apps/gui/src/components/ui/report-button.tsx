@@ -11,7 +11,7 @@ function useShownProblem(shown: boolean, title: string, reason: string): void {
   }, [shown, title, reason, machine])
 }
 
-/** Opens the report about one error: a bug mark and the word Report. The code is in the name and tooltip, and in Settings › Problems, never beside the button. */
+/** Opens the report about one error: a bug mark and the word Report. The code is in the name and tooltip, and in Settings › Updates & help, never beside the button. */
 function ReportButton({ title, reason, large = false }: { title: string; reason: string; large?: boolean }) {
   const machine = React.useContext(ProblemMachineContext)
   const code = problemCode(title, reason)

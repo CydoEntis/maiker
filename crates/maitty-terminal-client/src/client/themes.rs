@@ -484,12 +484,12 @@ mod tests {
     #[test]
     fn theme_browser_filters_previews_and_returns_without_changing_the_theme() {
         let mut app = app();
-        app.cfg.theme = "one-dark".into();
-        app.cfg.theme_dark = "one-dark".into();
-        app.theme = Theme::named("one-dark");
+        app.cfg.theme = "github-dark".into();
+        app.cfg.theme_dark = "github-dark".into();
+        app.theme = Theme::named("github-dark");
         app.open_themes_on(false);
         assert!(
-            matches!(app.mode, Mode::Themes { sel, .. } if matching("", false)[sel] == "one-dark")
+            matches!(app.mode, Mode::Themes { sel, .. } if matching("", false)[sel] == "github-dark")
         );
         app.on_paste("CATPPUCCIN mocha\nignored".into());
         assert_eq!(
@@ -516,8 +516,8 @@ mod tests {
                 .any(|cell| cell.bg == Theme::named("catppuccin-mocha").bg)
         );
         app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert_eq!(app.cfg.theme, "one-dark");
-        assert_eq!(app.theme.bg, Theme::named("one-dark").bg);
+        assert_eq!(app.cfg.theme, "github-dark");
+        assert_eq!(app.theme.bg, Theme::named("github-dark").bg);
         assert!(
             matches!(&app.mode, Mode::ScreenSettings(view) if view.cat == 1 && matches!(super::super::design::settings_rows(modal::Cat::Appearance).get(view.sel), Some(super::super::design::SRow::Setting(s)) if s.path == "theme_dark"))
         );
@@ -569,12 +569,12 @@ mod tests {
     fn the_appearance_switch_changes_the_whole_screen_and_each_slot_keeps_its_pick() {
         let mut app = app();
         let mut cfg = app.cfg.clone();
-        cfg.theme_dark = "one-dark".into();
+        cfg.theme_dark = "github-dark".into();
         cfg.theme_light = "one-light".into();
         cfg.appearance = "dark".into();
         cfg.settle_theme([true; 3]);
         app.apply_config(cfg.clone());
-        assert_eq!(app.theme.bg, Theme::named("one-dark").bg);
+        assert_eq!(app.theme.bg, Theme::named("github-dark").bg);
         cfg.appearance = "light".into();
         cfg.settle_theme([true; 3]);
         app.apply_config(cfg.clone());
@@ -588,13 +588,13 @@ mod tests {
         cfg.appearance = "dark".into();
         cfg.settle_theme([true; 3]);
         app.apply_config(cfg);
-        assert_eq!(app.theme.bg, Theme::named("one-dark").bg);
+        assert_eq!(app.theme.bg, Theme::named("github-dark").bg);
     }
 
     #[test]
     fn a_tab_click_switches_tabs_and_lands_on_the_theme_that_tab_chose() {
         let mut app = app();
-        app.cfg.theme_light = "one-light".into();
+        app.cfg.theme_light = "github-light".into();
         app.open_themes_on(false);
         let before = draw(&mut app, 100, 30);
         assert!(
@@ -608,7 +608,7 @@ mod tests {
         app.on_hy_hit(ScreenHit::ThemeTab(true), false);
         assert!(app.theme_tab_light);
         assert!(
-            matches!(app.mode, Mode::Themes { sel, .. } if matching("", true)[sel] == "one-light"),
+            matches!(app.mode, Mode::Themes { sel, .. } if matching("", true)[sel] == "github-light"),
             "the Light tab opens on its own pick"
         );
         app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE));

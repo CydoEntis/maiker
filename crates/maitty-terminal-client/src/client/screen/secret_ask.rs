@@ -214,7 +214,7 @@ pub(in crate::client) fn draw_secret_pop(
     } else {
         wrap(&req.reason, iw)
     };
-    let note = wrap("Goes to this session only, once; never into the chat.", iw);
+    let note = wrap("Goes to this session only, once; never into the session.", iw);
     let h = (1 + 1 + intro.len() + why.len() + 1 + note.len() + 1 + 1 + 1 + 1 + 1) as u16;
 
     let (r, _) = frame_beside_row(app, buf, screen, side, app.session_key(term), (x0, w, h), t);

@@ -5,7 +5,6 @@ import type { Conversation } from '@/data/preview'
 import { resetToasts } from '@/lib/toast'
 import { LOCAL_HEAD, type MachineHead } from '../model/machines'
 import { groupByProject, type OpenedProject } from '../model/openedProjects'
-import { switchTargetsOf } from '../model/projectActions'
 import { toSessionView, type SessionView } from '../model/session'
 import type { ProjectActions } from './projectMenu'
 import { Sidebar, type SidebarProps } from './Sidebar'
@@ -35,13 +34,13 @@ function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened:
   const none = vi.fn()
   const grouping = groupByProject(sessions, opened, startFolder)
   const projectActions = {
-    onNewSession: vi.fn(), onNewWorktree: vi.fn(), onNewTerminal: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onShowFiles: vi.fn(),
-    onWorkspace: vi.fn(), switchTargets: switchTargetsOf(grouping.machines), onSwitch: vi.fn(), onClose: vi.fn(),
+    onNewWorktree: vi.fn(), onNewTerminal: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onShowFiles: vi.fn(),
+    onClose: vi.fn(),
   } satisfies ProjectActions
   const props: SidebarProps = {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: grouping.machines, opened: grouping.opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: ['claude', 'codex', 'gemini'], focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
     onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none, projectActions,
-    onOpenProject: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
+    onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
     ...more,
   }
@@ -69,31 +68,6 @@ describe('a session row\'s age', () => {
     show([session(1, 'build', { status: 'working', details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null }, since } }), session(2, 'notes')])
     expect(screen.getByRole('button', { name: /^build,/ }).querySelector('.mx-sb-row-age')).toHaveTextContent('4m')
     expect(screen.getByRole('button', { name: /^notes,/ }).querySelector('.mx-sb-row-age')).toBeNull()
-  })
-})
-
-describe('the foot\'s pull-request button', () => {
-  it('counts only the pull requests that need you, and opens the surface', async () => {
-    const onOpen = vi.fn()
-    show([session(1, 'Fix the cart total')], { pullRequests: { needYou: 2, onOpen } })
-
-    const button = screen.getByRole('button', { name: /^Pull requests, 2 pull requests need you$/ })
-    await userEvent.click(button)
-
-    expect(onOpen).toHaveBeenCalledOnce()
-  })
-
-  it('has no count when none needs you', () => {
-    show([session(1, 'Fix the cart total')], { pullRequests: { needYou: 0, onOpen: vi.fn() } })
-
-    expect(screen.getByRole('button', { name: 'Pull requests' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /need you|needs you$/ })).not.toBeInTheDocument()
-  })
-
-  it('is left off the rail, as the design draws it', () => {
-    show([session(1, 'Fix the cart total')], { mode: 'rail', pullRequests: { needYou: 1, onOpen: vi.fn() } })
-
-    expect(screen.queryByRole('button', { name: /^Pull requests/ })).not.toBeInTheDocument()
   })
 })
 
@@ -246,37 +220,11 @@ describe('a project heading', () => {
     expect(heading('shop')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('starts a session with the agent picked from its + menu, by click or by its number', async () => {
-    const user = userEvent.setup()
-    const { projectActions } = show([session(1, 'One', { status: 'working', repo: 'shop', branch: 'main' })])
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in shop' }))
-    const menu = await screen.findByRole('menu', { name: 'New in shop' })
-    expect(menu).toHaveTextContent('In shop · This computer')
-    expect(menuItems()).toEqual(['Claude', 'Codex', 'Gemini', 'Terminal', 'New worktree…', 'Open worktree…'])
-    await user.click(within(menu).getByRole('menuitem', { name: /Codex/ }))
-    expect(projectActions.onNewSession).toHaveBeenLastCalledWith(0, SHOP, 'codex')
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in shop' }))
-    await screen.findByRole('menu', { name: 'New in shop' })
-    await user.keyboard('3')
-    expect(projectActions.onNewSession).toHaveBeenLastCalledWith(0, SHOP, 'gemini')
-    expect(screen.queryByRole('menu')).toBeNull()
-  })
-
-  it('offers an agent that is not installed as such, and numbers only the ones that are', async () => {
-    const user = userEvent.setup()
-    const { projectActions } = show([session(1, 'One', { status: 'working' })], { installedAgents: ['claude', 'gemini'] })
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in shop' }))
-    const menu = await screen.findByRole('menu', { name: 'New in shop' })
-    expect(within(menu).getByRole('menuitem', { name: /Codex/ })).toHaveAttribute('aria-disabled', 'true')
-    await user.keyboard('2')
-    expect(projectActions.onNewSession).toHaveBeenLastCalledWith(0, SHOP, 'gemini')
-  })
-
   it('starts a terminal and the worktree dialogs from its + menu', async () => {
     const user = userEvent.setup()
     const { projectActions } = show([], {}, [NOTES])
     await user.click(screen.getByRole('button', { name: 'notes, no sessions' }))
-    await user.click(await screen.findByRole('menuitem', { name: /Terminal/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /New terminal/ }))
     expect(projectActions.onNewTerminal).toHaveBeenCalledWith(0, NOTES)
     await user.click(screen.getByRole('button', { name: 'notes, no sessions' }))
     await user.click(await screen.findByRole('menuitem', { name: /Open worktree/ }))
@@ -288,13 +236,9 @@ describe('a project heading', () => {
     const { projectActions } = show([onDevbox(1, 'There', { status: 'working', repo: 'api', branch: 'main' })], { machines: [LOCAL_HEAD, DEVBOX] })
     fireEvent.contextMenu(heading('api'))
     await screen.findByRole('menu', { name: 'api' })
-    expect(menuItems()).toEqual(['New session', 'New worktree…', 'Open worktree…', 'Copy path', 'Show files', 'Workspace…', 'Close project…'])
-    // The saved set is this computer's daemon's, so another machine's project says why it has no Workspace yet.
-    const workspace = screen.getByRole('menuitem', { name: 'Workspace…' })
-    expect(workspace).toHaveAttribute('aria-disabled', 'true')
-    expect(workspace).toHaveAttribute('title', 'Workspace is local-only in v1: this project is on devbox, not on this computer.')
-    await user.click(screen.getByRole('menuitem', { name: /New session/ }))
-    expect(projectActions.onNewSession).toHaveBeenLastCalledWith(4, API)
+    expect(menuItems()).toEqual(['New terminal', 'New worktree…', 'Open worktree…', 'Copy path', 'Show files', 'Close project…', 'Colour'])
+    await user.click(screen.getByRole('menuitem', { name: /New terminal/ }))
+    expect(projectActions.onNewTerminal).toHaveBeenLastCalledWith(4, API)
     fireEvent.contextMenu(heading('api'))
     await user.click(await screen.findByRole('menuitem', { name: 'Copy path' }))
     expect(projectActions.onCopyPath).toHaveBeenCalledWith(API)
@@ -316,20 +260,9 @@ describe('a project heading', () => {
   it('offers no worktree in a project whose sessions run outside git', async () => {
     const user = userEvent.setup()
     show([session(1, 'One', { status: 'working' })])
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in shop' }))
+    await user.click(screen.getByRole('button', { name: 'New terminal or worktree in shop' }))
     await screen.findByRole('menu', { name: 'New in shop' })
-    expect(menuItems()).toEqual(['Claude', 'Codex', 'Gemini', 'Terminal'])
-  })
-
-  it('opens a project’s Workspace panel from its menu, whether or not a session runs in it', async () => {
-    const user = userEvent.setup()
-    const { projectActions } = show([session(1, 'One', { status: 'working' })], {}, [NOTES])
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'notes, no sessions' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Workspace…' }))
-    expect(projectActions.onWorkspace).toHaveBeenCalledWith(NOTES, 'notes')
-    fireEvent.contextMenu(heading('shop'))
-    await user.click(await screen.findByRole('menuitem', { name: 'Workspace…' }))
-    expect(projectActions.onWorkspace).toHaveBeenLastCalledWith(SHOP, 'shop')
+    expect(menuItems()).toEqual(['New terminal'])
   })
 
   it('closes a project from its menu, whether or not a session runs in it', async () => {
@@ -343,30 +276,6 @@ describe('a project heading', () => {
     expect(projectActions.onClose).toHaveBeenLastCalledWith(SHOP, 'shop')
   })
 
-  it('offers Switch to… listing the other opened projects, and switches to the one picked', async () => {
-    const user = userEvent.setup()
-    const DOCS: OpenedProject = { machineName: null, folder: '/home/me/docs' }
-    const { projectActions } = show([session(1, 'One', { status: 'working' })], {}, [NOTES, DOCS])
-    fireEvent.contextMenu(heading('shop'))
-    await screen.findByRole('menu', { name: 'shop' })
-    expect(menuItems()).toEqual(['New session', 'Copy path', 'Show files', 'Workspace…', 'Switch to…', 'Close project…'])
-    // From the keyboard: the arrow opens the projects beside the row and moves into them.
-    act(() => { screen.getByRole('menuitem', { name: 'Switch to…' }).focus() })
-    await user.keyboard('{ArrowRight}')
-    await waitFor(() => { expect(screen.getByRole('menuitem', { name: 'notes' })).toHaveFocus() })
-    expect(menuItems().slice(-2)).toEqual(['notes', 'docs'])
-    await user.keyboard('{ArrowDown}{Enter}')
-    expect(projectActions.onSwitch).toHaveBeenCalledWith(SHOP, 'shop', { project: DOCS, name: 'docs' })
-  })
-
-  it('offers Switch to… off, saying why, while no other project is open on this computer', async () => {
-    show([session(1, 'One', { status: 'working' })])
-    fireEvent.contextMenu(heading('shop'))
-    const switchTo = await screen.findByRole('menuitem', { name: 'Switch to…' })
-    expect(switchTo).toHaveAttribute('aria-disabled', 'true')
-    expect(switchTo).toHaveAttribute('title', 'Open another project on this computer to switch to it')
-  })
-
   it('lists sessions in the start folder last under No project, with a plain mark and nothing to close', async () => {
     const user = userEvent.setup()
     const { projectActions } = show([session(1, 'Loose', { cwd: '/home/me' }), session(2, 'One')], {}, [SHOP], '/home/me')
@@ -376,9 +285,9 @@ describe('a project heading', () => {
     expect(loose.querySelector('.mx-sb-badge')?.textContent).toBe('')
     fireEvent.contextMenu(loose)
     await screen.findByRole('menu', { name: 'No project' })
-    expect(menuItems()).toEqual(['New session', 'Copy path', 'Show files'])
-    await user.click(screen.getByRole('menuitem', { name: 'New session' }))
-    expect(projectActions.onNewSession).toHaveBeenCalledWith(0, { machineName: null, folder: '/home/me' })
+    expect(menuItems()).toEqual(['New terminal', 'Copy path', 'Show files'])
+    await user.click(screen.getByRole('menuitem', { name: 'New terminal' }))
+    expect(projectActions.onNewTerminal).toHaveBeenCalledWith(0, { machineName: null, folder: '/home/me' })
   })
 })
 
@@ -386,12 +295,12 @@ describe('a project on another machine', () => {
   it('carries the machine as a tag, whose menu renames it and opens its settings', async () => {
     const user = userEvent.setup()
     const onRenameMachine = vi.fn()
-    const onOpenProject = vi.fn()
-    show([onDevbox(1, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX], onRenameMachine, onOpenProject })
+    const onNewTerminal = vi.fn()
+    show([onDevbox(1, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX], onRenameMachine, onNewTerminal })
     await user.click(screen.getByRole('button', { name: 'devbox, connected' }))
-    expect(menuItems()).toEqual(['Open a project on this machine…', 'Rename…', 'Machine settings…'])
-    await user.click(screen.getByRole('menuitem', { name: 'Open a project on this machine…' }))
-    expect(onOpenProject).toHaveBeenCalledWith(4)
+    expect(menuItems()).toEqual(['New terminal on this machine', 'Rename…', 'Machine settings…', 'Colour'])
+    await user.click(screen.getByRole('menuitem', { name: 'New terminal on this machine' }))
+    expect(onNewTerminal).toHaveBeenCalledWith(4)
     await user.click(screen.getByRole('button', { name: 'devbox, connected' }))
     await user.click(screen.getByRole('menuitem', { name: 'Rename…' }))
     expect(onRenameMachine).toHaveBeenCalledWith('devbox')
@@ -407,8 +316,8 @@ describe('a project on another machine', () => {
     expect(await screen.findByRole('menu', { name: 'devbox' })).toHaveTextContent(SENTENCE)
     await user.click(screen.getByRole('menuitem', { name: 'Retry' }))
     expect(onRetryMachine).toHaveBeenCalledWith('devbox')
-    await user.click(screen.getByRole('button', { name: 'New session or worktree in api' }))
-    expect(await screen.findByRole('menuitem', { name: /Claude/ })).toHaveAttribute('aria-disabled', 'true')
+    await user.click(screen.getByRole('button', { name: 'New terminal or worktree in api' }))
+    expect(await screen.findByRole('menuitem', { name: /New terminal/ })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('offers the one Install or Update when that is what the machine needs, and the command and sign-in when those are', async () => {
@@ -551,58 +460,30 @@ describe('renaming a session in its row', () => {
 })
 
 describe('the header and the foot', () => {
-  it('collapses, searches, opens a project on this computer, adds a machine and opens Settings', async () => {
+  it('collapses, starts a session on this computer, adds a machine and opens Settings', async () => {
     const user = userEvent.setup()
-    const calls = { onToggleRail: vi.fn(), onSearch: vi.fn(), onOpenProject: vi.fn(), onAddMachine: vi.fn(), onOpenSettings: vi.fn() }
+    const calls = { onToggleRail: vi.fn(), onNewTerminal: vi.fn(), onAddMachine: vi.fn(), onOpenSettings: vi.fn() }
     show([], calls)
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }))
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-    await user.click(screen.getByRole('button', { name: 'Open a project' }))
+    await user.click(screen.getByRole('button', { name: 'New session' }))
     await user.click(screen.getByRole('button', { name: 'Add a remote machine' }))
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     expect(calls.onToggleRail).toHaveBeenCalledTimes(1)
-    expect(calls.onSearch).toHaveBeenCalledTimes(1)
-    expect(calls.onOpenProject).toHaveBeenCalledWith(null)
+    expect(calls.onNewTerminal).toHaveBeenCalledWith(null)
     expect(calls.onAddMachine).toHaveBeenCalledTimes(1)
     expect(calls.onOpenSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('narrows the list to one project or one machine, and Reset shows everything again', async () => {
+  it('searches the session titles, and closing the search shows everything again', async () => {
     const user = userEvent.setup()
-    show([session(1, 'Here', { status: 'working' }), session(2, 'Docs', { status: 'working', cwd: '/home/me/docs' }), onDevbox(3, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX] })
+    show([session(1, 'Cart total', { status: 'working' }), session(2, 'Docs pass', { status: 'working', cwd: '/home/me/docs' })])
     const shown = () => screen.getAllByRole('list').map((list) => list.getAttribute('aria-label'))
-    await user.click(screen.getByRole('button', { name: 'Sort and filter' }))
-    await user.click(within(screen.getByRole('group', { name: 'Projects' })).getByRole('button', { name: /docs/ }))
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    await user.type(screen.getByRole('textbox', { name: 'Search sessions' }), 'docs')
     expect(shown()).toEqual(['docs'])
-    await user.click(screen.getByRole('button', { name: 'Reset' }))
-    expect(shown()).toHaveLength(3)
-    await user.click(within(screen.getByRole('group', { name: 'Machines' })).getByRole('button', { name: /devbox/ }))
-    expect(shown()).toEqual(['api'])
-    expect(screen.getByRole('button', { name: 'Sort and filter (on)' })).toBeTruthy()
-  })
-
-  it('orders the projects as picked in its menu', async () => {
-    const user = userEvent.setup()
-    const onSort = vi.fn()
-    show([session(1, 'Zed', { cwd: '/home/me/zoo' }), session(2, 'Alpha', { cwd: '/home/me/apps' })], { onSort, sort: 'name' })
-    expect(screen.getAllByRole('list').map((list) => list.getAttribute('aria-label'))).toEqual(['apps', 'zoo'])
-    await user.click(screen.getByRole('button', { name: 'Sort and filter' }))
-    const sorts = within(screen.getByRole('group', { name: 'Sort by' }))
-    expect(sorts.getByRole('button', { name: 'Name, A to Z' })).toHaveAttribute('aria-pressed', 'true')
-    // Machine is offered only once there is more than this computer.
-    expect(sorts.queryByRole('button', { name: 'Machine' })).toBeNull()
-    await user.click(sorts.getByRole('button', { name: 'Recently opened' }))
-    expect(onSort).toHaveBeenCalledWith('recent')
-  })
-
-  it('shows the project just opened whatever the filter said', async () => {
-    const user = userEvent.setup()
-    const { again } = show([session(1, 'Here', { status: 'working' }), session(2, 'Docs', { status: 'working', cwd: '/home/me/docs' })])
-    await user.click(screen.getByRole('button', { name: 'Sort and filter' }))
-    await user.click(within(screen.getByRole('group', { name: 'Projects' })).getByRole('button', { name: /docs/ }))
-    await user.keyboard('{Escape}')
-    again({ selectedProject: SHOP })
-    expect(screen.getByRole('list', { name: 'shop' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    expect(screen.queryByRole('textbox', { name: 'Search sessions' })).toBeNull()
+    expect(shown()).toHaveLength(2)
   })
 })
 
@@ -621,6 +502,22 @@ describe('machine headings', () => {
     show(both(), { machines: [LOCAL_HEAD, DEVBOX] })
     await user.click(screen.getByRole('button', { name: 'devbox' }))
     expect(screen.getByRole('button', { name: 'devbox, needs you' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('offers a terminal on a machine with nothing on it', async () => {
+    const user = userEvent.setup()
+    const onNewTerminal = vi.fn()
+    show([session(1, 'Here')], { machines: [LOCAL_HEAD, DEVBOX], onNewTerminal })
+    await user.click(within(screen.getByRole('region', { name: 'devbox' })).getByRole('button', { name: 'New session' }))
+    expect(onNewTerminal).toHaveBeenCalledWith(DEVBOX.machine)
+  })
+
+  it('keeps a + on a machine that has projects', async () => {
+    const user = userEvent.setup()
+    const onNewTerminal = vi.fn()
+    show(both(), { machines: [LOCAL_HEAD, DEVBOX], onNewTerminal })
+    await user.click(screen.getByRole('button', { name: 'New terminal here' }))
+    expect(onNewTerminal).toHaveBeenCalledWith(LOCAL_HEAD.machine)
   })
 
   it('has none with one machine', () => {
@@ -668,13 +565,13 @@ describe('the rail of a narrow window', () => {
 
   it('keeps its own buttons: expand at the top, Open a project and Settings at the foot', async () => {
     const user = userEvent.setup()
-    const calls = { onToggleRail: vi.fn(), onOpenProject: vi.fn(), onOpenSettings: vi.fn() }
+    const calls = { onToggleRail: vi.fn(), onNewTerminal: vi.fn(), onOpenSettings: vi.fn() }
     show([], { mode: 'rail', ...calls })
     await user.click(screen.getByRole('button', { name: 'Expand sidebar' }))
-    await user.click(screen.getByRole('button', { name: 'Open a project' }))
+    await user.click(screen.getByRole('button', { name: 'New terminal' }))
     await user.click(screen.getByRole('button', { name: 'Settings' }))
     expect(calls.onToggleRail).toHaveBeenCalledTimes(1)
-    expect(calls.onOpenProject).toHaveBeenCalledWith(null)
+    expect(calls.onNewTerminal).toHaveBeenCalledWith(null)
     expect(calls.onOpenSettings).toHaveBeenCalledTimes(1)
   })
 })
@@ -685,7 +582,7 @@ function propsOf(sessions: SessionView[]): SidebarProps {
   return {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: groupByProject(sessions, []).machines, opened: groupByProject(sessions, []).opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: null, focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
     onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none,
-    onOpenProject: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
+    onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
   }
 }

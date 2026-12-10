@@ -73,13 +73,12 @@ accent fill. See UI › *UI conventions*.
 
 Sessions grouped by status (or by machine), each group a bold heading with its count; **Needs you** holds failed
 sessions too. A session is two lines: mark, name (bold while working, needing you or failed) and age; then, dim,
-`project / branch`. The open session has the row ground, a `▎` bar and a third line. A stopped chat dims its pane to
-about 35% under a box with a red edge. See UI › *the sidebar*.
+`project / branch`. The open session has the row ground, a `▎` bar and a third line.  See UI › *the sidebar*.
 
 ## Pane titles
 
 The top border carries the status mark and the name (bold while it has the keys) at the left and ` ± changes N ` and
-` × ` at the right; the folder is dim on the bottom border. The TUI draws no chat. At 85% context a one-line yellow bar
+` × ` at the right; the folder is dim on the bottom border. At 85% context a one-line yellow bar
 along the pane's bottom offers `/compact`. The focused box is the bright neutral, or the KEYS yellow in key mode.
 
 ## Side panel
@@ -108,7 +107,7 @@ it blocks, and never twice.** There are no banners and no coloured edge bars. Th
 title: `--err` failed (`×`), `--caution` a warning (`▲`), `--needs` needs you (`!`), `--ok` back or done (`✓`),
 `--working` running (the spinner), the accent a note (`i`). The fix is the first button, filled in the tone's soft
 ground; then outlined buttons; Copy details, which says Copied in the same width; and Report last: a bug mark and the word, never the error's
-code beside it (the code is the button's name and tooltip, and is listed in Settings › Problems).
+code beside it (the code is the button's name and tooltip, and is listed in Settings › Updates & help).
 
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
   error or warning is a `!` in a circle, the toast's own mark, since neither is a session state). Bottom right, newest
@@ -118,8 +117,6 @@ code beside it (the code is the button's name and tooltip, and is listed in Sett
   outcome in place. Under software painting or reduced motion toasts only fade or slide.
 - **Field errors** sit under the field after a red `×`, one sentence that says what to type; the field's edge turns red.
 - **Inline notes** are a card with the status mark, a title, the reason and text actions.
-- **Chat problem** dims only the chat column (a flat veil, nothing blurs) under one dialog that does not trap focus;
-  **Not now** leaves the problem line at the top of the dock. A stopped agent is never a dialog.
 - **Stop toasts** (`features/notifications/stops.ts`) are raised once per occurrence, keyed by what the daemon
   reported, so a re-render or reconnect says nothing twice. The one fix is **Install <agent>** when its program is not on
   PATH. A plan limit is a warning toast. A shell whose command failed raises none.
@@ -173,16 +170,12 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   window draws all three as **idle**. A crash, a missing CLI or a lost sign-in keeps the CLI's own error line and raises
   an **error toast** that offers the fix. Anything that sounds like a fifth state is the session's activity text
   ("Waiting for a free slot", "Waiting on 3 helpers", "Limited until 14:05").
-- **Chat view is Maiker's UI. Terminal view is the agent's UI.** In the Chat view Maiker talks to the agent through its
-  structured API and draws the conversation, cards, buttons and chips. In the Terminal view the pane is the agent's real
-  CLI, and **Maiker draws nothing inside it**: no approve buttons, footer, bar or overlay. Maiker owns the pane header,
-  the sidebar mark and the toasts, all outside the pane. Never parse CLI output to drive a button: a menu the CLI
-  reorders would send the wrong key to an agent about to run a real command. **The view is app-wide**, set in Settings ›
-  General › **Open sessions in**; there is no per-session or per-pane switch. Changing it asks once: new sessions use
-  the new view, open ones stay. An agent with no chat adapter always opens in Terminal.
+- **A pane is the agent's real CLI, and Maiker draws nothing inside it**: no approve buttons, footer, bar or overlay.
+  Maiker owns the pane header, the sidebar mark and the toasts, all outside the pane. Never parse CLI output to drive a
+  button: a menu the CLI reorders would send the wrong key to an agent about to run a real command.
 - **One palette for picking things.** Opening a project, browsing folders on any machine, cloning and adding a remote
   machine happen in one keyboard-first palette of a fixed size: Enter does what the highlighted row says, Backspace on
-  an empty field goes back or up, Esc closes. The model picker and the chip menus follow the same keys.
+  an empty field goes back or up, Esc closes. The chip menus follow the same keys.
 - **Tokens, not colours.** Every colour is a token, and a raw hex value in a component fails review. A theme sets
   these roles:
 
@@ -191,7 +184,7 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   | `--t0` | the window background |
   | `--t1` | panes and the sidebar |
   | `--t2` | the selected row, anything raised |
-  | `--t3` | the chat box and inputs |
+  | `--t3` | inputs |
   | `--float-bg` | menus, dialogs, toasts |
   | `--well` | code, and fields inside a float |
   | `--fg`, `--fg2`, `--muted`, `--dim` | text, four levels |
@@ -213,19 +206,17 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   work, with no **Don't ask again**. Nothing else confirms.
 - **The window.** Title bar: the Maiker logo and name; at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
-  the others are cards with gaps; the side panel floats only in a narrow window. The **status bar**: the version at
-  the left; at the right a usage bar for every limit of each agent, then the Commands and Shortcuts
-  keys. **Context is always a bar, never a ring.** The side panel holds tabs of four surfaces: Files, Changes,
-  Terminal, Pull requests.
+  the others are cards with gaps; the side panel floats only in a narrow window. There is no status bar: the **usage limits** sit at the bottom
+  of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of three surfaces: Files, Changes,
+  Terminal.
 - **The sidebar's order.** One list of projects, each holding all its sessions in the order they were made, so a row
   stays put whatever its state does; folded, its heading says the most urgent state of its rows. A project never moves
-  because its sessions changed state; the list follows the sort picked in the filter menu: **Recently opened** (the
-  default), **Name, A to Z**, or **Machine** (this computer first). **No project** is last in each sort, listed only
+  because its sessions changed state; the list follows the saved sort, by default the project opened last first. **No project** is last in each sort, listed only
   while it has sessions, with a plain folder badge in `--muted`. There is no Idle section: a quiet project is drawn grey
   where it sits. With two or more machines the projects sit under a heading per machine (this computer first, folding, a folded one
   carrying its most urgent mark); with one there is none. There are no status headings and no pinned needs-you list: a remote project
   outside the headings (the rail, a hover card)
-  carries a machine tag in that machine's own colour (`machineColor`), amber while the machine is offline; a machine
+  carries a machine tag, its name in mono in the text colour; a machine
   that only needs Maiker updated gets an **Update** button after its tag. Sessions are set in under their project with
   a rule down their left edge. A session row is its name, how long it has been as it is, and its status mark; no agent
   icon. A lead shows the state of its most urgent helper. There is no Put away section and no snooze in the desktop app.
@@ -239,18 +230,17 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   the key is the one in the binding table (*Keys*, below).
 - **Every existing theme stays.** The handoff's themes the app lacks are added to them.
 - **No options for** corners, density, icon colour, the accent or toast position. The one size control is the whole
-  window's (**Interface size**), which scales text, icons and panes together. Settings has no Performance page, and its
-  Extensions page is to go: it stays, last under Agents, until the user confirms its removal. The side panel has no
-  History view and no Checks view.
+  window's (**Interface size**), which scales text, icons and panes together. Settings has no Performance page. The side
+  panel has no History view and no Checks view.
 - **Where the handoff is older than the code, the code wins.** The daemon owns every PTY
   ([ADR 0001](adr/0001-the-daemon-owns-every-session.md)); the window never spawns one. GitHub goes through the `gh`
-  CLI. Gemini chats over ACP ([ADR 0019](adr/0019-acp-for-agents-without-an-adapter.md)). Syntax highlighting is
+  CLI. Syntax highlighting is
   `crates/maitty-highlight`.
 
 ### Screens
 
 Exact sizes live in the feature stylesheets beside their components (`sidebar.css`, `pane.css`, `menu.css`,
-`dialogs.css`, `features/chat/chat.css`, `frame.css`), `workspace.css` and the tokens in `tokens.css`. This section
+`dialogs.css`, `frame.css`), `workspace.css` and the tokens in `tokens.css`. This section
 holds the rules behind them.
 
 **Tokens and materials.**
@@ -310,7 +300,7 @@ tint or flash when their status changes. The terminal caret is steady unless Set
 - **The frame**: the sidebar has no card; main, side panel, split panes, file pane and terminal drawer are cards on
   `--t1` lifted by tone alone. Among several panes the one with the keys has a neutral ring (`--pane-focus-line`), never
   the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
-  bar. The chat column keeps `--chat-min`; the side panel gives way first.
+  bar. The side panel gives way first.
 - **Tooltips** are the themed `HoverTips`, never the browser's: anything with a `title` and every icon-only button,
   radio or switch gets one. Anything clickable shows the pointer; a disabled control keeps the arrow.
 - The window ground is opaque on every platform. The app icon is generated with `pnpm tauri icon` into
@@ -324,11 +314,14 @@ state word in its colour and the activity in the daemon's words, takes no pointe
 A **limited** session is idle and never counted as needs you. The rail lists every session, idle ones as a dim dot, and no helper. The Pull
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
-**Pane** (`PaneCard.tsx`): one header line, no `⋯`, no view switch, no status strip. The terminal shield is `--needs`
-only when the session started with Bypass Permissions; Maiker never reads the mode off the screen.
+**Pane** (`PaneCard.tsx`): one header line with a breadcrumb (a remote session starts it with a dot and the machine's
+name), the grey **Context** meter, Split right and a `⋯` menu; no view switch, no status strip, no close button.
 
-**Status bar** (`StatusBar`): the version at the left; one meter pill per limit, the focused agent lit; Commands and
-Shortcuts. Every meter is a bar. **Updates** are a dialog, never a toast. **Update window** (`UpdateWindow`): the new
+**Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is plain
+mono text, never a boxed keycap.
+
+**Usage limits** (`UsageLimits`): above the sidebar's foot, every limit of each agent; a meter opens them all.
+Every meter is a bar. **Updates** are a dialog, never a toast. **Update window** (`UpdateWindow`): the new
 version, what's new and the one next step (Update, Restart now, Try again, or Finish now for a service still on the
 older release), with Later, Skip this version and Don't show again. It opens by itself at most once a day
 (`updateWindowRule.ts`; Settings › Updates › Open the update window). **Update button** (`UpdateButton`): in the
@@ -344,8 +337,8 @@ menu, toast and question says **Close session**, **Close terminal** or **Close p
 something; focus starts on it; Esc or a click outside cancels. Kinds are `CONFIRMS` entries; *delete a new file* asks
 every time (`canSkip`). Closing has no Undo. While a question is open the window's shortcuts do nothing.
 
-**Settings dialog**: the float with the dialog corner; tone does the grouping, no rules. The nav is APP, AGENTS and
-MACHINES with no shortcut letters. The page never scrolls; its body does. Every row is a setting, and every page saves
+**Settings dialog**: the float with the dialog corner; tone does the grouping, no rules. The nav is APP, AGENTS &
+MACHINES and HELP, with no shortcut letters. The page never scrolls; its body does. Every row is a setting, and every page saves
 at once with **Saved** in the header. Remote machines is one list; a machine on an older Maiker shows the amber `!` and
 "Needs an update to connect", and machine marks are drawn dots so they match in every font. No page offers corners,
 density, icon colour, an accent or status headings.
@@ -358,26 +351,6 @@ during onboarding, a confirm, the Open a project palette, Settings and key captu
 page default cancelled (`pageKeys.ts`) but are not stopped. Esc closes the topmost layer (`model/escLadder.ts`); a new
 dialog adds its id there. The command palette offers an action only where it can act. There is no Inbox.
 
-**Chat.**
-
-- Your messages are bubbles; an agent's reply has no avatar, its lead sentence in `--fg`. Cards (command, diff, code,
-  plan, helpers) are the shared Card with wells flush inside; colour is for state and amber only for what needs you. A
-  failed block has no coloured edge. A run of steps is one quiet line (`WorkCard`, no box); the step a pending request
-  is about is the only amber one.
-- **The live box** (`LiveBox`): one frameless line at one fixed height, what the agent is doing in the daemon's words
-  ("Reading src/x.ts", "Waiting on a sub agent", else "Thinking"), the time and "Esc to stop", a deliberate deviation from
-  the prototype's bordered card. There is no skeleton: this line alone is what the chat shows under a message just sent. A reply is typed in a few words at a time (`useTypedText`) unless it was already there or
-  Reduce motion is on. Jump to the latest glides (`glidePlan`) and the reader's own input ends it.
-- **The chat box** (`Composer.tsx`): one field and ONE row (model, shield, context bar; attach, send). The shield is the
-  one place a bypassed chat says so (red, with a dot); no tag or bar repeats it. Controls are drawn from the first frame
-  and only dim. An ended session swaps the box for a read-only line with **Resume** and **New session here**. Place
-  chips show only on a session that has run nothing (`placeChipsShown`).
-- **Model picker**: three columns, rail and reasoning sunk below the float; on a light theme the steps are ink tints.
-- **Needs-you cards** (`WaitingCard`) stack above the box on the float, the agent's own question nearest. The only colour
-  is one amber `!`; answers are a column (`AnswerList`) and the weight never changes. **Always in this project** is a
-  plain line with no key (ADR 0005). Quick reply uses the neutral tone, since the agent is not blocked.
-- **Slash commands** (`SlashPicker`): a terminal-only command says so; one with a menu shows it in the terminal;
-  `/exit`, `/background` and `/clear` ask first; internal and look-only commands are hidden (`CLAUDE_HIDDEN_COMMANDS`).
 - **A secret** goes from the field to the daemon and nowhere else: never kept in state, a toast, a log or the clipboard,
   and the field is emptied either way (ADR 0006). This computer's sessions only.
 - Interface size is the webview's own zoom, so measuring, drags and portals scale together.
@@ -400,7 +373,9 @@ dialog adds its id there. The command palette offers an action only where it can
 - **Ended panes** never disappear because a refresh missed their session; a toast outside says it ended.
 
 **First run** (`Onboarding.tsx`): a veil (the one blur, since it shows once over a still app), the mark drawing itself,
-then one fixed-size window so header and foot never move. Skip saves nothing; remote machines are not offered.
+then one fixed-size window with one decision a step, so the buttons never move: the agents; a carousel of theme previews
+with the terminal font and size; the folder terminals start in. The picked theme card is the one at full size. Remote
+machines are not offered.
 
 **Usage and cost** is a Settings page, named as rolling UTC days. An unreported figure is a dash; with no reported cost
 there is no dollar total and one note, never one per row. The bar chart has a hidden table as its text alternative.
@@ -417,18 +392,7 @@ alert for the same event replaces it.
 
 ## Documents
 
-A markdown file in the file pane is flat. Its Preview is the chat's own markdown on the pane's ground, capped at 78ch and
+A markdown file in the file pane is flat. Its Preview is rendered markdown on the pane's ground, capped at 78ch and
 centred; the drawn page sits beside the editor from 640px (**Side by side** toggles it). Notes are one line under the
 header: `--danger` for an error, `--dim` for a notice. The room of the controls is kept, and hover and focus change
 colour only. A task entry is one flat box in the bullet's slot, the same size ticked or not, so ticking moves nothing.
-
-## Chat and sidebar fidelity (the current handoff)
-
-- **Colours.** Maiker Dark (`maiker-dark` in `themes.json`) is the handoff's palette, role for role; the values are in
-  `themes.json` and nowhere else. Its accent is the Maiker brass, which the handoff does not name.
-- **Chat pane.** An empty chat is blank (screen readers still hear "No messages yet."). Its header is `project / session
-  name` and ×.
-- **Chat box.** Placeholder `Reply…`. One row: the agent's mark and `Model · Effort` as one plain muted line (no chevron,
-  no strength bars), the shield (its mode's name only off the default), the context bar with its figure from the start
-  for an agent that reports its context; the paperclip and send at the right. Folder, branch and sync sit under the box
-  only until the session has run something.

@@ -1112,12 +1112,9 @@ pub(super) enum AgentRow {
     Codex,
     /// Opens the Connect agents popup.
     SetUp,
-    /// Opens the commands chats may run "always in this project".
-    Approved,
 }
 
 pub(super) const AGENT_STATUS_GROUP: &str = "AGENT STATUS";
-pub(super) const PERMISSIONS_GROUP: &str = "PERMISSIONS";
 
 impl AgentRow {
     pub(super) fn label(self) -> &'static str {
@@ -1125,7 +1122,6 @@ impl AgentRow {
             AgentRow::Claude => "Claude Code",
             AgentRow::Codex => "Codex",
             AgentRow::SetUp => "Connect agents…",
-            AgentRow::Approved => "Approved commands…",
         }
     }
 
@@ -1144,16 +1140,13 @@ impl AgentRow {
             AgentRow::SetUp => {
                 "Connect an agent so it reports working, needs you and done itself. Enter opens the list."
             }
-            AgentRow::Approved => {
-                "The commands you let a chat run “always in this project”. Enter lists them; forget one and the chat asks again."
-            }
         }
     }
 }
 
 /// The settings' headings in the order they come, each tab's in turn.
 /// The design's own rows come first, under no heading.
-const GROUP_ORDER: [&str; 21] = [
+const GROUP_ORDER: [&str; 20] = [
     "",
     "UPDATES",
     "STARTUP",
@@ -1171,7 +1164,6 @@ const GROUP_ORDER: [&str; 21] = [
     "SOUND",
     "PHONE",
     AGENT_STATUS_GROUP,
-    PERMISSIONS_GROUP,
     "HELPERS",
     "LIMITS",
     "AGENTS TALKING TO AGENTS",
@@ -1214,7 +1206,6 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
             .find(|(_, items)| items.iter().any(|(l, _)| l == label))
             .map(|(g, _)| g)
             .unwrap_or("KEYS"),
-        SRow::Agent(AgentRow::Approved) => PERMISSIONS_GROUP,
         SRow::Agent(_) => AGENT_STATUS_GROUP,
         SRow::Version => "",
         SRow::Setting(s) => match s.path {
@@ -1262,7 +1253,7 @@ pub(super) fn theme_label(name: &str) -> String {
 pub(super) fn settings_rows(cat: super::modal::Cat) -> Vec<SRow> {
     let mut rows: Vec<SRow> = Vec::new();
     if cat == super::modal::Cat::Agents {
-        rows.extend([AgentRow::Claude, AgentRow::Codex, AgentRow::SetUp, AgentRow::Approved].map(SRow::Agent));
+        rows.extend([AgentRow::Claude, AgentRow::Codex, AgentRow::SetUp].map(SRow::Agent));
     }
     if cat == super::modal::Cat::About {
         rows.push(SRow::Version);
@@ -1527,7 +1518,7 @@ fn agent_control(app: &App, t: &Theme, row: AgentRow) -> Vec<Seg> {
                 vec![seg("✓ hooks installed and trusted", ok)]
             }
         },
-        AgentRow::SetUp | AgentRow::Approved => vec![seg("Enter", Style::default().fg(t.accent))],
+        AgentRow::SetUp => vec![seg("Enter", Style::default().fg(t.accent))],
     }
 }
 

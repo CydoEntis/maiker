@@ -1,6 +1,6 @@
 import type { InstallableAgent } from '@/api/agentInstall'
 import { LOCAL_MACHINE } from '@/api/machines'
-import { stopWords } from '@/features/chat/problem'
+import { stopWords } from '@/features/agents/problem'
 import { agentLabel, hasFault, untilWord, type SessionView } from '@/features/workspace/model/session'
 import { isShell, projectOf } from '@/features/workspace/model/sidebar'
 

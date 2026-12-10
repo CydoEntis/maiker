@@ -4,7 +4,7 @@
 //! through the same checked path as every status report (AGENTS.md non-negotiable 5), never from
 //! the screen (ADR 0003). It is cleaned here before it is kept or sent to any client.
 
-use super::conversation::mask_secrets;
+use super::transcripts::mask_secrets;
 use crate::protocol::{AskQuestion, PermissionAsk, Status};
 use maitty_shared::hidden;
 

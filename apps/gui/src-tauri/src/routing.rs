@@ -19,11 +19,6 @@ const ASKED_MAX: usize = 64;
 /// takes to cross the line.
 const CLONE_ANSWER_MARGIN: Duration = Duration::from_secs(30);
 
-/// The longest an extension request takes in the daemon: it may run Claude Code's or Codex's own command twice, 30
-/// seconds each.
-const EXTENSION_REQUEST_LIMIT: Duration = Duration::from_secs(2 * 30);
-/// How long an extension request's answer is waited for: the daemon's limit, then the time the answer takes to cross.
-const EXTENSIONS_ANSWER_WINDOW: Duration = EXTENSION_REQUEST_LIMIT.saturating_add(CLONE_ANSWER_MARGIN);
 
 /// How long a folder's branches request is waited for: the daemon gives git its limit for each of the two commands a
 /// checkout of a remote branch runs, then the answer has to cross.
@@ -83,7 +78,6 @@ pub fn answer_window(msg: &ClientMsg) -> Option<Duration> {
         ClientMsg::Query(
             maitty_shared::protocol::Query::GitHubRepos { .. } | maitty_shared::protocol::Query::GitHubOwners { .. },
         ) => Some(GITHUB_LIST_ANSWER_WINDOW),
-        ClientMsg::Query(maitty_shared::protocol::Query::Extensions { .. }) => Some(EXTENSIONS_ANSWER_WINDOW),
         ClientMsg::Query(maitty_shared::protocol::Query::FolderGit { .. }) => Some(FOLDER_GIT_ANSWER_WINDOW),
         ClientMsg::Command(_) | ClientMsg::Query(_) => Some(ANSWER_WINDOW),
         _ => None,

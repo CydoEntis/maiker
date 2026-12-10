@@ -3,6 +3,10 @@
 /** The bundled font, used when no family is chosen and behind any family that is not installed. */
 export const BUNDLED_FONT_STACK = '"Geist Mono Variable", "Geist Mono", ui-monospace, monospace'
 export const BUNDLED_FONT_NAME = 'Geist Mono'
+/** The monospace families shipped with the app, so they draw on a computer that does not have them installed. */
+export const SHIPPED_FAMILIES = [BUNDLED_FONT_NAME, 'JetBrains Mono', 'Fira Code', 'IBM Plex Mono', 'Source Code Pro'] as const
+/** Families shipped under another name than the one a person picks. */
+const SHIPPED_AS: Readonly<Record<string, string>> = { 'JetBrains Mono': 'JetBrains Mono Variable' }
 
 export const WEIGHT_LIGHT = 300
 export const WEIGHT_REGULAR = 400
@@ -33,7 +37,9 @@ export function isFontFamily(value: unknown): value is string {
 /** The font list xterm gets: the chosen family first, the bundled stack behind it so a missing font still draws. */
 export function fontStackFor(family: string): string {
   const name = family.trim()
-  return name === '' || !isFontFamily(name) ? BUNDLED_FONT_STACK : `"${name}", ${BUNDLED_FONT_STACK}`
+  if (name === '' || !isFontFamily(name)) return BUNDLED_FONT_STACK
+  const shipped = SHIPPED_AS[name]
+  return `"${name}", ${shipped === undefined ? '' : `"${shipped}", `}${BUNDLED_FONT_STACK}`
 }
 
 /** Monospace families worth offering; only the ones this computer has are shown. */

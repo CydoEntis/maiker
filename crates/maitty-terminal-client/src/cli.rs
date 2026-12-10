@@ -2,14 +2,10 @@
 
 use crate::brand::{APP_COMMAND, APP_VERSION};
 use crate::ipc;
-pub(crate) mod agents;
-pub(crate) mod conversation;
 pub(crate) mod doctor_machines;
 pub(crate) mod handoff;
 pub(crate) mod integrations;
 mod jsonc;
-pub(crate) mod machine_get;
-pub(crate) mod machine_put;
 pub(crate) mod machine_update;
 pub(crate) mod machines_ls;
 pub(crate) mod mcp;
@@ -1982,20 +1978,6 @@ pub fn doctor() -> Result<()> {
         && std::fs::write(data.join(".doctor"), b"ok").is_ok();
     let _ = std::fs::remove_file(data.join(".doctor"));
     line(Some(writable), "data folder", data.display().to_string());
-    line(
-        None,
-        "sync",
-        if crate::sync::enabled() {
-            format!("on ({})", crate::sync::dir().display())
-        } else {
-            concat!(
-                "off (`",
-                env!("APP_COMMAND"),
-                " sync setup` shares config and ideas)"
-            )
-            .into()
-        },
-    );
     if let Some(ed) = Some(cfg.editor.clone())
         .filter(|e| !e.is_empty())
         .or_else(|| std::env::var("VISUAL").ok())
