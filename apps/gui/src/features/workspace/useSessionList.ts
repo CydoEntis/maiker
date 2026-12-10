@@ -11,14 +11,13 @@ import { rememberSessions, withEnded } from './model/ended'
 import { remoteTerminals } from './model/machines'
 import type { ChatAgent } from './model/chatView'
 import type { Layout } from './model/layout'
-import { isListedChatSession } from './model/chatSession'
 import { keepLabels, nextResumeAt, type SessionView, toSessionView } from './model/session'
 
 /** The longest wait a browser timer takes (a signed 32-bit count of milliseconds); a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647
 
-/** Terminal sessions, and the chats the daemon owns with no terminal (ADR 0020): what the Chat view starts must be listed, or it runs where nobody sees it. */
-const isInSidebar = (item: Conversation): boolean => item.kind === 'terminal' || isListedChatSession(item)
+/** Only terminal sessions are shown. */
+const isInSidebar = (item: Conversation): boolean => item.kind === 'terminal'
 
 /** This window closed the session, or the daemon said why it left: its row goes at once. */
 const leftWithReason = (id: string): boolean => wasClosed(id) || daemonSaidRemoved(id)
@@ -107,7 +106,7 @@ export function useSessionList({ sessionsQuery, online, machines, home, layout }
   const liveSessions = useMemo(() => {
     const terminals = (sessionsQuery.data ?? []).filter(isInSidebar)
     const here = online ? terminals : markConversationsDisconnected(terminals)
-    return [...here, ...remoteTerminals(machines)].map((conversation) => {
+    return [...here, ...remoteTerminals(machines).filter(isInSidebar)].map((conversation) => {
       const expected = expectedAgents[conversation.id]
       return toSessionView(expected !== undefined && !conversation.agent ? { ...conversation, agent: expected } : conversation, home, clock)
     })

@@ -1,70 +1,33 @@
-import { OpenSubagentContext, subagentNamed, type OpenSubagent } from '@/features/chat/openSubagent'
+import { paneColour } from '../model/paneColour'
 import { movePanes } from './paneTransition'
-import { useCallback, useMemo } from 'react'
-import { useLatest } from '@/lib/useLatest'
-import { abilitiesOf } from '../model/agentAbilities'
+import { toast } from '@/lib/toast'
 import { TerminalView } from '@/TerminalView'
 import { useTipWithKeys } from '@/features/shortcuts/platform'
 import { useWorkspace } from '../workspaceContext'
-import { toast } from '@/lib/toast'
-import { isDesktop } from '@/api/daemon'
-import { sendHelpersAnswer } from '../useOutsideAsks'
 import { PaneCard } from './PaneCard'
 import { leafKey } from './dragSession'
 import { SplitPane, SplitPlaceholder } from './SplitPane'
 import { SplitTree } from './SplitTree'
 import { AGENT_LEAF, leavesOf } from '../model/splitTree'
-import { PaneErrorBoundary } from '@/components/PaneErrorBoundary'
-import { LOCAL_MACHINE } from '@/api/machines'
-import type { TurnSpan } from '@/features/inspect/turnRange'
-import type { ChatProblem } from '@/features/chat/problem'
-import { ChatPane } from '@/features/chat/components/ChatPane'
-import { NoTerminalNote } from '@/features/chat/components/NoTerminalNote'
 import { type Arrangement, focusPane, type PaneSlot, toggleMaximize } from '../model/layout'
-import { toSubagentView } from '../model/subagents'
 import { isShell } from '../model/sidebar'
-import { chatFreeForSubagents, hasFault, agentLabel } from '../model/session'
-import { shownAs } from '../model/chatView'
-import { guardLocal } from '@/lib/localOnly'
-import type { ForkPlace, RewindPlace } from '@/features/chat/editFromHere'
-import { fileSearchOf } from '@/features/chat/fileMention'
 import { ShowSidebarButton } from './ShowSidebarButton'
-import { placeOf } from '@/features/chat/sessionPlace'
-import type { EndedActions } from '@/features/chat/components/Composer'
-import { endedResume } from '../model/recentSessions'
-import { updateProblem } from '../model/machines'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
 const CLEAR_SCREEN = '\x0c'
 
 /**
- * One pane of the layout: its header, and the session's terminal with its chat over it when the chat shows.
- * A pane of a tab kept out of sight keeps its terminal and its chat mounted, both paused: neither reads, takes keys or
- * answers for it, so going back to the tab shows both at once.
+ * One pane of the layout: its header and the session's terminal.
+ * A pane of a tab kept out of sight keeps its terminal mounted and paused, so going back to the tab shows it at once.
  */
 export function WorkspacePane({ shown, pane, kept }: {
   shown: Arrangement
   pane: PaneSlot
   kept: boolean
 }) {
-  const { dismissedRestores, setDismissedRestores, resumeInterrupted, continueCut, paneSessions, openSubagent, ownsTerminals, panelFocused, repoPaneOf, sharedFolderRefusalOf, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, showChanges, online, setOpenSubagent, openPanel, setSettingsSection, setRecentOpen, saveName, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, heads, retryNamed, setUpdateAsk, newChatWithSummary, forkChat, resumeEnded, setOpenAsk, showSubagent, dockFocused, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
+  const { paneSessions, ownsTerminals, panelFocused, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, dropZone, online, setOpenAsk, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, dockFocused, sidebarMode, toggleSidebar, focusMode, resumeInterrupted, pausedCount, showPaused } = useWorkspace()
   const tip = useTipWithKeys()
-  // Bound to this pane, so a row opened from a pane without the focus focuses it and shows its own session's changes.
-  const openDiff = useCallback((file: string, turn?: TurnSpan | null) => { showChanges(pane.id, pane.sessionId, file, turn) }, [showChanges, pane.id, pane.sessionId])
   const session = paneSessions.get(pane.sessionId)
-  // A chat the daemon runs is rewound by a chat in its place; an agent in a terminal keeps its own conversation.
-  const forks = session !== undefined && !session.ended && abilitiesOf(session.process).forks
-  const structured = session?.conversation.execution === 'Structured'
-  // The session is a new object on every list, and the chat's rows are drawn again when this changes.
-  const sessionNow = useLatest(() => session)
-  const fork = useMemo<ForkPlace | undefined>(() => {
-    if (!forks) return undefined
-    const make = (rewind: boolean): ForkPlace['fork'] => async (conversation, at) => {
-      const from = sessionNow()
-      if (from !== undefined) await forkChat(from, conversation, at, rewind)
-    }
-    return { fork: make(false), rewind: structured ? make(true) : null }
-  }, [forks, structured, sessionNow, forkChat])
   if (!session) return null
   const focused = pane.id === shown.focus && !kept
   // The session's own panes: its agent's, and a shell for each split. One pane is the whole tree.
@@ -75,49 +38,9 @@ export function WorkspacePane({ shown, pane, kept }: {
     setLayout((current) => focusPane(current, pane.id))
     focusSplit(session.id, leaf)
   }
-  const shownChat = shownAs(session)
-  const chatOnly = shownChat.view === 'chat'
-  // Every subagent the session reported, not only those the sidebar lists, so a finished one can still be opened.
-  const helpers = (session.conversation.details?.subagents ?? []).map(toSubagentView)
-  const opened = openSubagent?.sessionId === session.id ? openSubagent : null
-  const subagent = opened === null ? undefined : helpers.find((child) => child.id === opened.subagentId)
-  // A session is a chat or a terminal for its whole life; no control on it moves it between the two (ADR 0020).
-  const view = shownChat.view
-  const head = session.machine === LOCAL_MACHINE ? undefined : heads.find((candidate) => candidate.machine === session.machine)
-  const interrupted = session.interrupted !== null && !dismissedRestores.has(session.id) ? session.interrupted : null
-  // A chat cut the same way has no resume command: Restart starts it again and tells it to carry on.
-  const cutChat = session.chatCutOff === true && !dismissedRestores.has(session.id)
-  // One problem at a time, the one that matters most: a lost machine, then a stopped agent, then a turn a service restart
-  // cut, then a full context. Each is what the daemon reports about the session; none is guessed here.
-  const problem: ChatProblem | null = head?.down === true && head.name !== null
-    ? { kind: 'machine', machine: head.label, since: head.downSince, onRetry: () => { retryNamed(head.name ?? '') }, ...updateProblem(head, (name, action) => { setUpdateAsk({ name, action }) }) }
-    : session.status === 'error' && !session.ended && !isShell(session) && hasFault(session.conversation)
-      ? { kind: 'stopped', agent: session.process, code: session.conversation.details?.exit?.code ?? null, reason: session.conversation.details?.stopReason ?? null, onRestart: chatOnly ? null : () => { restartPane(pane.id) } }
-      : interrupted !== null
-        ? { kind: 'interrupted', agent: interrupted.agent, resume: interrupted.resume, onRestart: () => { resumeInterrupted(session) }, onDismiss: () => { setDismissedRestores((current) => new Set(current).add(session.id)) } }
-        : cutChat
-          ? { kind: 'interrupted', agent: agentLabel(session.process), resume: '', onRestart: () => { continueCut(session) }, onDismiss: () => { setDismissedRestores((current) => new Set(current).add(session.id)) } }
-          : null
-  // An ended chat is read-only: it offers to reopen its conversation or to start a fresh session in the same folder.
-  const resumeRefusal = endedResume(session)
-  const endedActions: EndedActions = {
-    ...(resumeRefusal.kind === 'request' ? { onResume: () => { resumeEnded(session) } } : { resumeWhy: resumeRefusal.why }),
-    onNewSession: () => { newChatWithSummary(session, '') },
-  }
   const terminals = ownsTerminals(session)
-  // Restoring reads and writes the checkout, so it is this computer's only, like Inspect.
-  const rewindTerm = repoPaneOf(session)
-  // A restore would also undo the files of another session in the same checkout.
-  const rewindRefusal = guardLocal(session, 'rewind') ?? (rewindTerm === null ? null : sharedFolderRefusalOf(session))
-  const fileSearch = fileSearchOf(session, { term: rewindTerm, machineDown: head?.down === true, desktop: isDesktop() })
-  const rewind: RewindPlace | undefined = rewindRefusal !== null ? { refusal: rewindRefusal } : rewindTerm !== null ? { term: rewindTerm } : undefined
-  const answerHelperAsk = (choice: 'allow' | 'always' | 'no') => { sendHelpersAnswer(session, choice) }
   // A shell is a terminal already: its menu keeps Clear and Copy folder path in place of New terminal.
   const shell = isShell(session)
-  const openHelperChat: OpenSubagent = (title, asked) => {
-    const found = subagentNamed(session.subagents, title, asked)
-    return found === null ? null : () => { showSubagent(session.id, found.id) }
-  }
   const agentPane = (
     <PaneCard
       pane={pane}
@@ -127,6 +50,8 @@ export function WorkspacePane({ shown, pane, kept }: {
       paneCount={shown.panes.length}
       leaf={isSplit ? leafKey(session.id, AGENT_LEAF) : undefined}
       card={isSplit || shown.panes.length > 1}
+      colour={paneColour(session, preferences.paneColourBy)}
+      tinted={preferences.paneTint}
       splitRefusal={splitRefusal}
       broadcast={shown.broadcast === true}
       focused={focused && !outsidePanes && splits.focus === AGENT_LEAF}
@@ -134,47 +59,10 @@ export function WorkspacePane({ shown, pane, kept }: {
       dropTarget={dropId === pane.id && dragId !== pane.id}
       dragging={dragId === pane.id}
       dropWord={dragId === null ? 'Drop to show it here' : 'Drop to swap'}
-      view={view}
-      chat={shownChat.view === 'chat' ? (
-        <PaneErrorBoundary key={session.id} what="This chat">
-        <OpenSubagentContext.Provider value={openHelperChat}>
-        <ChatPane
-          agent={shownChat.agent}
-          link={shownChat.link}
-          root={session.repoRoot ?? session.cwd}
-          onOpenDiff={openDiff}
-          onOpenFile={(path, line) => { openPath(session, path, line ?? undefined) }}
-          helperAsk={session.helperAsk.length > 0 ? { tasks: session.helperAsk, answer: answerHelperAsk } : undefined}
-          secretAsks={session.secretAsk}
-          machine={session.machine}
-          sessionId={session.id}
-          problem={problem}
-          place={placeOf(session)}
-          ended={session.ended ? endedActions : undefined}
-          effort={session.agentEffort ?? null}
-          rewind={rewind}
-          {...(fork === undefined ? {} : { fork })}
-          {...(fileSearch === null ? {} : { fileSearch })}
-          paneStatus={session.status}
-          helpersOnly={session.helpersOnly}
-          freeForSubagents={chatFreeForSubagents(session.conversation, session.status)}
-          checking={session.status === 'working' && session.conversation.details?.checking === true}
-          usage={{ context: session.usage.context, limits: session.limits }}
-          online={online}
-          paused={kept}
-          subagent={subagent ?? null}
-          subagents={helpers}
-          onBackToMain={() => { setOpenSubagent(null) }}
-          windowActions={{ openSettings: setSettingsSection, openPanel: (view) => { openPanel(pane.id, session.id, view) }, openRecent: () => { setRecentOpen(true) }, renameSession: (name) => { saveName(session.id, name) } }}
-          hideSuccessfulTools={preferences.hideSuccessfulTools}
-        />
-        </OpenSubagentContext.Provider>
-        </PaneErrorBoundary>
-      ) : undefined}
       {...(terminals && !shell ? { onNewTerminal: () => { addAgentTerminal(session.id) } } : {})}
       online={online}
       portalContainer={root}
-      terminal={chatOnly ? <NoTerminalNote /> :
+      terminal={
         <TerminalView
           key={session.id}
           conversation={session.conversation}
@@ -184,8 +72,8 @@ export function WorkspacePane({ shown, pane, kept }: {
           label={`Shell in ${session.cwdLabel}`}
           inputDisabled={!online}
           ended={session.ended}
-          focused={focused && splits.focus === AGENT_LEAF && !modalOpen && view === 'terminal' && !dockFocused && !panelFocused}
-          paused={kept || view === 'chat'}
+          focused={focused && splits.focus === AGENT_LEAF && !modalOpen && !dockFocused && !panelFocused}
+          paused={kept}
           onInput={(data) => { mirrorInput(session.id, data) }}
           onOpenPath={(path, line) => { openPath(session, path, line) }}
           onPasteImage={(image) => { pasteImage(session.id, image) }}
@@ -206,6 +94,8 @@ export function WorkspacePane({ shown, pane, kept }: {
       onCopyPath={() => { copyPathOf(session.id) }}
       onRename={() => { setRenameId(session.id) }}
       onRestart={restartPane}
+      onResume={() => { resumeInterrupted(session) }}
+      paused={{ count: pausedCount, show: showPaused }}
       outsideAsks={{ onHelpers: () => { setOpenAsk({ kind: 'helpers', sessionId: session.id }) }, onSecret: (askId) => { setOpenAsk({ kind: 'secret', sessionId: session.id, askId }) } }}
     />
   )
@@ -214,6 +104,7 @@ export function WorkspacePane({ shown, pane, kept }: {
       tree={splits.tree}
       leafKeyOf={(leaf) => leafKey(session.id, leaf)}
       dropLeaf={dragLeaf !== null && dropLeaf !== dragLeaf ? dropLeaf : null}
+      dropZone={dropZone}
       onResize={(path, ratio) => { resizeSplit(session.id, path, ratio) }}
       renderPane={(leaf) => {
         if (leaf === AGENT_LEAF) return agentPane

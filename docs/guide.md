@@ -116,7 +116,7 @@ start 4 helpers`. Press Enter on the row (or click the line) to see the tasks, t
 **1** Allow, **2** Always in this project, **3** No, do it alone, or Esc to decide later.
 Their permission prompts come to your Inbox, and nothing merges.
 
-Settings › Sessions sets the rest (in the desktop app, Settings › Helpers):
+Settings › Sessions sets the rest (in the desktop app, Settings › Agents):
 **Sessions may start helpers** (`ask`, `always` or `never`; `never` refuses with a clear error
 to the agent) and **Helpers at once** (2, 4 or 8 per session, 4 unless you change it). A helper
 past the limit still gets its row at once, reads working with "waiting for a free slot", and
@@ -194,6 +194,9 @@ Maiker no longer stops idle agents automatically; they keep running until you cl
 their own agent process exits. Sessions saved while sleeping by an older version recover when you open them. Maiker does not
 show a separate sleep screen or wake animation.
 
+Chats made by a version that had a chat view are listed under Recent sessions, where each reopens
+in a terminal.
+
 ## What a session's status means
 
 Every agent session has one status. Maiker works it out from the agent's own reports, its screen and its process, in that
@@ -263,8 +266,7 @@ In the desktop app you can tidy the list yourself: right-click a finished or idl
 shell) and choose **Put away**. A toast offers **Undo** for 6 seconds. The session keeps running; it leaves the status,
 project and machine lists and waits in the folded **Put away** section at the end of the session list, above Terminals. Click its arrow, or
 choose **Bring back** in its menu, to list it as before. If a put-away session needs you, it shows under **Needs you**
-until you have answered it, then goes back under Put away. A chat started in the desktop app has no Put away; close it
-instead.
+until you have answered it, then goes back under Put away.
 
 The TUI does the same from a session's row menu (`.` or right-click): **Put away**, with Undo for 6 seconds (the leader,
 then Ctrl+Z). The row leaves the sidebar while the session keeps running. The sidebar's **Menu** chip → **Put away…** (or
@@ -278,7 +280,7 @@ A session whose last command failed, or a limited one, cannot be put away; an ag
 ### Snooze
 
 Snooze puts a session away until a time, then brings it back by itself. It is in the desktop app only; the terminal app
-has no snooze. Right-click a done, idle or limited session (an agent in a terminal, or a shell; not a chat) and choose one of:
+has no snooze. Right-click a done, idle or limited session (an agent or a shell) and choose one of:
 
 - **Snooze 1 hour**;
 - **Snooze until tomorrow 9:00**, by your computer's clock;
@@ -292,7 +294,7 @@ lasts at most a week and is kept by the daemon, so every window sees it.
 ### Closing a session
 
 The desktop app asks before it closes a session or a terminal, and says what stops and what stays on disk. Tick **Don't ask
-again** and that kind of close goes straight through from then on. There is no Undo there: a closed chat can be opened again
+again** and that kind of close goes straight through from then on. There is no Undo there: a closed session can be opened again
 from Recent sessions.
 
 In the terminal app a closed session is not gone at once. It leaves the list but keeps running for 6 seconds, and **Undo** brings
@@ -370,7 +372,7 @@ Subagents usually inherit their parent's MCP tools. Over `--remote` the view isn
 ## Secrets and pull requests
 
 **Secrets.** An agent that needs an API key or token calls `maiker_request_secret` instead of
-asking in chat. Its row turns "needs you" with "asks for a secret" (and shows in the Inbox);
+asking you to type it to the agent. Its row turns "needs you" with "asks for a secret" (and shows in the Inbox);
 The prompt opens by itself beside the row when nothing else has the screen (it waits its turn
 behind a dialog or sheet, and a request you declined is not offered again); keys are ignored for
 the first second and a half, so what you were typing is not taken as the secret. Enter on the row,
@@ -381,7 +383,7 @@ delivery `run`, it gets a reference and runs `maiker secret run <reference> --en
 to put the secret in one command's environment. A reference works once, only for the pane that
 asked, and runs out after a day. Maiker keeps secrets in memory only: a restart forgets them,
 and delivered files are removed within a day or when the daemon starts. They never appear in the
-chat, the state or a log.
+conversation, the state or a log.
 
 **Pull requests.** With the GitHub CLI (`gh`) installed and logged in, Maiker finds the pull
 request open on each pane's branch every couple of minutes and shows it on the session's row in
@@ -439,69 +441,6 @@ maiker worktree feature/login -- codex
 The worktree command creates or opens a separate checkout for the task. When an
 agent asks for input, its status turns red and it appears in the Inbox. Select it,
 answer, and return to your other work.
-
-## Structured Codex conversations
-
-Structured Codex conversations use the daemon without creating a terminal pane.
-They appear in the existing session list; selecting an unbound conversation keeps
-the sidebar focused. Native terminal handoff and interactive request answers are
-later work. Existing `maiker send` still types into a PTY.
-
-Start with a verified Codex 0.164.0 executable and existing absolute paths:
-
-```powershell
-maiker conversation start --executable C:\tools\codex.exe --config-root C:\codex-home --cwd C:\project
-maiker conversation send --conversation 1 --generation 1 --operation 1 "Review the failing test"
-maiker conversation read --conversation 1 --limit 128
-```
-
-An agent with no adapter of its own runs over ACP. Name it in the config (`[[agents]]` with
-`acp = true`, see `config.example.toml`), then start it by that name; the service picks the
-program:
-
-```powershell
-maiker conversation start --acp opencode --cwd C:\project
-```
-
-Commands print JSON. Start returns `conversation` and `generation`; use those
-values for send. Increment `--operation` for each new prompt. Repeating an
-acknowledged operation with identical text returns its receipt without sending
-again. Uncertain delivery refuses automatic resend; inspect native/provider
-evidence before deciding how to continue. In the desktop app, **Send anyway** sends past it.
-
-`start --session <exact-Thread.id>` resumes that exact native thread with the same
-explicit executable/config-root/cwd inputs. A missing thread fails. Reconnect
-recorded Maiker identity with `start --conversation <id> --generation <current>`;
-it uses recorded settings and returns a newly fenced generation. No picker,
-latest-session selection or implicit fork is used. Interrupted creation intent
-has no confirmed identity and cannot automatically create another thread.
-
-New bindings also accept `--model`, `--model-provider`, `--approval`
-(`untrusted`, `on-request`, `never`; default `on-request`) and `--sandbox`
-(`read-only`, `workspace-write`; default `read-only`). Workspace write disables
-network and additional temporary-directory writable roots. Native profiles are
-unsupported. A provider posture mismatch fails before turn submission.
-
-`read --cursor '<JSON cursor>'` continues a page; limit is 1–128 and each page is
-at most 256 KiB, or one larger entry. A cursor becomes stale when history or generation changes.
-Completeness and item state are separate from page exhaustion. Unsupported or
-incomplete native history disables sending. Provider approval/question requests
-remain visibly blocked and unanswered. Checkpoint failures and pending approvals
-remain visible even when the provider has finished.
-
-Structured mutations require `[restore] enabled=true`. Setting `output=false`
-removes/prevents Maiker's transcript cache while preserving content-free identity
-and delivery receipts; explicit reads may hydrate memory for that connection.
-
-Structured tools authenticate as that runtime and follow configured MCP grants.
-Granted list/read/send/reference operations remain available. Starting further
-helpers from a structured runtime is refused until conversation-owned helper
-consent is supported; native helper starts keep their existing behavior.
-Structured admission supports the default/all Codex shell environment policy.
-Custom filtering, environment-set/profile policies or explicit MCP environment
-values that conflict with its reserved identity fail with a native-terminal
-alternative. Runtime MCP environment allowlists are augmented without editing
-your configuration or storing authentication values in thread settings.
 
 ## Machines
 
@@ -664,13 +603,13 @@ build: maiker 0.60.0 installed to ~/.local/bin/maiker
 - **Running sessions survive an ordinary update.** The old daemon keeps running on the old file. The new
   maiker restarts it only when it has no session open; otherwise it says it left it running. Add `--restart`
   (the desktop app's Update button does, after asking) to restart it anyway: its sessions are saved, so the
-  new daemon restores them and resumes their agents. A turn in progress is lost. A daemon whose sessions are
+  new daemon restores them, each agent waiting to be resumed. A turn in progress is lost. A daemon whose sessions are
   not saved is never restarted.
 - **Machines follow this computer.** After maiker updates here, each machine with an older maiker is updated
   the same way in the background (`--yes --agents-idle`): its daemon restarts once its sessions are saved and
   no agent there is working or waiting, so nothing is lost. A machine with no maiker, one that needs a login,
   and one behind a custom transport keep their Update button. Turn it off with `[updates] machines = false`
-  (Settings › General › Update remote machines too, in either app).
+  (Settings › General in the terminal app, Settings › Updates & help in the desktop app).
 - **Not supported: a Windows machine as the remote.** In v1 Windows is never the remote; the command says so
   and exits. Linux and macOS (x86_64 and aarch64) are supported.
 
@@ -687,55 +626,6 @@ that version (an earlier update may have left it running because sessions were o
 Exit status: 0 done or already up to date, 2 a mistake in how it was asked (an unknown machine, a flag
 missing), 1 a step that did not work.
 
-### Getting a file or a folder from a machine
-
-```sh
-maiker machine get build ~/out.log          # saved in the folder you are in
-maiker machine get build /srv/app/app.zip ~/Downloads   # saved in that folder (made if missing)
-```
-
-`maiker machine get <machine> <path> [folder]` pulls one file or one folder from a machine you added, over ssh,
-and prints the path it was saved to. A `~/` at the start of the path is the machine's home folder.
-
-- **One file or one folder, up to 1 GB.** A folder arrives as a folder, with its sub-folders. A `.zip` you already
-  have is just a file, so it travels like any other. Symlinks inside a folder arrive as the files they point to.
-- **The name is made here.** The file keeps the last part of the remote path with anything but letters, digits,
-  `.`, `_`, `-` and spaces changed to `_`. Windows reserved names (`CON`, `NUL`, ...) get a leading `_`.
-- **Nothing is overwritten.** If the name is taken the file is called `out-1.log`, `out-2.log`, and so on.
-- **All or nothing.** The file or folder appears under its name only when everything arrived. A failed or stopped
-  pull leaves nothing; a hidden `.<name>...` file or folder can stay only if the program itself is killed mid-pull,
-  and is safe to delete.
-- **A folder is checked before it is unpacked.** The machine is not trusted, so a folder is refused whole, with the
-  first bad entry named, if it holds a link, a device or any special file, a path that leaves the folder, a name
-  this computer could not store safely (a backslash or colon, a Windows reserved name such as `CON`, a name ending
-  in a dot or space, odd or invisible characters), more than 50000 entries or a path deeper than 64 parts.
-- A pulled file can hold secrets that were on the machine. It is saved with your normal file permissions.
-
-Exit status: 0 saved, 2 a mistake in how it was asked, 1 the pull did not work (the message says why).
-
-### Sending a file or a folder to a machine
-
-```sh
-maiker machine put build ./report.pdf     # one file, up to 100 MB
-maiker machine put build ./my-project     # one folder, up to 1 GB
-```
-
-`maiker machine put <machine> <path>` sends one file or one folder from this computer to a machine you added, over
-ssh, and prints where it is there. It is kept in that machine's private cache folder (`~/.cache/maiker/pastes`, readable
-only by you, cleared after a week) under a name like `paste-<time>-<id>-my-project`, so nothing there is overwritten.
-Dropping a file on a session of another machine does the same thing for a file. A pulled or sent file can hold secrets,
-so do not send one you would not leave in that cache.
-
-Exit status: 0 sent, 2 a mistake in how it was asked, 1 the send did not work.
-
-In the desktop app, right-click a session that is on another machine and choose **Get a file…**. The box lists the
-session's folder: click a folder to open it, **Up** to go back, or a file to get it. Type a few letters of a name to
-search the session's folder and everything below it (not `.git`, `node_modules` or build folders; the first 5000
-files), and use the arrow keys and Enter. If the file is somewhere else, browse up to it or type the path in the box
-under the list. The file is saved in `Downloads/maiker/<machine>/` with a progress toast you can cancel and an
-**Open folder** button when it is done. It is the same pull as the command. Names with unusual characters are left
-out of the list, and the dialog says how many.
-
 ### Moving text between machines
 
 Text needs no special command.
@@ -745,84 +635,9 @@ Text needs no special command.
 - **From a machine to this computer:** copy in the session as you would here (select text, or an agent's `/copy`),
   and it reaches your clipboard. The machine's clipboard switch is on unless you turned it off (Settings › Machines, or
   `clipboard = false` in its entry in `config.local.toml`).
-- **A long text, or one you want to keep as a file:** save it as a file. To bring it here, use
-  `maiker machine get` or **Get a file…** (see *Getting a file or a folder from a machine*). To send a file there, drop it on the
-  session.
-
-### Agents on a machine
-
-An agent can reach a machine from your `[[machines]]` list through the same MCP tools it uses here
-(see *Agents that steer agents (MCP)* above), but only a machine you opened to agents with `mcp = true` in
-its entry. `maiker_list`, `maiker_read`, `maiker_send`,
-`maiker_wait` and `maiker_start` take an optional `machine`; a session on another machine is
-listed, and passed back to any tool, as `machine/id` (`build/4`), and `machine = "all"` lists this
-computer and every open machine, with one that is down reported inline. The agent's own pane
-needs the `read` grant to list, read or wait on another machine and `write` to send to it, as it
-does here. Every reply from another machine starts with `[machine: build]`, so the agent can tell
-whose words follow, and is cleaned of control characters and cut at 32,768 characters. Answering
-a prompt, interrupting, and starting agents or worktrees are local-only: they return
-`unsupported_for_remote`. A machine that is not opened returns `machine_not_enabled` and is never
-contacted.
-
-### Custom transports
-
-A machine can be reached through a program of your own instead of ssh, for example `fly ssh console`.
-In `config.local.toml` (never the synced file: it is a program this computer runs):
-
-```toml
-[[machines]]
-name = "fly"
-target = "my-app"
-via = ["fly", "ssh", "console", "-C", "{command}"]
-```
-
-`via` is the program and its arguments, one entry each, not a shell line. `{command}` is replaced by what
-must run on the far side (`'maiker' proxy --attach-only`); leave it out and the command is added as the last
-argument. The program must pass stdin and stdout through unchanged and must not ask questions or use a
-terminal. Text it prints before maiker starts is skipped, as for ssh. It does not work on Windows, and
-`ssh_args` cannot be set beside it. `maiker machine update` will not install over it: install maiker on that
-machine yourself. `maiker doctor` names the program (never its arguments) and checks the protocol.
-
-### Check a machine with doctor
-
-With machines configured, `maiker doctor` ends with a section for each, checked all at once, one line a
-check:
-
-```
- machine build
- ✓ reachable              ssh logs in without a prompt
- ✓ maiker version         0.60.0 (same as this computer)
- ✓ protocol               protocol 69, the same as this computer
- ✓ login PATH             maiker found at /home/me/.local/bin/maiker
- ✓ ssh options            BatchMode=yes ForwardAgent=no -a -T ConnectTimeout=15 ServerAlive=15x3 + your ssh_args: -p 2222
-```
-
-A machine ssh cannot log in to gets one ✕ line with the fix, then `skipped: not reachable` and the ssh options.
-Every ✕ line ends with the same sentence the Machines list shows. A version or protocol that differs gives both
-numbers first, then the fix for the side that is behind:
-
-```
- ✕ maiker version         0.58.1 there, 0.60.0 here. build runs an older Maiker: run `maiker machine update build`, then try again.
-```
-
-The ssh options line ends with `StrictHostKeyChecking=accept-new` when maiker adds it for that machine (a host key
-ssh has not seen is recorded on the first connection); when your own ssh setup says how to treat host keys, or
-your ssh is older than OpenSSH 7.6, it is left out and ssh does as it always has. The
-login PATH line shows where the machine's login shell finds maiker (the program, never the whole PATH) and
-notes when your `remote_cmd` is something else. Each machine has about 30 seconds in all, so one that never
-answers does not hold up the rest. The section is not printed when there are no machines.
-
-### Limits
-
-- The machine you reach must run Linux or macOS (x86_64 or aarch64). A Windows machine as the remote is not
-  supported. A Windows computer can reach those machines, but it has no ssh agent to remember a password, so use
-  keys or an agent there.
-- Files, Changes, Find, Branches, References, connecting an agent and worktrees read this
-  computer's disk, so for a pane on another machine they do nothing but say so: "Files is local-only in v1: the
-  files are on build, not on this computer."
-- `maiker --remote host` still works as before: one ad-hoc machine named after the host, not in your list. Unlike
-  a machine you added, it starts the daemon there when none is running, and it keeps its own worktrees.
-- The desktop app has no machines; this is the terminal app's.
+- **A file:** drop it on a session of that machine, or paste an image there. It is copied into that
+  machine's private cache folder (`~/.cache/maiker/pastes`, readable only by you, cleared after a week)
+  and its path is typed into the session. To bring a file back, use `scp`.
 
 ### Machines in the desktop app
 
@@ -859,8 +674,8 @@ with another version says `needs update`, with an **Update** button. Its right-c
 **Install Maiker** or **Update Maiker**, and Settings › Machines has it as the first button. No command or flag is
 needed: Install runs `maiker machine update <name> --install` for you, and Update replaces the version there
 (`--yes`). Both ask first. Install says what it puts on the machine; Update says how many sessions are open there
-and how many are busy, and offers **Update now** (its daemon restarts and its saved sessions come back with their
-agents resumed; a turn in progress is lost) or **Update when idle** (the new version is installed now and the daemon
+and how many are busy, and offers **Update now** (its daemon restarts and its saved sessions come back, each
+agent waiting to be resumed; a turn in progress is lost) or **Update when idle** (the new version is installed now and the daemon
 restarts once every session there is closed; it waits up to half an hour, then leaves the daemon running). A toast says it is running, then how it ended: installed, already up to date, or why it did not (ssh
 could not get in, the machine has a newer maiker than this app, which is never downgraded from here, or it is a
 Windows machine, which cannot be a remote yet). After a success the machine is dialled again. The exact command
@@ -874,9 +689,8 @@ no sounds, so there is no switch for them.
 
 A new session (**New session**, ⌘T) starts where the focused session is. On another machine it asks for a
 folder there, starting at `~`, because the folder picker is this computer's; a folder that does not exist
-opens in the machine's home folder. To start on a project that is not on the machine yet, use **Clone a
-repository…** in the New session draft (in the project list): paste the repository's address,
-pick the folder it goes inside, and the chat opens on the new folder. The side panel's **Changes** tab
+opens in the machine's home folder. To start on a project that is not on the machine yet, run `git clone` in that session and `cd`
+into it. The side panel's **Changes** tab
 works for a session on another machine too: it lists the changed files and their diffs, read from that
 machine. You can commit there too: tick the files, write the message, and **Commit**, **Pull** / **Push** /
 **Fetch** and **Create PR** all run on that machine, with its git name and its GitHub sign-in (a pull only
@@ -914,7 +728,7 @@ path is typed; on a session of another machine it is sent over ssh (up to 25 MB,
 `~/.cache/maiker/pastes` there, with the same progress toast and **Cancel** as a file, and its path there is typed.
 If the clipboard holds text as well, the text is pasted and the image is left alone. On Linux and Windows
 plain Ctrl+V still goes to the program in the pane as the raw `^V`, so Claude Code and vim see it; use Ctrl+Shift+V
-to paste. In the chat box any paste key attaches an image.
+to paste.
 
 ## Never leave maiker
 
@@ -963,7 +777,8 @@ saved to the data directory a couple of seconds after it changes. On the next st
 
 - Panes reopen in their last known directory. For PowerShell, that requires your prompt to report it
   via OSC 7 or OSC 9;9, as oh-my-posh and starship can. Other shells are tracked automatically.
-- Agents resume. With hooks installed, maiker knows the exact session (`claude --resume <id>`).
+- Agents wait for you. Each comes back as a shell offering its resume command; the desktop app asks which
+  ones to bring back. With hooks installed, maiker knows the exact session (`claude --resume <id>`).
   Otherwise it uses the agent's "most recent" form (`claude --continue`, `codex resume --last`).
   A Claude session with no conversation saved (the agent was opened but never sent a message)
   has nothing to resume: it starts fresh in the same folder instead of printing "No conversation
@@ -979,14 +794,7 @@ administrator, so the app and every other terminal reach it, and its panes are n
 Either way the list of closed agent sessions is kept, as the usage history is.
 Closing every pane yourself also starts fresh. A pane or agent that ends on its own is left out
 of the saved session for 15 seconds: a shutdown, reboot or logoff kills agents a moment before
-maiker, so the session from before it is the one that comes back. Chat conversations that were running
-come back asleep and start on the same provider session when you first open them, so a restart does
-not start every agent at once (`conversations = false` leaves them in Recovery needed until you press
-Resume). A chat that was mid-reply waits for you: the desktop app lists those in one window, ticked,
-with Continue selected and Not now. With `continue_turn = true` maiker instead resumes a chat that
-was mid-turn at once and sends it `Continue where you left off.` once, and never more than 3 times in 5 minutes to
-one conversation, however often the service restarts. The message shows in the chat like one you
-sent. A chat whose turn had already ended, and every terminal agent, never get it. Configure all of this under `[restore]`,
+maiker, so the session from before it is the one that comes back. Configure all of this under `[restore]`,
 and per agent with `resume` / `resume_last`. Each pane's recent output is kept on disk so it is
 there after a restart; it can hold secrets that were on screen, so `output = false` (Settings ›
 Sessions › Keep each pane's recent output) stops saving it and deletes what was saved.
@@ -995,163 +803,9 @@ With `keep_running = true` (Settings › Sessions › Keep panes running) a rest
 pane host holds every pane's terminal while the server is down, so an agent mid-turn keeps working and
 a shell's running command goes on, and the next server picks each pane up where it is. It applies from
 the next server start. `maiker kill-server` leaves those panes running for the next server;
-`maiker kill-server --forget` ends them, and `maiker doctor` says how many the host holds. An update
-then asks nothing about agents in those panes. A chat in the desktop app's Chat view runs in the server
-itself, so an update still waits for (or asks about) one that is mid-reply.
+`maiker kill-server --forget` ends them, and `maiker doctor` says how many the host holds.
 
-## The desktop chat
-
-In the desktop app a session is a chat or a terminal for its whole life. A chat is a conversation
-Maiker's background service runs, with no terminal. A terminal is the agent's own program, and stays a
-terminal in either view. This part is about working in the chat and
-checking what the agent did. What the status marks mean is in [What a session's status
-means](#what-a-sessions-status-means).
-
-### Starting a chat
-
-**New session** (the `+` at the top of the sidebar, the Maiker menu at the top left of the window, or **New session…** in the command palette, Ctrl+Shift+T, ⌘T
-on a Mac) opens the New session draft: a chat that has not been sent, in the main window, not a dialog. When nothing is
-running, the window is that draft; Esc discards it. It asks where (machine, project, branch), what ("What should we work on?"), and who (the agent
-and its model). It starts on your most recent project: write the task and press Enter. Settings › Chat › **Open
-sessions in** decides whether a new session is a chat or a terminal; sessions already open stay what they were
-started as. It is one setting for the whole app, so there is no switch on a pane. A plain shell is **New terminal**.
-
-**Where the chat runs** is in the dialog's header, as it is on a running chat's pane:
-
-- **Name.** Type a name for the chat, or leave it empty and the first message names it.
-- **Project.** Pick another project, paste a path, **Browse…**, or **Clone from GitHub…**. The
-  **Machine** switch at the top picks this computer or another machine.
-- **Branch.** Pick a branch, or type a new name to create one. A branch another chat is working on
-  says **in use**.
-- **Work in.** The chat works in the folder as it is, unless another chat is already on that branch
-  there: then it gets a worktree of its own, on a new branch with a short two-word name (like
-  `quiet-otter`), so the two never edit the same files, and the menu says why. Choose **This folder**
-  or **New worktree** to decide yourself.
-- **Chat or Terminal**, at the right. Chat starts an agent, as Settings › Chat says. Terminal opens a plain shell, with no agent in it, on this
-  computer or a remote machine: go to any folder and run claude, codex or any command yourself.
-
-Branch and Work in are left out when the folder is not a git repository, and on another machine.
-**Model and effort** are on the model button in the message box, and the **permission mode** is the
-shield beside it. Agents start with **Bypass Permissions** on: they change files and run commands
-without asking. Turn it off per agent in Settings › Permissions (or `[permissions.bypass]` in
-`config.toml`); sessions started afterwards ask again. The agent is on the model button too. If an agent is not installed, the page says
-so and offers **set it up**.
-
-**Bring in your chats.** The first time you open Maiker, it looks for chats you had with Claude or Codex
-anywhere on this computer and offers to bring them in, grouped by project, each with the name the chat already had and when you last used it. The ones from the last week are ticked;
-**Bring in** opens each as a Maiker chat with its history. A chat that is still open in another terminal is marked:
-close it there first. You can do this again any time from the command palette, **Bring in chats from Claude and
-Codex…**.
-
-**Resume a saved chat.** In the command palette, **Resume a saved chat…** lists the conversations
-Claude or Codex saved for a project on this computer. Pick one and its agent starts in that folder
-with that conversation.
-
-**Keep drafting.** Press Ctrl+Shift+Enter (⇧⌘Enter on a Mac) instead of Ctrl+Enter. The chat starts and is listed
-in the sidebar, but it is not opened. The dialog stays, the message box and its files are emptied, and
-every other choice is kept, so you can write the next chat while the first one starts. In a new worktree,
-the next one gets a new branch name. If a start fails, a line under the box says why, with **Put back**,
-which puts the message and its files back in the box after whatever you typed since, and **Dismiss**.
-On another machine Ctrl+Shift+Enter is a plain start. Esc closes the dialog.
-
-### Answering prompts
-
-When an agent stops to ask you something, its session needs you and the chat shows a card over the
-message box. The message box is off, and says why, until you have answered.
-
-- **Wants to run a command** (or "Wants to use <tool>"). For Claude the card has **Yes once** and
-  **No**, and the keys `y` and `n` do the same from anywhere in the chat except a text field. They
-  type Claude's own answer into its terminal.
-- **A plan Claude wants to start on** (in plan mode). The card shows the plan, formatted, with
-  Claude's own menu for it, each choice in Claude's words with its number key (on Claude Code 2.1.325:
-  "Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"), and **Keep planning**
-  (`n`, Esc in the terminal). When the menu cannot be read off the screen (another machine's session), the card
-  leaves the answer to the terminal instead of guessing a key.
-- **A question Claude asks.** Each choice is a button, and its number key picks it. A prompt with several questions (up to 4, each
-  with 2 to 4 choices) shows them one at a time, with a tab for each: use **Next** and **Back**, or a
-  tab, to move between them. **Send answers**, on the last one, stays off until every question has an answer. A question that takes several answers has boxes to tick
-  ("Pick any"); tick at least one. Nothing is typed to the agent before then, so you can still
-  change an answer. Every question also has **Your own answer** under its choices, the box Claude's menu calls "Type
-  something": write in it to answer in your own words. A question beyond those limits is answered in the terminal.
-- **Codex, and any menu the chat has no buttons for.** Maiker does not press a button for these,
-  because it has not checked that those keys are right. The card shows the question as the terminal
-  draws it, with a row of **↑ ↓ ← → Enter Esc** buttons. They press those keys in the agent's terminal,
-  the way you would. For a session on another machine the screen cannot be read: the card says the
-  question is in the terminal and keeps the keys.
-
-A chat that Maiker's background service runs (see [Worktrees](#worktrees)) shows **Yes once**,
-**This session** and **No** instead, with **Always in this project** for a command.
-
-### Queue and Send now
-
-While the agent works you can still write. Enter queues the message, and it goes in when the turn
-ends. The queue is kept by the daemon, so closing the window loses nothing. Each queued message is a
-dashed card above the box that says **Queued**. With several, they stack with the next one in front
-and show `1 of 3`; click the stack to spread them out. A card has:
-
-- **Edit**, which takes the message back into the box, with its files, to change it. Nothing has been
-  sent.
-- **Remove**, which drops it.
-- **Send now** (an up arrow), which does not wait for the turn to end.
-
-What Send now does depends on the chat. For an agent in a terminal it types the message into the turn
-that is running, as typing there would, so the agent reads it at its next step. For a chat that
-Maiker's service runs, Codex takes the message into the running turn where its version supports that.
-Otherwise, and for Claude, the turn is interrupted and your message is sent next, ahead of the others
-in the queue. If the agent refuses (the turn just ended, or it is waiting on an approval), the reason
-shows under the box and the message stays queued. The button is hidden while a question is showing, and
-off while Maiker waits for the answer.
-
-### Naming a file with @
-
-Type `@` at the start of the message, or after a space, then a few letters of a name at the end of
-what you have written. A list of the
-session's files that match opens over the box. The arrow keys move, Enter or Tab inserts, Esc closes,
-and a click picks one. The path goes in relative to the session's folder, followed by a space. A path
-with a space in it is put in quotes. At most 50 are listed, so keep typing to narrow them. An `@`
-inside a word, such as an email address, opens nothing.
-
-### What a turn changed
-
-A turn that edited files ends with a row such as "3 changed files +111 −0" and **Review**. Click it
-and the side panel opens on **Changes** with only what that turn changed, headed "This turn's
-changes". **All changes** goes back to the whole working tree.
-
-This works from the snapshots Maiker keeps of the checkout. If none from before the turn (or from
-after it) is kept, or the turn has no times, or the snapshots cannot be read, the panel shows the whole working tree
-instead, and says why: "Whole working tree · no snapshot from before this turn is kept" (or "this
-turn has no times to find its snapshots by", or "couldn't read the snapshots"). The turn's diff covers the
-checkout, not the agent, so a file you or another agent in the same checkout edited meanwhile is in
-it. This is for sessions on this computer.
-
-### Edit from here
-
-Point at a message you sent and open its **⋯** menu, then choose **Edit from here**. Maiker puts the
-files back to how they were before that message, and puts the message back in the box so you can change
-it and send it again. It asks first. The prompt says how many files change back (**Restore 3
-files**), and that what is there now is kept as a "before a restore" snapshot. Nothing is changed
-until you confirm. If you had typed something in the box, the message goes above it.
-
-In a Claude chat the conversation goes back too: the messages from that one on leave the chat, and
-Claude no longer knows of them. The prompt says how many. The chat as it was closes into **Recent
-sessions**, where you can open it again. Anywhere else (an agent in a terminal, or Codex) the agent's
-own conversation is not rewound: the next message you send starts with one line telling it the files
-were restored, and a line under the box lets you drop it (**Leave it out**).
-
-It is greyed out, with the reason in the menu, while the agent works, while the service is offline,
-for a session on another machine, and, with the reason "Another session is using this folder", when
-another open session on this computer, other than a plain shell, is in the same checkout, even if it
-is idle. A restore would undo that session's files too. If no snapshot from before the message
-is kept, a notice says so and nothing is restored.
-
-### Fork from here
-
-**Fork from here**, in the same menu, starts a second Claude chat that knows everything said before
-that message and nothing after it, with the message in its box to change. It is called "Fork of …"
-after the chat it came from, which carries on as it was. Both work in the same folder. It is not
-offered for Codex, and the first message of a chat has nothing before it to start from.
-
-### The worktree manager
+## The worktree manager
 
 **New worktree** (Ctrl+Shift+N, ⌘⇧N on a Mac, or the command palette) opens a dialog that makes a branch in its own folder, kept with
 Maiker's other worktrees (see [Worktrees](#worktrees)). The branch name starts as one made from what the session is working on (`fix-login-redirect`); type your own and that is used. When the project already has other worktrees, the dialog lists them below. Each row says
@@ -1192,22 +846,6 @@ branch (`agent/<words of the prompt>` until you type your own). It makes the wor
 agent in it with the prompt, and opens it in a new tab under its project. The prompt is handed to the
 agent as one argument, never run by the shell, and cannot start with a dash. It is for projects on
 this computer.
-
-The same dialog has a **Session** choice: **Terminal** (the default, as above) or **Chat**. A chat
-session is Claude or Codex run by Maiker's background service instead of in a terminal, so the chat
-has a message box that works: Enter sends, Stop interrupts, a message sent while the agent is busy
-waits in a queue (with Remove), and each permission the agent asks for appears in the chat with
-**Yes once (y)**, **This session (a)** and **No (n)**; a command also has **Always in this project**,
-which approves that exact command (written the same) in that project from then on. Those are kept
-in `chat-allowed-commands.json` in Maiker's data folder, never in the repo. Settings → Permissions lists
-them with a **Forget** for each, which takes effect at once (a second service running on the same
-computer drops it only when it next starts). Nothing else is ever remembered: a file change, an extra permission or a
-question always asks. A chat session has no terminal (to use the agent's own screen, start a terminal
-session), it keeps running when you close the window, and closing its tab or pane stops the agent a
-few seconds later, so Undo can bring it back. A
-shell's empty chat card also offers **Start a Claude chat** and **Start a Codex chat** for the shell's
-folder. If you typed `claude` or `codex` in a shell yourself, its chat is read-only: it shows what
-the agent did and you answer in the terminal.
 
 With **Own worktree per agent** enabled (the default), typing `claude`, `codex`, `gemini`,
 `opencode` (or a quick agent's name) in a Maiker shell in a Git repository's main checkout

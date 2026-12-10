@@ -1,4 +1,4 @@
-import type { UsageItem } from '@/features/chat/usageStrip'
+import type { UsageItem } from '@/features/agents/usageStrip'
 
 /** Where a graded meter turns to the needs colour, then the danger colour. */
 const WARN_FROM = 70
@@ -12,6 +12,6 @@ export const usageName = (item: { window: string | null }): string => (item.wind
 
 /** What a meter says on hover and to a screen reader. */
 export function meterTip(item: UsageItem): string {
-  if (item.window === null) return `How much of this chat's memory is used: ${String(item.percent)}%`
+  if (item.window === null) return `How much of this session's memory is used: ${String(item.percent)}%`
   return item.resetsIn === null ? `${item.label}: ${String(item.percent)}% used` : `${item.label}: ${String(item.percent)}% used · resets in ${item.resetsIn}`
 }

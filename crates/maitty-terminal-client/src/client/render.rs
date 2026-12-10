@@ -209,10 +209,6 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
             let v = (**v).clone();
             super::screen::machine_info::draw_machine_info(app, f, area, &t, &v);
         }
-        Mode::Approved(v) => {
-            let v = (**v).clone();
-            super::screen::approved::draw_approved(app, f, area, &t, &v);
-        }
         Mode::Helper(v) => {
             let v = (**v).clone();
             super::screen::draw_helper(app, f, area, &t, &v);

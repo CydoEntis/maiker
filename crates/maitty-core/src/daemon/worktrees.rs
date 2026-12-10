@@ -88,46 +88,7 @@ pub(super) fn create_trusted_worktree(
     Ok(made)
 }
 
-/// One recreation at a time: two sends to the same deleted folder would otherwise both prune
-/// and add, and the second `add` would fail on the folder the first just made.
-static RECREATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Make the deleted folder of a chat's worktree again from its branch, on the calling
-/// (background) thread. Git still lists the missing folder, so it is pruned first; a branch that
-/// is gone too is named, not guessed at.
-///
-/// `git worktree prune` is repository-wide: it also drops the records of other worktrees whose
-/// folders are missing. That is acceptable because it only forgets bookkeeping for folders that
-/// do not exist (no branch or commit is touched), and git would do the same on its own at the
-/// next `git gc`.
-pub(super) fn recreate_worktree(
-    main: &std::path::Path,
-    folder: &std::path::Path,
-    branch: &str,
-) -> anyhow::Result<()> {
-    use anyhow::Context;
-    // git on Windows cannot make a folder from a `\\?\` verbatim path, which a canonicalised
-    // path carries; hand it the plain spelling.
-    let (main, folder) = (super::clean_path(main.to_path_buf()), super::clean_path(folder.to_path_buf()));
-    let (main, folder) = (main.as_path(), folder.as_path());
-    let _one_at_a_time = RECREATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Another send may have made it while this one waited for the lock.
-    if folder.is_dir() {
-        return Ok(());
-    }
-    if !main.is_dir() {
-        anyhow::bail!("The repository at {} is gone, so the worktree for branch `{branch}` cannot be made again", main.display());
-    }
-    git::git(main, &["worktree", "prune"]).context("Pruning the missing worktree")?;
-    if git::git(main, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_err() {
-        anyhow::bail!("The branch `{branch}` of this chat's worktree no longer exists, so its folder cannot be made again");
-    }
-    let place = folder.to_str().context("The worktree folder's name is not text")?;
-    git::git(main, &["worktree", "add", "--", place, branch])
-        .with_context(|| format!("Making the worktree for branch `{branch}` again"))?;
-    trust_like_repo(main, folder);
-    Ok(())
-}
 
 /// A worktree of `project` for the new chat page's `branch`. Git checks a branch out in one place
 /// only, so a branch that is already checked out (`dev` in the main checkout, or another chat's
@@ -438,39 +399,14 @@ impl Daemon {
         });
     }
 
-    /// Whether any session, a pane or a chat not yet closed for good, is in this checkout.
+    /// Whether any session, is in this checkout.
     pub(super) fn runs_in(&self, top: &std::path::Path) -> bool {
         self.terms.values().any(|t| {
             t.head.as_ref().is_some_and(|h| same_path(&h.top, top)) || is_inside(&t.cwd, top)
-        }) || self
-            .conversations
-            .iter()
-            .filter(|c| self.chat_is_open(c.id, c.archived))
-            .any(|c| folders_of_chat(c).any(|folder| is_inside(folder, top)))
+        })
     }
 
-    /// A chat holds its folder while it is listed, still running, or inside its close's undo
-    /// window; a closed chat's record stays, archived, so the flag alone does not say it ended.
-    fn chat_is_open(&self, id: crate::conversation::ConversationId, archived: bool) -> bool {
-        !archived
-            || self.conversation_closing.contains_key(&id)
-            || (self.conversation_runtimes.owns(id) && !self.conversation_ending.contains(&id))
-    }
 
-    /// The worktrees the app made that this chat works in.
-    pub(super) fn worktrees_of_chat(
-        &self,
-        id: crate::conversation::ConversationId,
-    ) -> Vec<PathBuf> {
-        let Some(chat) = self.conversations.iter().find(|c| c.id == id) else {
-            return Vec::new();
-        };
-        self.made_worktrees
-            .iter()
-            .filter(|made| folders_of_chat(chat).any(|folder| is_inside(folder, made)))
-            .cloned()
-            .collect()
-    }
 
     /// A clean-up's worktrees, sorted into the ones to remove (folder, even with uncommitted
     /// changes) and the ones that stay, with why.
@@ -645,11 +581,6 @@ pub(super) fn hook_job(
     })
 }
 
-fn folders_of_chat(
-    chat: &crate::conversation::Conversation,
-) -> impl Iterator<Item = &std::path::Path> {
-    std::iter::once(chat.binding.cwd.as_path()).chain(chat.binding.worktree.as_deref())
-}
 
 /// Whether `path` is `top` or a folder in it, spelled either way and in any case.
 fn is_inside(path: &std::path::Path, top: &std::path::Path) -> bool {

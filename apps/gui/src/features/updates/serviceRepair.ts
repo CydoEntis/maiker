@@ -1,10 +1,10 @@
 import { APP_NAME } from '@/brand'
 import type { LocalServiceReport } from '@/api/daemon'
 
-/** The query of the local service's own report (Settings › Updates & repair, and the restart buttons in the older-service messages). */
+/** The query of the local service's own report (Settings › Updates & help, and the restart buttons in the older-service messages). */
 export const LOCAL_SERVICE_KEY = ['local-service-report']
 
-/** How often the report is read again while Settings › Updates & repair is open: it only reads two small files. */
+/** How often the report is read again while Settings › Updates & help is open: it only reads two small files. */
 export const LOCAL_SERVICE_POLL_MS = 15_000
 
 const plural = (count: number, word: string) => `${String(count)} ${word}${count === 1 ? '' : 's'}`
@@ -40,26 +40,23 @@ export function restartCopy(report: LocalServiceReport | undefined, force: boole
   const title = force ? `Force update the ${APP_NAME} service?` : running ? `Restart the ${APP_NAME} service?` : `Start the ${APP_NAME} service?`
   const confirm = force ? 'Force update' : running ? 'Restart service' : 'Start service'
   if (!running) {
-    return { title, confirm, lines: [`The service is not running, so no chat is working. ${APP_NAME} replaces its program file if it is out of date and starts it.`, 'Saved chats come back asleep when it starts.'] }
+    return { title, confirm, lines: [`The service is not running, so no session is working. ${APP_NAME} replaces its program file if it is out of date and starts it.`, 'Saved sessions come back when it starts.'] }
   }
   const lines: string[] = []
   if (report !== undefined && !report.canRestart) {
     lines.push(force
-      ? `${APP_NAME} cannot confirm that this service's chats are saved. Going on can lose ${sessions === 0 ? 'them' : plural(sessions, 'chat')}.`
-      : `This service's chats are not saved, so ${APP_NAME} will not restart it. Use Force update only if you accept losing them.`)
+      ? `${APP_NAME} cannot confirm that this service's sessions are saved. Going on can lose ${sessions === 0 ? 'them' : plural(sessions, 'session')}.`
+      : `This service's sessions are not saved, so ${APP_NAME} will not restart it. Use Force update only if you accept losing them.`)
   } else {
-    lines.push(sessions === 0 ? 'No chats are open.' : `Your ${plural(sessions, 'chat')} ${sessions === 1 ? 'is' : 'are'} saved.`)
+    lines.push(sessions === 0 ? 'No sessions are open.' : `Your ${plural(sessions, 'session')} ${sessions === 1 ? 'is' : 'are'} saved.`)
   }
-  if (turns === null || turns === undefined) lines.push('The service cannot say which chats are working. A turn in progress stops and its latest output may be lost.')
+  if (turns === null || turns === undefined) lines.push('The service cannot say which sessions are working. A turn in progress stops and its latest output may be lost.')
   else if (turns > 0) lines.push(`${plural(turns, 'turn')} in progress will stop.`)
-  else lines.push('No chat is working right now.')
-  if (sessions > 0) lines.push(`Chats come back asleep. After the restart you can press Resume ${plural(sessions, 'chat')}.`)
+  else lines.push('No session is working right now.')
+  if (sessions > 0) lines.push(`Sessions come back asleep. After the restart you can press Resume ${plural(sessions, 'session')}.`)
   if (force) lines.push(`If the service does not stop when asked, ${APP_NAME} ends its process, and replaces the service program if it is out of date.`)
   return { title, lines, confirm }
 }
-
-/** Whether a restart may be offered at all: a service whose chats are not saved needs the explicit Force update. */
-export const canOfferRestart = (report: LocalServiceReport | undefined): boolean => report === undefined || report.canRestart
 
 /** What Copy details puts on the clipboard for a failed restart: the versions and state, then the host's own text, to send to someone. */
 export function failureDetails(report: LocalServiceReport | undefined, raw: string): string {

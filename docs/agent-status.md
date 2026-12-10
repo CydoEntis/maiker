@@ -51,7 +51,7 @@ off the running Claude process. A Claude pane that has not reported a hook 15 se
 started has its folder checked; hooks that are missing, or that run another program (an older
 install, or a program under an old name such as `maitty`), are pointed at this build. The result
 is `TermInfo.hook_problem` (the settings file and what was wrong, `repaired` when only a restart of
-the agent is left), which the chat shows with a button that repairs that folder; a failure is logged
+the agent is left), which the app shows with a button that repairs that folder; a failure is logged
 and shown, never swallowed. No forwarding program is left at an old path. The same repair renames an
 MCP server still registered under an old name (`maitty`) to `maiker` in that folder's `.claude.json`.
 
@@ -166,8 +166,7 @@ Plan menu (MAITTY-384), read 2026-11-14 off interactive Claude Code 2.1.325 in p
 "Claude has written up a plan and is ready to execute. Would you like to proceed?" over `1. Yes, and use auto
 mode`, `2. Yes, manually approve edits`, `3. Tell Claude what to change` (with "shift+tab to approve with this
 feedback" under it). Esc leaves the plan unanswered and Claude in plan mode. The binary also holds "Yes, clear
-context…", "Yes, auto-accept edits" and "No, keep planning", shown in other sessions, so the chat reads the menu
-off the screen and never assumes it.
+context…", "Yes, auto-accept edits" and "No, keep planning", shown in other sessions, so the menu is never assumed.
 
 Permission-prompt lifetime (ticket 31, `NEEDS_SETTLES`), measured 2026-11-06 on Linux with
 interactive Claude Code 2.1.319 in a PTY (`scripts/measure-permission-prompt.py MODE TURNS`;
@@ -356,16 +355,6 @@ Measured 2026-11-13 on Linux with Claude Code 2.1.323 and Codex 0.166.
   tool calls, their output and its final message are plain text, but the task it was given is
   encrypted, as is the parent's `spawn_agent` message. `codex exec --json` shows only the parent's
   `wait` calls as collab items, with no receivers, so it is no source for helpers.
-- **Codex app-server (daemon-owned chats).** A helper is a `subAgentActivity` item on the parent's
-  thread: `kind: "started"` with `agentThreadId`, `agentPath` (`/root/<task name>`), `model` and
-  `reasoningEffort` when it starts, `kind: "completed"` when it ends. No `spawnAgent` collab item is
-  sent; `wait` is a `collabAgentToolCall` with no receivers. The helper's own `turn/started`, items
-  and `turn/completed` arrive on the same connection under the helper's `threadId`, and its
-  `turn/completed` lists its final message. The daemon keeps these helpers per conversation and
-  generation (`conversation/codex_helpers.rs`, `ConversationSummary.helpers`) and takes the
-  helper's own events off the conversation, so they never reach its history, error or status. Before
-  this, those events marked the chat's history incomplete with an error, and the next turn's end
-  turned the chat to Blocked.
 - **Codex hook trust.** In a new pane Codex asked to review Maiker's nine hooks ("new or changed")
   and, until they are trusted, sent none. Without `SessionStart` Maiker learns the thread only from
   `notify` at the turn's end, so the rollout fallback cannot list helpers while the turn runs.

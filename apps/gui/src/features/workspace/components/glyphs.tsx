@@ -1,22 +1,8 @@
 import type { ReactNode } from 'react'
-import { Folder, GitBranch } from 'lucide-react'
-import { StatusIcon } from '@/components/ui/status-icon'
+import { GitBranch } from 'lucide-react'
 import { SHELL_PROCESS } from '../model/session'
 import { CODEX_MARK, DEEPSEEK_MARK, GEMINI_MARK, OPENCODE_MARK } from './agentMarks'
 import { FOLDER_PATH } from './paths'
-
-/** The mark of a project or folder group (sidebar heading, filter list, project chip): a plain folder in the muted colour, never a coloured tile. */
-export function FolderMark({ size = 14 }: { size?: number }) {
-  return <Folder className="mx-folder-mark" size={size} strokeWidth={1.9} aria-hidden="true" />
-}
-
-/** The one working spinner beside text: the working status icon at text size. */
-export function Spinner({ className = 'mx-spin' }: { className?: string }) {
-  return <StatusIcon status="working" size={SPINNER_PX} className={className} />
-}
-
-/** The one spinner's size beside text. */
-const SPINNER_PX = 12
 
 type SvgProps = { size: number; strokeWidth?: number; children: ReactNode; className?: string; fill?: string; stroke?: string }
 
@@ -39,6 +25,7 @@ const ICON_DRAWINGS = {
   arrowDown: ({ size = 14, strokeWidth = 2 }: IconProps) => <Svg size={size} strokeWidth={strokeWidth}><path d="M12 5v14M6 13l6 6 6-6" /></Svg>,
   close: ({ size = 13, strokeWidth = 2 }: IconProps) => <Svg size={size} strokeWidth={strokeWidth}><path d="M6 6l12 12M18 6 6 18" /></Svg>,
   chevron: () => <Svg className="mx-chevron" size={12} strokeWidth={2.25} stroke="var(--dim)"><path d="m9 6 6 6-6 6" /></Svg>,
+  chevronLeft: ({ size = 11 }: IconProps) => <Svg size={size} strokeWidth={2.2}><path d="m15 6-6 6 6 6" /></Svg>,
   chevronDown: ({ size = 11 }: IconProps) => <Svg size={size} strokeWidth={2.2} stroke="var(--dim)"><path d="m6 9 6 6 6-6" /></Svg>,
   folder: ({ size = 13 }: IconProps) => (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={FOLDER_PATH} /></svg>

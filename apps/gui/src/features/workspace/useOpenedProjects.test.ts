@@ -72,22 +72,15 @@ describe('the window\'s opened projects', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 
-  it('keeps a session that started with no project there after it moves into a repository, after a restart too', () => {
-    const { result, rerender } = renderHook(({ sessions }) => useOpenedProjectsState(sessions, HOME), { initialProps: { sessions: [sessionIn(1, HOME)] } })
-    rerender({ sessions: [sessionIn(1, '/code/shop', '/code/shop')] })
-    expect(result.current.opened).toEqual([])
-    expect(result.current.machines[0]?.projects[0]).toMatchObject({ loose: true, sessions: [expect.objectContaining({ id: 't1' })] })
-
-    const { result: next } = renderHook(() => useOpenedProjectsState([sessionIn(1, '/code/shop', '/code/shop')], HOME))
-    expect(next.current.opened).toEqual([])
-    expect(readOpenedProjects()).toEqual([])
-  })
-
-  it('forgets a session as one with no project once it has left the list, so its id opens a project again', () => {
+  it('moves a terminal under each project it changes into, keeping the repositories and not the other folders', () => {
     const { result, rerender } = renderHook(({ sessions }) => useOpenedProjectsState(sessions, HOME), { initialProps: { sessions: [sessionIn(1, HOME)] as readonly SessionView[] } })
-    rerender({ sessions: NO_SESSIONS })
     rerender({ sessions: [sessionIn(1, '/code/shop', '/code/shop')] })
     expect(result.current.opened).toEqual([{ machineName: null, folder: '/code/shop' }])
+
+    rerender({ sessions: [sessionIn(1, '/tmp/scratch')] })
+
+    expect(result.current.machines[0]?.projects.map(({ project, sessions }) => [project.folder, sessions.length])).toEqual([['/code/shop', 0], ['/tmp/scratch', 1]])
+    expect(readOpenedProjects()).toEqual([{ machineName: null, folder: '/code/shop' }])
   })
 
   it('keeps nothing a session on another machine needs while its home is being asked for', () => {

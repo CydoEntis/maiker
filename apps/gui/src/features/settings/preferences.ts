@@ -1,23 +1,15 @@
+import { PROJECT_ICON_STYLES, PROJECT_ICON_TINTS, type ProjectIconStyle, type ProjectIconTint } from '@/features/workspace/components/projectIconContext'
+import { PANE_COLOUR_CHOICES, type PaneColourBy } from '@/features/workspace/model/paneColour'
 import { isSpinnerStyle, type SpinnerStyle } from '@/lib/spinner-styles'
 import { DEFAULT_FONT_WEIGHT, DEFAULT_FONT_WEIGHT_BOLD, isFontFamily, isFontWeight, type TerminalFontWeight } from '@/lib/terminalFont'
 import { readThemePreference, type ThemePreference } from '@/data/themePreference'
 import { DEFAULT_LIGHT_THEME, DEFAULT_THEME, THEMES, type ThemeMode } from '@/features/workspace/theme/themes'
 import { detectPlatform, NO_OVERRIDES, readKeyOverrides, type KeyOverrides } from '@/features/workspace/model/shortcuts'
-import { type ChatAgent, type PaneView } from '@/features/workspace/model/chatView'
+import { type ChatAgent } from '@/features/workspace/model/chatView'
 import { SIDEBAR_SORTS, type SidebarSort } from '@/features/workspace/model/sidebarTree'
 import { skippedConfirmsOf, type SkippedConfirms } from '@/features/confirm/confirm'
 
 export type CursorStyle = 'block' | 'bar' | 'underline'
-/** How wide the chat's column of messages may be: sized to the pane, a fixed narrow or wide column, or the whole pane. */
-export type ChatWidth = 'auto' | 'narrow' | 'wide' | 'full'
-export const CHAT_WIDTHS: readonly ChatWidth[] = ['auto', 'narrow', 'wide', 'full']
-/** The sizes the chat's text can be drawn at, as a percentage of its design size. */
-const CHAT_TEXT_SMALL = 90
-export const CHAT_TEXT_SIZE_DEFAULT = 100
-const CHAT_TEXT_LARGE = 110
-const CHAT_TEXT_LARGER = 125
-const CHAT_TEXT_LARGEST = 140
-export const CHAT_TEXT_SIZES: readonly number[] = [CHAT_TEXT_SMALL, CHAT_TEXT_SIZE_DEFAULT, CHAT_TEXT_LARGE, CHAT_TEXT_LARGER, CHAT_TEXT_LARGEST]
 /**
  * The sizes the whole window can be drawn at (Settings › Appearance › Interface size), as a percentage of the design
  * size. The default is a step up: at the design size the text and icons read small on a laptop screen.
@@ -28,12 +20,9 @@ export const INTERFACE_SIZE_DEFAULT = 110
 const INTERFACE_LARGER = 125
 const INTERFACE_LARGEST = 140
 export const INTERFACE_SIZES: readonly number[] = [INTERFACE_SMALL, INTERFACE_DESIGN, INTERFACE_SIZE_DEFAULT, INTERFACE_LARGER, INTERFACE_LARGEST]
-/** The typeface the chat is written in: the app's own (Inter), the system's, a serif or the monospace. */
-export type ChatFont = 'inter' | 'system' | 'serif' | 'mono'
-export const CHAT_FONTS: readonly ChatFont[] = ['inter', 'system', 'serif', 'mono']
 /** Which side of the window the sidebar sits on. */
 export type SidebarSide = 'left' | 'right'
-/** Where the terminal dock sits beside the chat: under it, on its right, or in its place. */
+/** Where the terminal dock sits beside the session: under it, on its right, or in its place. */
 export type TerminalDock = 'bottom' | 'right' | 'full'
 
 const SCROLLBACK_SHORT = 5000
@@ -67,7 +56,15 @@ export type SettingsPreferences = {
   /** The line at the foot of the window: version, update, usage and the Commands and Shortcuts keys. */
   statusBar: boolean
   reduceMotion: boolean
-  /** File names in a chat's messages are drawn in the colour of their type. */
+  /** What a pane's edge is coloured by, and whether its background is washed in the same colour. */
+  paneColourBy: PaneColourBy
+  paneTint: boolean
+  /** How a project's icon is drawn in the sidebar, and whether in its colour. */
+  projectIconStyle: ProjectIconStyle
+  projectIconTint: ProjectIconTint
+  /** After a restart, resume what was cut off without asking. */
+  autoResume: boolean
+  /** File names are drawn in the colour of their type. */
   colourFileNames: boolean
   /** The desktop sidebar is collapsed to its rail. */
   compactSidebar: boolean
@@ -81,7 +78,7 @@ export type SettingsPreferences = {
   terminalFontWeightBold: TerminalFontWeight
   /** Where a new session starts. Empty: your home folder. */
   startFolder: string
-  /** Where a block saved from a chat goes; empty is the Downloads folder. */
+  /** Where a block saved from a document goes; empty is the Downloads folder. */
   exportFolder: string
   /** Which theme is in use: your dark one, your light one, or whichever the system asks for. */
   themeMode: ThemeMode
@@ -103,25 +100,16 @@ export type SettingsPreferences = {
   terminalDock: TerminalDock
   /** The keys chosen in Settings › Hotkeys, in place of the actions' own. */
   keyOverrides: KeyOverrides
-  /** How wide the chat's messages run; `auto` grows with the pane, so a large screen is used. */
-  chatWidth: ChatWidth
-  /** The size of everything in the chat, as a percentage (`CHAT_TEXT_SIZES`). */
-  chatTextSize: number
-  /** The typeface of the chat's messages; code stays in the monospace. */
-  chatFont: ChatFont
   /** The size of the whole window, as a percentage (`INTERFACE_SIZES`): the webview's own zoom. */
   interfaceSize: number
   /** Which view a Claude or Codex session opens in. Terminal until you change it. */
   /** The view a new session opens in; the other is one click away on its pane. */
-  openSessionsIn: PaneView
   /** The agent a new session starts. */
   defaultAgent: ChatAgent
   /** The confirms the person ticked "Don't ask again" on: their actions run straight away. */
   confirmSkipped: SkippedConfirms
-  /** The chat leaves out runs of reads and searches that succeeded (`isQuietRun`). Off until you turn it on. */
-  hideSuccessfulTools: boolean
   /**
-   * The agents switched off in Settings › Permissions › Bypass Permissions. Every other agent starts without permission
+   * The agents switched off in Settings › Agents › Bypass Permissions. Every other agent starts without permission
    * prompts (its own flag; a chat with its skip-permissions mode). Shared with the terminal app (`[permissions.bypass]`).
    */
   bypassOff: readonly ChatAgent[]
@@ -152,7 +140,7 @@ export function validBudget(value: unknown): number | null {
 }
 
 export const TERMINAL_FONT_SIZE_MIN = 11
-export const TERMINAL_FONT_SIZE_MAX = 16
+export const TERMINAL_FONT_SIZE_MAX = 18
 export const SIDEBAR_WIDTH_MIN = 208
 export const SIDEBAR_WIDTH_MAX = 440
 export const SIDEBAR_WIDTH_DEFAULT = 264
@@ -193,16 +181,16 @@ function defaults(): SettingsPreferences {
     sidebarSort: 'recent',
     terminalDock: 'bottom',
     keyOverrides: NO_OVERRIDES,
-    chatWidth: 'auto',
-    chatTextSize: CHAT_TEXT_SIZE_DEFAULT,
-    chatFont: 'inter',
     interfaceSize: INTERFACE_SIZE_DEFAULT,
-    openSessionsIn: 'chat',
     defaultAgent: 'claude',
     confirmSkipped: [],
-    hideSuccessfulTools: false,
+    paneColourBy: 'machine',
+    paneTint: false,
+    projectIconStyle: 'letters',
+    projectIconTint: 'colour',
+    autoResume: false,
     colourFileNames: true,
-    bypassOff: [],
+    bypassOff: ['claude', 'codex', 'gemini'],
     updateMachines: true,
     cursorBlink: false,
     autoDownloadUpdates: true,
@@ -293,15 +281,14 @@ export function readSettingsPreferences(): SettingsPreferences {
       sidebarSide: preferences.sidebarSide === 'left' || preferences.sidebarSide === 'right' ? preferences.sidebarSide : fallback.sidebarSide,
       sidebarSort: SIDEBAR_SORTS.find((sort) => sort === preferences.sidebarSort) ?? fallback.sidebarSort,
       terminalDock: terminalDockOf(preferences.terminalDock) ?? fallback.terminalDock,
-      chatWidth: CHAT_WIDTHS.find((width) => width === preferences.chatWidth) ?? fallback.chatWidth,
-      chatTextSize: CHAT_TEXT_SIZES.find((size) => size === preferences.chatTextSize) ?? fallback.chatTextSize,
-      chatFont: CHAT_FONTS.find((font) => font === preferences.chatFont) ?? fallback.chatFont,
       interfaceSize: INTERFACE_SIZES.find((size) => size === preferences.interfaceSize) ?? fallback.interfaceSize,
-      // Before one setting there was one per agent: what was chosen for Claude carries over.
-      openSessionsIn: paneView(preferences.openSessionsIn, (value as Record<string, unknown>)[CORNERS_ERA_KEY] === CORNERS_ERA ? paneView(((value as Record<string, unknown>).chatViewDefault as { claude?: unknown } | null | undefined)?.claude, fallback.openSessionsIn) : fallback.openSessionsIn),
       defaultAgent: preferences.defaultAgent === 'claude' || preferences.defaultAgent === 'codex' ? preferences.defaultAgent : fallback.defaultAgent,
       confirmSkipped: skippedConfirmsOf(preferences.confirmSkipped) ?? fallback.confirmSkipped,
-      hideSuccessfulTools: bool(preferences.hideSuccessfulTools, fallback.hideSuccessfulTools),
+      paneColourBy: PANE_COLOUR_CHOICES.find((choice) => choice === preferences.paneColourBy) ?? fallback.paneColourBy,
+      paneTint: bool(preferences.paneTint, fallback.paneTint),
+      projectIconStyle: PROJECT_ICON_STYLES.find((choice) => choice === preferences.projectIconStyle) ?? fallback.projectIconStyle,
+      projectIconTint: PROJECT_ICON_TINTS.find((choice) => choice === preferences.projectIconTint) ?? fallback.projectIconTint,
+      autoResume: bool(preferences.autoResume, fallback.autoResume),
       colourFileNames: bool(preferences.colourFileNames, fallback.colourFileNames),
       // The old Yolo and Full access switches are not read: they were off by default, not a choice to keep.
       bypassOff: bypassOffOf(preferences.bypassOff) ?? fallback.bypassOff,
@@ -360,7 +347,6 @@ function themeChoice(saved: Partial<Record<string, unknown>>, fallback: Settings
   }
 }
 
-const paneView = (value: unknown, fallback: PaneView): PaneView => (value === 'chat' || value === 'terminal' ? value : fallback)
 
 function isCursorStyle(value: unknown): value is CursorStyle {
   return value === 'block' || value === 'bar' || value === 'underline'

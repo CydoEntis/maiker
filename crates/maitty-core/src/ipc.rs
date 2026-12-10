@@ -58,7 +58,6 @@ pub(crate) const STRUCTURED_KEYS: [&str; 4] = [
 ];
 /// The variables that send this client's commands to another machine.
 pub(crate) const REMOTE_ROUTE_KEYS: [&str; 3] = ["REMOTE", "SSH", "REMOTE_CMD"];
-const RUNTIME_ROUTE_KEYS: [&str; 6] = ["SOCKET", "CONFIG", "DATA_DIR", "REMOTE", "SSH", "REMOTE_CMD"];
 /// What a pane's agent is told about its pane (ADR 0003): never copied into another process.
 const PANE_KEYS: [&str; 2] = ["TERM_ID", "PANE_TOKEN"];
 
@@ -77,9 +76,6 @@ pub(crate) fn remote_route_env() -> Vec<String> {
     names_of(&REMOTE_ROUTE_KEYS)
 }
 
-pub(crate) fn runtime_route_env() -> Vec<String> {
-    names_of(&RUNTIME_ROUTE_KEYS)
-}
 
 /// The variables that make a process a pane's agent or a structured chat's provider.
 pub(crate) fn identity_env() -> Vec<String> {

@@ -957,6 +957,62 @@ fn an_agent_gone_mid_turn_is_reported_not_silently_turned_into_a_shell() {
 }
 
 #[test]
+fn a_pane_may_not_restart_another_panes_agent_without_the_admin_grant() {
+    let (mut d, _rx) = daemon();
+    let mine = pane(&mut d);
+    let other = pane(&mut d);
+    let token = d.terms[&mine].token.clone();
+    let _heard = from_pane(&mut d, 7, mine, &token);
+    let reload = |term| Command::ReloadAgent { term };
+    let moved = |term| Command::MoveToWorktree { term, branch: None };
+
+    assert!(d.may_command(7, &reload(other)).is_err());
+    assert!(d.may_command(7, &moved(other)).is_err());
+    assert!(d.may_command(7, &Command::TeachAgent { term: other }).is_err());
+    assert!(d.may_command(7, &reload(mine)).is_ok());
+
+    d.terms.get_mut(&mine).unwrap().grants = Some(vec!["admin".into()]);
+    assert!(d.may_command(7, &reload(other)).is_ok());
+    close(&mut d, &[mine, other]);
+}
+
+#[test]
+fn a_pane_follows_its_shells_folder_again_once_its_agent_exits() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let project = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let elsewhere = std::env::temp_dir();
+    let found = |agent: Option<&str>, cwd: &std::path::Path| {
+        vec![scan::Found {
+            term: t,
+            process: "bash".into(),
+            agent: agent.map(str::to_string),
+            cwd: Some(cwd.to_path_buf()),
+            agent_cwd: agent.map(|_| cwd.to_path_buf()),
+            agent_pid: None,
+            claude_dir: None,
+            mem: 0,
+            cpu: 0.0,
+            remote: None,
+        }]
+    };
+    // The first scan places the pane, the second sees the agent in it.
+    d.handle(Ev::Scan(found(Some("claude"), &project)));
+    d.handle(Ev::Scan(found(Some("claude"), &project)));
+    assert_eq!(d.terms[&t].agent.as_deref(), Some("claude"));
+    d.terms.get_mut(&t).unwrap().born = Instant::now() - super::AGENT_SHOWS_WITHIN - Duration::from_secs(1);
+    for _ in 0..super::AGENT_MISSING_SCANS {
+        d.handle(Ev::Scan(found(None, &project)));
+    }
+    assert_eq!(d.terms[&t].agent, None);
+
+    d.handle(Ev::Scan(found(None, &elsewhere)));
+
+    assert_eq!(d.terms[&t].cwd, elsewhere);
+    close(&mut d, &[t]);
+}
+
+#[test]
 fn process_scan_cannot_erase_a_native_conversations_provider_identity() {
     let (mut d, _rx) = daemon();
     let t = pane(&mut d);
@@ -2020,74 +2076,6 @@ fn a_worktree_start_keeps_its_starter_after_the_caller_has_gone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_chats_helper_finds_its_chat_again_after_a_restart_and_one_whose_chat_is_gone_is_on_its_own() {
-    use crate::conversation::{Conversation, ConversationId, ExecutionKind, NativeBinding, Provider, RecoveryState};
-    let (rt, (mut d, _rx)) = (runtime(), daemon());
-    let _in_rt = rt.enter();
-    let dir = std::env::temp_dir();
-    let ws = |id: TermId, chat: u64| persist::SavedWs {
-        name: String::new(),
-        cwd: dir.clone(),
-        worktree: false,
-        color: None,
-        group: None,
-        tabs: vec![persist::SavedTab {
-            name: String::new(),
-            layout: Node::Leaf(id),
-            focus: id,
-            panes: [(
-                id,
-                persist::SavedPane {
-                    cwd: Some(dir.clone()),
-                    started_by_chat: Some(ConversationId(chat)),
-                    ..Default::default()
-                },
-            )]
-            .into(),
-        }],
-        active_tab: 0,
-    };
-    let restored = d.restore(persist::Saved {
-        workspaces: vec![ws(70, 9), ws(71, 404)],
-        active: 0,
-        made_worktrees: Vec::new(),
-        conversations: vec![Conversation {
-            id: ConversationId(9),
-            binding: NativeBinding {
-                provider: Provider::Codex,
-                session_id: "native-1".into(),
-                account: None,
-                profile: None,
-                config_root: dir.clone(),
-                executable: dir.join("codex"),
-                agent: None,
-                cwd: dir.clone(),
-                worktree: None,
-            },
-            execution: ExecutionKind::Native,
-            generation: 1,
-            state: RecoveryState::Stopped,
-            settings: None,
-            awaiting_first_user_message: false,
-            title: None,
-            archived: false,
-            worktree_origin: None,
-        }],
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
-    });
-    assert!(restored, "the saved conversation is valid");
-    let [helper, orphan] = [0, 1].map(|i| d.workspaces[i].tabs[0].focus);
-    assert_eq!(d.terms[&helper].started_by_chat, Some(ConversationId(9)));
-    assert_eq!(d.snapshot().terms[&helper].started_by_chat, Some(ConversationId(9)));
-    assert_eq!(d.saved().workspaces[0].tabs[0].panes[&helper].started_by_chat, Some(ConversationId(9)), "and it is saved again");
-    assert_eq!(d.terms[&orphan].started_by_chat, None, "its chat did not come back");
-    close(&mut d, &[helper, orphan]);
-}
 
 #[test]
 fn a_replaced_session_keeps_its_place_among_its_helpers() {
@@ -2393,11 +2381,6 @@ fn helpers_and_tabs_come_back_from_a_restart_under_their_session() {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     });
     let [helper, orphan, starter] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
     assert!(starter != 70, "the starter has this run's id");
@@ -2526,11 +2509,6 @@ fn restore_gives_panes_new_ids_and_keeps_their_layout() {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     };
     d.restore(saved);
     assert_eq!(d.workspaces.len(), 1);
@@ -4985,11 +4963,6 @@ fn check_results_survive_a_restart_with_their_output() {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     });
     let t = d.workspaces[0].tabs[0].focus;
     let restored = &d.terms[&t];
@@ -8041,6 +8014,7 @@ fn a_turn_the_pane_host_keeps_running_is_not_counted_as_cut_by_a_restart() {
 #[test]
 fn a_resume_keeps_bypass_only_for_an_agent_that_started_with_it_and_while_its_switch_is_on() {
     let (mut d, _rx) = daemon();
+    d.cfg.permissions.bypass.insert("claude".into(), true);
     let t = pane(&mut d);
     {
         let p = d.terms.get_mut(&t).unwrap();
@@ -8507,11 +8481,6 @@ fn restored_claude_pane(d: &mut Daemon) -> TermId {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     });
     d.workspaces[0].tabs[0].focus
 }
@@ -8552,11 +8521,6 @@ fn restore_gives_no_shell_to_a_layout_slot_whose_pane_was_not_saved() {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     });
     let panes = d.terms.len();
     let leaves = d.workspaces[0].tabs[0].layout.leaves().len();
@@ -8642,11 +8606,6 @@ fn saved_pane_in(dir: &std::path::Path) -> persist::Saved {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     }
 }
 
@@ -8748,292 +8707,14 @@ fn the_server_waits_out_the_hold_before_forgetting_sessions() {
     assert!(d.should_exit(), "it was only that pane ending");
 }
 
-#[test]
-fn conversation_restore_fences_writers_without_starting_a_pty() {
-    use crate::conversation::{ConversationId, RecoveryState};
-    for reference in [ConversationId(1), ConversationId(99)] {
-        let (mut d, _rx) = daemon();
-        d.cfg.restore.output = false;
-        let mut record = crate::test_support::conversation();
-        record.state = RecoveryState::Transferring;
-        let pane = persist::SavedPane {
-            conversation_id: Some(reference),
-            agent: Some("codex".into()),
-            cmd: Some("codex resume --last".into()),
-            ..Default::default()
-        };
-        assert_eq!(d.restore_cmd(&pane), None);
-        let tab = persist::SavedTab {
-            name: String::new(),
-            layout: crate::layout::Node::Leaf(1),
-            focus: 1,
-            panes: [(1, pane)].into(),
-        };
-        let ws = persist::SavedWs {
-            name: "synthetic".into(),
-            cwd: std::env::temp_dir(),
-            worktree: false,
-            color: None,
-            group: None,
-            tabs: vec![tab],
-            active_tab: 0,
-        };
-        d.restore(persist::Saved {
-            conversations: vec![record],
-            workspaces: vec![ws],
-            ..Default::default()
-        });
-        assert!(
-            d.terms.is_empty(),
-            "linked panes never start via legacy fallback, including missing refs"
-        );
-        assert_eq!(d.conversations[0].state, RecoveryState::RecoveryRequired);
-        assert_eq!(d.conversations[0].generation, 8);
-        assert_eq!(
-            d.saved().conversations,
-            d.conversations,
-            "structured-only identity survives another save"
-        );
-    }
-}
 
-#[test]
-fn legacy_pane_metadata_does_not_invent_a_verified_binding() {
-    let (mut d, _rx) = daemon();
-    let id = restored_claude_pane(&mut d);
-    assert!(d.conversations.is_empty());
-    assert!(d.saved().conversations.is_empty());
-    assert_eq!(d.terms[&id].conversation_id, None);
-    close(&mut d, &[id]);
-}
 
-#[test]
-fn a_restore_notes_only_the_conversations_that_were_running() {
-    use crate::conversation::{ConversationId, RecoveryState};
-    let record = |id: u64, state, native_session: &str| {
-        let mut record = crate::test_support::conversation();
-        record.id = ConversationId(id);
-        record.state = state;
-        record.binding.session_id = native_session.into();
-        record
-    };
-    let (mut d, _rx) = daemon();
-    let before = crate::test_support::conversation().generation;
-    d.restore(persist::Saved {
-        conversations: vec![
-            record(1, RecoveryState::Running, "thread-1"),
-            record(2, RecoveryState::Stopped, "thread-2"),
-            record(3, RecoveryState::RecoveryRequired, "thread-3"),
-            record(4, RecoveryState::Transferring, "thread-4"),
-        ],
-        ..Default::default()
-    });
-    assert_eq!(
-        d.resumable_conversations,
-        vec![(ConversationId(1), before + 1), (ConversationId(4), before + 1)],
-        "a stopped one, or one already needing recovery, is not resumed by the restart"
-    );
-}
 
-#[test]
-fn a_chat_nobody_opens_stays_asleep_through_any_number_of_restarts() {
-    use crate::conversation::{ConversationId, RecoveryState};
-    let record = |id: u64| {
-        let mut record = crate::test_support::conversation();
-        record.id = ConversationId(id);
-        record.state = RecoveryState::Running;
-        record.binding.session_id = format!("thread-{id}");
-        record
-    };
-    let mut saved = persist::Saved {
-        conversations: vec![record(1), record(2)],
-        turns_in_flight: vec![ConversationId(2)],
-        ..Default::default()
-    };
-    let before = crate::test_support::conversation().generation;
-    for restart in 1..=3 {
-        let (mut d, _rx) = daemon();
-        assert!(d.restore(saved));
-        assert!(d.is_asleep(ConversationId(1)), "restart {restart}");
-        assert!(d.waits_after_cut(ConversationId(2)), "restart {restart}: cut, not finished");
-        assert_eq!(d.resumable_conversations[0].1, before + 1, "fenced once: nothing ran since");
-        saved = d.saved();
-    }
-}
 
-#[test]
-fn startup_persists_recovered_generations_before_another_restart() {
-    use crate::conversation::RecoveryState;
-    for state in [RecoveryState::Running, RecoveryState::Transferring] {
-        let dir = persist::scratch_dir();
-        let path = dir.path().join("session.json");
-        let mut record = crate::test_support::conversation();
-        record.state = state;
-        let saved = persist::Saved {
-            conversations: vec![record],
-            ..Default::default()
-        };
-        persist::save_in(&path, &saved).unwrap();
-        let (mut d, _rx) = daemon();
-        d.cfg.restore.enabled = true;
-        d.restore_startup(serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap());
-        let before = d.last_saved.clone();
-        d.persist_with(false, |_| anyhow::bail!("synthetic write failure"));
-        assert_eq!(
-            d.last_saved, before,
-            "failed persistence must remain due for retry"
-        );
-        d.persist_with(false, |saved| persist::save_in(&path, saved));
-        let persisted: persist::Saved =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(
-            (
-                persisted.conversations[0].generation,
-                persisted.conversations[0].state
-            ),
-            (8, RecoveryState::RecoveryRequired)
-        );
-        let (mut restarted, _rx) = daemon();
-        restarted.restore_startup(persisted);
-        assert_eq!(restarted.conversations[0].generation, 8);
-    }
-}
 
-#[test]
-fn registry_only_sessions_survive_the_unused_daemon_exit_deadline() {
-    let (mut d, _rx) = daemon();
-    d.restore_startup(persist::Saved {
-        conversations: vec![crate::test_support::conversation()],
-        ..Default::default()
-    });
-    d.empty_since = Instant::now() - EXIT_WHEN_UNUSED_FOR - Duration::from_secs(1);
-    assert!(
-        !d.should_exit(),
-        "retained identity is not an unused daemon; empty exit would forget it"
-    );
-    d.had_terms = true;
-    assert!(
-        !d.should_exit(),
-        "closing the last PTY does not discard independent identities"
-    );
-    d.conversations.clear();
-    assert!(
-        d.should_exit(),
-        "ordinary empty daemon exit remains unchanged"
-    );
-}
 
-#[test]
-fn a_conversation_is_named_and_put_away_for_every_client_and_an_unknown_one_is_refused() {
-    let (mut d, _rx) = daemon();
-    d.conversations.push(crate::test_support::conversation());
-    let id = d.conversations[0].id;
-    let title = |d: &Daemon| d.conversation_summaries()[0].title.clone();
-    assert_eq!(title(&d), None);
 
-    d.command(
-        0,
-        Command::ConversationRename {
-            id,
-            title: "  Fix the\tlogin bug \n".into(),
-        },
-    )
-    .unwrap();
-    assert_eq!(title(&d).as_deref(), Some("Fix thelogin bug"));
 
-    d.command(
-        0,
-        Command::ConversationRename {
-            id,
-            title: "   ".into(),
-        },
-    )
-    .unwrap();
-    assert_eq!(title(&d), None, "empty clears it");
-
-    let archived = |d: &Daemon| d.conversation_summaries()[0].archived;
-    assert!(!archived(&d));
-    d.command(0, Command::ConversationArchive { id, archived: true })
-        .unwrap();
-    assert!(archived(&d));
-    d.command(0, Command::ConversationArchive { id, archived: false })
-        .unwrap();
-    assert!(!archived(&d), "and it can come back");
-
-    let unknown = crate::conversation::ConversationId(99);
-    assert!(
-        d.command(
-            0,
-            Command::ConversationRename {
-                id: unknown,
-                title: "x".into()
-            }
-        )
-        .is_err()
-    );
-    assert!(
-        d.command(0, Command::ConversationArchive { id: unknown, archived: true })
-            .is_err()
-    );
-}
-
-#[test]
-fn a_finished_chat_you_open_goes_idle_and_one_that_needs_you_or_works_does_not() {
-    let (mut d, _rx) = daemon();
-    d.conversations.push(crate::test_support::conversation());
-    let id = d.conversations[0].id;
-    let seen = |d: &mut Daemon, status: Status| {
-        d.conversation_states.entry(id).or_default().status = status;
-        d.command(0, Command::ConversationMarkSeen { id }).unwrap();
-        d.conversation_states[&id].status
-    };
-    assert_eq!(seen(&mut d, Status::Done), Status::Idle);
-    assert_eq!(seen(&mut d, Status::Working), Status::Working);
-    assert_eq!(seen(&mut d, Status::Blocked), Status::Blocked);
-    // An unknown chat is nothing to do: the window may name one that just ended.
-    d.command(0, Command::ConversationMarkSeen { id: crate::conversation::ConversationId(99) })
-        .unwrap();
-}
-
-#[test]
-fn a_person_changes_a_running_chats_permissions_and_its_next_message_carries_them() {
-    use crate::conversation::{ApprovalPolicy, LaunchSettings, Permissions, Provider, Sandbox};
-    let (mut d, _rx) = daemon();
-    let mut chat = crate::test_support::conversation();
-    chat.settings = Some(LaunchSettings {
-        provider: Provider::Codex,
-        executable: "codex".into(),
-        config_root: std::env::temp_dir(),
-        cwd: std::env::temp_dir(),
-        model: None,
-        model_provider: None,
-        approval_policy: ApprovalPolicy::OnRequest,
-        sandbox: Sandbox::WorkspaceWrite,
-        agent: None,
-    });
-    d.conversations.push(chat);
-    let (id, generation) = (d.conversations[0].id, d.conversations[0].generation);
-    let set = |d: &mut Daemon, generation: u64, permissions: Permissions| {
-        d.command(0, Command::ConversationSetPermissions { id, generation, permissions })
-    };
-    let full = Permissions { approval_policy: ApprovalPolicy::Never, sandbox: Sandbox::FullAccess };
-
-    set(&mut d, generation, full).unwrap();
-    let settings = d.conversations[0].settings.clone().unwrap();
-    assert_eq!((settings.approval_policy, settings.sandbox), (ApprovalPolicy::Never, Sandbox::FullAccess));
-    assert_eq!(d.conversation_states[&id].new_permissions, Some(full), "handed over with the next message");
-
-    // Asking first while running unsandboxed is no provider's posture.
-    let mixed = Permissions { approval_policy: ApprovalPolicy::OnRequest, sandbox: Sandbox::FullAccess };
-    assert!(set(&mut d, generation, mixed).is_err());
-    // A chat that restarted since the window showed it is not changed blind.
-    let read = Permissions { approval_policy: ApprovalPolicy::OnRequest, sandbox: Sandbox::ReadOnly };
-    assert!(set(&mut d, generation + 1, read).is_err());
-    // An agent run over ACP keeps its own settings.
-    d.conversations[0].binding.provider = Provider::Acp;
-    assert!(set(&mut d, generation, read).is_err());
-    assert_eq!(d.conversations[0].settings.as_ref().unwrap().sandbox, Sandbox::FullAccess);
-}
 
 #[test]
 fn a_terminal_pane_can_be_read_resized_and_typed_into_by_its_own_number() {
@@ -9091,7 +8772,6 @@ fn a_terminal_session_belongs_to_and_is_shown_only_to_the_app_that_started_it() 
             attach: false,
             surface: Surface::Terminal,
             from: None,
-            structured: None,
             rejected: false,
             behind: std::cell::Cell::new(false),
         },
@@ -9160,14 +8840,13 @@ fn test_client(surface: Surface) -> Client {
         attach: false,
         surface,
         from: None,
-        structured: None,
         rejected: false,
         behind: std::cell::Cell::new(false),
     }
 }
 
 #[test]
-fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
+fn a_restored_agent_comes_back_as_a_shell_that_offers_the_resume() {
     let (mut d, _rx) = daemon();
     let dir = std::env::temp_dir();
     let saved_pane = |owner: Surface, was_working: bool| persist::SavedPane {
@@ -9195,7 +8874,10 @@ fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
     d.restore(persist::Saved {
         workspaces: vec![
             ws(saved_pane(Surface::Desktop, true)),
-            ws(saved_pane(Surface::Desktop, false)),
+            ws(persist::SavedPane {
+                session: Some("idle-one".into()),
+                ..saved_pane(Surface::Desktop, false)
+            }),
             // Its own session, so it is not taken for a second pane of the conversation above.
             ws(persist::SavedPane {
                 session: Some("its-own".into()),
@@ -9205,11 +8887,6 @@ fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
         active: 0,
         made_worktrees: Vec::new(),
         conversations: Vec::new(),
-        pending_starts: Vec::new(),
-        conversation_operations: Vec::new(),
-        turn_continues: Default::default(),
-        turns_in_flight: Vec::new(),
-        asleep: Vec::new(),
     });
     let [interrupted, finished, in_terminal] = [0, 1, 2].map(|i| d.workspaces[i].tabs[0].focus);
 
@@ -9224,9 +8901,9 @@ fn an_agent_that_died_mid_turn_comes_back_as_a_shell_that_offers_the_resume() {
         info.terms[&interrupted].agent, None,
         "it is a shell now: nothing resumed on its own"
     );
-    assert_eq!(
-        info.terms[&finished].interrupted, None,
-        "an agent that was not working is restored as before"
+    assert!(
+        info.terms[&finished].interrupted.is_some() && info.terms[&finished].agent.is_none(),
+        "an idle agent waits to be picked too"
     );
     assert!(
         info.terms[&in_terminal].interrupted.is_some() && info.terms[&in_terminal].agent.is_none(),
@@ -10985,59 +10662,7 @@ fn a_failing_process_is_remembered_once_after_a_close_but_never_while_the_daemon
     }
 }
 
-#[test]
-fn a_closed_conversation_terminal_is_remembered_once() {
-    let (rt, (mut d, _rx)) = (runtime(), daemon());
-    let _in_rt = rt.enter();
-    let (a, b) = two_panes(&mut d);
-    agent_session(&mut d, b, "abc");
-    d.terms.get_mut(&b).unwrap().conversation_id = Some(crate::conversation::ConversationId(9));
-    d.command(0, Command::CloseSession { term: b }).unwrap();
-    assert!(!d.terms.contains_key(&b), "a conversation's terminal closes at once");
-    assert_eq!(closed_ids(&d), ["abc"]);
-    close(&mut d, &[a]);
-}
 
-#[test]
-fn a_conversation_terminal_its_hooks_never_named_is_remembered_by_its_conversation() {
-    use crate::conversation::{Conversation, ConversationId, ExecutionKind, NativeBinding, Provider, RecoveryState};
-    let (rt, (mut d, _rx)) = (runtime(), daemon());
-    let _in_rt = rt.enter();
-    let (a, b) = two_panes(&mut d);
-    let cwd = d.terms[&b].cwd.clone();
-    d.terms.get_mut(&b).unwrap().conversation_id = Some(ConversationId(9));
-    d.conversations.push(Conversation {
-        id: ConversationId(9),
-        binding: NativeBinding {
-            agent: None,
-            provider: Provider::Codex,
-            session_id: "native-1".into(),
-            account: None,
-            profile: None,
-            config_root: cwd.clone(),
-            executable: PathBuf::from("codex"),
-            cwd: cwd.clone(),
-            worktree: None,
-        },
-        execution: ExecutionKind::Native,
-        generation: 1,
-        state: RecoveryState::Running,
-        settings: None,
-        awaiting_first_user_message: false,
-        title: Some("parser fix".into()),
-        archived: false,
-        worktree_origin: None,
-    });
-    d.command(0, Command::CloseSession { term: b }).unwrap();
-    let [kept] = d.closed_sessions.list() else {
-        panic!("one record: {:?}", d.closed_sessions.list());
-    };
-    assert_eq!(
-        (kept.agent.as_str(), kept.session.as_str(), kept.title.as_deref(), &kept.cwd),
-        ("codex", "native-1", Some("parser fix"), &cwd)
-    );
-    close(&mut d, &[a]);
-}
 
 #[test]
 fn a_pane_saved_with_workflow_runs_still_restores() {
@@ -11049,6 +10674,26 @@ fn a_pane_saved_with_workflow_runs_still_restores() {
     )
     .unwrap();
     assert_eq!(old.session.as_deref(), Some("abc123"));
+}
+
+
+/// A background part that panics is turned off and reported once; the daemon, and every session
+/// it owns, carries on.
+#[test]
+fn a_background_part_that_panics_is_turned_off_not_the_daemon() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let mut seen = viewer(&mut d);
+    d.guarded("Test part", |_| panic!("a bug in a background part"));
+    let mut ran_again = false;
+    d.guarded("Test part", |_| ran_again = true);
+    assert!(!ran_again, "a broken part stays off");
+    assert_eq!(noticed(&heard(&mut seen), "Test part stopped after an internal error"), 1);
+    let mut other_ran = false;
+    d.guarded("Another part", |_| other_ran = true);
+    assert!(other_ran, "other parts still run");
+    assert!(d.terms.contains_key(&t));
+    close(&mut d, &[t]);
 }
 
 #[test]
@@ -11096,51 +10741,43 @@ fn a_helpers_record_is_read_only_for_a_helper_the_panes_agent_reported_and_only_
     close(&mut d, &[t, asking]);
 }
 
-/// A background part that panics is turned off and reported once; the daemon, and every session
-/// it owns, carries on.
 #[test]
-fn a_background_part_that_panics_is_turned_off_not_the_daemon() {
-    let (mut d, _rx) = daemon();
-    let t = pane(&mut d);
-    let mut seen = viewer(&mut d);
-    d.guarded("Test part", |_| panic!("a bug in a background part"));
-    let mut ran_again = false;
-    d.guarded("Test part", |_| ran_again = true);
-    assert!(!ran_again, "a broken part stays off");
-    assert_eq!(noticed(&heard(&mut seen), "Test part stopped after an internal error"), 1);
-    let mut other_ran = false;
-    d.guarded("Another part", |_| other_ran = true);
-    assert!(other_ran, "other parts still run");
-    assert!(d.terms.contains_key(&t));
-    close(&mut d, &[t]);
-}
+fn a_chat_an_older_version_saved_becomes_a_recent_session() {
+    use crate::conversation::{Conversation, ConversationId, ExecutionKind, NativeBinding, Provider, RecoveryState};
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let chat = |session: &str, archived: bool| {
+        serde_json::to_value(Conversation {
+            id: ConversationId(1),
+            binding: NativeBinding {
+                provider: Provider::Claude,
+                session_id: session.into(),
+                account: None,
+                profile: None,
+                config_root: "/home/me/.claude".into(),
+                executable: "claude".into(),
+                cwd: "/code/api".into(),
+                worktree: None,
+                agent: None,
+            },
+            execution: ExecutionKind::Structured,
+            generation: 1,
+            state: RecoveryState::Stopped,
+            settings: None,
+            awaiting_first_user_message: false,
+            title: Some("fix the parser".into()),
+            archived,
+            worktree_origin: None,
+        })
+        .unwrap()
+    };
 
-#[test]
-fn a_conversation_number_is_never_given_twice() {
-    const NOW: u64 = 218_000_000;
-    let (mut d, _rx) = daemon();
-    d.conversation_clock = || NOW;
-    let first = d.unused_conversation_id().unwrap();
-    assert_eq!(first.0, NOW, "a new chat's number says when it was made");
-    // The chat is gone and the clock went back: its number stays its own.
-    d.conversation_clock = || NOW - 1;
-    assert_eq!(d.unused_conversation_id().unwrap().0, NOW + 1);
-    // The next daemon starts later, so it starts past every number this one gave.
-    let (mut next, _rx) = daemon();
-    next.conversation_clock = || NOW + 2;
-    assert_eq!(next.unused_conversation_id().unwrap().0, NOW + 2);
-}
+    d.remember_old_chats(vec![chat("kept", false), chat("put-away", true), serde_json::json!({ "id": "broken" })]);
 
-/// The desktop app keeps a chat under its number and its machine's in one, and names its folder by
-/// it: a number too large for that is a chat the app cannot open.
-#[test]
-fn a_conversation_number_is_one_a_client_can_write() {
-    let (mut d, _rx) = daemon();
-    d.conversation_clock = super::term::seconds_since_2020;
-    let id = d.unused_conversation_id().unwrap();
-    assert!(crate::protocol::chat_folder(id).is_some(), "{id:?}");
-    // A chat that already has too large a number does not make the next one's too large.
-    d.last_conversation_id = 1_795_000_000_000_000;
-    let next = d.unused_conversation_id().unwrap();
-    assert!(crate::protocol::chat_folder(next).is_some(), "{next:?}");
+    let [recent] = d.closed_sessions.list() else {
+        panic!("only the readable, open chat: {:?}", d.closed_sessions.list());
+    };
+    assert_eq!((recent.agent.as_str(), recent.session.as_str()), ("claude", "kept"));
+    assert_eq!(recent.cwd, std::path::Path::new("/code/api"));
+    assert_eq!(recent.title.as_deref(), Some("fix the parser"));
 }

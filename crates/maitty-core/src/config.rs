@@ -358,7 +358,6 @@ pub fn edit_config_at(
         .context("config.toml has a syntax error; fix it first")?;
     edit(&mut doc)?;
     write_atomic(file, doc.to_string()).context("writing config")?;
-    crate::sync::push_soon();
     Ok(())
 }
 
@@ -398,7 +397,6 @@ fn add_agent_to(file: &std::path::Path, def: &AgentDef) -> Result<()> {
     t.set_position(isize::MAX);
     agents.push(t);
     write_atomic(file, doc.to_string()).context("writing config")?;
-    crate::sync::push_soon();
     Ok(())
 }
 
@@ -982,7 +980,7 @@ fn validate_appearance(appearance: &str) -> Result<()> {
 fn retired_theme(theme: &str) -> Option<&'static str> {
     // A built-in theme is never retired, and neither is one of Maiker's own under its old `maitty-*` id (`renamed` moves it):
     // `maiker-dark` and `maitty-dark` start with a name of the app too, and are themes of their own.
-    if crate::theme::BUILTIN.contains(&theme) || crate::theme::renamed(theme).is_some() {
+    if crate::theme::BUILTIN.contains(&theme) || crate::theme::canonical(theme).starts_with("maiker-") {
         return None;
     }
     let plain = theme
@@ -2520,16 +2518,16 @@ ssh_args = ['-p', '2222']
         let dir = config_dir("renamed-theme");
         std::fs::write(
             dir.join("config.toml"),
-            "theme_dark = 'maitty-abyss'\ntheme_light = 'maitty-paper'\nappearance = 'dark'\n",
+            "theme_dark = 'maitty-dark'\ntheme_light = 'maitty-light'\nappearance = 'dark'\n",
         )
         .unwrap();
         let cfg = Config::load_at(&dir.join("config.toml"), true).unwrap();
-        assert_eq!(cfg.theme_dark, "maiker-abyss");
-        assert_eq!(cfg.theme_light, "maiker-paper");
-        assert_eq!(cfg.theme, "maiker-abyss");
-        std::fs::write(dir.join("config.toml"), "theme_dark = 'maiker-abyss'\nappearance = 'dark'\n").unwrap();
+        assert_eq!(cfg.theme_dark, "maiker-dark");
+        assert_eq!(cfg.theme_light, "maiker-light");
+        assert_eq!(cfg.theme, "maiker-dark");
+        std::fs::write(dir.join("config.toml"), "theme_dark = 'maiker-dark'\nappearance = 'dark'\n").unwrap();
         let again = Config::load_at(&dir.join("config.toml"), true).unwrap();
-        assert_eq!(again.theme_dark, "maiker-abyss", "a current id is read as written");
+        assert_eq!(again.theme_dark, "maiker-dark", "a current id is read as written");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2800,12 +2798,24 @@ alt_arrows = true").unwrap();
         );
     }
 
+    /// With Bypass Permissions switched on, so the tests see where each flag goes.
     fn sh_config(quick: Vec<QuickAgent>) -> Config {
-        Config {
+        let mut config = Config {
             shell: Some("sh".into()),
             quick: Quick { agents: quick },
             ..Default::default()
+        };
+        for agent in bypass_agents() {
+            config.permissions.bypass.insert(agent.into(), true);
         }
+        config
+    }
+
+    #[test]
+    fn no_agent_skips_permission_prompts_until_switched_on() {
+        let c = Config { shell: Some("sh".into()), ..Default::default() };
+        assert!(bypass_agents().all(|agent| !c.permissions.bypasses(agent)));
+        assert_eq!(c.agent_command(Some("claude"), None, "go").unwrap(), "claude 'go'");
     }
 
     fn quick(name: &str, command: &str, env: &[(&str, &str)]) -> QuickAgent {
@@ -2911,14 +2921,14 @@ alt_arrows = true").unwrap();
     }
 
     #[test]
-    fn a_file_that_names_some_agents_keeps_the_others_on_and_a_flag_that_is_not_plain_is_ignored() {
+    fn a_file_that_names_some_agents_leaves_the_others_off_and_a_flag_that_is_not_plain_is_ignored() {
         let c: Config = toml::from_str(
-            "[permissions.bypass]\ncodex = false\n\n[[agents]]\nname = \"claude\"\nbypass_flag = \"--x; rm -rf ~\"\n",
+            "[permissions.bypass]\nclaude = true\ngemini = true\n\n[[agents]]\nname = \"claude\"\nbypass_flag = \"--x; rm -rf ~\"\n",
         )
         .unwrap();
         assert!(c.permissions.bypasses("claude") && c.permissions.bypasses("gemini"));
         assert!(!c.permissions.bypasses("codex"));
-        assert_eq!(c.permissions.bypass.get("gemini"), Some(&true), "the settings rows still show it");
+        assert_eq!(c.permissions.bypass.get("codex"), Some(&false), "the settings rows still show it");
         assert_eq!(c.bypass_flag("claude"), None);
         assert_eq!(c.bypass_flag("codex"), None, "switched off");
         assert_eq!(c.bypass_flag("gemini").as_deref(), Some("--yolo"));

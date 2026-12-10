@@ -542,6 +542,7 @@ pub(in crate::client) fn draw_version_notes(app: &mut App, buf: &mut Buffer, r: 
 }
 
 /// `text` on up to two lines of `width` columns, broken at spaces; the second ends in `…` if cut.
+#[cfg(test)]
 pub(in crate::client) fn wrap_two(text: &str, width: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {

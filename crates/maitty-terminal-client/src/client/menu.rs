@@ -324,7 +324,7 @@ fn sidebar_hint(act: &Act) -> Option<&'static str> {
 }
 
 /// What closing a chat says: the work around it stays.
-const CLOSED_CHAT: &str = "Closed the chat. Its branch and history are kept.";
+const CLOSED_CHAT: &str = "Closed the session. Its branch and history are kept.";
 
 /// The context use from which a chat's menu offers to compact it.
 pub(in crate::client) const COMPACT_OFFERED_AT: f32 = 80.0;
@@ -574,7 +574,7 @@ impl App {
         if s.is_agent && interruptible {
             items.push(("Stop the agent".to_string(), Act::StopAgent(term)));
         }
-        let close = if s.is_agent { "Close chat" } else { "Close shell" };
+        let close = if s.is_agent { "Close session" } else { "Close shell" };
         items.push((close.to_string(), Act::End(vec![term])));
         // Titled by what it is (an agent, or the program's name), never its window title.
         let what = if s.is_agent {
@@ -798,7 +798,7 @@ impl App {
             .and_then(|snap| snap.conversations.iter().find(|c| c.id == id))
             .and_then(|c| c.title.clone())
             .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "this chat".into())
+            .unwrap_or_else(|| "this session".into())
     }
 
     /// What a menu item does; closing things asks first, a plain shell too.

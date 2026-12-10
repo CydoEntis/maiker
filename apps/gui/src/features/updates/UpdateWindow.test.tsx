@@ -53,7 +53,7 @@ describe('the update window', () => {
     publishServiceNotice(service, askRestart)
     const props = show({ offer: null, service })
     expect(screen.getByRole('dialog', { name: 'Almost done updating Maiker' })).toBeVisible()
-    expect(screen.getByText(/still on 0\.87\.0\. Maiker finishes updating it when no chat is busy/)).toBeVisible()
+    expect(screen.getByText(/still on 0\.87\.0\. Maiker finishes updating it when no session is busy/)).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Finish now' }))
     expect(props.onClose).toHaveBeenCalledOnce()
     expect(askRestart).toHaveBeenCalledOnce()

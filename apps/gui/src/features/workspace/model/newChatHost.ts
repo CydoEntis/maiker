@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import { agentsInstalled, folderBranches, folderSyncState, savedConversations, type FolderBranches, type FolderSync, type SavedConversation } from '@/api/daemon'
-import { DEFAULT_PICK, type ReasoningPick } from '@/features/chat/agentChoice'
-import { BYPASS_MODE, CODEX_FULL_MODE, PICKABLE_MODES, START_MODE } from '@/features/chat/chatMeta'
-import type { SessionPermissions } from '@/api/daemon'
-import type { ChatAgent, StructuredAgent } from './chatView'
+import { useEffect, useState } from 'react'
+import { agentsInstalled } from '@/api/daemon'
+import { DEFAULT_PICK, type ReasoningPick } from '@/features/agents/agentChoice'
+import { BYPASS_MODE, CODEX_FULL_MODE, PICKABLE_MODES } from '@/features/agents/chatMeta'
+import type { ChatAgent } from './chatView'
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]*$/
 const CLAUDE_EFFORT = new Set<ReasoningPick>(['low', 'medium', 'high', 'max'])
@@ -69,28 +68,6 @@ export function withBypass(agent: ChatAgent, words: readonly string[], on: boole
   return [CLAUDE_ALLOW_BYPASS, ...words]
 }
 
-/** What a chat with no terminal may do, for each mode the New session draft can carry into one. Accept edits and Auto are absent: the daemon has no posture for them. */
-const CHAT_PERMISSIONS: Readonly<Record<StructuredAgent, Readonly<Record<string, SessionPermissions>>>> = {
-  claude: { default: 'workspace-write', plan: 'read-only', [BYPASS_MODE]: 'full-access' },
-  // `default` is the draft's word for "nothing on the launch line", which is what Codex's Full access is while its switch is on.
-  codex: { default: 'workspace-write', codexReadOnly: 'read-only', codexAuto: 'workspace-write', [CODEX_FULL_MODE]: 'full-access' },
-}
-
-/**
- * What a chat started from the New session draft may do: the daemon's posture for the mode picked, with the agent's
- * Bypass Permissions switch read as `withBypass` reads it for a terminal start. `null` when the daemon cannot start a
- * chat in that mode, so the draft can say so instead of starting it in another.
- */
-export function chatPermissions(agent: StructuredAgent, mode: string, bypass: boolean): SessionPermissions | null {
-  const picked = CHAT_PERMISSIONS[agent][mode] ?? null
-  if (picked === null) return null
-  const unpicked = mode === START_MODE[agent]
-  if (bypass && (agent === 'codex' || unpicked)) return 'full-access'
-  // Bypass permissions picked while the agent's switch is off starts in its usual mode, as the terminal start does.
-  if (!bypass && agent === 'claude' && picked === 'full-access') return 'workspace-write'
-  return picked
-}
-
 /** Whether these start words run the agent without permission prompts. */
 export function startsBypassed(agent: ChatAgent, words: readonly string[]): boolean {
   return words.includes(BYPASS_FLAG[agent])
@@ -116,18 +93,6 @@ export function ageOf(when: number | null, now: number): string {
   return `${String(Math.floor(seconds / WEEK))}w`
 }
 
-/** What a saved chat is called: the name its agent gave it, else the first thing the person typed. */
-export function savedName(saved: { readonly title?: string | null | undefined; readonly first_message: string }): string {
-  return saved.title?.trim() ? saved.title : saved.first_message
-}
-
-/** "Nov 24, 2:22 PM": the day and time a Unix time was, with the year when it is not this one. */
-export function whenOf(when: number, now: number): string {
-  const at = new Date(when * MS_PER_SECOND)
-  const thisYear = at.getFullYear() === new Date(now * MS_PER_SECOND).getFullYear()
-  return at.toLocaleString([], { month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' })
-}
-
 /** Which agent programs are on this computer, or null while that is unknown (or could not be read). */
 export function useInstalledAgents(): readonly string[] | null {
   const [installed, setInstalled] = useState<readonly string[] | null>(null)
@@ -144,111 +109,4 @@ export function useInstalledAgents(): readonly string[] | null {
     return () => { stop.abort() }
   }, [])
   return installed
-}
-
-/**
- * A folder's branches and worktrees (null when it is not a git repository or is still being read), a way to read them again,
- * and whether the answer for this folder is in (`false` while it is being read, so "not a repository" is never guessed).
- */
-export function useFolderBranches(folder: string): [FolderBranches | null, () => void, boolean] {
-  const [read, setRead] = useState<{ folder: string; data: FolderBranches | null }>({ folder: '', data: null })
-  const [again, setAgain] = useState(0)
-  useEffect(() => {
-    if (folder === '') return
-    const stop = new AbortController()
-    void (async () => {
-      try {
-        const data = await folderBranches(folder)
-        if (!stop.signal.aborted) setRead({ folder, data })
-      } catch (error) {
-        if (!stop.signal.aborted) setRead({ folder, data: null })
-        console.warn('Could not read the folder\'s branches', error)
-      }
-    })()
-    return () => { stop.abort() }
-  }, [folder, again])
-  const reload = useCallback(() => { setAgain((count) => count + 1) }, [])
-  const settled = folder === '' || read.folder === folder
-  return [read.folder === folder ? read.data : null, reload, settled]
-}
-
-/** Whether the remote has been asked for the folder: not yet (or it could not answer), being asked, or answered. */
-export type FetchState = 'idle' | 'running' | 'done'
-
-/** How a folder's checkout stands against its upstream, and the means to ask the remote again or read it again. */
-export type FolderSyncRead = { sync: FolderSync | null; /** The folder has been read: a null `sync` then means it is not in a repository. */ read: boolean; fetch: FetchState; fetchAgain: () => void; reload: () => void }
-
-/**
- * A folder's standing against its upstream. It is read at once from what is already fetched, and the remote is asked
- * once so "behind" is true; an offline remote leaves the first reading. An answer for another folder is dropped.
- */
-export function useFolderSync(folder: string): FolderSyncRead {
-  const [known, setKnown] = useState<{ folder: string; sync: FolderSync | null }>({ folder: '', sync: null })
-  // The last ask that was answered, by folder and number: an ask not answered yet is the one running.
-  const [asked, setAsked] = useState<{ folder: string; ask: number; fetched: boolean }>({ folder: '', ask: 0, fetched: false })
-  // The first ask is the open's own; each press of the fetch button is another.
-  const [fetches, setFetches] = useState(1)
-  const [reads, setReads] = useState(0)
-  useEffect(() => {
-    if (folder === '') return
-    const stop = new AbortController()
-    void (async () => {
-      try {
-        const sync = await folderSyncState(folder, false)
-        if (!stop.signal.aborted) setKnown({ folder, sync })
-      } catch (error) {
-        // The folder is left unread rather than called a non-repository: a failed read says nothing of it.
-        console.warn('Could not read where the folder stands against its upstream', error)
-      }
-    })()
-    return () => { stop.abort() }
-  }, [folder, reads])
-  useEffect(() => {
-    if (folder === '') return
-    const stop = new AbortController()
-    void (async () => {
-      try {
-        const sync = await folderSyncState(folder, true)
-        if (stop.signal.aborted) return
-        setKnown({ folder, sync })
-        setAsked({ folder, ask: fetches, fetched: sync?.fetched === true })
-      } catch (error) {
-        if (!stop.signal.aborted) setAsked({ folder, ask: fetches, fetched: false })
-        console.warn('Could not ask the remote', error)
-      }
-    })()
-    return () => { stop.abort() }
-  }, [folder, fetches])
-  const fetchAgain = useCallback(() => { setFetches((count) => count + 1) }, [])
-  const reload = useCallback(() => { setReads((count) => count + 1) }, [])
-  const answered = asked.folder === folder && asked.ask === fetches
-  const fetch: FetchState = folder === '' ? 'idle' : !answered ? 'running' : asked.fetched ? 'done' : 'idle'
-  return { sync: known.folder === folder ? known.sync : null, read: known.folder === folder, fetch, fetchAgain, reload }
-}
-
-/** What is known of a folder's saved conversations: not asked yet, the list, a service too old to say, or a failed read. */
-export type SavedRead = { kind: 'none' } | { kind: 'listed'; list: readonly SavedConversation[] } | { kind: 'older' } | { kind: 'failed' }
-
-const NOT_READ: SavedRead = { kind: 'none' }
-
-/** The conversations `agent` saved for `folder`, read off the UI thread; an empty folder asks nothing. An answer for another folder or agent is dropped. */
-export function useSavedConversations(folder: string, agent: 'claude' | 'codex'): SavedRead {
-  const key = folder === '' ? '' : `${agent}\n${folder}`
-  const [read, setRead] = useState<{ key: string; found: SavedRead }>({ key: '', found: NOT_READ })
-  useEffect(() => {
-    if (folder === '') return undefined
-    const asked = `${agent}\n${folder}`
-    const stop = new AbortController()
-    void (async () => {
-      try {
-        const list = await savedConversations(agent, folder)
-        if (!stop.signal.aborted) setRead({ key: asked, found: list === null ? { kind: 'older' } : { kind: 'listed', list } })
-      } catch (error) {
-        if (!stop.signal.aborted) setRead({ key: asked, found: { kind: 'failed' } })
-        console.warn('Could not read the saved conversations', error)
-      }
-    })()
-    return () => { stop.abort() }
-  }, [agent, folder])
-  return key !== '' && read.key === key ? read.found : NOT_READ
 }

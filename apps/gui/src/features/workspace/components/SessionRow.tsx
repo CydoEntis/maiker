@@ -1,18 +1,23 @@
 import { GitBranch } from 'lucide-react'
-import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
-import { SESSION_ROW_ATTRIBUTE } from '../keyTargets'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useShortcutText } from '@/features/shortcuts/platform'
+import { SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from '../keyTargets'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { diffSpoken, diffText, helpersSpoken, WAITING_FOR_SLOT, type HelperCount, type HelperDiff } from '../model/helpers'
 import { limitedWord, MAX_SESSION_NAME_LENGTH, STATUS_WORD, type SessionView } from '../model/session'
-import { isFreshSession, rowTitle, sectionOf } from '../model/sidebar'
+import { isFreshSession, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
+import { DIGIT_RANGE } from '../model/shortcuts'
 import { useNow } from '@/lib/clock'
 import { formatAgo, formatAge } from '../model/tracking'
 import { beginPointerDrag } from './dragSession'
 import { InlineName } from './InlineName'
 import { isMenuKey } from './menuPoint'
+import { PauseMark } from './PauseMark'
 
 /** The status mark at a row's right edge. */
 const MARK_PX = 14
+/** How many rows have a number key. */
+const NUMBERED_ROWS = 9
 
 /**
  * How long the session has been as it is now (`4m`, `2h`), quiet beside its mark: the time it has worked, waited or sat
@@ -50,7 +55,7 @@ type Props = {
  */
 function spokenState(session: SessionView, starter: string | null, helpers: HelperCount | null, diff: HelperDiff | null): string {
   const status = session.status === 'limited' ? limitedWord(session.resumeAt, Date.now()) : STATUS_WORD[session.status]
-  return [session.process, starter === null ? null : `helper of ${starter}`, helpers === null ? null : helpersSpoken(helpers), diff === null ? null : diffSpoken(diff), status, session.waitingForSlot ? WAITING_FOR_SLOT.toLowerCase() : null].filter((part) => part !== null).join(', ')
+  return [session.interrupted ? 'paused' : null, session.process, starter === null ? null : `helper of ${starter}`, helpers === null ? null : helpersSpoken(helpers), diff === null ? null : diffSpoken(diff), status, session.waitingForSlot ? WAITING_FOR_SLOT.toLowerCase() : null].filter((part) => part !== null).join(', ')
 }
 
 /**
@@ -66,6 +71,9 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
   const className = `mx-sb-row is-${mark}${selected ? ' is-selected' : ''}${fresh ? ' is-fresh' : ''}`
   const row = useRef<HTMLButtonElement>(null)
   const wasRenaming = useRef(false)
+  // Which number key goes to this row, read when the pointer reaches it: rows move.
+  const [slot, setSlot] = useState<number | null>(null)
+  const numberKeys = useShortcutText()('go-to-session')
   // The field took the keyboard from the row; when Enter or Escape ends it, the row has it back. A click elsewhere
   // already put focus where it was meant to go.
   useEffect(() => {
@@ -102,6 +110,11 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
       aria-label={`${title}, ${spokenState(session, starter, helpers, diff)}`}
       aria-current={selected ? 'page' : undefined}
       onClick={onShow}
+      onPointerEnter={(event) => {
+        const at = sidebarRowOrder(event.currentTarget.closest<HTMLElement>('.mx-app'))?.indexOf(session.id) ?? -1
+        setSlot(at >= 0 && at < NUMBERED_ROWS ? at + 1 : null)
+      }}
+      onPointerLeave={() => { setSlot(null) }}
       onKeyDown={(event) => {
         if (event.key === 'F2') {
           event.preventDefault()
@@ -111,11 +124,19 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
       onContextMenu={onContextMenu}
     >
       {/* A session in a worktree of its own is marked before its name; one in the project's own checkout has no mark. */}
-      {session.worktree && <span className="mx-sb-row-tree" title={session.branch === null ? 'In a worktree' : `In a worktree on ${session.branch}`}><GitBranch aria-hidden="true" /></span>}
+      {session.worktree && <span className="mx-sb-row-tree" title={`worktree: ${worktreeName(session) ?? ''}`}><GitBranch aria-hidden="true" /></span>}
       <span className="mx-sb-row-name">{title}</span>
       {diff !== null && <span className="mx-sb-row-diff">{diffText(diff)}</span>}
-      {session.statusSince !== null && <SessionAge since={session.statusSince} status={session.status} />}
-      <StatusIcon status={session.status} size={MARK_PX} className="mx-sb-row-mark" />
+      {session.interrupted
+        ? <span className="mx-sb-row-paused" title="Paused"><PauseMark /></span>
+        : (
+          <>
+            {slot !== null && numberKeys !== ''
+              ? <span className="mx-sb-row-key" aria-hidden="true">{numberKeys.replace(DIGIT_RANGE, String(slot))}</span>
+              : session.statusSince !== null && <SessionAge since={session.statusSince} status={session.status} />}
+            <StatusIcon status={session.status} size={MARK_PX} className="mx-sb-row-mark" />
+          </>
+        )}
     </button>
   )
 }

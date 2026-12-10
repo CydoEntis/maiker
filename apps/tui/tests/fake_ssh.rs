@@ -274,15 +274,11 @@ fn naming_a_machine_that_is_not_configured_is_a_usage_error_and_never_runs_ssh()
     let sandbox = Sandbox::new();
     let unknown = r#"unknown machine "bild"; no machines are configured"#;
     let how_to_add = "[[machines]] in config.local.toml";
-    let cases: [(&[&str], &[&str]); 8] = [
+    let cases: [(&[&str], &[&str]); 4] = [
         (&["--on", "bild", "ls"], &[unknown, how_to_add]),
         (&["read", "bild/4"], &[unknown, how_to_add]),
         (&["machine", "update", "bild", "--install"], &[unknown]),
         (&["machine", "update", "local", "--install"], &["this computer is not reached over ssh"]),
-        (&["machine", "get", "bild", "~/out.log"], &[unknown]),
-        (&["machine", "get", "local", "~/out.log"], &["name a machine from [[machines]]"]),
-        (&["machine", "put", "bild", "./file.txt"], &[unknown]),
-        (&["machine", "put", "local", "./file.txt"], &["name a machine from [[machines]]"]),
     ];
     for (args, wants) in cases {
         let out = usage(&sandbox, args);

@@ -7,7 +7,7 @@ import { Card, Row } from './DesktopSettings'
 type Phase = { kind: 'idle' } | { kind: 'reading' } | { kind: 'ready'; preview: DiagnosticsPreview }
 
 /**
- * Settings › Problems, Export logs: reads what a bundle would hold, shows it part by part and as the exact text, then saves
+ * Settings › Updates & help, Export logs: reads what a bundle would hold, shows it part by part and as the exact text, then saves
  * that same text where the person picks, or copies a one-line summary. The host reads the files, so it works when
  * the service is old or not running.
  */

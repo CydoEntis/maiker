@@ -48,12 +48,6 @@ async function askFolder(machine: number, folder: string, request: Request) {
   return answer
 }
 
-async function branchSwitched(machine: number, folder: string, request: Request): Promise<string> {
-  const answer = await askFolder(machine, folder, request)
-  if (answer.state !== 'switched' || answer.branch === null) throw new Error('The machine gave an answer this app does not understand')
-  return answer.branch
-}
-
 /**
  * A folder's local and remote-tracking branches and its worktrees, on a machine (this computer is machine 0), asked
  * of that machine's own daemon. Null when the folder is not in a git repository. Rejects with the machine's own
@@ -65,36 +59,7 @@ export async function loadFolderBranches(machine: number, folder: string): Promi
   return answer.state === 'branches' ? answer.listing : null
 }
 
-/** Switches the folder's checkout to an existing local branch and gives its name. Rejects with git's own reason. */
-export function switchFolderBranch(machine: number, folder: string, branch: string): Promise<string> {
-  return branchSwitched(machine, folder, { Switch: { branch } })
-}
-
-/** Makes a branch from where the checkout is, switches to it and gives its name. */
-export function createFolderBranch(machine: number, folder: string, branch: string): Promise<string> {
-  return branchSwitched(machine, folder, { Create: { branch } })
-}
-
-/**
- * Checks out a remote-tracking branch as given in the list (`origin/feature`): a local branch of the same name without
- * the remote (`feature`) is made, follows it, and its name is given. Rejects when that local name is taken.
- */
-export function checkoutRemoteBranch(machine: number, folder: string, remoteBranch: string): Promise<string> {
-  return branchSwitched(machine, folder, { CheckoutRemote: { remote_branch: remoteBranch } })
-}
-
 /** The branches of a listing that can be committed to. */
 export function localBranches(list: FolderBranchList): FolderBranch[] {
   return list.branches.filter((branch) => !branch.remote)
-}
-
-/** The remote-tracking branches of a listing that no local branch follows by name yet: the ones worth offering to check out. */
-export function untrackedRemoteBranches(list: FolderBranchList): FolderBranch[] {
-  const local = new Set(localBranches(list).map((branch) => branch.name))
-  return list.branches.filter((branch) => branch.remote && !local.has(localNameOf(branch.name)))
-}
-
-/** `feature` for `origin/feature`: the name the local branch gets when a remote one is checked out. */
-export function localNameOf(remoteBranch: string): string {
-  return remoteBranch.slice(remoteBranch.indexOf('/') + 1)
 }

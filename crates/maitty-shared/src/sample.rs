@@ -254,11 +254,9 @@ impl<'de> Deserializer<'de> for Names<'_> {
 
 /// The desktop app reads the daemon's JSON with shapes of its own (zod). These samples are what it
 /// is checked against (`apps/gui/src/api/wireShapes.test.ts`), so a field or a value added here and
-/// not there fails a test instead of losing a chat. Write them anew with `AGENT_WRITE_SAMPLES=1`.
+/// not there fails a test instead of losing a session. Write them anew with `AGENT_WRITE_SAMPLES=1`.
 #[test]
 fn the_desktop_apps_samples_are_the_shapes_of_today() {
-    use crate::conversation::{AnsweredApproval, ApprovalRequest, QueuedReceipt, ReadResult, Receipt, history};
-    use crate::extensions::{ExtError, ExtReply};
     use crate::protocol::{CheckInfo, ClosedSession, ConversationSummary, Snapshot, TermInfo};
 
     fn one<T: serde::Serialize + for<'a> serde::Deserialize<'a>>(name: &str) -> (String, serde_json::Value) {
@@ -276,14 +274,6 @@ fn the_desktop_apps_samples_are_the_shapes_of_today() {
         of::<ConversationSummary>("ConversationSummary"),
         of::<CheckInfo>("CheckInfo"),
         of::<ClosedSession>("ClosedSession"),
-        of::<ReadResult>("ReadResult"),
-        of::<history::Entry>("HistoryEntry"),
-        of::<ApprovalRequest>("ApprovalRequest"),
-        of::<AnsweredApproval>("AnsweredApproval"),
-        of::<Receipt>("Receipt"),
-        of::<QueuedReceipt>("QueuedReceipt"),
-        of::<ExtReply>("ExtReply"),
-        of::<ExtError>("ExtError"),
     ]
     .into_iter()
     .collect();

@@ -80,14 +80,14 @@ fn leader_k_opens_search_commands_and_it_lists_commands_then_sessions() {
     assert!(matches!(&app.mode, Mode::KeyMap(km) if km.view == KeyView::Search));
     let shown = frame(&mut app, 140, 40);
     println!("{shown}");
-    assert!(shown.contains("Search") && shown.contains("Search chats and commands"));
-    let chats = shown.find("Chats").expect("Chats");
+    assert!(shown.contains("Search") && shown.contains("Search sessions and commands"));
+    let chats = shown.find("Sessions").expect("Sessions");
     let commands = chats + shown[chats..].find("Commands").expect("Commands");
     assert!(chats < commands, "chats first");
-    for command in ["New chat", "Show changes", "Settings", "Collapse sidebar", "Group by machine", "Light theme", "Keys"] {
+    for command in ["New session", "Show changes", "Settings", "Collapse sidebar", "Group by machine", "Light theme", "Keys"] {
         assert!(shown.contains(command), "{command}: {shown}");
     }
-    assert!(!shown.contains("Compact this chat") && !shown.contains("Install update"), "only when they apply");
+    assert!(!shown.contains("Compact this session") && !shown.contains("Install update"), "only when they apply");
     assert!(shown.contains("↑ ↓") && shown.contains("Enter") && shown.contains("Esc"));
 }
 
@@ -173,16 +173,16 @@ fn compact_and_install_update_are_listed_only_when_they_apply() {
     let (mut app, _rx) = app_with_channel();
     open_search(&mut app);
     let shown = frame(&mut app, 140, 40);
-    assert!(!shown.contains("Compact this chat") && !shown.contains("Install update"), "{shown}");
+    assert!(!shown.contains("Compact this session") && !shown.contains("Install update"), "{shown}");
     let term = app.selected_term().expect("a chat in front");
     let info = app.snap.terms.get_mut(&term.term).expect("its info");
     info.agent = Some("claude".into());
     info.usage.context = Some(80.0);
     app.update_available = Some("9.9.9".into());
     let shown = frame(&mut app, 140, 40);
-    assert!(shown.contains("Compact this chat") && shown.contains("Install update"), "{shown}");
+    assert!(shown.contains("Compact this session") && shown.contains("Install update"), "{shown}");
     info_context(&mut app, 79.0);
-    assert!(!frame(&mut app, 140, 40).contains("Compact this chat"), "under 80% it is not offered");
+    assert!(!frame(&mut app, 140, 40).contains("Compact this session"), "under 80% it is not offered");
 }
 
 fn info_context(app: &mut App, used: f32) {

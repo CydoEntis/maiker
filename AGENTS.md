@@ -129,9 +129,9 @@ has to be right, and sessions survive the UI closing.
 3. **Windows is a first-class target.** Every change builds and behaves on
    Windows (ConPTY, named pipes, PowerShell) as well as Linux and macOS; the
    cross-checks in the gate are not optional (ADR 0008).
-4. **Preserve the TUI alongside the optional chat GUI.** Both clients use the
-   daemon's sessions. Keep native agent terminal interfaces and terminal-only
-   installation supported (ADR 0004).
+4. **Preserve the TUI alongside the optional desktop app.** Both clients show the
+   daemon's sessions as the agents' own terminals; there is no chat view (ADR 0023).
+   Keep terminal-only installation supported (ADR 0004).
 5. **Trust status only from the owning runtime, and let one writer decide it.** Pane reports need
    its process tree or `AGENT_PANE_TOKEN`; structured provider events need the daemon-owned
    connection and current conversation generation. Clients display status; they never derive it.
@@ -172,8 +172,8 @@ runs a nested server with `AGENT_SOCKET=<name> maiker`. What to look at is the
 - **Releases:** run `scripts/release.sh X.Y.Z` (`--dry-run` prints what it would do). It refuses
   unless `dev`'s head passed CI, then sets the version in `apps/tui/Cargo.toml` and
   `apps/gui/src-tauri/tauri.conf.json`, brings `main` up to `dev`, tags `vX.Y.Z` on `main` and
-  pushes the three together. `.github/workflows/release.yml` builds Windows
-  and Linux (x64, ARM; static musl) archives with checksums, and nothing for macOS; it tries
+  pushes the three together. `.github/workflows/release.yml` builds Windows,
+  Linux (x64, ARM; static musl) and macOS (ARM, Intel; terminal app only) archives with checksums; it tries
   `install.sh` / `install.ps1` on those files on each OS (Windows PowerShell 5.1 too, through
   `<APP>_FROM`), and only then publishes the GitHub Release they download from. While
   `apps/gui/RELEASE-HOLD` exists a release leaves the desktop app out; see

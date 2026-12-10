@@ -10,7 +10,7 @@ import { ageOf, nowSeconds } from '../model/newChatHost'
 import { reopenRefusal, RESTART_TO_REOPEN, useClosedSessions, useReopenRemoved, type RecentRead, type RemakeState } from '../model/recentSessions'
 import { tildePath } from '../model/session'
 import { AppIcon } from './glyphs'
-import type { NewChatRequest } from './NewChatPage'
+import type { NewChatRequest } from '../model/startRequest'
 
 type Props = {
   /** The home folder, so a folder under it reads as `~/…`. */
@@ -60,7 +60,7 @@ function Body({ read, home, locked, onPick, onRetry }: { read: RecentRead; home:
       </p>
     )
   }
-  if (read.list.length === 0) return <p role="status">No closed sessions yet. A chat you close shows here a few seconds later.</p>
+  if (read.list.length === 0) return <p role="status">No closed sessions yet. A session you close shows here a few seconds later.</p>
   const now = nowSeconds()
   return (
     <ul className="mx-recent-list" aria-label="Closed sessions">

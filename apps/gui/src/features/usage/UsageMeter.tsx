@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { UsageItem } from '@/features/chat/usageStrip'
+import type { UsageItem } from '@/features/agents/usageStrip'
 import { levelOf, meterTip, usageName } from './meterFacts'
 import './usage-meter.css'
 
@@ -46,9 +46,9 @@ export function UsageMeter({ item, onOpen, openLabel = 'Open Usage & cost', grad
 
 /** A terminal pane header's context meter: a short bar and the figure, graded like a limit. */
 export function ContextMeter({ percent }: { percent: number }) {
-  const level = levelOf(percent)
   return (
-    <span className={`mx-context-meter${level === null ? '' : ` is-${level}`}`} title={`Context window used: ${String(percent)}%`}>
+    <span className="mx-context-meter" title="How much of the agent’s context window this session has used">
+      <span aria-hidden="true">Context</span>
       <MeterBar percent={percent} label="Context" />
       <span className="mx-usage-figure">{`${String(percent)}%`}</span>
     </span>

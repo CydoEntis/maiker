@@ -1,5 +1,5 @@
 import { machineLabel } from '@/data/machineNicknames'
-import { messagePreview } from '@/features/chat/messagePreview'
+import { messagePreview } from '@/features/agents/messagePreview'
 import type { StatusMarkKind } from '@/lib/statusMark'
 import { versionWord, type MachineHead } from './machines'
 import { agentLabel, askWords, SHELL_PROCESS, STATUS_WORD, type SessionView } from './session'
@@ -32,7 +32,7 @@ function clipped(text: string): string {
 const lastPart = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
 /** What a row of the card is about; the card picks the row's icon by it. */
-export type HoverRowKind = 'starter' | 'place' | 'branch' | 'machine' | 'agent' | 'active' | 'helpers'
+export type HoverRowKind = 'starter' | 'place' | 'branch' | 'machine' | 'agent' | 'active' | 'why' | 'helpers'
 
 export type HoverRow =
   | {
@@ -86,6 +86,18 @@ function machineRow(session: SessionView, head: MachineHead | null): HoverRow {
   return { kind: 'machine', text: label, tone: 'remote', ...(head?.target ? { detail: head.target } : {}) }
 }
 
+/**
+ * Why the status says what it does. The daemon's reason names its source first (`hook: Stop`,
+ * `screen: idle prompt`): the agent's own report is the surer of the two, so the card says which.
+ */
+export function whyWords(reason: string, agent: string): string {
+  const [source, ...rest] = reason.split(': ')
+  const detail = rest.join(': ')
+  if (detail !== '' && source === 'hook') return `Why: ${agent} reported “${detail}”`
+  if (detail !== '' && source === 'screen') return `Why: read from its screen, ${detail}`
+  return `Why: ${detail !== '' && source === 'process' ? detail : reason}`
+}
+
 function helpersRow(helpers: HelperCount): HoverRow {
   return { kind: 'helpers', text: helpersWord(helpers.total), ...(helpers.needs > 0 ? { detail: `${String(helpers.needs)} ${helpers.needs === 1 ? 'needs' : 'need'} you` } : {}) }
 }
@@ -116,6 +128,7 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
     facts.namesMachine ? machineRow(session, machine) : null,
     { kind: 'agent', text: session.agentModel === '' ? agent : `${agent} · ${session.agentModel}` },
     session.statusSince === null ? null : { kind: 'active', at: session.statusSince },
+    session.statusWhy === '' ? null : { kind: 'why', text: whyWords(session.statusWhy, agent) },
     helpers === null ? null : helpersRow(helpers),
   ]
   return {

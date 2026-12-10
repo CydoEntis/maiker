@@ -65,8 +65,7 @@ pnpm dlx shadcn@latest add button dialog form
 
 ## Project-specific: shadcn-tailwind
 
-Follow the chat handoff (`design_handoff_maitty_chat`, see [DESIGN](../DESIGN.md#desktop-app)) and
-`docs/features/chat-gui/design-brief.md`. Use Inter for interface text and JetBrains Mono for code,
+Follow [DESIGN](../DESIGN.md#desktop-app). Use Inter for interface text and JetBrains Mono for code,
 paths, shortcuts and diff numbers. Use the spacing tokens `--s1`..`--s9` and the radius tokens
 `--r-control` (6px), `--r-panel` (10px, panels, dialogs and menus) and `--r-badge` (3px)
 (`apps/gui/src/tokens.css`). A surface takes its fill from its role in `material.css` (panel,

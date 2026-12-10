@@ -90,6 +90,8 @@ export type SubagentActivity = {
 }
 
 export type Conversation = {
+  /** The name given in the agent, else the first prompt it was sent. */
+  agentTitle?: string
   id: string
   /** A terminal session's current folder, as its shell reports it. */
   cwd?: string
@@ -144,33 +146,6 @@ export type Conversation = {
    * through it; without it the session has no chat.
    */
   chat?: { conversation: number; generation: number; /** The agent runs over ACP (ADR 0020): its model and permissions are its own settings. */ acp?: boolean; /** Follows an agent the user started in the terminal (ADR 0003): the chat reads, it does not write. */ readOnly?: boolean; /** The daemon says the agent takes a message into a running turn; absent when it did not say. */ steers?: boolean; /** Its agent is not up yet: a service restart left it asleep until it is opened, or it is starting again on its own session. */ waking?: boolean; /** Its agent is not running and nothing will start it by itself: a message starts it again first. */ stopped?: boolean; /** The agent's own conversation id, which its resume takes; absent until its daemon says (`ConversationSummary.session`). */ session?: string }
-}
-
-export type Message = {
-  id: string
-  role: 'user' | 'assistant' | 'activity' | 'approval'
-  content: string
-  time: string
-  detail?: string
-  activityState?: 'Running' | 'Completed' | 'Failed' | 'Interrupted'
-  resolved?: boolean
-  providerRequestId?: number | string
-  approvalReason?: string
-  approvalKind?: 'Command' | 'FileChange' | 'Permission' | 'UserInput'
-  approvalScope?: string
-  approvalChanges?: Array<{ path: string; kind: string; diff: string }>
-  approvalPermissions?: Record<string, unknown>
-  userQuestions?: UserInputQuestion[]
-  approvalChoices?: Array<'Accept' | 'AcceptForSession' | 'Decline' | 'Cancel'>
-}
-
-export type UserInputQuestion = {
-  id: string
-  header: string
-  question: string
-  is_other: boolean
-  is_secret: boolean
-  options: Array<{ label: string; description: string }>
 }
 
 export const previewConversations: Conversation[] = [

@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "web": {
-      "type": "http",
-      "url": "https://example.com/mcp"
-    }
-  }
-}

@@ -2,9 +2,7 @@ import type { RefObject } from 'react'
 import type { RemoteMachine } from './model/machines'
 import { toast } from '@/lib/toast'
 import { routeDrop } from '@/features/terminal/dropRoute'
-import { dropOnComposer } from '@/features/chat/composerDrop'
 import { useFileDrop } from '@/features/terminal/useFileDrop'
-import { useFileGets } from '@/features/terminal/useFileGets'
 import { useFileSends } from '@/features/terminal/useFileSends'
 import { useImagePaste } from '@/features/terminal/useImagePaste'
 import type { TerminalHandle } from '@/features/terminal/handle'
@@ -24,7 +22,6 @@ export function usePaneFiles({ terminalHandles, machinesRef, online, focusedId }
     return true
   }
   const { sendFiles, sendImage } = useFileSends({ typeInto: typeIntoPane })
-  const { getFile } = useFileGets()
   // A pasted image goes the same two ways (ticket 19): saved here and its path typed, or sent to the pane's machine.
   const pasteImage = useImagePaste({
     sendImage,
@@ -38,8 +35,6 @@ export function usePaneFiles({ terminalHandles, machinesRef, online, focusedId }
   // paths they land at are typed instead (ADR 0007).
   useFileDrop((paths, at) => {
     const under = document.elementFromPoint(at.x, at.y)
-    // A drop on a chat composer attaches the files to its message; it is not a drop on the pane around it (ticket 20).
-    if (dropOnComposer(paths, under)) return
     const target = under?.closest<HTMLElement>('[data-session-id]')?.dataset.sessionId ?? focusedId
     const handle = target ? terminalHandles.current.get(target) : undefined
     if (!target || !handle) return
@@ -66,5 +61,5 @@ export function usePaneFiles({ terminalHandles, machinesRef, online, focusedId }
     handle.paste(route.text)
     handle.focus()
   })
-  return { getFile, pasteImage }
+  return { pasteImage }
 }

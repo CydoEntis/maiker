@@ -138,7 +138,7 @@ impl App {
             .collect();
         if all.is_empty() {
             self.mode = Mode::Normal;
-            return self.notify("no saved Claude or Codex chats".into(), false);
+            return self.notify("no saved Claude or Codex sessions".into(), false);
         }
         all.sort_by_key(|(_, c)| std::cmp::Reverse(c.last_active));
         let items = all

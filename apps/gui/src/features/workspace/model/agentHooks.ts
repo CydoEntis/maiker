@@ -1,4 +1,5 @@
-import { connectAgent } from '@/api/daemon'
+import { useEffect } from 'react'
+import { agentsInstalled, connectAgent } from '@/api/daemon'
 
 type Agent = Parameters<typeof connectAgent>[0]
 
@@ -18,6 +19,25 @@ export function connectAgentOnce(agent: Agent): Promise<void> {
   })
   connecting.set(agent, started)
   return started
+}
+
+const CONNECTABLE: readonly Agent[] = ['claude', 'codex', 'gemini']
+
+/**
+ * Connects every installed agent as the window opens: one typed into a terminal reports its status only if its hooks
+ * were there when it started.
+ */
+export function useConnectInstalledAgents(): void {
+  useEffect(() => {
+    void (async () => {
+      try {
+        const installed = await agentsInstalled()
+        await Promise.all(CONNECTABLE.filter((agent) => installed.includes(agent)).map(connectAgentOnce))
+      } catch (error) {
+        console.warn('Could not connect the installed agents’ status hooks', error)
+      }
+    })()
+  }, [])
 }
 
 /** For tests. */

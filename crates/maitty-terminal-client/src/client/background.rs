@@ -497,10 +497,6 @@ impl App {
                 | Reply::GitIdentities { .. }
                 | Reply::GitIdentityRuleDone { .. }),
             ) => self.machine_info_reply(machine, reply),
-            // Approvals are kept by this computer's daemon only.
-            ServerMsg::Reply(Reply::AllowedCommands(list)) if machine == MachineId::LOCAL => {
-                self.approved_arrived(list)
-            }
             ServerMsg::Welcome { .. } | ServerMsg::Reply(_) => {}
         }
     }
@@ -847,17 +843,6 @@ impl App {
                 {
                     v.preview = lines;
                     self.dirty = true;
-                }
-                return;
-            }
-            Bg::Synced(pulled) => {
-                match pulled {
-                    Ok(true) => {
-                        self.reload_config();
-                        self.notify("pulled your setup from another machine".into(), false);
-                    }
-                    Ok(false) => {}
-                    Err(error) => self.notify(format!("settings sync: {error}"), true),
                 }
                 return;
             }

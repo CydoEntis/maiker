@@ -3,7 +3,7 @@
 //! one. It does no terminal emulation, status or saving: it relays bytes, keeps each pane's
 //! latest output, and takes orders only from the daemon over its private socket (`may_order`).
 
-use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame};
+use super::wire::{FromHost, HOST_VERSION, HostedPane, PaneId, ToHost, read_frame, write_frame, listed_output};
 use anyhow::{Context, Result};
 use interprocess::ConnectWaitMode;
 use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
@@ -268,6 +268,7 @@ fn handle(
         }
         ToHost::List => {
             let mut s = lock(state);
+            let count = s.panes.len();
             let panes = s
                 .panes
                 .iter()
@@ -277,7 +278,7 @@ fn handle(
                     rows: p.rows,
                     cols: p.cols,
                     keep: p.keep.clone(),
-                    output: p.kept.iter().copied().collect(),
+                    output: listed_output(&p.kept, count),
                     exited: p.exited,
                 })
                 .collect();

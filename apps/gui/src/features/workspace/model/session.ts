@@ -46,6 +46,8 @@ export type SessionView = {
   process: string
   /** The last prompt the agent in this session was given; empty for a plain shell. */
   lastPrompt: string
+  /** The name given in the agent, else the first prompt it was sent. */
+  agentTitle?: string
   /** What a stopped agent is asking (the exact command and choices); empty when it is not stopped on a choice. */
   asking: string
   /** The permission prompt the agent's own hook says it is stopped on. */
@@ -137,8 +139,15 @@ export function askWords(ask: Pick<PermissionAsk, 'tool' | 'detail'>): string {
 
 /** What a row calls a session: the name you gave it, else where it is, led by its machine when it is not this computer. */
 export function displayName(session: Pick<SessionView, 'name' | 'title'> & { machineName?: string | null }): string {
-  return `${machinePrefix(session.machineName)}${session.name ?? session.title}`
+  const name = isSplitMark(session.name) ? null : session.name
+  const title = name ?? (isSplitMark(session.title) ? 'Terminal' : session.title)
+  return `${machinePrefix(session.machineName)}${title}`
 }
+
+const SPLIT_MARK = /^Split [0-9a-f]{12}$/
+
+/** Whether a name is the mark a split's shell carries on the daemon (`useSessionSplits`): the app's own, never shown. */
+export const isSplitMark = (name: string | null): boolean => name !== null && SPLIT_MARK.test(name)
 
 /** The longest name a session may be given. */
 export const MAX_SESSION_NAME_LENGTH = 60
@@ -206,14 +215,6 @@ function snoozedUntilOf(conversation: Conversation, now: number): number | null 
 export function helpersOnly(conversation: Conversation, status: SessionStatus): number {
   if (status !== 'working' || conversation.details?.ownTurnOver !== true) return 0
   return runningSubagents((conversation.details.subagents ?? []).map(toSubagentView)).length
-}
-
-/**
- * A chat the daemon holds working for its sub agents alone: its own turn is over and it takes a message. A Claude chat
- * lists no sub agents here, so this is its only sign.
- */
-export function chatFreeForSubagents(conversation: Conversation, status: SessionStatus): boolean {
-  return conversation.chat !== undefined && status === 'working' && conversation.details?.ownTurnOver === true
 }
 
 /**
@@ -351,6 +352,7 @@ export function toSessionView(conversation: Conversation, home: string, now: num
     promptPath,
     process: processName(conversation.agent, conversation.process),
     lastPrompt: (conversation.summary ?? '').trim(),
+    agentTitle: (conversation.agentTitle ?? '').trim(),
     asking: conversation.details?.asking ?? '',
     ask: conversation.details?.ask ?? null,
     interrupted: conversation.details?.interrupted ?? null,

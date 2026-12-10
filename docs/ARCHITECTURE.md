@@ -83,7 +83,6 @@ src/
     worktree_path.rs where a worktree's folder goes: `<home>/.maiker/worktrees/<project>/<name>`, safe and short names, one project folder per repository (ADR 0015)
     warm.rs      an agent a window asked for ahead of its first message: hidden until its session is started
     restore.rs   saving sessions and recovering agents left asleep by older versions
-    provider_groups.rs  the process groups of running providers, on disk, and the start-up sweep of those a killed daemon left (Linux, macOS)
     repo.rs      read-only answers about the repository a pane is in (`Query::Repo`), and the one snapshot restore
     search.rs    find across sessions: text in what each pane printed recently
     check.rs     a pane's check result, and the runner: the project's check command run in the session's worktree when a turn ends
@@ -92,15 +91,13 @@ src/
     check_stale.rs  a pass gone stale: the worktree's tree when a run starts, compared on the git poll
     closed_sessions.rs the agent sessions that closed for good or crashed, newest 50 (closed-sessions-<socket>.json): what a close or a failed exit records, read at start and written off the loop
     reopen.rs    reopening a closed session: its worktree made again when the folder is gone (recorded path, branch and repository only), then its conversation resumed in a new session
-    conversation/agent_stderr.rs  the last lines an agent wrote on its error output, masked, and the error they explain
-    conversation/allowed.rs  commands you approved "always in this project" for a chat (chat-allowed-commands.json)
     helpers.rs   sessions starting helpers: the ask / always / never rule, the request a session's row shows, and the projects you said Always for (helper-projects.json)
     identity.rs  the daemon's random id, made on first start and kept in the data folder (daemon-id); sent in every snapshot
     secrets.rs   secrets agents ask you for: the pending requests, and what you typed, held in memory as single-use references (ADR 0006)
     pr.rs        each pane's pull request read through `gh`: the poll, the answer parsed, what changed between two readings, and the message queued for the agent
-    pr_list.rs   a project's open pull requests for a client that asks (`Query::PullRequests`): `gh pr list` in the folder, which of them need the signed-in account, each folder's list kept for a minute
     approvals.rs your Always / Never / Once for repo-supplied check commands (kept in Maiker's data folder, read at start), and the ApproveCheck / ForgetCheckApproval commands
     term.rs      one pane: PTY, input thread, vt100 emulator
+    transcripts/ the little read from the files agents write about their sessions: the list of saved conversations (`saved.rs`), a session renamed in Claude Code (`titles.rs`), and a helper's own record (`helper/`)
     scan.rs, git.rs, persist.rs
   client/        the UI
     mod.rs       App state, the event loop, shared types
@@ -140,7 +137,7 @@ src/
     motion.rs (slides and glides), â€¦
     tests.rs     rendering and behaviour tests
   installed_executable.rs, version.rs, project.rs, gitfs.rs, alert.rs, reveal.rs,
-  restart.rs, sync.rs, cli/mcp.rs, cli/update.rs, cli/reveal.rs, cli/restart.rs,
+  restart.rs, cli/mcp.rs, cli/update.rs, cli/reveal.rs, cli/restart.rs,
   cli/machine_update.rs (`machine update <name>`: probe, decide, send, swap, ask the daemon; with `machine_update/binary.rs` for this computer's own build or a fetched, verified release; its ssh line runs through `maitty-machines`' `ssh_run`)
   secret_files.rs  a secret handed to an agent as a private file, and clearing the stale ones
   login_path.rs  the daemon host's login-shell PATH, resolved once at start and applied to panes, providers and lookups
@@ -224,7 +221,7 @@ The terminal `maiker` binary runs as a daemon or as a client:
 
 The optional desktop GUI is a separate Tauri application. It connects to the same
 daemon through the local protocol and does not link the terminal runtime. The
-daemon remains the owner of sessions, conversations, persistence and agent
+daemon remains the owner of sessions, persistence and agent
 processes.
 
 External systems: the agent CLIs it runs (claude, codex, â€¦) and their hook
@@ -264,36 +261,14 @@ daemon status; process-tree and lifecycle status remain daemon-owned. The
 `maitty-agent-integrations` package owns the catalog of agents with native
 status integrations; config discovery and installation remain terminal-client
 owned. The `apps/tui` `maiker` package preserves the installed command and re-exports
-the terminal client library for compatibility. Codex compatibility preflight,
-session metadata, usage extraction, effective-config policy, native hook
-configuration projection and completion-event mapping live in
-`maitty-provider-codex`, with the app-server wire format: the strict JSON-RPC envelope
-(`envelope.rs`), request parameters and reply checks (`requests.rs`), approval-request reading
-(`approvals.rs`) and item and turn decoding (`history.rs`);
-Claude stream parsing, version checks, session IDs, launch arguments, frame
-limit, hook event definitions, command-group projection and replacement,
-ownership, stale-hook projection, native event mapping and status-line config
-policy live in `maitty-provider-claude`. `maitty-provider` holds the contract an adapter
-implements: the `ProviderDialect` trait, a state machine with no I/O, and the commands, steps
-and events it exchanges with the daemon. It also holds what every adapter needs to make
-provider text safe to show: secret masking (`redact.rs`) and tool-input cleaning
-(`tool_input.rs`). `CodexDialect` (`maitty-provider-codex/src/dialect.rs`) implements the
-contract from the open connection on; Claude has no dialect and runs in the daemon's own loop
-(`conversation/claude.rs`). `AcpDialect` (`maitty-provider-acp`) is the dialect for an agent with no
-adapter of its own ([stack/acp.md](stack/acp.md)). Every provider's events reach one place in the daemon
-(`conversation_reported`, `conversation_asked`), so a turn's status and history are decided the
-same way for every provider.
-
-The daemon names a provider in one file, `daemon/providers.rs`: an `Adapter` per agent holds
-everything that differs (whether and how its chat runs, where its saved history is read from,
-its transcript format and naming, its command list, side questions). Code elsewhere reads a
-field and never compares a `Provider`; a new agent is a new entry. The daemon's commands to a
-provider (`runtime::Rpc`) are in no provider's words. `conversation/dialect_runtime.rs` runs any
-`ProviderDialect`: it owns the process and pipes and carries out the dialect's steps. Codex and
-Claude still run in their own loops (`runtime.rs`, `claude.rs`), which hold what the generic
-runner has not learned: Codex's handshake and version checks, and Claude's one process per chat
-with the turns Claude Code starts by itself. Agents run over ACP run on the generic runner. The decision is
-[ADR 0018](adr/0018-one-provider-contract-with-no-io.md).
+the terminal client library for compatibility. What is specific
+to Codex (hook configuration and trust, hook events, session metadata, usage and rollout items) lives
+in `maitty-provider-codex`; what is specific to Claude Code (hook events, command-group projection and
+replacement, ownership and stale hooks, status-line config, how a tool result reads) lives in
+`maitty-provider-claude`. `maitty-provider` holds what both need to make an agent's text safe to
+show: secret masking (`redact.rs`) and tool-input cleaning (`tool_input.rs`). The daemon runs no
+provider process of its own: an agent is a program in a terminal
+([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 JSONC configuration editing remains in
 the terminal client; live process transports and session ownership are in core.
 Completing the package split is tracked by
@@ -318,7 +293,7 @@ and Tailwind; its rules live in `docs/stack/tauri.md`, `typescript.md`,
 
 - **Core:** `maitty-core` owns the headless daemon, PTY/process lifetime,
   filesystem and config I/O, persistence, provider process transports, and
-  daemon-owned conversation state. It depends on shared contracts and adapters,
+  daemon-owned session state. It depends on shared contracts and adapters,
   never on a terminal or desktop client.
 - **Terminal client:** `maitty-terminal-client` owns the existing CLI and TUI,
   including terminal rendering, input, command parsing, and terminal-only
@@ -347,12 +322,11 @@ crates/
   maitty-shared/                  wire protocol and shared contracts, with no I/O
   maitty-settings/                preference schemas, key actions and themes
   maitty-ipc-transport/           shared IPC framing and handshake
-  maitty-agent-ask/               asking an agent's own program what it offers (Claude Code's models and slash commands, Codex's skills) and checking the pinned command lists against the installed agent (`pinned`); the host asks for this computer and a daemon for its machine, so the questions live once. Never depends on `maitty-core`
   maitty-machines/                the `[[machines]]` definition and its checks and edits, the ssh line, failure classes, dial, connection registry and link supervisors, the cleaning and policy for what another machine sends, the daemon-id store, the `~/.ssh/config` parser, the reader of this computer's machine list (`local_machines`: `config.local.toml`, as both apps read it), and the atomic state-file helpers (`write_atomic`, `read_state`, which `maitty-core` re-exports), shared by both apps
   maitty-host-programs/           finding a program on this computer (the PATH as it is now, the folders installers use, Windows Store aliases left out) and reading and writing the Windows user PATH without changing what is in it, and starting the service as the ordinary user from a program raised to administrator (`ordinary`). No dependency on the other crates, so the daemon, both clients and the Tauri host share it
   maitty-highlight/               syntax highlighting for file previews, shared by both apps (STACK: syntect)
   maitty-test-support/            test-only helpers shared across crates: building and locating the fake-ssh shim, running a command with a time limit
-  adapters/                       the provider contract (`maitty-provider`) and the Codex, Claude and ACP adapters
+  adapters/                       the Codex and Claude adapters and what they share (`maitty-provider`)
 scripts/                          repository checks, e.g. `check-gui-deps.sh` (the desktop app's dependency rule)
 docs/                             architecture, roadmap and design specs
 ```
@@ -432,7 +406,7 @@ offers to replace a running server of another version (`main.rs` calls it; the r
 and nested gates. It performs no I/O. `daemon/status.rs` arbitrates that evidence
 against trusted lifecycle reports; custom screen regex overrides remain supported.
 Whatever decides it, a pane's status is written only by `Term::write_status` (through
-`Daemon::set_status` when a turn starts or ends) and a chat's only by `State::set_status`, so
+`Daemon::set_status` when a turn starts or ends), so
 each change is logged with its reason; the test `status_writers` fails on any other write.
 Source provenance and redistribution terms are in the vendor NOTICE and LICENSE.
 
@@ -467,79 +441,20 @@ outside Maiker. No provider-specific status adapter is needed.
 Decisions are in [`adr/`](adr/README.md): the daemon owns every session (0001), the
 terminal substrate and wire protocol (0002), status trust (0003), the client split (0004),
 provider adapters (0005), secrets (0006), multiple machines (0007), Windows and the product
-name (0008), provider-reported usage (0009), the provider contract (0018), and ACP for agents without
-an adapter (0019; rules in [stack/acp.md](stack/acp.md)). Workflows and specialist agents stay
+name (0008), provider-reported usage (0009), the provider contract (0018), and terminals only,
+with no chat view (0023). Workflows and specialist agents stay
 outside Maiker, which shows them (0010).
 
 ## Project-specific: planned structured conversations
 
-Daemon-owned structured agent runtimes back the optional chat GUI.
-[The spec](features/chat-gui/spec.md) owns the target conversation/history/handoff
-contract. Structured Codex CLI admission is implemented; the current terminal path remains supported.
-Codex is first, Claude follows before release. Desktop framework selection and
-final GUI design were selected in phases 35â€“37.
-
-Structured provider integrations follow the provider-appropriate pattern
-documented by [T3 Code's provider guide](research/t3code-provider-integrations.md):
-use a provider's supported native runtime/protocol when it carries capabilities
-Maiker needs; use ACP for compatible agents; add a thin provider-specific flavor
-only for behavior ACP does not express. Normalize events and truthful capability
-flags at the daemon adapter boundary. Keep each provider's identity, account and
-configuration isolated, and preserve its native approval and session semantics.
-Do not infer that another product's authentication choices are permitted for
-Maiker. This rule guides future provider integrations; it does not expand the
-current GUI release scope beyond Codex and Claude.
-
-See [stack/claude-code-cli.md](stack/claude-code-cli.md) for the Claude CLI
-adapter's authentication, lifecycle and platform rules. The Claude adapter
-(`claude.rs`) runs inside the conversation's runtime actor, one `claude` process
-per chat: the process that ran a turn takes the next message when its arguments
-and the session's transcript has no conversation row added by another program, and a new one is
-started otherwise
-([PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)).
-
-The Codex transport foundation lives in
-`crates/maitty-core/src/daemon/conversation/`: `codex.rs` checks
-compatibility, `transport.rs` validates launch configuration and stdio
-envelopes, `process.rs` owns platform process-tree cleanup, and `runtime.rs`
-owns background connection actors. `daemon.rs` admits bindings from the daemon's
-conversation registry and fences every incoming event by conversation,
-generation and connection identity. Runtime ownership never belongs to a client
-or PTY. Disposal remains pending until the root is reaped; disconnect does not
-dispose it. Synthetic fixtures and real fake-provider child tests live beside it.
-`commands.rs` and the topic files in `commands/` own authenticated start/send/read admission, operation receipts,
-durability barriers and native paging. Actors correlate typed requests with exact
-JSON-RPC IDs on the existing connection; closing a client leaves its runtime alive.
-Only an explicit conversation start launches a selected provider.
-The verified provider baseline is in [codex-app-server](stack/codex-app-server.md).
-
-Durable conversation metadata lives in pure `crates/maitty-shared/src/conversation.rs`, separate from
-`TermId`. The daemon keeps its registry independently of PTYs and saves it in the
-same session snapshot as optional pane associations. Restore fences running and
-transferring records as recovery-required and withholds linked panes from legacy
-resume fallback. Unresolved creation intents retain a separate `PendingStart`;
-they never fabricate a native identity or automatically create another thread.
-Native/structured transfer commands remain later work.
-
-The display-history foundation adds `history.rs` (typed projection and bounded
-reads), `history_provider.rs` (maps the Codex crate's decoded events to history updates) and `history_storage.rs`
-(private immutable pages and atomic manifests) beside the transport. Wire DTOs
-live inward in `maitty-shared::conversation`. No transcript enters the ordinary
-snapshot; attachment content is released on disconnect. See API_PATTERNS and
-DATABASE for retention and durability contracts. One daemon canonical projection
-owns cache writes; attachments only read. With output retention disabled, native
-content lives only during hydration or in an attached view and drops on disconnect.
-
-Session snapshots use capture-time tickets and one serialized writer per resolved
-destination. Autosave, forced saves, shutdown and conversation barriers share it.
-Only a confirmed durable commit advances `last_saved`; a stale or failed write
-cannot authorize a provider mutation. The sidebar uses typed pane/conversation
-keys and binds a real native terminal without manufacturing a PTY.
+None. Maiker has no chat view and runs no agent itself: every agent is its own program in a
+terminal ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)). The conversation types
+left in `maitty-shared` stay so older peers can still be read; the daemon answers those requests
+with an error.
 
 ## Project-specific: optional desktop GUI
 
 `apps/gui/` is an optional Tauri frontend and host. It communicates with the daemon
 through the host's narrow typed command boundary and the daemon's authenticated
-local IPC. The Rust daemon remains the sole owner of sessions, providers,
-conversation identity and persistence. The GUI build must not become a
+local IPC. The Rust daemon remains the sole owner of sessions and persistence. The GUI build must not become a
 prerequisite for building or installing the CLI/TUI.

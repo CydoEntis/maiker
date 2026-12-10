@@ -1,4 +1,3 @@
-pub mod acp_registry;
 pub mod alert;
 pub mod brand;
 pub mod config;
@@ -22,7 +21,6 @@ pub mod secret_files;
 pub mod shim;
 pub mod snapshot;
 pub mod shared_settings;
-pub mod sync;
 pub mod tidy;
 pub mod version;
 

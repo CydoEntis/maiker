@@ -1,12 +1,11 @@
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { toast } from '@/lib/toast'
 import { useLatest } from '@/lib/useLatest'
-import { guardDrafts, inPane } from '@/features/documents/draftGuard'
 import type { FileAsk } from '@/features/documents/documentEdit'
 import { repoLocate } from '@/features/inspect/api'
 import { guardLocal } from '@/lib/localOnly'
 import { movePanes } from './components/paneTransition'
-import { documentPaneReplaced, type Layout, MAX_PANES, openDocumentBeside } from './model/layout'
+import { type Layout, MAX_PANES, openDocumentBeside } from './model/layout'
 import type { SessionView } from './model/session'
 import { makeId } from './makeId'
 
@@ -23,17 +22,12 @@ export function useDocuments({ layout, setLayout, showSessionById }: {
    * session's own machine (ADR 0014). `ask` is how to open it: as its diff, at a line.
    */
   const openDocument = useCallback((sessionId: string, path: string, ask?: FileAsk) => {
-    const open = () => {
-      const next = openDocumentBeside(layoutNow(), sessionId, path, makeId, ask)
-      if (next === null) {
-        toast.info(`A window holds ${String(MAX_PANES)} panes at most. Close one to open this file.`)
-        return
-      }
-      movePanes(() => { setLayout(next) })
+    const next = openDocumentBeside(layoutNow(), sessionId, path, makeId, ask)
+    if (next === null) {
+      toast.info(`A window holds ${String(MAX_PANES)} panes at most. Close one to open this file.`)
+      return
     }
-    const replaced = documentPaneReplaced(layoutNow(), sessionId, path)
-    if (replaced === null) open()
-    else guardDrafts(inPane(replaced.id), open)
+    movePanes(() => { setLayout(next) })
   }, [layoutNow, setLayout])
 
   /** Cmd/Ctrl-click on a file name in a pane's output: find it in that pane's repository, then open it at its line. */

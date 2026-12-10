@@ -213,34 +213,7 @@ impl UsageStore {
         changed
     }
 
-    /// A chat said how much of its context is filled. The window and what fills it are told apart,
-    /// so each keeps its last figure when the other is told.
-    pub fn note_context(&mut self, now: u64, session: &str, tokens: Option<u64>, window: Option<u64>) {
-        let cursor = self.cursors.entry(session.to_owned()).or_insert_with(|| Cursor { session: session.to_owned(), ..Default::default() });
-        let before = cursor.clone();
-        cursor.context_tokens = tokens.or(cursor.context_tokens);
-        cursor.context_window = window.or(cursor.context_window);
-        cursor.last_day = day_string(now);
-        self.dirty |= *cursor != before;
-    }
 
-    /// What a chat's session has used, as last reported.
-    pub fn chat_usage(&self, session: &str) -> Usage {
-        let Some(cursor) = self.cursors.get(session) else {
-            return Usage::default();
-        };
-        let context = cursor
-            .context_tokens
-            .zip(cursor.context_window.filter(|window| *window > 0))
-            .map(|(tokens, window)| (tokens as f32 / window as f32 * 100.0).min(100.0));
-        Usage {
-            context,
-            cost: cursor.cost,
-            tokens: cursor.tokens_in.zip(cursor.tokens_out).map(|(input, output)| input + output),
-            tokens_in: cursor.tokens_in,
-            tokens_out: cursor.tokens_out,
-        }
-    }
 
     /// Add what a session newly reported to today's row.
     pub fn observe(&mut self, now: u64, reported: Reported) {

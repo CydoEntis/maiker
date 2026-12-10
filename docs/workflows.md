@@ -16,11 +16,9 @@ The reasons are in [ADR 0010](adr/0010-workflows-and-specialist-agents-stay-outs
 
 ## Subagents: nothing to set up
 
-When an agent starts a subagent, Maiker hears it from the agent's own hooks (or from the service's own
-connection for a chat it runs). The subagent then shows:
+When an agent starts a subagent, Maiker hears it from the agent's own hooks. The subagent then shows:
 
-- **In the desktop app,** under its session in the sidebar, with a chat of its own that shows its steps as it
-  works.
+- **In the desktop app,** under its session in the sidebar; its row opens a view of its steps.
 - **In the terminal app,** under its session in the sidebar; its row opens a view of its steps.
 
 Its steps are read from the record Claude Code or Codex keeps for that subagent. For a session on another

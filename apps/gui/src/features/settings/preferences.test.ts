@@ -25,7 +25,7 @@ const DEFAULTS: SettingsPreferences = {
   
   defaultAgent: 'claude',
   confirmSkipped: [],
-  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, openSessionsIn: 'chat', hideSuccessfulTools: false, colourFileNames: true, bypassOff: [], updateMachines: true, cursorBlink: false, chatWidth: 'auto', chatTextSize: 100, chatFont: 'inter', interfaceSize: 110, keyOverrides: {},
+  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, projectIconStyle: 'letters', projectIconTint: 'colour', autoResume: false, colourFileNames: true, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
 }
 
 describe('settings preferences', () => {
@@ -113,13 +113,6 @@ describe('settings preferences', () => {
     expect(readSettingsPreferences().restoreLayout).toBe(true)
   })
 
-  it('reads the Claude view saved before there was one setting as the one setting, and a pre-redesign Terminal as Chat', () => {
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ chatViewDefault: { claude: 'terminal', codex: 'terminal', gemini: 'terminal' } }))
-    expect(readSettingsPreferences().openSessionsIn).toBe('chat')
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ cornersEra: 2, chatViewDefault: { claude: 'terminal', codex: 'chat', gemini: 'chat' } }))
-    expect(readSettingsPreferences().openSessionsIn).toBe('terminal')
-  })
-
   it('colours file names unless that was turned off, as settings saved before it read', () => {
     localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({}))
     expect(readSettingsPreferences().colourFileNames).toBe(true)
@@ -129,15 +122,6 @@ describe('settings preferences', () => {
     expect(readSettingsPreferences().colourFileNames).toBe(true)
     localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ colourFileNames: false }))
     expect(readSettingsPreferences().colourFileNames).toBe(false)
-  })
-
-  it('shows every tool call unless hiding the successful ones was turned on, as settings saved before it read', () => {
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({}))
-    expect(readSettingsPreferences().hideSuccessfulTools).toBe(false)
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ hideSuccessfulTools: true }))
-    expect(readSettingsPreferences().hideSuccessfulTools).toBe(true)
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ hideSuccessfulTools: 'yes' }))
-    expect(readSettingsPreferences().hideSuccessfulTools).toBe(false)
   })
 
   it('loads settings saved with the removed sidebar grouping and order, keeps the rest, and drops them on the next save', () => {
@@ -152,14 +136,6 @@ describe('settings preferences', () => {
     expect(saved).not.toHaveProperty('sidebarOrder')
   })
 
-  it('opens sessions in the chat unless a view was chosen, and ignores nonsense', () => {
-    expect(readSettingsPreferences().openSessionsIn).toBe('chat')
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ openSessionsIn: 'terminal' }))
-    expect(readSettingsPreferences().openSessionsIn).toBe('terminal')
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ openSessionsIn: 'sideways' }))
-    expect(readSettingsPreferences().openSessionsIn).toBe('chat')
-  })
-
   it('keeps the sidebar width in range', () => {
     localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ sidebarWidth: 5 }))
     expect(readSettingsPreferences().sidebarWidth).toBe(208)
@@ -168,12 +144,12 @@ describe('settings preferences', () => {
   })
 
   it('loads settings saved with the removed look options, keeps the rest, and drops them on the next save', () => {
-    const removed = { accent: 'violet', corners: 'square', cornersEra: 2, style: 'pixel', density: 'spacious', iconSize: 'large', iconColor: 'grayscale', sidebarTextSize: 17, tabTextSize: 12, toastPosition: 'top' }
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ ...removed, sidebarSide: 'right', chatTextSize: 125 }))
+    const removed = { accent: 'violet', corners: 'square', cornersEra: 2, style: 'pixel', density: 'spacious', iconSize: 'large', iconColor: 'grayscale', sidebarTextSize: 17, tabTextSize: 12, toastPosition: 'top', chatTextSize: 125 }
+    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ ...removed, sidebarSide: 'right' }))
 
     const read = readSettingsPreferences()
 
-    expect(read).toEqual({ ...DEFAULTS, sidebarSide: 'right', chatTextSize: 125 })
+    expect(read).toEqual({ ...DEFAULTS, sidebarSide: 'right' })
     writeSettingsPreferences(read)
     const saved = JSON.parse(localStorage.getItem('maiker.gui.settings.v1') ?? '{}') as Record<string, unknown>
     expect(Object.keys(removed).filter((key) => key !== 'cornersEra' && key in saved)).toEqual([])

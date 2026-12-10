@@ -419,7 +419,7 @@ impl Daemon {
             // report places it, so its row doesn't jump as it works in other folders.
             if let Some(c) = cwd.filter(|c| !(t.hooked && t.agent.is_some()) && super::answering::is_dir(c)) {
                 t.cwd = c;
-                t.cwd_reported = true;
+                t.cwd_from_agent = true;
                 t.refresh_head();
             }
         }
@@ -709,7 +709,8 @@ impl Daemon {
     /// snapshot that fails is a notice: neither holds the turn up. When the files equal the
     /// newest snapshot's, that one stands, so a turn's end and the next one's start, taken
     /// together, may be kept under either label.
-    pub(super) fn snapshot_off_loop(&self, why: String, dir: std::path::PathBuf) {
+    #[cfg(not(test))]
+    fn snapshot_off_loop(&self, why: String, dir: std::path::PathBuf) {
         let tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(e) = crate::snapshot::take(&dir, &why) {
@@ -720,6 +721,7 @@ impl Daemon {
             }
         });
     }
+
 
     pub(super) fn set_status(&mut self, term: TermId, new: Status, why: &str) {
         let Some(t) = self.terms.get_mut(&term) else {
@@ -850,7 +852,7 @@ impl Daemon {
     /// that can hear it. Every window hearing it would make each play its own sound.
     pub(super) fn tell_attention(&self, term: TermId, status: Status) {
         let hears = |c: &Client| {
-            c.attach && !c.rejected && c.structured.is_none() && self.shown_to(term, c.surface)
+            c.attach && !c.rejected && self.shown_to(term, c.surface)
         };
         let used = self
             .last_used

@@ -32,6 +32,6 @@ It exists for one gap: WebKitGTK does not hand a pasted picture to the page (Web
 so on Linux a paste of a picture arrives as an empty paste event. `api/clipboardImage.ts`
 (`readClipboardImage`) then asks the host for the clipboard's picture, turns its pixels into a
 PNG and hands it on as a pasted file; `pasteFromHost` in `features/terminal/clipboardImage.ts`
-calls it from the chat box, the new-chat page and a pane. On Windows and macOS the web view's
+calls it from a pane. On Windows and macOS the web view's
 paste event carries the picture and the host is never asked. On Wayland the plugin reads through
 the compositor's data-control protocol.

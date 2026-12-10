@@ -41,9 +41,9 @@ describe('the confirm in front of a restart', () => {
   it('says what will happen before anything runs, and runs nothing until confirmed', () => {
     renderDialog()
     expect(screen.getByText('Restart the Maiker service?')).toBeTruthy()
-    expect(screen.getByText('Your 3 chats are saved.')).toBeTruthy()
+    expect(screen.getByText('Your 3 sessions are saved.')).toBeTruthy()
     expect(screen.getByText('1 turn in progress will stop.')).toBeTruthy()
-    expect(screen.getByText('Chats come back asleep. After the restart you can press Resume 3 chats.')).toBeTruthy()
+    expect(screen.getByText('Sessions come back asleep. After the restart you can press Resume 3 sessions.')).toBeTruthy()
     expect(daemon.repairLocalService).not.toHaveBeenCalled()
   })
 
@@ -52,7 +52,7 @@ describe('the confirm in front of a restart', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Restart service' }))
     await waitFor(() => { expect(onOpenChange).toHaveBeenCalledWith(false) })
     expect(daemon.repairLocalService).toHaveBeenCalledExactlyOnceWith(false)
-    expect(toasts.success).toHaveBeenCalledWith('Service restarted', { description: 'The service is up to date. Your 3 chats came back asleep.' })
+    expect(toasts.success).toHaveBeenCalledWith('Service restarted', { description: 'The service is up to date. Your 3 sessions came back asleep.' })
   })
 
   it('will not restart a service whose chats are not saved, but a force update goes ahead and says so', async () => {
@@ -62,7 +62,7 @@ describe('the confirm in front of a restart', () => {
     unmount()
 
     renderDialog({ report: unsaved, force: true })
-    expect(screen.getByText(/cannot confirm that this service's chats are saved/)).toBeTruthy()
+    expect(screen.getByText(/cannot confirm that this service's sessions are saved/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Force update' }))
     await waitFor(() => { expect(daemon.repairLocalService).toHaveBeenCalledExactlyOnceWith(true) })
   })
@@ -88,7 +88,7 @@ describe('the confirm in front of a restart', () => {
   it('reads the service itself when it is opened without a report', async () => {
     daemon.loadLocalServiceReport.mockResolvedValue({ ...report, sessionCount: 0, activeTurnCount: 0 })
     renderDialog({ report: undefined })
-    expect(await screen.findByText('No chats are open.')).toBeTruthy()
+    expect(await screen.findByText('No sessions are open.')).toBeTruthy()
   })
 })
 

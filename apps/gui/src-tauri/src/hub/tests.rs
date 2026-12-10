@@ -874,37 +874,6 @@ mod local_line {
     }
 }
 
-#[tokio::test]
-async fn a_chat_request_reaches_a_machines_daemon_on_a_line_of_its_own() {
-    use crate::terminal_stream::Wire;
-    use maitty_desktop_client::Daemon;
-    let mut sandbox = Sandbox::new();
-    sandbox.start_daemon();
-    let mut watch = Watch::new(&[machine("box", &sandbox, "proxy")], &sandbox, quick(WAIT));
-    watch
-        .until("connected and a snapshot", |w| {
-            w.is(BOX, "connected") && w.snapshots(BOX) > 0
-        })
-        .await;
-    let wire = Wire::reaching(watch.hub.handle());
-
-    let daemon = wire
-        .daemon(Some(BOX.0), || Err("this computer's daemon is not asked".into()))
-        .expect("a connected machine is asked on a line of its own");
-    let failure = maitty_desktop_client::read_conversation(424_242, None, 10, daemon)
-        .await
-        .expect_err("the machine has no such conversation");
-    assert!(
-        format!("{failure:#}").to_lowercase().contains("conversation"),
-        "the daemon answered, so the request got there: {failure:#}"
-    );
-
-    assert!(wire.daemon(Some(BOX.0 + 5), || Err("unused".into())).is_err(), "a machine that is not listed takes nothing");
-    assert!(matches!(
-        wire.daemon(None, || Ok(PathBuf::from("maiker"))),
-        Ok(Daemon::Local(_))
-    ));
-}
 
 /// A request line only asks: attached, the daemon would stream it every pane's output until it
 /// dropped it, and could send it, not the window, an agent's alert.

@@ -1,4 +1,4 @@
-import { DEFAULT_PICK, REASONING_PICKS, type AgentChoice, type ReasoningPick } from '@/features/chat/agentChoice'
+import { DEFAULT_PICK, REASONING_PICKS, type AgentChoice, type ReasoningPick } from '@/features/agents/agentChoice'
 import { CHAT_AGENTS, type ChatAgent } from './chatView'
 
 /**
@@ -37,18 +37,4 @@ export function readLastWho(): LastWho | null {
  */
 export function startChoiceFor(agent: ChatAgent): AgentChoice {
   return readLastWho()?.choices[agent] ?? { model: DEFAULT_PICK, reasoning: DEFAULT_PICK }
-}
-
-/** A model or effort picked in a chat becomes that agent's next start, in either view; the last agent stays as it was. */
-export function rememberChoice(agent: ChatAgent, choice: AgentChoice): void {
-  const last = readLastWho()
-  rememberWho({ agent: last?.agent ?? agent, choices: { ...last?.choices, [agent]: choice } })
-}
-
-export function rememberWho(who: LastWho): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(who))
-  } catch {
-    // Storage is blocked or full: the next dialog opens on the Settings default.
-  }
 }

@@ -98,13 +98,6 @@ const MINUTE_MS = MINUTE_S * SECOND_MS
 const HOURS_PER_DAY = 24
 const HOUR_MS = MINUTE_S * MINUTE_MS
 const DAY_MS = HOURS_PER_DAY * HOUR_MS
-const SECONDS_DIGITS = 2
-
-/** `m:ss`, as a working row and the pane's status pill show elapsed time. */
-export function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / SECOND_MS))
-  return `${String(Math.floor(seconds / MINUTE_S))}:${String(seconds % MINUTE_S).padStart(SECONDS_DIGITS, '0')}`
-}
 
 /** `now`, `4m`, `3h`, `2d`. */
 export function formatAgo(ms: number): string {

@@ -337,7 +337,7 @@ only for these keys. Secrets, `[[machines]]` and `[keys]` are not reachable that
 | Setting | On disk (written) | Also read as | Values |
 | --- | --- | --- | --- |
 | default agent | `sessions.agent` | | `last used`, `claude`, `codex`, `gemini` |
-| new session view | `ui.new_session_view` | | `chat` (default), `terminal` |
+| new session view (kept for older versions; unused) | `ui.new_session_view` | | `chat`, `terminal` |
 | sidebar side | `ui.sidebar_position` | `ui.sidebar_side` | `left`, `right` |
 | dark / light theme | `theme_dark`, `theme_light` | | a theme name (letters, digits, `-`, `_`, `.`; at most 64) |
 | appearance | `appearance` | | `dark`, `light` |
@@ -345,7 +345,7 @@ only for these keys. Secrets, `[[machines]]` and `[keys]` are not reachable that
 | start folder | `ui.start_dir` | | a path or `~...`; at most 4096 bytes, no control characters |
 | reduce motion | `ui.motion` (inverted) | `ui.reduce_motion` | true when `motion = false`; `motion` wins if both are set |
 | window style | `ui.window_style` | | `flat` (default), `glass` |
-| Bypass Permissions | `permissions.bypass.<agent>` | | the agents switched off (`claude`, `codex`, `gemini`); each is written as `true` or `false`, and an agent not listed is on |
+| Bypass Permissions | `permissions.bypass.<agent>` | | the agents switched off (`claude`, `codex`, `gemini`); each is written as `true` or `false`, and an agent not listed is off |
 | update remote machines | `updates.machines` | | `true` (default) or `false`: after this computer updates, each machine is updated once its agents are idle |
 | when an agent wants helpers | `sessions.helpers` | | `ask` (default), `always`, `never` |
 | (what of the file could not be used) | | | read-only `config_problem`: not empty when `config.toml` or `config.local.toml` does not parse or cannot be read. What can be used stands (`config/salvage.rs`): a wrong setting is its default, a section that does not parse goes whole. Where the lost part may have held agents or machines back, or is not known, every agent asks before it acts, nothing is granted and no machine is updated. The desktop app says so in a toast, the TUI in its notice line |
@@ -359,33 +359,7 @@ what is written to `config.toml`.
 
 ## Project-specific: agents run over ACP
 
-An `[[agents]]` entry with `acp = true` names an agent that can be run as a chat over the Agent
-Client Protocol ([stack/acp.md](stack/acp.md)). The keys are read when the config loads
-(`validate_agents`), and a bad entry refuses the whole file with a message that names the entry
-and the reason. The daemon starts the agent by its name (`StartTarget::Acp`): it finds `command`
-on the login PATH, passes `args`, and sets `env` over what it inherited. A client never names the
-program. A conversation that is continued runs what the config says at that moment; an agent no
-longer in the config cannot be continued.
-
-| Key | Meaning and checks |
-| --- | --- |
-| `name` | the agent's name: lowercase letters, digits, `-` or `_`, at most 32. Not `claude` or `codex`, which have their own chat support. Two ACP entries may not share a name |
-| `acp` | `true` to offer the agent as an ACP chat |
-| `command` | the program to run, alone. Required; not empty; does not start with `-` (flags go in `args`) |
-| `args` | the arguments that put the program in ACP mode, each passed as written, with no shell. At most 32 |
-| `env` | variables set for the process, over the ones it inherits. Names are letters, digits and `_`; at most 32. A name that is this app's own identity is refused. Values are never logged |
-
-`command`, `args` and `env` values are plain text: no control characters, at most 4096 bytes
-each. `command`, `args` or `env` on an entry without `acp = true` is refused, so a missing
-`acp = true` shows. `enabled = false` switches the entry off. The entry's other keys (`process`,
-patterns, `resume`) still describe the same agent in a terminal.
-
-An agent can also be installed from the ACP registry instead of written here
-([stack/acp.md](stack/acp.md#project-specific-the-registry)): `maiker agents list` shows the
-registry's agents and which are installed, `maiker agents install <id>` installs one under
-`<data folder>/acp-agents/`, and `maiker agents remove <id>` takes it off. The daemon starts a
-name from this file first and from the installed ones second. Installing needs `curl` and `tar`
-(and `unzip` for a zip outside Windows); an npm agent needs Node.js and npm.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: removed config keys
 
@@ -415,22 +389,9 @@ It keeps `workspaces-<socket>.json` there too: each project's sessions that were
 ([DATABASE](DATABASE.md#project-specific-saved-workspaces)). It adds no setting or variable; deleting the file
 forgets every saved set.
 
-## Project-specific: continuing a chat turn after a restart
+## Project-specific: continuing a turn after a restart
 
-After a restart no chat starts by itself: each waits, asleep, and starts on its own provider
-session the first time a client reads it (`restore.conversations`). A chat that was mid-turn when
-the daemon stopped waits for a person instead, listed `interrupted` (`ConversationSummary`), and
-the desktop app offers to continue it.
-
-`restore.continue_turn` (default `false`; Settings › Sessions › *Continue chat turns*) makes the
-daemon resume such a mid-turn chat as soon as it starts and send it `Continue where you left off.`
-It needs `restore.enabled` and `restore.conversations`, and applies only to a structured
-conversation that was in a turn when the daemon stopped; an idle chat (its last turn had ended), a
-conversation a person resumes, one that was mid-transfer, and every terminal agent get nothing.
-The message is sent once per daemon start, after the resume has succeeded, and at most 3 times in
-5 minutes per conversation. That count is kept in the session file
-([DATABASE](DATABASE.md#project-specific-entities)), so it holds across restarts. It adds no
-environment variable.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: keeping panes running through a restart
 
@@ -448,23 +409,4 @@ away) panes start in the daemon as with the option off. It adds no environment v
 
 ## Project-specific: structured history retention foundation
 
-The structured cache derives `session-<socket>.history/` beside the
-existing private session file, with numeric conversation/page directories. It adds
-no settings, environment variables or dependencies. Its cache owner accepts the
-existing `restore.enabled` and `restore.output` policy at initialization and
-reload: either false removes/prevents all Maiker structured history content.
-Cleanup errors surface; native provider history is untouched. Attachment-scoped
-memory hydration remains available while disk retention is disabled.
-Structured mutations require `restore.enabled=true` so delivery metadata can be
-durably recorded. `restore.output=false` still permits content-free identity and
-operation receipts. A selected executable and existing absolute Codex home/cwd
-are explicit CLI launch inputs; the actor sets `CODEX_HOME` to that root. No new
-provider credential setting is introduced.
-
-Structured provider children receive four internal, runtime-scoped variables:
-`AGENT_CONVERSATION_ID`, `AGENT_CONVERSATION_GENERATION`,
-`AGENT_CONVERSATION_CONNECTION`, and secret `AGENT_CONVERSATION_AUTH`.
-The daemon owns these values; do not set or log them. All four are required when
-any is present. They identify a live runtime without a terminal pane. Provider
-launch strips inherited pane/structured claims, and configured MCP subprocess
-allowlists receive only the variable names through transient request overrides.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).

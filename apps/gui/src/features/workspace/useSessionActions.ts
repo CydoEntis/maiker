@@ -10,9 +10,12 @@ import { type Layout, showSession } from './model/layout'
 import { displayName, type SessionView } from './model/session'
 import { makeId } from './makeId'
 import { copyText as writeClipboard } from '@/lib/clipboard'
+import type { AgentTerminals } from '@/data/agentTerminals'
+import type { SavedSplits } from './model/splitStorage'
+import { focusLeaf } from './model/splitTree'
 
 /** What a session's row and menu do: show it, rename it, copy its path. */
-export function useSessionActions({ setRenameId, queryClient, setOpenSubagent, setLayout, flash, sessionMap, sessions, preferences, setPreferences, setSettingsSection }: {
+export function useSessionActions({ setRenameId, queryClient, setOpenSubagent, setLayout, flash, sessionMap, sessions, preferences, setPreferences, setSettingsSection, splitOwned, setSavedSplits }: {
   setRenameId: Dispatch<SetStateAction<string | null>>
   queryClient: QueryClient
   setOpenSubagent: Dispatch<SetStateAction<OpenSubagent | null>>
@@ -23,6 +26,9 @@ export function useSessionActions({ setRenameId, queryClient, setOpenSubagent, s
   preferences: SettingsPreferences
   setPreferences: Dispatch<SetStateAction<SettingsPreferences>>
   setSettingsSection: Dispatch<SetStateAction<DesktopSettingsSection | null>>
+  /** The shells that are a session's splits: going to one goes to its session, with that split focused. */
+  splitOwned: AgentTerminals
+  setSavedSplits: Dispatch<SetStateAction<SavedSplits>>
 }) {
   const saveName = useCallback((sessionId: string, name: string) => {
     setRenameId(null)
@@ -36,8 +42,15 @@ export function useSessionActions({ setRenameId, queryClient, setOpenSubagent, s
   // pick made switching feel slow. Panes that move (a split, a swap, a close) still glide (`movePanes`).
   const showSessionById = useCallback((sessionId: string) => {
     setOpenSubagent(null)
-    setLayout((current) => showSession(current, sessionId, makeId))
-  }, [setLayout, setOpenSubagent])
+    const owner = [...splitOwned].find(([, ids]) => ids.includes(sessionId))?.[0]
+    if (owner !== undefined) {
+      setSavedSplits((current) => {
+        const splits = current.get(owner)
+        return splits === undefined ? current : new Map(current).set(owner, focusLeaf(splits, sessionId))
+      })
+    }
+    setLayout((current) => showSession(current, owner ?? sessionId, makeId))
+  }, [setLayout, setOpenSubagent, splitOwned, setSavedSplits])
 
   const copyText = useCallback((text: string, what: string) => {
     writeClipboard(text).then(

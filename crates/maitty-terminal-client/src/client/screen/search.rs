@@ -76,9 +76,9 @@ enum Line {
 
 fn head_of(row: &Row) -> &'static str {
     match row {
-        Row::Chat(_) => "Chats",
+        Row::Chat(_) => "Sessions",
         Row::Command(_) => "Commands",
-        Row::Printed(_) => "In chats",
+        Row::Printed(_) => "In sessions",
     }
 }
 
@@ -152,12 +152,12 @@ fn command(app: &App, label: &str, a: Action) -> CommandRow {
 
 /// The commands the design lists, those that apply now.
 fn curated(app: &App) -> Vec<CommandRow> {
-    let mut out = vec![command(app, "New chat", Action::PickSession), command(app, "Show changes", Action::Changes)];
+    let mut out = vec![command(app, "New session", Action::PickSession), command(app, "Show changes", Action::Changes)];
     let full = app
         .selected_term()
         .filter(|t| app.term_info(*t).is_some_and(|i| i.agent.is_some() && i.usage.context.is_some_and(|c| c >= COMPACT_OFFERED_AT)));
     if let Some(term) = full {
-        out.push(CommandRow { label: "Compact this chat".into(), keys: String::new(), run: Run::Compact(term) });
+        out.push(CommandRow { label: "Compact this session".into(), keys: String::new(), run: Run::Compact(term) });
     }
     out.push(command(app, "Settings", Action::Settings));
     let sidebar = if app.sidebar { "Collapse sidebar" } else { "Expand sidebar" };
@@ -248,7 +248,7 @@ pub(in crate::client) fn draw_search(app: &mut App, buf: &mut Buffer, area: Rect
     let ps = Style::default().bg(t.card2);
     let mut typed = vec![seg("⌕ ", ps.fg(t.muted)), seg(km.query.clone(), ps.fg(t.strong).add_modifier(Modifier::BOLD)), seg("█", ps.fg(t.accent))];
     if km.query.is_empty() {
-        typed.push(seg(" Search chats and commands", ps.fg(t.muted)));
+        typed.push(seg(" Search sessions and commands", ps.fg(t.muted)));
     }
     input_row(app, buf, r, r.y + 1, t, typed);
 
@@ -356,7 +356,7 @@ mod tests {
         let rows = vec![Row::Chat(chat("a")), Row::Chat(chat("b")), Row::Command(command)];
         assert_eq!(
             lines(&rows),
-            [Line::Head("Chats"), Line::Row(0), Line::Row(1), Line::Head("Commands"), Line::Row(2)]
+            [Line::Head("Sessions"), Line::Row(0), Line::Row(1), Line::Head("Commands"), Line::Row(2)]
         );
     }
 }

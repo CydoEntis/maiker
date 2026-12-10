@@ -1,7 +1,7 @@
 import { createContext, isValidElement, useSyncExternalStore, type ReactNode } from 'react'
 
 /**
- * The errors this window showed, newest first: what Settings › Problems lists and a report about one of them holds.
+ * The errors this window showed, newest first: what Settings › Updates & help lists and a report about one of them holds.
  * The parts that draw an error record it here (`components/ui/feedback.tsx`, `lib/toast.ts`), so none is missed. Only the
  * words of the error are kept, never a message.
  */
@@ -42,9 +42,6 @@ export function problemCode(title: string, reason: string): string {
   for (const char of `${title}\n${reason}`) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), FNV_PRIME) >>> 0
   return `E-${hash.toString(HEX).toUpperCase().padStart(CODE_DIGITS, '0').slice(-CODE_DIGITS)}`
 }
-
-/** Whether the words already show the code. */
-export const namesItsCode = (words: string): boolean => CODE.test(words)
 
 /** The text a node shows. */
 export function textOf(node: ReactNode): string {

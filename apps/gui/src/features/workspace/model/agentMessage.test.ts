@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { sendTerminalInput, submitMessage } from '@/api/daemon'
+import { sendTerminalInput } from '@/api/daemon'
 import type { Conversation } from '@/data/preview'
 import { sendAgentMessage, suggestedCommitMessage, takesAgentMessages } from './agentMessage'
 import { toSessionView } from './session'
@@ -7,7 +7,6 @@ import { toSessionView } from './session'
 vi.mock('@/api/daemon', () => ({
   terminalOf: () => 1,
   sendTerminalInput: vi.fn(() => Promise.resolve()),
-  submitMessage: vi.fn(() => Promise.resolve({})),
 }))
 
 function session(extra: Partial<Conversation> = {}, terminal = true) {
@@ -27,7 +26,6 @@ describe('a message to an agent from outside its message box', () => {
       [{ id: 't1', generation: 0 }, '\x1b[200~About a.ts, line 3:\n> x\n\nrename it\x1b[201~'],
       [{ id: 't1', generation: 0 }, '\r'],
     ])
-    expect(submitMessage).not.toHaveBeenCalled()
   })
 
   it('is never typed into a shell or another program, which would run it as a command', async () => {
@@ -42,12 +40,6 @@ describe('a message to an agent from outside its message box', () => {
   it('is not typed into an agent that is asking something', async () => {
     await expect(sendAgentMessage(session({ status: 'needs-you' }), 'hello')).rejects.toThrow('Claude is asking something')
     expect(sendTerminalInput).not.toHaveBeenCalled()
-  })
-
-  it('asks for the chat to be opened first when a chat session has not been read yet', async () => {
-    const chat = session({ id: '7', execution: 'Structured', chat: { conversation: 7, generation: 2 } }, false)
-    await expect(sendAgentMessage(chat, 'hello')).rejects.toThrow('Open the chat once')
-    expect(submitMessage).not.toHaveBeenCalled()
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CODEX_START_MODES, PICKABLE_MODES } from '@/features/chat/chatMeta'
+import { CODEX_START_MODES, PICKABLE_MODES } from '@/features/agents/chatMeta'
 import { abilitiesOf, hasAbility, type StructuredAbility } from './agentAbilities'
 import { moveRefusal } from './moveToWorktree'
 import { CHAT_AGENTS } from './chatView'

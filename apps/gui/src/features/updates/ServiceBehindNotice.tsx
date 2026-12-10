@@ -22,7 +22,7 @@ type ServiceBehindNoticeProps = {
   /**
    * Restart the older service without asking, at a quiet moment (`serviceRestartStep`): its sessions are saved and no
    * agent is working, waiting on the user or starting, so each one comes back as it was
-   * (Settings › General › Restart the service when idle).
+   * (Settings › Updates & help › Restart the service when idle).
    */
   restartServiceWhenIdle?: boolean
   /** A session is being started from this window. */
@@ -138,7 +138,7 @@ export function ServiceBehindNotice({ sessionsQuery, restartServiceWhenIdle = tr
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{`Restart the ${APP_NAME} service?`}</DialogTitle>
-          <DialogDescription>{`It is on ${version}, and this app is newer. ${description}${waitingForIdle ? ' It restarts by itself when no chat is busy.' : ''}`}</DialogDescription>
+          <DialogDescription>{`It is on ${version}, and this app is newer. ${description}${waitingForIdle ? ' It restarts by itself when no session is busy.' : ''}`}</DialogDescription>
         </DialogHeader>
         {failure !== null && <InlineNote title="Could not restart the service" reason={failure} />}
         <DialogFooter>

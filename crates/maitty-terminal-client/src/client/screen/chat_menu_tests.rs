@@ -56,7 +56,7 @@ fn stop_the_agent_is_offered_only_while_it_works_or_needs_you_and_sits_above_clo
         let (app, term) = chat(status, None);
         let items = labels(&app, term);
         let n = items.len();
-        assert_eq!(&items[n - 2..], ["Stop the agent", "Close chat"], "{items:?}");
+        assert_eq!(&items[n - 2..], ["Stop the agent", "Close session"], "{items:?}");
     }
 }
 

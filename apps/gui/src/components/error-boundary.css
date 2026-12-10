@@ -1,0 +1,10 @@
+/* What is left when the window cannot be drawn: one card in the middle, in the same theme and shapes as a dialog. */
+.mx-app.mx-crash { align-items: center; overflow: auto; padding: 24px; }
+.mx-crash-card { margin: auto; width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px; text-align: center; background: var(--m-pane); border: 1px solid var(--line2); border-radius: var(--r-dialog); box-shadow: var(--float-sh); }
+.mx-crash-card:has(.mx-crash-report) { max-width: 640px; }
+.mx-crash-mark { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-bottom: 4px; border-radius: 999px; color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.mx-crash-card h1 { margin: 0; font-size: 17px; font-weight: 600; color: var(--fg); }
+.mx-crash-card p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg2); }
+.mx-crash-card p.mx-crash-code { font: 400 11.5px var(--mono); color: var(--muted); }
+.mx-crash-actions { display: flex; gap: 8px; margin-top: 10px; }
+.mx-crash-report { width: 100%; margin-top: 8px; text-align: left; }

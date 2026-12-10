@@ -42,7 +42,7 @@ describe('the service-offline dialog', () => {
     rerender(<ServiceStatus {...base} stage="found" />)
     const found = screen.getByRole('alertdialog', { name: 'Reconnecting…' })
     expect(found).toHaveClass('is-edge-ok')
-    expect(found).toHaveTextContent('Found the service. Picking your chats back up.')
+    expect(found).toHaveTextContent('Found the service. Picking your sessions back up.')
     expect(screen.queryByRole('button')).toBeNull()
   })
 })

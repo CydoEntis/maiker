@@ -122,13 +122,6 @@ export function openDocumentBeside(layout: Layout, sessionId: string, path: stri
   return replaceArrangement(next, { ...after, panes })
 }
 
-/** The document pane `openDocumentBeside` would point at another file, if there is one: what it shows now is replaced. */
-export function documentPaneReplaced(layout: Layout, sessionId: string, path: string): PaneSlot | null {
-  const tab = layout.arrangements.find((candidate) => candidate.panes.some((pane) => pane.sessionId === sessionId && !pane.doc))
-  const existing = tab?.panes.find((pane) => pane.doc && pane.sessionId === sessionId)
-  return existing !== undefined && existing.doc?.path !== path ? existing : null
-}
-
 /** Gives the panes of one column their relative heights, top to bottom; `null` goes back to equal. */
 export function setPaneHeights(layout: Layout, tabId: string, col: number, heights: number[] | null): Layout {
   const tab = layout.arrangements.find((candidate) => candidate.id === tabId)
@@ -178,12 +171,6 @@ export function showSession(layout: Layout, sessionId: string, makeId: MakeId): 
   const shown = holder?.panes.find(holds)
   if (holder && shown) return { ...replaceArrangement(layout, { ...holder, focus: shown.id, max: holder.max === null ? null : shown.id }), activeId: holder.id }
   return openArrangement(layout, sessionId, makeId)
-}
-
-/** Dropping one pane's header on another exchanges their sessions; each pane keeps its place. */
-/** Every pane of `from` shows `to` instead, where it is; a file pane of `from` goes with it. */
-export function showInstead(layout: Layout, from: string, to: string): Layout {
-  return { ...layout, arrangements: layout.arrangements.map((tab) => ({ ...tab, panes: tab.panes.map((pane) => (pane.sessionId === from ? { ...pane, sessionId: to } : pane)) })) }
 }
 
 export function swapSessions(layout: Layout, fromPaneId: string, toPaneId: string): Layout {

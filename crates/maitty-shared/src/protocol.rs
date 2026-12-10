@@ -2251,6 +2251,11 @@ pub struct Snapshot {
     /// dropped, so it is empty on attach, in `Reply::List`, and from a daemon built before it.
     #[serde(default)]
     pub removed: BTreeMap<TermId, RemovalReason>,
+    /// When this daemon rebuilt sessions from what was saved, starting their programs again (unix seconds): after a
+    /// reboot or a crash, not after a restart that kept them running. `None` when it started none that way, and from a
+    /// daemon built before it.
+    #[serde(default)]
+    pub restored_at: Option<u64>,
 }
 
 /// Why a pane left the list a surface is shown. A reason added later reads as `Unknown` to a
@@ -4645,6 +4650,7 @@ mod tests {
         };
         let snapshot: Snapshot = decode(&encode(&old).unwrap()).unwrap();
         assert_eq!(snapshot.daemon_id, None);
+        assert_eq!(snapshot.restored_at, None, "an older daemon says nothing was restored");
         assert_eq!(snapshot.daemon_version, "0.50.0");
     }
 

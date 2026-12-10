@@ -74,8 +74,6 @@ helpers_at_once = "3"       # 2 | 3 | 4
 [restore]
 enabled = true              # rebuild workspaces / tabs / panes when the server starts
 agents = true               # resume agents (claude --resume <id>, codex resume --last, ...)
-conversations = true        # resume chat conversations that were running, on the same provider session
-continue_turn = false       # then tell each one "Continue where you left off." (at most 3 times in 5 minutes)
 commands = true             # re-run commands panes were started with
 output = true               # keep each pane's recent output on disk (may hold secrets; false deletes it)
 keep_running = false        # a pane host keeps panes running while the server restarts (kill-server --forget ends them)
@@ -168,27 +166,17 @@ pattern_rows = 12
 # [[agents]]
 # name = "goose"
 # enabled = false
-#
-# An agent that speaks the Agent Client Protocol can be named as a chat agent. `command` is the
-# program alone and `args` puts it in ACP mode; nothing goes through a shell. Not for claude or
-# codex, which have their own chat support.
-# [[agents]]
-# name = "gemini"
-# acp = true
-# command = "gemini"
-# args = ["--experimental-acp"]
-# env = { SOME_SETTING = "value" }
 
 
 # Bypass Permissions: agents start without permission prompts (Claude
 # --dangerously-skip-permissions, Codex --dangerously-bypass-approvals-and-sandbox,
-# Gemini --yolo). On for every agent unless switched off here, or in Settings in
-# either app. Only sessions started afterwards change; a custom [[agents]] entry
-# can name its own `bypass_flag`.
+# Gemini --yolo). Off unless switched on here, or in Settings in either app. Only
+# sessions started afterwards change; a custom [[agents]] entry can name its own
+# `bypass_flag`.
 # [permissions.bypass]
 # claude = true
 # codex = false
-# gemini = true
+# gemini = false
 
 # Updates: after this computer updates, each [[machines]] entry that is behind
 # updates too, once no agent there is working or waiting. Off: click Update on
@@ -242,8 +230,7 @@ pattern_rows = 12
 #   timeout_s = 900
 
 # Machines: other computers reached over ssh. Put this table in config.local.toml, next to
-# this file: it is per computer and never synced, and a `[[machines]]` here is refused when
-# sync shares this file. `name` is 1-32 letters, digits, `-`, `_` or `.` (not only digits, not
+# this file: it is per computer. `name` is 1-32 letters, digits, `-`, `_` or `.` (not only digits, not
 # `local`); `target` is a host, `user@host` or an ssh `Host` alias, and may not start with `-`
 # or hold spaces. `ssh_args` is a list, one argument per entry. `remote_cmd` is the app's
 # command on that machine (default `maiker`). A listed machine is only attached to: the app

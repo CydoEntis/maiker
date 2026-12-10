@@ -37,12 +37,12 @@ type ServiceAsk = { force: boolean } | null
 const SERVICE_ACTION: Record<ServiceState, string> = { 'not-running': 'Start service', behind: 'Restart now', 'file-behind': 'Update now', current: 'Restart' }
 
 function serviceDetail(state: ServiceState, version: string | null, sessions: number, appVersion: string | null, saved: boolean): string {
-  const what = 'The background program that keeps your chats running when this window closes.'
+  const what = 'The background program that keeps your sessions running when this window closes.'
   const is = version === null ? '' : ` Running ${vee(version)}${appVersion === null ? '' : `, this app is ${vee(appVersion)}`}.`
-  const chats = sessions === 0 ? '' : ` ${plural(sessions, 'chat')} open.`
-  const later = state === 'behind' ? ' It restarts by itself when no chat is busy, if that is on in General.' : ''
-  const unsaved = saved ? '' : ' Its chats are not saved, so Maiker will not restart it for you; Force update does, and can lose them.'
-  return `${what}${is}${chats}${later}${unsaved}`
+  const open = sessions === 0 ? '' : ` ${plural(sessions, 'session')} open.`
+  const later = state === 'behind' ? ' It restarts by itself when no session is busy, if that is on in General.' : ''
+  const unsaved = saved ? '' : ' Its sessions are not saved, so Maiker will not restart it for you; Force update does, and can lose them.'
+  return `${what}${is}${open}${later}${unsaved}`
 }
 
 function ServiceCard({ appVersion }: { appVersion: string | null }) {
@@ -88,7 +88,7 @@ function MachinesCard({ machines }: { machines: MachinesInfo }) {
       meta={behind.length > 1 ? <button type="button" className="mx-scard-meta-button" disabled={askingAll} onClick={() => { setAskingAll(true) }}>{`Update all ${String(behind.length)}`}</button> : undefined}
     >
       {askingAll && (
-        <StatusBlock tone="needs" lead={`Update ${String(behind.length)} machines?`} more="Each machine's service restarts. Their chats are saved and come back asleep, and a turn in progress stops if you update now. Update when idle waits until nothing is open on a machine.">
+        <StatusBlock tone="needs" lead={`Update ${String(behind.length)} machines?`} more="Each machine's service restarts. Their sessions are saved and come back, and a turn in progress stops if you update now. Update when idle waits until nothing is open on a machine.">
           <button type="button" className="mx-rm-primary" onClick={() => { flow.runAll(names, false); setAskingAll(false) }}>Update all now</button>
           <button type="button" className="mx-rm-text" onClick={() => { flow.runAll(names, true); setAskingAll(false) }}>Update all when idle</button>
           <button type="button" className="mx-rm-text" onClick={() => { setAskingAll(false) }}>Cancel</button>
@@ -116,8 +116,8 @@ function MachinesCard({ machines }: { machines: MachinesInfo }) {
 }
 
 /**
- * Settings › Updates & repair: everything that updates, in one place, in plain words: the app, the service that keeps
- * chats running, and each remote machine. Each shows what it is, its version and state, and the buttons for it.
+ * Settings › Updates & help: everything that updates, in one place, in plain words: the app, the service that keeps
+ * sessions running, and each remote machine. Each shows what it is, its version and state, and the buttons for it.
  * The service's buttons are the host's repair, which works when the service is old, stuck or not running.
  */
 export function UpdatesPage({ updates, appVersion, machines }: { updates: SettingsUpdates | undefined; appVersion: string | null; machines: MachinesInfo }) {

@@ -9,9 +9,6 @@ import { CodeChip, FileBadge, Tag, TextLink } from '@/components/ui/tag'
 import { withLook } from '@/features/workspace/theme/look'
 import { findTheme, themeStyle, THEMES } from '@/features/workspace/theme/themes'
 import { Copy } from 'lucide-react'
-import { ChatFeed, ChatParity, SubagentsBars, WaitingCards } from './ChatFeed'
-import { RepliesGallery } from './RepliesGallery'
-import { LiveTurnGallery } from './LiveTurnGallery'
 import { DocumentsGallery } from './DocumentsGallery'
 import { FlowPartsGallery } from './FlowPartsGallery'
 import { galleryParams, galleryHash } from './galleryParams'
@@ -168,37 +165,8 @@ export function Gallery() {
         <Primitives />
         <h2 className="m-0 mt-4 text-[18px] font-[650]">Setup parts</h2>
         <FlowPartsGallery />
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">Chat feed as the prototype draws it</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <div className="w-[780px] max-w-full" data-parity="wide"><ChatParity /></div>
-          <div className="w-[360px] max-w-full" data-parity="narrow"><ChatParity /></div>
-        </div>
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">Chat feed</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <div className="w-[800px] max-w-full"><ChatFeed /></div>
-          <div className="w-[400px] max-w-full"><ChatFeed /></div>
-        </div>
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">A turn as it streams</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <LiveTurnGallery width={780} />
-          <LiveTurnGallery width={360} />
-        </div>
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">Replies and quotes</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <RepliesGallery width={780} />
-          <RepliesGallery width={360} />
-        </div>
         <h2 className="m-0 mt-4 text-[18px] font-[650]">Documents</h2>
         <DocumentsGallery />
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">The dock: helpers, queue, record</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <div className="w-[800px] max-w-full"><SubagentsBars /></div>
-        </div>
-        <h2 className="m-0 mt-4 text-[18px] font-[650]">Waiting cards</h2>
-        <div className="flex flex-wrap items-start gap-6">
-          <div className="w-[800px] max-w-full"><WaitingCards /></div>
-          <div className="w-[400px] max-w-full"><WaitingCards /></div>
-        </div>
       </div>
     </div>
   )

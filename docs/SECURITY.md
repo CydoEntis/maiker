@@ -139,13 +139,6 @@ Host commands that run or write something take only the agent's name, a machine,
 - **`save_export`**: a plain file name with a text extension, bounded size, an existing folder; an
   existing file is never replaced. Residual: a compromised webview can add such a file to any folder
   the user can write, but cannot overwrite or write a program.
-- **`agent_models`**, **`agent_commands`** (`maitty-agent-ask`): run the installed `claude` the host
-  finds, with constant arguments and one fixed request, then stop it; no session is kept. For Codex,
-  `codex app-server` with `initialize` and `skills/list` only. `agent_commands` takes a folder, which
-  must be an existing full path (else home). Residual: that folder's settings and start-up hooks run,
-  as starting a session there already would. Model names pass `is_model_name`; command names and
-  descriptions pass `command_name` and `one_line` before the webview sees them, since a picked name is
-  typed into a terminal.
 - **`open_link`**: only `http(s)` with a host, as one argument to the system opener, only on a click.
   The webview never navigates.
 - **`agent_auth_status`, `agent_sign_out`**: constant arguments to the agent's own CLI. The host reads
@@ -162,12 +155,10 @@ Host commands that run or write something take only the agent's name, a machine,
   `config.local.toml` or the environment; everything passes `diagnostics/redact.rs`. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
   goes to a path from the host's own dialog; an export never replaces a file.
-- **Image paste** (`image_paste.rs`) and **chat attachments** (`attachment.rs`): bytes and paths from
+- **Image paste** (`image_paste.rs`): bytes and paths from
   the webview are untrusted. The type comes from the first bytes, size is capped, a path is followed
-  only to a regular file, the copy is owner-only in the app's cache with a cleaned name, a zip is never
-  unpacked, and only the app's own prefixed files are swept. `attachments_exist` answers only for its
-  own folders. A message stores a path, never bytes. Sending a file is the person's act and is not
-  scanned (ADR 0006).
+  only to a regular file, the copy is owner-only in the app's cache with a cleaned name, and only the
+  app's own prefixed files are swept. Sending a file is the person's act and is not scanned (ADR 0006).
 
 ### Processes the daemon starts
 
@@ -176,15 +167,6 @@ Host commands that run or write something take only the agent's name, a machine,
 - **Login PATH** (`login_path.rs`, unix, daemon only): `$SHELL -ilc` only when `$SHELL` is an absolute
   path to a file (else `/bin/sh`), with no terminal, null stdin and no `AGENT_*` variables. Only output
   between marker words is read and used as PATH entries, never run or logged.
-- **Side answers** (`daemon/conversation/side.rs`): only the daemon starts the forked, unsaved
-  `claude -p` copy. The session id, folder, program and model come from the daemon's own records (a
-  UUID; never a script wrapper; a plain model name). The ask goes on stdin. A question runs with no
-  tools or MCP servers; a command comes from a fixed list that takes no argument. Pane and chat
-  variables are removed. A followed pane is answered only for the app it is shown in. Concurrency and
-  run time are bounded; a failure is reported in the daemon's words.
-- **Forks** (`daemon/conversation/fork.rs`): a person's only, and by the same rules as a side answer. The
-  message a client names is only looked for in the transcript; what reaches the command line is the line
-  id found there (a UUID). The name is one bounded line on stdin.
 - **Providers** run in their own process group (a job object on Windows) and are stopped by
   `kill-server`. Groups are recorded in `<socket id>.providers`; the next daemon stops recorded groups
   before restoring, never one whose leader's start time differs, and never ids 0, 1 or negatives.
@@ -223,12 +205,6 @@ A repo-supplied command (`.maiker/checks.toml`) never runs until you approve it:
   `AnswerHelpers` is refused from any pane and accepted only for a held request; the desktop commands
   take only `allow`, `always` or `no`. "Always in this project" lives in `helper-projects.json` in the
   data folder, never the repo. A helper's own prompts still come to you.
-- **Chat helpers** (ADR 0016, proposed): the asker is the chat's runtime identity, checked per request;
-  `AnswerChatHelpers` is refused from any pane and chat runtime. This consent is cooperative, not a
-  sandbox.
-- **A chat's Always in this project** (`ConversationAllowAlways`, ADR 0005) is kept in
-  `chat-allowed-commands.json` as the project and the hash of the exact command the provider sent.
-  Only a human client may send it or `ForgetAllowedCommand`, and only for a command request.
 - **Secrets** an agent needs go through `RequestSecret`, answered only by you
   ([ADR 0006](adr/0006-secrets-never-enter-chat.md)). The value stays in memory; a delivered file is
   owner-only and removed within a day or at daemon start. The agent gets a single-use reference that
@@ -394,13 +370,6 @@ daemon reads, stores and logs no token.
   widens it), after `--`. A clone address is rebuilt from a checked `owner/name` (`clone_address`). A
   project's folder is only where `gh` runs. A PR is kept only with an exact GitHub pull request address.
   Nothing `gh` prints is logged.
-- **Extensions** (`Query::Extensions`, `daemon/extensions/`) install code that runs with the person's
-  access, so the daemon asks first. An add needs the one-time token its preview returned. The preview
-  shows source, scope and exactly what will run (read as data, never executed), with "This runs code on
-  your computer with your access", Cancel focused, and no "trust always". Lists read files; `claude mcp
-  list` is never called. Removals take only a listed item, never through a link; Codex's `config.toml`
-  is edited in place with `toml_edit`. No keys, headers or bearer tokens are taken. Not yet run on
-  Windows or against a live plugin from the internet.
 - **Specialists** (`Query::Specialists`, ADR 0010) read only the fixed agent folders, need read access
   to the pane, write nothing, and are bounded and cleaned.
 - **One-shot commands** (`--on`, `--pane`) clean what a machine answers; `read --raw` is the person's
@@ -452,9 +421,6 @@ follows the closed-session rules. The file is owner-only. Another machine's answ
 - On another machine only `BranchWorktree` and a bare `NewWorktree` make a worktree; both need that
   daemon's `Start` grant and take back only a plain folder or a cleaned `List`
   (`vet_worktree_reply`, `vet_new_worktree_reply`).
-- A remote chat start names a provider or ACP agent name, a plain absolute folder and a posture, never
-  a program, argument or variable; only its number and generation come back (`vet_chat_start`). An ACP
-  saved session loads on this computer only.
 
 ## Project-specific: followed transcripts
 
@@ -472,20 +438,7 @@ A transcript path comes from a hook report, so it is input
 
 ## Project-specific: chat sessions started from the desktop
 
-- **Posture.** `start_chat_session` takes one boolean, `full_access`, sent explicitly by a labelled,
-  warned checkbox. Default: workspace write with approval on request and no auto-approve; full access
-  is the provider's skip-permissions mode (ADR 0005), default on while the agent's **Bypass
-  Permissions** switch is on. A full-access chat always shows it. `ConversationSetPermissions` is
-  human-only with the admin grant and only the start postures. Maiker never widens a session itself.
-- **Bypass flag.** The switch adds the agent's plain `-` flag to agents Maiker starts in a terminal; a
-  resume keeps it only when the session had it and the switch is still on.
-- **Where it runs.** A project the app shows or a person picked (`may_name_checkout`). A branch start
-  needs a valid branch, and the daemon makes the worktree. The window builds no path and runs no git.
-- **An ACP agent's program** comes only from the user's config (`[[agents]]` with `acp = true`); its
-  `env` cannot set identity variables and is never logged ([stack/acp.md](stack/acp.md)).
-- Status comes only from current-generation daemon events. Answers are human-only and bound to the
-  exact request. User-input answers are relayed once, typed hidden, never recorded. Closing stops the
-  agent first. Secret masking is the daemon's.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: cloning a repository from the desktop
 
@@ -535,73 +488,15 @@ person:
 
 ## Project-specific: installing an agent from the ACP registry
 
-`maiker agents install <id>` (`acp_registry.rs`, ADR 0021) installs from a registry fetched at run
-time, so the registry is untrusted:
-
-- One `https://` index address, fixed in the source. Only an id comes in (`acp_agent_name`).
-- Every entry is checked before listing (shapes, plain `https://` downloads, a program inside the
-  agent's folder, bounded arguments, no identity variable); a failing entry is left out.
-- A download installs only with a registry SHA-256, checked before unpacking.
-- An archive with an absolute or `..` entry is refused whole.
-- npm installs an exact version into the agent's folder and its `package.json` must match; its install
-  scripts run.
-- Never elevated; writes only under `acp-agents/`; bounded; staged and swapped in only when every
-  check passed.
-- Limits: the registry and publishers are trusted; the checksum proves identity, not safety.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: the message the daemon sends by itself
 
-With `restore.continue_turn` on (off by default), the daemon sends a constant message
-(`continue_turn.rs`) only to a structured conversation that was mid-turn when it stopped and that it
-resumed this start, only after the resume succeeded, through the normal send path. It is rate-limited
-per conversation, counted in the session file before sending. It answers no approval or question,
-starts nothing and changes no posture.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: structured history cache boundary
 
-- The cache is owner-only and keeps native ids out of file names. Pages are sensitive, never
-  diagnostics. Disabling it deletes only Maiker's socket-scoped history root, never native history.
-  No credentials, real transcripts or model requests enter fixtures.
-- Only current daemon-owned provider events enter history. Raw provider objects and params are not
-  kept. Only the plain summary of reasoning or thinking is kept, masked; encrypted content is not.
-- A tool call's `input` leaves only in an authorized read and the private cache, cleaned and bounded
-  (`tool_input.rs`), with secrets masked. Answered approvals keep command and diff in memory only;
-  user-input answers are not kept.
-- Grants: start needs start, send and cancel need write, read needs read, approval answers need
-  respond; no self exemption. Structured runtimes cannot answer approvals. An approval is bound to its
-  exact request id, generation and connection; unknown kinds stay unanswered. File-change approval waits
-  until the diff is shown. User-input answers must match the shown choices and hold no hidden
-  characters. Cancel is human-only. Generation and connection fence every event.
-- A queued message is in memory only and passes the same admission checks as a send. Native
-  profile-v2 and ambiguous identity are refused. A permission request without controls stays
-  unanswered. MCP references revalidate read authority before touching files.
-- Persist metadata intent before submitting and the native acknowledgement before reporting success.
-  Never retry a possibly delivered prompt. Prompt text and environment never enter the metadata ledger
-  or diagnostics. An unpersisted acknowledgement reads as uncertain.
-- Structured tools authenticate with a daemon-minted secret bound to conversation, generation and
-  connection. Strip inherited credentials before launch. Never persist the secret, copy a pane token,
-  accept a partial claim, or treat a rejected claim as a person. A runtime starts only helpers, after
-  the person's answer (ADR 0016, proposed). Claude and Codex chats get the same four identity variables.
-- Codex MCP allowlists get the four identity variable names appended (no values). Refuse custom
-  environment policy and reserved-variable conflicts before a thread starts.
-
-### Conversation history and secrets
-
-Of an agent's stderr only the last 20 lines are kept, in memory, cut, cleaned and masked
-(`conversation/agent_stderr.rs`); they go in the error a person is shown and in the log when the
-agent fails.
-
-Everything stored and served as history passes `redact_entry` (`maitty-provider/src/redact.rs`) on the
-way into the store and when a cache loads. It changes only Maiker's copy; the agent sees what it sent.
-
-- **Masked** (`[redacted]`): known token and key shapes, private key blocks, auth headers, URL
-  passwords, and values of secret-named keys. Placeholders, paths and code references are left alone.
-- **Omitted** (`[content of a secret file omitted]`, keeping path and size): contents and diffs of
-  secret files (`.env*`, keys, credential files, anything under `.aws`, `.ssh` or `.gnupg`) and the
-  output of commands that print them. The lists live in `redact.rs`.
-- **Limits.** Masking is best-effort. It misses secrets with no known shape or telling name, split
-  secrets and secret files with ordinary names, and may hide a non-secret. History stays sensitive: it
-  reaches any client with a read grant. The functions never log or return what matched.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: terminal output socket
 
@@ -616,15 +511,7 @@ The desktop host sends terminal output to its window over a WebSocket
 
 ## Project-specific: editing a project file (markdown viewer)
 
-- Markdown is drawn by `features/chat/markdown.ts` as elements, never HTML; only `http(s)` links are
-  kept; images are not loaded. A `.md` link is followed only inside the project (`documentPaths.ts`).
-- `Command::SaveFile` goes through the pane's own daemon, which applies the read jail (relative, no
-  `..`, no links, not under `.git`), writes only an existing plain file, bounded, atomically, and
-  refuses with `ChangedOnDisk` when the file changed. Agent clients cannot send it.
-- On another machine only markdown is saved (`remote_repo::may_save`, checked there too), and replies
-  are vetted (`vet_save_reply`); a fetched document is read-only.
-- The window skips the version check only after the person pressed Overwrite.
-- Not covered: a change between the last check and the rename.
+Removed: a file opened in the desktop app is read-only.
 
 ## Project-specific: remote machine logins from the desktop
 

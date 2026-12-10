@@ -27,9 +27,8 @@ Success means Maiker does not lose or misreport an agent's state.
 ## Positioning
 
 The daemon is the single owner of sessions and agent processes. The TUI and the
-optional chat GUI are views over the same daemon-owned work, so users can move
-between an agent's native terminal and structured conversation without creating
-a competing session owner.
+optional desktop app are views over the same daemon-owned work, so users can move
+between the two without creating a competing session owner.
 
 ## Operating Context
 
@@ -49,9 +48,7 @@ initial GUI release.
   ambiguous or unsafe transfers; never silently create a replacement session.
 - The TUI and terminal-only install remain supported alongside the optional GUI.
 - Windows, macOS and Linux are first-class targets.
-- The GUI's required sessions, composer, streaming, tool activity, approvals,
-  cancellation, diff access and interactive terminal are defined in
-  `docs/features/chat-gui/spec.md`.
+- The desktop app shows each session as the agent's own terminal; there is no chat view.
 
 ## Brand Commitments
 

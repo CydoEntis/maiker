@@ -573,39 +573,6 @@ twelve drew no frames while its timers ran; it did not repeat, and three unforce
 same pause, so it is not pinned on the forcing. The AppImage's web process also crashes when the
 app closes, forced or not; not investigated.
 
-## Starting a chat (2026-11-08)
-
-A new chat used to wait on five steps one after another: start a shell, list the sessions, run
-`maiker integrate <agent>` (a process), type the agent's name into the shell once it was ready, then
-wait for the agent's first report. Now the agent is the new session's first command
-(`start_agent_session`, which accepts only a known agent and plain flag words), the status hooks are
-connected once per run of the window and ahead of time (when the New session draft opens), and an open
-chat that is working asks the daemon for news every 300 ms (`ACTIVE_POLL_MS`), not every second.
-The daemon also says when a conversation changed (`ServerMsg::ConversationChanged`), so the chat
-reads then and, once told, polls only every second (`TOLD_ACTIVE_POLL_MS`); its reads go out on a
-connection kept open between them (`IDLE_CONNECTIONS` in `maitty-desktop-client`). Each chat is read on a line of its own (`take_kept`): the daemon follows one chat on a line and starts over for another. A kept line unused for 30 s
-is closed rather than tried (`KEPT_FOR`), and one that has not answered within 8 s is given up and the question asked
-on a new line (`KEPT_ANSWER_WITHIN`) (only a question that changes nothing goes out on a kept line, `safe_to_ask_twice`: a
-commit, push or pull request asked again could act twice): a line to another machine that died quietly (sleep, a network change) otherwise
-held a chat's reads until ssh's own check ended it, 45 s later.
-What is left is the shell's own startup and the agent's own startup, which Maiker does not control.
-Measure it on Windows with a screen recording at 30 fps: count frames from Enter to the first
-"thinking" line.
-
-## A reply being typed out in chat (2026-11-09)
-
-The chat reads snapshots, at least 100 ms apart, so the daemon's news never arrives faster than
-that. Text is drawn as each read brings it: there is no reveal timer (a typing timer, then a sentence-every-120 ms reveal,
-`useRevealedText`, were removed on 2026-11-18), so a message at rest wakes nothing and a streaming reply costs one render
-per read. Each read re-runs `buildRows` over the whole history, but only the rows whose events changed draw again
-(`ChatItem` is memoised on them), and within the growing reply only the blocks whose parse changed (`BlockView` in
-`Markdown.tsx`; on a 2.2 KB reply of 40 blocks this took a step from 1.27 ms to 0.48 ms).
-
-Measured on 2026-11-18 in the test renderer (jsdom, devbox): a 243-event history (60 earlier turns) whose last reply grows
-to 4.9 KB over 119 reads, each read drawn through `buildRows` and `VirtualList`: 3.9 to 4.1 ms per read on average,
-median 3.1 ms, p95 8 to 9 ms; `buildRows` alone 0.18 ms. To re-measure, render `VirtualList` with `ChatItem` rows from
-`buildRows` of a history whose last message (status `running`) grows a slice at a time, and time each rerender.
-
 ## Coloured command output (2026-12-01)
 
 A command that prints one file or a diff is drawn in syntax colours (`outputView.ts`), a span for each word. Measured in
@@ -636,20 +603,13 @@ time.
 
 ## What the daemon sends: size budgets (2026-11-13)
 
-The two largest messages the daemon sends routinely have a size budget, held by tests in
-`crates/maitty-core/src/daemon/wire_size_tests.rs`. Each test builds the message with fixed values,
-encodes it as the daemon sends it (`protocol::encode`, named MessagePack, the whole `ServerMsg`) and
-fails above its budget: the size measured on 2026-11-13 plus 20%.
-
-| Message | Measured | Budget |
-| --- | --- | --- |
-| A full chat history page in `Reply::ConversationRead`: 128 entries (`MAX_READ_ENTRIES`), 16 finished turns of a prompt, replies, a file read, a test run, an edit with its diff and a plan; no checks or approvals beside it | 106,173 bytes | 127,408 bytes |
-| The session list in `ServerMsg::State`, at its worst case: 50 agent sessions across five projects, every one also a desktop chat, every pane with a full 60-event timeline, two checks, usage and a helper | 352,302 bytes | 422,763 bytes |
-
-The page caps (`MAX_READ_ENTRIES`, and `MAX_READ_BYTES` = 256 KiB of JSON) are unchanged by the
-budgets. When a budget fails, find what grew; if the growth is meant, re-measure with
-`cargo test -p maitty-core wire_size -- --nocapture`, set the budget to the new size plus 20% and
-update this table.
+The session list in `ServerMsg::State` is the largest message the daemon sends routinely, and has
+a size budget held by a test in `crates/maitty-core/src/daemon/wire_size_tests.rs`. The test builds
+50 agent sessions across five projects, every pane with a full 60-event timeline, two checks, usage
+and a helper, encodes it as the daemon sends it (`protocol::encode`, named MessagePack) and fails
+above 422,763 bytes (292,527 measured). When it fails, find what grew; if the growth
+is meant, re-measure with `cargo test -p maitty-core wire_size -- --nocapture` and set the budget to
+the new size plus 20%.
 
 ## Hover, popovers and every animation on WebKitGTK (2026-11-17)
 
@@ -664,7 +624,7 @@ What was changed, and how sure we are that it matters:
 | The card fades in by opacity only (`mx-hover-in`, 120ms) and has a 1px ring (`--pop-sh-flat`) in place of the blurred shadow, so its clip-path bleed is 4px instead of 48px (`--float-bleed`). Tips take the same ring. | `sidebar.css`, `material.css` | Shadow and clip costs are in the 2026-11-03 tables above; the card's share is a guess. |
 | Software painting (`data-gpu="software"`): popovers fade and slide 4px (`mx-grow-flat`) instead of scaling; dialogs fade without their scale; full-window scrims appear at once; floats' clip bleed is 4px. | `material.css`, `workspace.css` | Guess from the same tables. |
 | `data-gpu` is also set by a probe: 1.5s after start, on the Linux web view, 6 frames are timed while a 1px element moves by transform, and at least half over 24ms flips `data-gpu` to `software` (`lib/gpu.ts`). WebKitGTK reports WebGL 2 on CPU-painting machines, so the WebGL test alone never fired. | `lib/gpu.ts` | The probe's threshold is a guess; it has not been run on a slow machine. |
-| Loops: the working spinner turns by `transform` alone (`mxStatusSpin`), so no step repaints the mark; the working line's words pulse by opacity alone; the M loader's fill colour is computed once; the working spinner, badge pulse, working line, M loader, update bar and machine spinner pause while the window is hidden (`data-window="inactive"`). | `status-icon.css`, `workspace.css`, `chat.css`, `session-dialogs.css`, `frame.css`, `dock.css` | 2026-11-03: all infinite animations cost 33 of 58 points. |
+| Loops: the working spinner turns by `transform` alone (`mxStatusSpin`), so no step repaints the mark; the working line's words pulse by opacity alone; the M loader's fill colour is computed once; the working spinner, badge pulse, working line, M loader, update bar and machine spinner pause while the window is hidden (`data-window="inactive"`). | `status-icon.css`, `workspace.css`, `session-dialogs.css`, `frame.css` | 2026-11-03: all infinite animations cost 33 of 58 points. |
 | The reduced-motion rules no longer use `:root:has(.mx-app[data-motion="reduced"])`; they read `:root[data-reduced-motion="true"]`. | `sidebar.css`, `workspace.css` | Read in code: `:has` over the whole app is re-evaluated on every DOM change. |
 | The terminal fits its grid at most every 90ms while its pane keeps changing size (a sliding sidebar or drawer) and once at the end (`throttleTrailing`, `FIT_WHILE_ANIMATING_MS`). A fold's grid rows are `contain: layout style`. | `TerminalView.tsx`, `lib/throttle.ts`, `sidebar.css` | Read in code: a resize observer fired the fit at every frame. |
 | The offline banners and `ElapsedSince` read the shared second clock (`lib/clock.ts`), which stops while the window is hidden, instead of one interval each. | `times.tsx`, `ServiceStatus.tsx` | Read in code. |
@@ -679,85 +639,5 @@ that. The before and after screenshots of the page with the card open, in softwa
 removed blurred shadow. Not done, and why:
 
 - The folded cut's `clip-path` on nearly every control (`material.css`) is unchanged beyond the float bleed: a plain panel polygon or corner pseudo-elements risk the border and stripe results the shell fixed, and the gain is unmeasured.
-- The chat's jump-to-latest glide still sets the scroll position through React each frame (`VirtualList.tsx`): the rows in view are chosen from it, and throttling it would leave blank rows.
-- `HelpersDock` and `useChatProblem` keep their own timers.
 - The sidebar's width transition is kept (the look is the same); only the terminal's fits are throttled.
 - The `:is()` lists and the universal `border-radius: 0 !important` in `material.css` are unchanged.
-
-## A Claude chat's next message (2026-11-18, one process per chat since 2026-11-27)
-
-A structured Claude chat used to run one `claude -p --input-format stream-json …` process per
-message, so every message waited on Claude Code's whole start-up (node, settings, MCP servers, the
-resumed transcript) before the model was even asked. A process started ahead for the next message
-took that wait off the message; now the chat keeps the process that ran its last turn (`claude.rs`,
-`Kept`) and writes the next message to it, as Claude Code's stream-json input takes any number of
-messages (checked against 2.1.332: a second message on the same input got its own `init`, replay
-and result, and the transcript was complete at each `result`). Only a chat's first message, or one
-the kept process cannot take, pays the start-up. A new process is started for a message when:
-
-- the message needs other arguments (another model or effort; permission changes restart the runtime);
-- the process exited, or the message could not be written to it (nothing was sent, so the message
-  goes to the new one instead of failing);
-- the session's transcript (`<CLAUDE_CONFIG_DIR>/projects/<folder>/<session>.jsonl`) grew since the
-  process ended its last turn by a `user` or `assistant` row, by a row that cannot be read, or by
-  more than 4 MiB: Claude Code reads it once at start-up (checked against 2.1.327: a turn added by
-  another process was not seen), so the session was resumed elsewhere. Rows of its own housekeeping
-  (`data-flow-records`, `tools-used`, …) that the process writes after a turn do not count: it
-  does write them (seen 2026-12-02), and replacing the process for them ended its helpers;
-- no transcript is found to check.
-
-The process is closed after `IDLE_LIMIT` (1 hour) with no turn, so idle chats do not each hold a
-Claude Code process for good; one still running background tasks waits `BACKGROUND_TIME_LIMIT`
-(2 hours), see the stack doc's *Background tasks outlive their turn*. Between turns only Claude
-Code's own frames are read: a task's end, the turn it starts to read it, nothing from the person, so
-it changes status only through those turns (ADR 0003). A process that goes is stopped like any
-other Claude process: its input is closed, then its tree is ended. Stopping the conversation stops
-it too.
-
-Closing a process's input used to do nothing: shutting down a child's stdin through tokio is a no-op
-on Unix, so a finished turn's `claude` kept waiting for input until `PROCESS_EXIT_TIMEOUT` (2 s) ran
-out and its group was killed, and the conversation's next (queued) message waited those 2 s too.
-`Client::stop` now drops the pipe, so Claude Code sees the end of its input and exits on its own.
-
-Measured on Linux against Claude Code 2.1.327 with a direct script (the daemon refuses that
-unverified version), `--model haiku`, a small project with no MCP servers, one run each:
-
-| Second message | Spawn to init answered | Message to first token | Total |
-| --- | --- | --- | --- |
-| Started on send | 0.71 s | 1.29 s | 2.0 s |
-| Process already running | (already done) | 1.05 s | 1.05 s |
-
-About 0.95 s saved per message here; more with MCP servers, plugins or a slow disk, since that is
-the start-up being skipped. The running process was one started ahead when this was measured; the
-kept process skips the same start-up. To re-measure, time from writing the user message to the
-first `text_delta` on a new process and on one that already answered a message.
-
-## Switching between chats (2026-11-18)
-
-A click on another session shows a chat that was built from nothing: three keys (`PaneErrorBoundary` and `TerminalView` by
-session id in `WorkspacePane.tsx`, `ChatSession` by conversation in `ChatPane.tsx`) throw the old tree away. A side-by-side
-test of v0.79.0 and v0.80.0 found no single cause: v0.80 does 15 to 36 percent more component renders per switch, spread
-over the redesign, so the likely cost is paint or animation, which a headless test cannot see.
-
-Done: the pane's 200 ms entrance fade is gone (`pane.css`); the chat paints from the feed cache with no loading frame
-(`useChatFeed`, `CACHE_LIMIT`); a pointer on a sidebar row reads its feed ahead (`warmChatFeed`); the focused id is not in
-the sidebar's slide key (`orderPlacement`). **Step A:** a tab kept out of sight (`KEPT_TABS`) keeps its chat mounted as well as its terminal, with the feed
-paused (`useChatFeed` `paused`: no reads and no listening, and one read at once when it shows again), so going back to
-one of the last two tabs shows its chat, scroll position, draft and open trays as they were. Cost is memory: two more chats.
-Not measured on screen yet; record one session click in the built app (F12, Performance) before taking Step B.
-
-Open: **Step B**, one `ChatPane` per slot that swaps content (the keys removed), needs an audit of every piece of state in
-`ChatSession` (reset on switch, or remembered per conversation), per-conversation scroll restored in a layout effect, an
-error boundary with `resetKeys`, and tests that fail if a draft, queue, question or handler of session A is visible or
-usable in session B (rapid A to B to A, a switch mid-stream). **Step C**, a content-keyed cache of rendered markdown for
-finished messages.
-
-Step B audit (2026-11-18): removing the two keys would let about twenty pieces of state of the chat just left reach the next
-one. The dangerous ones are `useEditFromHere` (a pending restore of the wrong checkout), the mode, model and effort loops
-in `ChatSession` and the `RESUBMIT_AFTER_MS` timer in `useChatComposer` (keys typed into the wrong agent's terminal), the
-echo, held-mode and approval-answer state, `QuestionTray` request ids (numeric, so two conversations collide), and
-`PaneErrorBoundary`'s fault. Per-conversation stores (`composerStore`, `agentChoice`, the feed cache) are already safe. The
-state body of `ChatSession` is cheap to rebuild from the feed cache; what costs is re-measuring rows and scroll in
-`VirtualList`. So the plan is not to remove the keys: keep `VirtualList`'s shell mounted and reset it explicitly when the
-conversation changes (heights, follow, scroll), and keep the stateful body keyed by `conversation:generation`. Do that only
-if the measurement in MAITTY-432, with Step A in, still shows a delay the rebuild explains.

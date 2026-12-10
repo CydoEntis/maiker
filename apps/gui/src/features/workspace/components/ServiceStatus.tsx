@@ -95,7 +95,7 @@ function OfflineAlert({ retryAt, detail, onStart, onNotNow }: { retryAt: number 
       scope="window"
       tone="error"
       title={`${APP_NAME} can’t reach its background service`}
-      reason="Nothing works until it is back, but your chats are safe and will reconnect on their own. If it stays like this, start the service again."
+      reason="Nothing works until it is back, but your sessions are safe and will reconnect on their own. If it stays like this, start the service again."
       onEscape={onNotNow}
       actions={(
         <>
@@ -137,7 +137,7 @@ export function ServiceStatus({ stage, putOff, onPutOff, mismatch, retryAt, deta
 }) {
   if (putOff) return null
   if (mismatch) return appBehind ? <AppBehindAlert offer={appBehind} sessions={sessions} onLater={onPutOff} /> : <ServiceUpdateAlert restart={restart} onLater={onPutOff} />
-  if (stage === 'found') return <ScopedAlert scope="window" tone="ok" running title="Reconnecting…" reason="Found the service. Picking your chats back up." />
+  if (stage === 'found') return <ScopedAlert scope="window" tone="ok" running title="Reconnecting…" reason="Found the service. Picking your sessions back up." />
   if (stage === 'offline') return <OfflineAlert retryAt={retryAt} detail={detail} onStart={onStart} onNotNow={onPutOff} />
   return null
 }

@@ -16,7 +16,7 @@
   only with the fixed `daemon` argument when no local daemon answers; the
   webview cannot choose an executable or process arguments. The one other
   invocation is `connect_agent`: `integrate <agent>` for an agent on a fixed
-  allowlist (`claude`, `codex`), so a chat can connect its status hooks.
+  allowlist (`claude`, `codex`), so the window can connect their status hooks.
 - Launch the daemon as a separate detached process. It must keep sessions alive
   after the GUI exits, and must not inherit pane identity, structured runtime
   identity or remote routing variables from the GUI process.
@@ -149,7 +149,7 @@ app's cache folder `pastes` (owner-only, never over an existing file, our own ol
 path. `send_pasted_image` runs the same checks, then that the machine is known, ssh, and `connected`
 (`MachineStates::is_connected`), stages the bytes as a private file and starts a `file_send` job of kind `Image`:
 the runner, events, Cancel and the far-side path checks are the file send's, and the staged copy is removed when
-the send ends. A chat composer's attachment calls these two commands.
+the send ends.
 
 **Programs the app starts get the user's environment, not the bundle's.** An AppImage's `AppRun` points Python,
 the loader, GTK and `PATH` at its mount (`/tmp/.mount_…`); inherited by a session that breaks the system's Python

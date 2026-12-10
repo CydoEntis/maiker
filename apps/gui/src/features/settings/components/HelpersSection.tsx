@@ -38,7 +38,7 @@ export function HelpersSection() {
 
   return (
     <Card title="Helpers" foot="These are this computer's settings. Sessions on another machine follow that machine's own.">
-      <Row label="When an agent wants helpers" detail="Helpers are sessions an agent starts for itself, each in its own worktree. Ask shows an Allow prompt in the lead's chat.">
+      <Row label="When an agent wants helpers" detail="Helpers are sessions an agent starts for itself, each in its own worktree. Ask shows an Allow prompt in the lead's session.">
         <Segmented
           aria-label="When an agent wants helpers"
           disabled={unknown}
