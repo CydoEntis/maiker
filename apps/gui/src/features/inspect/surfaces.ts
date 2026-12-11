@@ -23,6 +23,7 @@ export const SURFACES: Readonly<Record<SurfaceKind, Surface>> = {
   files: { label: 'Files', icon: 'files', key: 'F', hint: 'Browse and open this project’s files', many: false },
   changes: { label: 'Changes', icon: 'gitChanges', key: 'D', hint: 'What this session changed, as diffs', many: false },
   pulls: { label: 'Pull requests', short: 'PRs', icon: 'pullRequest', key: 'P', hint: 'This project’s open pull requests on GitHub', many: false },
+  worktrees: { label: 'Worktrees', icon: 'worktree', key: 'W', hint: 'This project’s worktrees, and cleaning them up', many: false },
   terminal: { label: 'Terminal', icon: 'terminalBox', key: 'T', hint: 'A shell in this project, here in the panel', many: true },
 }
 

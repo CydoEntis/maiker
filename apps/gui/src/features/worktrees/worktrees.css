@@ -44,3 +44,36 @@
 .mx-wt-move-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mx-wt-move-text > label { font-size: 12.5px; color: var(--fg2); cursor: pointer; }
 .mx-wt-move:has([role="switch"]:disabled) .mx-wt-move-text > label { color: var(--muted); cursor: default; }
+
+/* The side panel's Worktrees tab: the same rows, two lines each so the reason fits the panel's width, over a foot that stays put. */
+.mx-inspect-scroll:has(.mx-wtab-body, .mx-wtab-clean) { overflow: hidden; padding: 0; }
+.mx-wtab-body, .mx-wtab-clean { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.mx-wtab-body > .mx-inspect-note { padding: 4px 14px; }
+.mx-wtab-body > .mx-wtab-empty { flex: 1; }
+.mx-wtab-rows { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 4px 6px; display: flex; flex-direction: column; gap: 2px; }
+.mx-wtab-rows .mx-wt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 1px; padding: 6px 8px; }
+.mx-wtab-rows .mx-wt-row > strong { grid-area: 1 / 1; }
+/* The tag and the actions share one place: the actions take it while the row has the pointer or the keys. */
+.mx-wtab-rows .mx-wt-tag { grid-area: 1 / 2; justify-self: end; }
+.mx-wtab-rows .mx-wt-actions { grid-area: 1 / 2; justify-self: end; }
+.mx-wtab-rows .mx-wt-row:not(.is-asking):is(:hover, :focus-within) .mx-wt-tag { visibility: hidden; }
+.mx-wtab-rows .mx-wt-age { grid-column: 1 / -1; white-space: normal; line-height: 1.4; font-size: 11.5px; }
+.mx-wtab-rows .mx-wt-row > [data-slot="skeleton-lines"] { grid-column: 1 / -1; }
+.mx-wtab-rows .mx-wt-more { grid-column: 1 / -1; flex-wrap: wrap; padding: 4px 0 2px; }
+/* With no pointer to hover with, the actions have a line of their own, so the tag stays readable. */
+@media (hover: none) {
+  .mx-wtab-rows .mx-wt-actions { grid-area: auto; grid-column: 1 / -1; }
+  .mx-wtab-rows .mx-wt-row:not(.is-asking) .mx-wt-tag { visibility: visible; }
+}
+/* The red buttons keep their tint and drop the outline, and a long warning wraps instead of leaving the panel. */
+.mx-wt-lose { border-color: transparent; max-width: 100%; height: auto; min-height: 24px; white-space: normal; text-align: right; }
+.mx-wtab-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px; }
+.mx-wtab-clean-open { margin-left: auto; }
+.mx-wtab-clean > h3 { margin: 0; padding: 8px 14px 2px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.mx-wtab-clean > .mx-wtab-foot { justify-content: flex-end; }
+.mx-wtab-pick { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 6px 8px; border-radius: var(--r-control); }
+label.mx-wtab-pick:has(input) { cursor: pointer; }
+label.mx-wtab-pick:has(input):hover { background: var(--m-hover); }
+.mx-wtab-pick > :first-child { grid-area: 1 / 1; margin: 0; accent-color: var(--fg); }
+.mx-wtab-pick > strong { grid-area: 1 / 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px var(--mono); color: var(--fg); }
+.mx-wtab-pick > small { grid-column: 2; font-size: 11.5px; line-height: 1.4; color: var(--muted-text); }

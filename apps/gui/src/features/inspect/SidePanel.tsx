@@ -24,6 +24,8 @@ const WIDTH_KEY = 'maiker.inspect.width.v5'
 const EARLIER_WIDTH_KEY = 'maiker.inspect.width.v4'
 
 const BODY_ID = 'mx-side-panel-body'
+/** The most surfaces the switcher can name in full at the panel's default width. */
+const NAMED_SURFACES = 2
 
 /** The width someone dragged it to, or null for the default. */
 function readWidth(): number | null {
@@ -284,8 +286,10 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
             {offered.map((kind) => {
               const count = counts?.[kind] ?? 0
               const label = SURFACES[kind].label
+              // With more, one that is not picked shows its icon alone, unless it has a count to show.
+              const compact = offered.length > NAMED_SURFACES && count === 0
               return (
-                <SegmentedItem key={kind} value={kind} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label} {...(SURFACES[kind].short === undefined ? {} : { title: label })}>
+                <SegmentedItem key={kind} value={kind} compact={compact} title={compact || SURFACES[kind].short !== undefined ? label : undefined} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label}>
                   {SURFACES[kind].short ?? label}
                   {count > 0 && <span className="mx-sp-count" aria-hidden="true">{count}</span>}
                 </SegmentedItem>

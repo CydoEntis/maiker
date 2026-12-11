@@ -26,11 +26,12 @@ import { useDiscardFile } from '../useDiscardFile'
 import { useWorkspace } from '../workspaceContext'
 import { DocPane } from './DocPane'
 import { PanelTerminal } from './PanelTerminal'
+import { WorktreesSurface } from './WorktreesSurface'
 
 const loadTopFolder = (term: number) => repoTree(term, null)
 
 /** What the switcher offers: every session is a terminal already, and a split gives it a second shell. */
-const OFFERED: readonly SurfaceKind[] = ['files', 'changes', 'pulls']
+const OFFERED: readonly SurfaceKind[] = ['files', 'changes', 'pulls', 'worktrees']
 
 /** How many files the focused session's checkout has changed, for the switcher's count; the query Files and Changes share. */
 function useChangedCount(term: number | null, machine: number): number {
@@ -45,7 +46,7 @@ const PANEL_EXIT_MS = 220
 const SHEET_EXIT_MS = 260
 
 /**
- * The side panel for the focused session: Files and Changes. It floats over the panes' edge (or, pinned, takes a column),
+ * The side panel for the focused session: Files, Changes and Worktrees. It floats over the panes' edge (or, pinned, takes a column),
  * and while it floats a file picked in it opens as a sheet inside it.
  */
 export function WorkspaceSidePanel() {
@@ -114,6 +115,9 @@ export function WorkspaceSidePanel() {
       }
       case 'terminal':
         return <PanelTerminal terminalId={tab.id} leaving={presence.leaving} />
+      case 'worktrees':
+        if (inspectTerm === null) return <p className="mx-inspect-note" role="status">{SURFACES[tab.kind].label} can’t be read while the Maiker service is not connected.</p>
+        return <WorktreesSurface session={session} term={inspectTerm} />
       case 'files':
       case 'changes':
         // With the service away nothing can be asked, and no terminal started either.

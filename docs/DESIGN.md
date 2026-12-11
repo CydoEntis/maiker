@@ -204,15 +204,15 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   or split, switch the view, discard changes, remove a project, pull when the branch has diverged, stop a session running
   elsewhere to bring it in. Each has **Don't ask
   again**, stored per kind, except a discard that deletes a file no commit has, which asks every time. The one
-  exception is removing several things that can each lose different work (the Workspace panel's Remove worktrees): it
+  exception is removing several things that can each lose different work (**Clean up** in the side panel's Worktrees): it
   confirms inside its own panel as a list, a row per item saying what it would lose and a tick for each that loses
   work, with no **Don't ask again**. Nothing else confirms.
 - **The window.** Title bar: the Maiker logo and name; centred on the window, the **search bar** that opens the command
   palette (its key in plain mono); at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
   the others are cards with gaps; the side panel floats only in a narrow window. There is no status bar: the **usage limits** sit at the bottom
-  of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of four surfaces: Files, Changes,
-  Pull requests, Terminal.
+  of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of five surfaces: Files, Changes,
+  Pull requests, Worktrees, Terminal.
 - **The sidebar's order.** One list of projects, each holding all its sessions in the order they were made, so a row
   stays put whatever its state does; folded, its heading says the most urgent state of its rows. A project never moves
   because its sessions changed state; the list follows the saved sort, by default the project opened last first. **No project** is last in each sort, listed only
@@ -372,10 +372,10 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 
 - The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
   redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
-  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes | PRs**
-  switcher (the shared segmented control, a count of changed files on Changes). **Pull requests** lists the project's
-  open ones, those that need you first; it asks GitHub only while it is on screen, and a row opens in the browser.
-  The title bar's button opens the panel on its
+  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes | PRs | Worktrees**
+  switcher (the shared segmented control, a count of changed files on Changes; a surface that is not picked and has no
+  count shows its icon alone, so the row fits). **Pull requests** lists the project's open ones, those that need you
+  first; it asks GitHub only while it is on screen, and a row opens in the browser. The title bar's button opens the panel on its
   first screen, which lists the surfaces, each on its letter; Show files, Changes and their keys open that surface. Long lines of a file or a diff wrap when
   **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
@@ -391,8 +391,11 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says
   it is **deleted for good**. A diff-line comment is not sent to an agent that is asking.
-- **Worktrees** (`WorktreeManager.tsx`): Create and Cancel stay on screen. Merge never fast-forwards and is refused with
-  uncommitted changes on either side; a Remove that would lose work asks **Keep** or **Lose … ? Remove**.
+- **Worktrees** (`WorktreeRow.tsx`, in the side panel's Worktrees and folded away in New worktree, where Create and
+  Cancel stay on screen). Merge never fast-forwards and is refused with uncommitted changes on either side; a Remove
+  that would lose work asks **Keep** or **Lose … ? Remove**. The panel's row says why the worktree is still there, and
+  one a session works in cannot be removed. **Clean up** offers only the stale ones (`isStale`: nothing uncommitted,
+  and merged or inactive), never forced. Another machine's worktrees are not managed from this window.
 - **Terminal dock**: the terminal fills it edge to edge on opaque `--term` (see-through costs a blend per repaint); every
   tab holds the room of its ×. Closing the dock only hides its shells.
 - **Splits** (`model/splitTree.ts`): only a split proven by its daemon-side mark (`provenShells`) is kept out of the

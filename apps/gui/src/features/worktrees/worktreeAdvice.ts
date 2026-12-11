@@ -45,8 +45,35 @@ export function ageWords(standing: WorktreeStanding): string {
 /** What pressing Remove would lose, or null when nothing: the button then asks twice only when it must. */
 export function lossOfRemoving(standing: WorktreeStanding): string | null {
   if (standing.dirty > 0) return `its ${String(standing.dirty)} uncommitted ${standing.dirty === 1 ? 'change' : 'changes'}`
-  if (!standing.merged) return 'commits that are on no other branch (the branch is kept, the folder goes)'
+  if (!standing.merged) return standing.branch === null ? 'commits that are on no branch (they go with the folder)' : 'commits that are on no other branch (the branch is kept, the folder goes)'
   return null
+}
+
+/**
+ * Whether it is offered in a clean-up of several, as the terminal app ticks them: nothing runs in it and either it
+ * holds nothing of its own, or it is inactive with nothing uncommitted and a branch that keeps its commits.
+ */
+export function isStale(standing: WorktreeStanding, sessions: number): boolean {
+  if (sessions > 0 || standing.missing || standing.dirty > 0) return false
+  return standing.merged || (standing.inactive_days !== null && standing.branch !== null)
+}
+
+/** "in use: 2 sessions", which keeps a worktree whatever else is true of it; empty when nothing runs there. */
+export function inUseWords(sessions: number): string {
+  if (sessions === 0) return ''
+  return `in use: ${String(sessions)} ${sessions === 1 ? 'session' : 'sessions'}`
+}
+
+/** A folder as two spellings of it compare: Windows writes it with either slash and in any case. */
+function folderKey(path: string): string {
+  const slashed = path.replaceAll('\\', '/').replace(/\/+$/, '')
+  return /^[a-z]:\//i.test(slashed) ? slashed.toLowerCase() : slashed
+}
+
+/** How many of these folders are the worktree at `path`, or inside it. */
+export function sessionsIn(path: string, folders: readonly string[]): number {
+  const top = folderKey(path)
+  return folders.map(folderKey).filter((folder) => folder === top || folder.startsWith(`${top}/`)).length
 }
 
 /** Why Merge cannot go ahead, or null when it can. */
