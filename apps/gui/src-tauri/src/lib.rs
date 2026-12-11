@@ -391,8 +391,8 @@ async fn remove_worktrees(
     machine: Option<u16>,
     items: Vec<(PathBuf, bool)>,
 ) -> Result<serde_json::Value, String> {
-    wire.require_local(machine, "Worktrees")?;
-    maitty_desktop_client::tidy_worktrees(items, daemon_executable(&app)?)
+    let daemon = wire.worktrees_daemon(machine, || daemon_executable(&app), maitty_machines::remote_worktrees::vet_worktrees_tidied)?;
+    maitty_desktop_client::tidy_worktrees(items, daemon)
         .await
         .map_err(|error| format!("{error:#}"))
 }
@@ -780,6 +780,7 @@ pub fn run() {
             changes::git_create_pull_request,
             changes::git_sync,
             worktrees::worktree_standing,
+            worktrees::kept_worktrees,
             worktrees::worktree_recreate,
             worktrees::worktree_merge,
             remove_worktrees,

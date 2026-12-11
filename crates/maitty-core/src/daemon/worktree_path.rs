@@ -131,6 +131,32 @@ pub(super) fn tidy(folder: &Path) {
     let _ = std::fs::remove_dir(folder);
 }
 
+/// Most project folders `owners` reads, so a folder someone filled by hand cannot make one answer huge.
+const OWNERS_MAX: usize = 256;
+
+/// The repositories that own a project folder under `template`'s worktrees folder (the part before
+/// `{project}`), by the note each one left there, deduplicated. Nothing when the template names no
+/// project folder or there is no home for `{home}`: such worktrees are found from their repository
+/// instead. A note naming a folder that is gone is passed over, since there is nothing to list.
+pub(super) fn owners(template: &str, home: Option<&Path>) -> Vec<PathBuf> {
+    let Some((before, _)) = template.split_once("{project}") else { return Vec::new() };
+    if before.contains("{home}") && home.is_none() {
+        return Vec::new();
+    }
+    let parent = fill(before, Path::new(""), home, "", "");
+    let Ok(entries) = std::fs::read_dir(&parent) else { return Vec::new() };
+    let mut found: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten().take(OWNERS_MAX) {
+        let Ok(note) = std::fs::read_to_string(entry.path().join(OWNER_FILE)) else { continue };
+        let root = PathBuf::from(note.trim());
+        if root.is_absolute() && root.is_dir() && !found.iter().any(|seen| key(seen) == key(&root)) {
+            found.push(root);
+        }
+    }
+    found.sort();
+    found
+}
+
 /// The old default, next to the repository. Tests that must not touch the real home folder use it.
 #[cfg(test)]
 pub(super) const SIBLING_TEMPLATE: &str = "{repo_parent}/{repo}-worktrees/{branch}";
@@ -209,6 +235,26 @@ mod tests {
         let other = project_name(&parent, second);
         assert!(other.starts_with("shop-") && other.len() == "shop-".len() + HASH_CHARS, "{other}");
         assert_eq!(project_name(&parent, second), other, "and the suffix is stable");
+    }
+
+    #[test]
+    fn the_owners_of_the_project_folders_are_read_from_their_notes_once_each() {
+        let home = crate::daemon::persist::scratch_dir();
+        let shop = home.path().join("code").join("shop");
+        let notes = home.path().join("code").join("notes");
+        std::fs::create_dir_all(&shop).unwrap();
+        std::fs::create_dir_all(&notes).unwrap();
+        let parent = home.path().join(".maiker").join("worktrees");
+        claim(&parent.join("shop"), &shop).unwrap();
+        claim(&parent.join("notes"), &notes).unwrap();
+        // A second folder for the same repository, a note for a repository that is gone, and a folder with no note.
+        claim(&parent.join("shop-copy"), &shop).unwrap();
+        claim(&parent.join("gone"), &home.path().join("gone")).unwrap();
+        std::fs::create_dir_all(parent.join("loose")).unwrap();
+
+        assert_eq!(owners(DEFAULT, Some(home.path())), vec![notes, shop]);
+        assert!(owners(SIBLING_TEMPLATE, Some(home.path())).is_empty(), "no project folders to read");
+        assert!(owners(DEFAULT, None).is_empty(), "no home to find them in");
     }
 
     #[test]

@@ -1163,9 +1163,24 @@ const TIDY_WORKTREES_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// keeps one something still runs in, and answers once it is done: `{removed: [folder], kept: [{path, why}]}`, by
 /// the folders as they were asked for, or null from a daemon before `WORKTREES_TIDIED_SINCE`, which does not say,
 /// so the caller looks again.
-pub async fn tidy_worktrees(items: Vec<(PathBuf, bool)>, daemon_executable: PathBuf) -> Result<Value> {
+pub async fn tidy_worktrees(items: Vec<(PathBuf, bool)>, daemon: impl Into<Daemon>) -> Result<Value> {
     let message = ClientMsg::Command(Command::TidyWorktrees { items, answer_each: true });
-    tidied_json(request_within(message, daemon_executable, TIDY_WORKTREES_TIMEOUT).await?)
+    tidied_json(request_within(message, daemon, TIDY_WORKTREES_TIMEOUT).await?)
+}
+
+/// Every worktree a daemon keeps in its worktrees folder, each repository's list with its main
+/// checkout first (`Query::KeptWorktrees`). This computer's service too old to answer is refused in
+/// words; another machine's is always this app's version.
+pub async fn kept_worktrees(daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Query(Query::KeptWorktrees);
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::Worktrees(list) => Ok(serde_json::to_value(list)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (worktrees). Restart the service in Settings, or update the app so both are the same version."),
+    }
 }
 
 fn tidied_json(reply: Reply) -> Result<Value> {
@@ -1179,11 +1194,22 @@ fn tidied_json(reply: Reply) -> Result<Value> {
     }
 }
 
-/// Where the worktree at `folder` of the repository at `repo` stands, as this computer's daemon
+/// Where the worktree at `folder` of the repository at `repo` stands, as its machine's daemon
 /// reads it (`gh` and `worktree.inactive_days` included), with `missing` set when git still lists
-/// it but its folder is gone. A daemon built before the question is told so in words, since it would never answer.
-pub async fn worktree_standing(repo: PathBuf, folder: PathBuf) -> Result<Value> {
+/// it but its folder is gone. This computer's daemon built before the question is told so in
+/// words, since it would never answer; another machine's is always this app's version.
+pub async fn worktree_standing(repo: PathBuf, folder: PathBuf, daemon: impl Into<Daemon>) -> Result<Value> {
     let message = ClientMsg::Query(Query::WorktreeStanding { repo, folder });
+    let remote @ Daemon::Remote(_) = daemon.into() else {
+        return local_worktree_standing(message).await;
+    };
+    match request(message, remote).await? {
+        Reply::WorktreeStanding(standing) => standing_shown(standing),
+        _ => bail!("The Maiker service gave an answer this app does not understand (worktree standing). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+async fn local_worktree_standing(message: ClientMsg) -> Result<Value> {
     answered_within(REQUEST_TIMEOUT, async {
         let (mut connection, version) = ipc::open_for_user_knowing_version()
             .await
@@ -1910,6 +1936,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::Read { .. }
         | Query::Worktrees { .. }
         | Query::WorktreeStanding { .. }
+        | Query::KeptWorktrees
         | Query::CheckOutput { .. }
         | Query::ClosedSessions
         | Query::Workspace { .. } => true,

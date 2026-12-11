@@ -73,11 +73,17 @@ const WORKTREE_PATH_MAX: usize = 4096;
 /// path: a single line, no control or hidden characters, not too long. It is never read here.
 pub fn vet_worktree_reply(reply: Reply) -> Result<Reply, String> {
     let Reply::Text(folder) = reply else { return Err("it is not a worktree's folder".into()) };
-    let plain = !folder.is_empty()
+    if is_plain_folder(&folder) { Ok(Reply::Text(folder)) } else { Err("its folder is not a plain absolute path".into()) }
+}
+
+/// One plain absolute folder of another machine: a single line, no control or hidden characters,
+/// not too long. What this window may later name back to that machine, so it is never cleaned
+/// into some other folder, only refused.
+pub(crate) fn is_plain_folder(folder: &str) -> bool {
+    !folder.is_empty()
         && folder.len() <= WORKTREE_PATH_MAX
         && folder.starts_with('/')
-        && !folder.chars().any(|c| c.is_control() || is_invisible(c));
-    if plain { Ok(Reply::Text(folder)) } else { Err("its folder is not a plain absolute path".into()) }
+        && !folder.chars().any(|c| c.is_control() || is_invisible(c))
 }
 
 /// What another machine's daemon may answer while a worktree is made off one of its panes
