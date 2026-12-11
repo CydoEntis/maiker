@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openFileOf, panelPlacement, sheetOf } from './filePane'
+import { openFileOf, panelPlacement, sheetInPanel, sheetOf } from './filePane'
 import { activeArrangement, openArrangement, openDocumentBeside, toggleMaximize, type Layout } from './layout'
 
 const ids = () => { let next = 0; return (prefix: string) => `${prefix}${String(next++)}` }
@@ -49,5 +49,22 @@ describe('a file as a sheet', () => {
   it('is the maximised one when the file was maximised, and keeps a maximised terminal', () => {
     expect(sheetOf(tab('p2'))).toMatchObject({ sheetMax: true, terminals: { max: null } })
     expect(sheetOf(tab('p1'))).toMatchObject({ sheetMax: false, terminals: { max: 'p1' } })
+  })
+})
+
+describe('a file’s sheet and the side panel', () => {
+  const showing = { open: true, focusMode: false, session: true, refused: false, narrow: false, pinned: false }
+
+  it('is part of the panel while the panel shows and floats', () => {
+    expect(sheetInPanel(showing)).toBe(true)
+    expect(sheetInPanel({ ...showing, narrow: true, pinned: true })).toBe(true)
+  })
+
+  it('floats over the terminals on its own while the panel is pinned, away, refused or hidden by focus mode', () => {
+    expect(sheetInPanel({ ...showing, pinned: true })).toBe(false)
+    expect(sheetInPanel({ ...showing, open: false })).toBe(false)
+    expect(sheetInPanel({ ...showing, refused: true })).toBe(false)
+    expect(sheetInPanel({ ...showing, focusMode: true })).toBe(false)
+    expect(sheetInPanel({ ...showing, session: false })).toBe(false)
   })
 })

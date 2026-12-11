@@ -6,7 +6,7 @@ import { FindBar } from '@/features/find/FindBar'
 import { LookingForSessions } from './states'
 import { EmptyStart } from './EmptyStart'
 import { paneColumns, setColumnWidths, setPaneHeights } from '../model/layout'
-import { sheetOf } from '../model/filePane'
+import { sheetInPanel, sheetOf } from '../model/filePane'
 import { displayName } from '../model/session'
 import { WorkspacePane } from './WorkspacePane'
 import { DocPane } from './DocPane'
@@ -25,7 +25,9 @@ function MainEmpty() {
 
 /** The middle of the window: find, the service's state, and the panes of each mounted tab. */
 export function WorkspaceMain() {
-  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, closePaneById } = useWorkspace()
+  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, closePaneById, inspectOpen, focusMode, inspectRefusal } = useWorkspace()
+  // The side panel holds the file's sheet while it shows and floats (WorkspaceSidePanel); the terminals still dim behind it.
+  const inPanel = sheetInPanel({ open: inspectOpen, focusMode, session: focusedSession !== undefined, refused: inspectRefusal !== null, narrow, pinned: preferences.panelPinned })
   const reduced = useReducedMotion()
   const terminal = usePresence(terminalShown, TERMINAL_DOCK_EXIT_MS, reduced)
   // The dock shows the focused session's terminals; while it slides out it keeps the session it was showing.
@@ -99,7 +101,7 @@ export function WorkspaceMain() {
                       <>
                         {/* A click on the dimmed terminals puts the sheet away, the way back to them. */}
                         <div className="mx-sheet-veil" aria-hidden="true" onPointerDown={() => { closePaneById(sheet.id) }} />
-                        <div
+                        {!(inPanel && !kept) && <div
                           className={`mx-sheet${sheetMax ? ' is-max' : ''}`}
                           onKeyDown={(event) => {
                             if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -108,7 +110,7 @@ export function WorkspaceMain() {
                           }}
                         >
                           <DocPane shown={tab} pane={sheet} kept={kept} />
-                        </div>
+                        </div>}
                       </>
                     )}
                   </div>

@@ -106,11 +106,12 @@ describe('the file pane’s modes', () => {
     expect(await screen.findByLabelText('Text of src/a.ts')).toHaveTextContent('back')
   })
 
-  it('shows only the diff of a deleted file, and reads nothing', () => {
+  it('shows a deleted file as its last text, taken from its diff, with the diff beside it, and reads nothing', () => {
     const { io } = fakeDisk('x\n')
-    open(io, { path: 'src/a.ts', ask: undefined, change: { ...change, deleted: true } })
-    expect(screen.getByLabelText('Diff')).toBeInTheDocument()
-    expect(screen.queryByRole('radiogroup')).toBeNull()
+    open(io, { path: 'src/a.ts', ask: undefined, change: { patch: 'deleted file mode 100644\n@@ -1,2 +0,0 @@\n-first line\n-second line\n', binary: false, deleted: true } })
+    expect(modes()).toEqual(['Changes', 'File'])
+    expect(screen.getByText('first line')).toBeInTheDocument()
+    expect(screen.getByText('second line')).toBeInTheDocument()
     expect(io.read).not.toHaveBeenCalled()
   })
 

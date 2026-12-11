@@ -24,7 +24,7 @@ describe('the mode a file opens in', () => {
   it('opens a file picked in Changes as its diff, and one picked in Files as itself, changed or not', () => {
     expect(shownMode(modeAskedBy('changes'), changedCode)).toBe('changes')
     expect(shownMode(modeAskedBy('files'), changedCode)).toBe('file')
-    expect(shownMode(modeAskedBy('files'), changedDocument)).toBe('preview')
+    expect(shownMode(modeAskedBy('files', true), changedDocument)).toBe('preview')
   })
 
   it('opens the way last chosen for the file when it still offers it, else the first way to read it', () => {

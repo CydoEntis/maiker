@@ -305,8 +305,9 @@ tint or flash when their status changes. The terminal caret is steady unless Set
 - **Title bar** (`AppTitleBar`): the M mark and "Maiker" take no pointer, so a press on them drags; the one side-panel
   button is disabled while no session is in focus; the window buttons are drawn as the platform draws them.
 - **The frame**: the sidebar has no card; main, side panel, split panes, file pane and terminal drawer are cards on
-  `--t1` lifted by tone alone. Among several panes the one with the keys has a ring in its project's colour at 60%
+  `--t1` lifted by tone alone. The pane with the keys, alone or among several, has a ring in its project's colour at 60%
   (`paneStyle`), so it says which project has the keys; a project with no colour keeps the neutral `--pane-focus-line`.
+  A click in the sidebar or a window over the app takes the ring away.
   Never the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
   bar. The side panel gives way first.
 - **Tooltips** are the themed `HoverTips`, never the browser's: anything with a `title` and every icon-only button,
@@ -370,10 +371,17 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 
 - The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
   redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
-  once. It offers Files and Changes; every session is a terminal already. A file opens as a **sheet** over the
-  terminals beside the floating panel (`sheetOf`), at most `min(880px, the room left less 72px)` so a strip of terminal
-  always shows; the terminals dim to 45% and keep their size, and a click on them or Esc puts the sheet away. Maximised,
-  the sheet covers all but the panel. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
+  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes**
+  switcher (the shared segmented control, a count of changed files on Changes), and it opens on the surface used last,
+  never empty. A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
+  with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
+  less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
+  on its own (`sheetOf`). The terminals dim to 45% and keep their size; a click on them or Esc puts the sheet away, and
+  the next Esc the panel. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
+  name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
+  the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file
+  carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a
+  deleted one shows its last text from its diff. Its diff is Changes'. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
   shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
   choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says

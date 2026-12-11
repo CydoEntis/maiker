@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { IconButton } from '@/components/ui/icon-button'
+import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { MenuPopup, type MenuEntry } from '@/features/workspace/components/MenuPopup'
-import type { PanelTab, SurfaceKind } from './panelTabs'
+import { tabOf, type PanelTab, type SurfaceKind } from './panelTabs'
 import { clampWidth, DEFAULT_WIDTH_PX, storedWidth } from './panelWidth'
-import { surfaceForKey, SURFACES } from './surfaces'
+import { SURFACES } from './surfaces'
 import './inspect.css'
 
 const KEY_STEP_PX = 24
-/** The room between a floating panel and a file's sheet beside it. */
-const SHEET_GAP_PX = 8
+/** The widest a file's sheet grows beside the list, and the strip of terminal it always leaves showing as the way back. */
+const SHEET_MAX_PX = 880
+const TERMINAL_STRIP_PX = 72
 // A new key since a file opens in its own pane and the panel holds lists only; the key before it is read until a width
 // is chosen again, to carry over one that still fits.
 const WIDTH_KEY = 'maiker.inspect.width.v5'
@@ -45,10 +46,17 @@ function tabElementId(id: string): string {
 
 type Props = {
   tabs: readonly PanelTab[]
-  /** The id of the tab that shows; null while there is none, and the surface picker shows instead. */
+  /** The id of the tab that shows; null while there is none, and the first surface offered shows. */
   active: string | null
-  /** The surfaces this session can open, in the order they are offered. */
+  /** The surfaces the switcher offers, in its order. */
   offered: readonly SurfaceKind[]
+  /** A count beside a surface's name in the switcher (Changes: how many files changed); none for zero. */
+  counts?: Partial<Record<SurfaceKind, number>> | undefined
+  /**
+   * A file's sheet, drawn as the left part of the panel itself while it floats: the file and the list read as one
+   * surface. `max` widens it over everything but the list; `onClose` puts it away (Esc in it, or Esc in the list first).
+   */
+  sheet?: { node: ReactNode; max: boolean; onClose: () => void } | undefined
   /** What a tab is called: a surface's own name, or which terminal it is. */
   nameOf: (tab: PanelTab) => string
   /** Where the menus mount, so they read the theme's colours. */
@@ -57,7 +65,7 @@ type Props = {
   leaving?: boolean
   /** It lies over the pane beside it (a file is open there) instead of taking room as a card of its own. */
   floating?: boolean
-  /** Opens a surface: the one already open comes forward, and a terminal is a new one each time. */
+  /** Shows a surface: the one already open comes forward. */
   onOpen: (kind: SurfaceKind) => void
   /** Brings a tab to the front; `by` says whether it was clicked or reached with the arrow keys. */
   onShow: (id: string, by: 'pointer' | 'keys') => void
@@ -72,60 +80,43 @@ type Props = {
   children: (tab: PanelTab) => ReactNode
 }
 
-/** The rows that open a surface, in the `+` menu and in the empty panel: icon, name, what it is for, and its letter. */
-function SurfaceRow({ kind }: { kind: SurfaceKind }) {
-  const surface = SURFACES[kind]
-  return (
-    <>
-      <Icon name={surface.icon} size={14} />
-      <span className="mx-sp-pick-name">{surface.label}</span>
-      <span className="mx-sp-pick-hint">{surface.hint}</span>
-      <kbd aria-hidden="true">{surface.key}</kbd>
-    </>
-  )
-}
-
-/** The letter typed with no modifier, as the surface it opens; null for anything else. */
-function typedSurface(event: ReactKeyboardEvent, offered: readonly SurfaceKind[]): SurfaceKind | null {
-  if (event.ctrlKey || event.metaKey || event.altKey) return null
-  return surfaceForKey(event.key, offered)
-}
-
-/** The empty panel: every surface it can open, each on its letter while the picker has the keys. */
-function SurfacePicker({ offered, onOpen }: { offered: readonly SurfaceKind[]; onOpen: (kind: SurfaceKind) => void }) {
-  const picker = useRef<HTMLDivElement>(null)
-  // The letters work as soon as the picker shows, so it takes the keys then; it is the whole of an empty panel.
-  useEffect(() => { picker.current?.focus({ preventScroll: true }) }, [])
-  return (
-    <div
-      ref={picker}
-      className="mx-sp-picker"
-      role="group"
-      aria-label="Open a surface"
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        const kind = typedSurface(event, offered)
-        if (kind === null) return
-        event.preventDefault()
-        onOpen(kind)
-      }}
-    >
-      <h2 className="mx-sp-picker-title">Open a surface</h2>
-      <div className="mx-sp-picks">
-        {offered.map((kind) => (
-          <button key={kind} type="button" className="mx-sp-pick-row" aria-keyshortcuts={SURFACES[kind].key} onClick={() => { onOpen(kind) }}><SurfaceRow kind={kind} /></button>
-        ))}
-      </div>
-    </div>
-  )
+/**
+ * The room a file's sheet has beside the list: from the main card's far edge to the list, less the strip of terminal it
+ * always leaves (or all of it, maximised), and at most `SHEET_MAX_PX`. Measured, since the panel lies over the window
+ * and the sidebar's width, side and drawer all move where the terminals start. Null while there is no sheet.
+ */
+function useSheetWidth(aside: RefObject<HTMLElement | null>, on: boolean, list: number, max: boolean): number | null {
+  const [room, setRoom] = useState<number | null>(null)
+  useEffect(() => {
+    const node = aside.current
+    const app = node?.closest<HTMLElement>('.mx-app')
+    const main = app?.querySelector<HTMLElement>('.mx-main')
+    if (!on || !node || !app || !main) return undefined
+    const measure = () => {
+      const panel = node.getBoundingClientRect()
+      const card = main.getBoundingClientRect()
+      // The panel is held to the window's edge on its own side, so that edge stays put whatever width it is given.
+      const onRight = app.getAttribute('data-side') !== 'right'
+      setRoom(Math.max(0, onRight ? panel.right - card.left : card.right - panel.left))
+    }
+    measure()
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    watch?.observe(main)
+    window.addEventListener('resize', measure)
+    return () => { watch?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [aside, on])
+  if (!on || room === null) return null
+  const beside = room - list
+  return Math.max(0, max ? beside : Math.min(SHEET_MAX_PX, beside - TERMINAL_STRIP_PX))
 }
 
 /**
- * The side panel: a card beside the main pane that holds tabs of surfaces. The tab in front shows its icon, its name and
- * a close; the others their icon alone, so several fit. `+` opens another surface, a right-click on a tab closes it or
- * the others (and pins a terminal to the bottom), and with no tab open the panel offers the surfaces instead.
+ * The side panel: Files and Changes behind a switcher, the session's terminal tabs after them, then pin and close. It
+ * opens on the surface used last. While it floats, a file picked in it opens as a sheet that is part of the panel, to the
+ * list's inner side, and the panel widens to hold both. A right-click on a terminal's segment closes it or the others,
+ * or pins it to the bottom.
  */
-export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = false, floating = false, onOpen, onShow, onClose, onCloseOthers, onPin, pinned, onClosePanel, children }: Props) {
+export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRoot, leaving = false, floating = false, onOpen, onShow, onClose, onCloseOthers, onPin, pinned, onClosePanel, children }: Props) {
   const [dragged, setDragged] = useState(readWidth)
   const [menu, setMenu] = useState<{ tab: PanelTab; at: { x: number; y: number } } | null>(null)
   const width = dragged ?? DEFAULT_WIDTH_PX
@@ -137,7 +128,7 @@ export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = f
     event.preventDefault()
     const from = event.clientX
     const start = width
-    // The panel's inner edge faces the chat: on the window's right it grows leftwards.
+    // The panel's inner edge faces the panes: on the window's right it grows leftwards.
     const onRight = document.querySelector('.mx-app')?.getAttribute('data-side') !== 'right'
     const at = (pointer: PointerEvent) => clampWidth(onRight ? start + from - pointer.clientX : start + pointer.clientX - from)
     const move = (pointer: PointerEvent) => { setDragged(at(pointer)) }
@@ -154,97 +145,76 @@ export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = f
     else if (event.key === 'ArrowRight') save(clampWidth(width - KEY_STEP_PX))
   }
 
-  // A file's sheet floats beside a floating panel, never under it: the panel's width is said to the window.
   const aside = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const app = aside.current?.closest<HTMLElement>('.mx-app')
-    if (!app) return undefined
-    app.style.setProperty('--sheet-right', floating && !leaving ? `${String(width + SHEET_GAP_PX)}px` : '0px')
-    return () => { app.style.setProperty('--sheet-right', '0px') }
-  }, [floating, leaving, width])
-  const shown = tabs.find((tab) => tab.id === active)
-  // The arrows walk the tabs, as a tab list's do; the tab they land on shows and keeps the keys.
-  const walk = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-    if (step === 0 || tabs.length === 0) return
-    event.preventDefault()
-    const at = tabs.findIndex((tab) => tab.id === active)
-    const next = tabs[(at + step + tabs.length) % tabs.length]
-    if (next === undefined) return
-    onShow(next.id, 'keys')
-    document.getElementById(tabElementId(next.id))?.focus()
-  }
+  const joined = floating && sheet !== undefined
+  const sheetWidth = useSheetWidth(aside, joined, width, sheet?.max === true)
+  // With no tab open, the first surface offered shows: the panel never opens empty.
+  const first = offered[0]
+  const shown = tabs.find((tab) => tab.id === active) ?? (first === undefined || first === 'terminal' ? undefined : tabOf(first))
+  const shells = tabs.filter((tab) => tab.kind === 'terminal')
   const menuItems = (tab: PanelTab): MenuEntry[] => [
     { label: 'Close', run: () => { onClose(tab.id) } },
     { label: 'Close others', disabled: tabs.length <= 1, run: () => { onCloseOthers(tab.id) } },
-    ...(tab.kind === 'terminal' ? ['separator' as const, { label: 'Pin to the bottom', run: () => { onPin(tab.id) } }, { label: 'New terminal', run: () => { onOpen('terminal') } }] : []),
+    'separator',
+    { label: 'Pin to the bottom', run: () => { onPin(tab.id) } },
+    { label: 'New terminal', run: () => { onOpen('terminal') } },
   ]
+  // The sheet is drawn once its room is measured, so it never shows squeezed for a frame.
+  const drawn = joined && sheetWidth !== null
+  const style: CSSProperties = drawn
+    ? { width: `${String(width + sheetWidth)}px`, '--list-w': `${String(width)}px` } as CSSProperties
+    : { width: `min(${String(width)}px, var(--inspect-max))` }
 
   return (
     <aside
       ref={aside}
-      className={`mx-inspect${leaving ? ' is-leaving' : ''}${floating ? ' is-floating' : ''}`}
-      style={{ width: `min(${String(width)}px, var(--inspect-max))` }}
+      className={`mx-inspect${leaving ? ' is-leaving' : ''}${floating ? ' is-floating' : ''}${drawn ? ' has-sheet' : ''}`}
+      style={style}
       aria-label="Side panel"
       inert={leaving}
       onKeyDown={(event) => {
-        // Esc closes the panel, except in a terminal, where it belongs to the program running there.
-        if (event.key !== 'Escape' || (event.target instanceof Element && event.target.closest('[data-terminal-surface]'))) return
+        // Esc puts the sheet away first, then the panel; in a terminal it belongs to the program running there.
+        if (event.key !== 'Escape' || event.defaultPrevented || (event.target instanceof Element && event.target.closest('[data-terminal-surface]'))) return
         event.stopPropagation()
-        onClosePanel()
+        if (joined) sheet.onClose()
+        else onClosePanel()
       }}
     >
-      <div className="mx-inspect-grip" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" title="Drag to resize" tabIndex={0} onPointerDown={startDrag} onKeyDown={nudge} onDoubleClick={() => { save(null) }} />
-      <header className="mx-inspect-head">
-        <div className="mx-sp-tabs" role="tablist" aria-label="Open surfaces" onKeyDown={walk}>
-          {tabs.map((tab) => {
-            const on = tab.id === active
-            const name = nameOf(tab)
-            return (
-              <span key={tab.id} className={`mx-sp-tab${on ? ' is-on' : ''}`} onContextMenu={(event) => { event.preventDefault(); setMenu({ tab, at: { x: event.clientX, y: event.clientY } }) }}>
-                <button type="button" role="tab" id={tabElementId(tab.id)} className="mx-sp-tab-pick" aria-selected={on} aria-controls={on ? BODY_ID : undefined} aria-label={name} title={name} tabIndex={on ? 0 : -1} onClick={() => { onShow(tab.id, 'pointer') }}>
-                  <Icon name={SURFACES[tab.kind].icon} size={14} />
-                  {on && <span className="mx-sp-tab-name" aria-hidden="true">{name}</span>}
-                </button>
-                {on && <button type="button" className="mx-sp-tab-close" aria-label={`Close ${name}`} title="Close tab" onClick={() => { onClose(tab.id) }}><Icon name="close" size={10} /></button>}
-              </span>
-            )
-          })}
-        </div>
-        {/* With no tab open the picker below already lists the surfaces, so the menu would only repeat it. */}
-        {tabs.length > 0 && offered.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label="Open a surface"><Icon name="plus" /></IconButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              container={menuRoot}
-              side="bottom"
-              align="start"
-              className="mx-sp-add"
-              onKeyDown={(event) => {
-                const kind = typedSurface(event, offered)
-                if (kind === null) return
-                event.preventDefault()
-                // The menu closes on a pick; a letter is one, so it is sent as Esc would close it, after the surface opens.
-                onOpen(kind)
-                event.currentTarget.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-              }}
-            >
-              {offered.map((kind) => (
-                <DropdownMenuItem key={kind} className="mx-sp-pick-row" onSelect={() => { onOpen(kind) }}><SurfaceRow kind={kind} /></DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        <span className="mx-spacer" />
-        {shown?.kind === 'terminal' && <IconButton label="Pin terminal to the bottom" tip="Pin to the bottom" onClick={() => { onPin(shown.id) }}><Icon name="drawer" /></IconButton>}
-        {pinned !== undefined && <IconButton label={pinned.on ? 'Unpin the panel' : 'Pin the panel'} tip={pinned.on ? 'Float over the panes again' : 'Give the panel a column of its own'} aria-pressed={pinned.on} onClick={pinned.toggle}><Icon name="pin" /></IconButton>}
-        <IconButton label="Close panel" tip="Close (Esc)" onClick={onClosePanel}><Icon name="close" /></IconButton>
-      </header>
-      {shown === undefined
-        ? <SurfacePicker offered={offered} onOpen={onOpen} />
-        : <div key={shown.id} id={BODY_ID} className="mx-inspect-scroll" role="tabpanel" aria-labelledby={tabElementId(shown.id)}>{children(shown)}</div>}
+      {drawn && <div className="mx-inspect-sheet">{sheet.node}</div>}
+      <div className="mx-inspect-col">
+        <div className="mx-inspect-grip" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" title="Drag to resize" tabIndex={0} onPointerDown={startDrag} onKeyDown={nudge} onDoubleClick={() => { save(null) }} />
+        <header className="mx-inspect-head">
+          <Segmented
+            aria-label="Surfaces"
+            value={shown?.id ?? ''}
+            onValueChange={(id) => {
+              const kind = offered.find((each) => each === id)
+              if (kind !== undefined) onOpen(kind)
+              else onShow(id, 'pointer')
+            }}
+          >
+            {offered.map((kind) => {
+              const count = counts?.[kind] ?? 0
+              const label = SURFACES[kind].label
+              return (
+                <SegmentedItem key={kind} value={tabOf(kind).id} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label}>
+                  {label}
+                  {count > 0 && <span className="mx-sp-count" aria-hidden="true">{count}</span>}
+                </SegmentedItem>
+              )
+            })}
+            {shells.map((tab) => {
+              const name = nameOf(tab)
+              return <SegmentedItem key={tab.id} value={tab.id} id={tabElementId(tab.id)} icon={<Icon name={SURFACES.terminal.icon} size={13} />} aria-label={name} title={`${name} (right-click for more)`} onContextMenu={(event) => { event.preventDefault(); setMenu({ tab, at: { x: event.clientX, y: event.clientY } }) }} />
+            })}
+          </Segmented>
+          <span className="mx-spacer" />
+          {shown?.kind === 'terminal' && <IconButton label="Pin terminal to the bottom" tip="Pin to the bottom" onClick={() => { onPin(shown.id) }}><Icon name="drawer" /></IconButton>}
+          {pinned !== undefined && <IconButton label={pinned.on ? 'Unpin the panel' : 'Pin the panel'} tip={pinned.on ? 'Float over the panes again' : 'Give the panel a column of its own'} aria-pressed={pinned.on} onClick={pinned.toggle}><Icon name="pin" /></IconButton>}
+          <IconButton label="Close panel" tip="Close (Esc)" onClick={onClosePanel}><Icon name="close" /></IconButton>
+        </header>
+        {shown !== undefined && <div key={shown.id} id={BODY_ID} className="mx-inspect-scroll" role="region" aria-label={nameOf(shown)}>{children(shown)}</div>}
+      </div>
       {menu && <MenuPopup key={`${String(menu.at.x)},${String(menu.at.y)}`} title={nameOf(menu.tab)} at={menu.at} items={menuItems(menu.tab)} portalContainer={menuRoot} onClose={() => { setMenu(null) }} />}
     </aside>
   )

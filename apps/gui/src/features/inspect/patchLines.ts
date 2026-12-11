@@ -51,6 +51,11 @@ export function patchLines(patch: string): PatchLine[] {
 /** One line and its place in the diff. */
 type Placed = { index: number; line: PatchLine }
 
+/** A deleted file's last text, from its diff: every line the diff takes out, in order, without the leading `-`. */
+export function deletedText(patch: string): string {
+  return patchLines(patch).filter((line) => line.kind === 'remove').map((line) => line.text.slice(1)).join('\n')
+}
+
 /** A row of the side-by-side view: the old line and the new one, a gap between two hunks, or git's own note across both. */
 export type SplitRow =
   | { kind: 'lines'; left: Placed | null; right: Placed | null }

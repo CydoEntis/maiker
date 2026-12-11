@@ -1,46 +1,65 @@
 import { revealInExplorer } from '@/api/reveal'
 import { modeAskedBy } from '@/features/documents/documentEdit'
-import { repoTree } from '@/features/inspect/api'
+import { isMarkdownPath } from '@/features/documents/documentPaths'
+import { LOCAL_MACHINE } from '@/api/machines'
+import { repoDiff, repoTree } from '@/features/inspect/api'
+import { CHANGES_REFRESH_MS } from '@/features/inspect/ChangesTab'
 import type { FileActions } from '@/features/inspect/fileMenu'
 import { fullPathOf } from '@/features/inspect/format'
-import { closeOtherTabs, closeTab, openTab, showTab, SURFACE_KINDS, tabOf, type PanelTab, type SurfaceKind } from '@/features/inspect/panelTabs'
+import { closeOtherTabs, closeTab, openTab, showTab, tabOf, type PanelTab, type SurfaceKind } from '@/features/inspect/panelTabs'
 import { RepoSurface } from '@/features/inspect/RepoSurface'
 import { SidePanel } from '@/features/inspect/SidePanel'
 import { SURFACES } from '@/features/inspect/surfaces'
-import { usePreloadFiles } from '@/features/inspect/useRepoQuery'
+import { usePreloadFiles, useRepoQuery } from '@/features/inspect/useRepoQuery'
 import { toast } from '@/lib/toast'
 import { usePresence } from '@/lib/usePresence'
 import { useReducedMotion } from './motion'
 import { suggestedCommitMessage } from '../model/agentMessage'
-import { openFileOf, panelPlacement, PICKING_A_FILE_HIDES_THE_PANEL } from '../model/filePane'
+import { openFileOf, panelPlacement, PICKING_A_FILE_HIDES_THE_PANEL, sheetInPanel, sheetOf } from '../model/filePane'
+import { toggleMaximize } from '../model/layout'
+import { projectColor, projectOf } from '../model/sidebar'
 import { terminalName } from '../model/terminalTabs'
 import { useDiscardFile } from '../useDiscardFile'
 import { useWorkspace } from '../workspaceContext'
+import { DocPane } from './DocPane'
 import { PanelTerminal } from './PanelTerminal'
 
 const loadTopFolder = (term: number) => repoTree(term, null)
+
+/** What the switcher offers: every session is a terminal already, and a split gives it a second shell. */
+const OFFERED: readonly SurfaceKind[] = ['files', 'changes']
+
+/** How many files the focused session's checkout has changed, for the switcher's count; the query Files and Changes share. */
+function useChangedCount(term: number | null, machine: number): number {
+  const machineKey = machine === LOCAL_MACHINE ? [] : [machine]
+  const diff = useRepoQuery(term ?? -1, ['diff', ...machineKey], () => repoDiff(term ?? -1, null, machine), CHANGES_REFRESH_MS, term !== null)
+  return diff.data?.files.length ?? 0
+}
 
 /** How long the panel takes to slide out (`--panel-out`); it stays drawn until then. */
 const PANEL_EXIT_MS = 220
 
 /**
- * The side panel for the focused session: the session's own tabs of surfaces. A card beside the main pane, or, while
- * a file is open in the file pane, a float over that pane's right.
+ * The side panel for the focused session: Files and Changes. It floats over the panes' edge (or, pinned, takes a column),
+ * and while it floats a file picked in it opens as a sheet inside it.
  */
 export function WorkspaceSidePanel() {
-  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root, preferences, setPreferences } = useWorkspace()
+  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout } = useWorkspace()
   const presence = usePresence(inspectOpen, PANEL_EXIT_MS, useReducedMotion())
   const discardFile = useDiscardFile()
   // Files reads this computer's checkouts, so nothing is read ahead for a session of another machine.
   usePreloadFiles(focusedSession?.machineName === null ? inspectTerm : null, loadTopFolder)
+  const changedCount = useChangedCount(inspectOpen ? inspectTerm : null, focusedSession?.machine ?? LOCAL_MACHINE)
   if (!presence.shown || focusMode || !focusedSession || inspectRefusal !== null) return null
   const session = focusedSession
   const panel = panelOf(session.id)
   const terminals = agentTerminals.get(session.id) ?? []
   const nameOf = (tab: PanelTab) => (tab.kind === 'terminal' ? terminalName(terminals, tab.id) : SURFACES[tab.kind].label)
-  // Files and Changes only: every session is a terminal already, and a split gives it a second shell. A terminal tab
-  // opened before stays until it is closed.
-  const offered = SURFACE_KINDS.filter((kind) => kind !== 'terminal')
+  const floating = panelPlacement(narrow, preferences.panelPinned) === 'floating'
+  // The file open in front, drawn inside the panel while it floats (WorkspaceMain draws it over the terminals otherwise).
+  const { sheet, sheetMax } = arrangement === undefined ? { sheet: undefined, sheetMax: false } : sheetOf(arrangement)
+  const held = sheet !== undefined && arrangement !== undefined && sheetInPanel({ open: inspectOpen, focusMode, session: true, refused: false, narrow, pinned: preferences.panelPinned }) ? { pane: sheet, shown: arrangement } : null
+  const closeSheet = () => { if (sheet !== undefined) closePaneById(sheet.id) }
   const open = (kind: SurfaceKind) => {
     if (SURFACES[kind].many) addAgentTerminal(session.id)
     else changePanel(session.id, (current) => openTab(current, tabOf(kind)))
@@ -65,7 +84,7 @@ export function WorkspaceSidePanel() {
   const files: FileActions = {
     openPath: openFileOf(arrangement, session.id),
     onOpen: (path, source, how) => {
-      openDocument(session.id, path, { mode: how?.asChanges === true ? 'changes' : modeAskedBy(source), ...(how?.range === undefined ? {} : { range: how.range }), key: Date.now() })
+      openDocument(session.id, path, { mode: how?.asChanges === true ? 'changes' : modeAskedBy(source, isMarkdownPath(path)), ...(how?.range === undefined ? {} : { range: how.range }), key: Date.now() })
       if (PICKING_A_FILE_HIDES_THE_PANEL) setInspectOpen(false)
     },
     onCopyPath: (path) => { copyText(fullPathOf(checkout, path), 'Path') },
@@ -89,6 +108,7 @@ export function WorkspaceSidePanel() {
             kind={tab.kind}
             term={inspectTerm}
             {...(session.branch ? { branch: session.branch } : {})}
+            project={{ name: projectOf(session), colour: projectColor(projectOf(session)) }}
             machine={session.machine}
             files={files}
             {...(session.machineName === null && session.repoRoot !== null ? { changeActions: { folder: session.repoRoot, machine: session.machine, suggested: suggestedCommitMessage(session) } } : {})}
@@ -104,11 +124,13 @@ export function WorkspaceSidePanel() {
       key={session.id}
       tabs={panel.tabs}
       active={panel.active}
-      offered={offered}
+      offered={OFFERED}
+      counts={{ changes: changedCount }}
+      {...(held !== null ? { sheet: { node: <DocPane shown={held.shown} pane={held.pane} kept={false} expand={{ on: sheetMax, toggle: () => { setLayout((current) => toggleMaximize(current, held.pane.id)) } }} />, max: sheetMax, onClose: closeSheet } } : {})}
       nameOf={nameOf}
       menuRoot={root}
       leaving={presence.leaving}
-      floating={panelPlacement(narrow, preferences.panelPinned) === 'floating'}
+      floating={floating}
       {...(narrow ? {} : { pinned: { on: preferences.panelPinned, toggle: () => { setPreferences((current) => ({ ...current, panelPinned: !current.panelPinned })) } } })}
       onOpen={open}
       onShow={(id, by) => {
@@ -119,7 +141,8 @@ export function WorkspaceSidePanel() {
       onClose={close}
       onCloseOthers={closeOthers}
       onPin={(id) => { pinTerminal(session.id, id) }}
-      onClosePanel={() => { setInspectOpen(false); setTurnDiff(null) }}
+      // The file it holds goes with it, so it does not drop onto the terminals as the panel slides out.
+      onClosePanel={() => { if (held !== null) closeSheet(); setInspectOpen(false); setTurnDiff(null) }}
     >
       {body}
     </SidePanel>

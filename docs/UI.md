@@ -351,9 +351,10 @@ The desktop window has no foot of its own. Its parts are in
   own, so menus and tips draw over it. Everything that is not a button stays a drag area
   (`data-tauri-drag-region`) on every platform.
 - **Side panel surfaces** (`features/inspect/`): the tab model is pure (`panelTabs.ts`). A new surface is registered,
-  never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The strip
-  is a `tablist` over one `tabpanel`. **A surface lists; it never shows a file**: Files and Changes open files in the
-  file pane through `FileActions`. Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
+  never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The head
+  is the shared `Segmented` over one region; a terminal tab opened before is a choice after the surfaces. **A surface
+  lists; it never shows a file**: Files and Changes open files in the file pane through `FileActions`, which the
+  floating panel draws as its own sheet (`sheetInPanel`). Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
   host command off the UI thread). Panel placement is `panelPlacement`; widths are `panelWidth.ts`. Closing a terminal
   tab ends its shell and asks first; hiding, pinning or switching never ends it. Pull requests are asked for only while
   the window is in front, and which need the person is the daemon's to say.
@@ -696,9 +697,10 @@ There is none ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 ## Project-specific: the file pane and markdown documents
 
 A file opens in the **file pane** (`DocPane.tsx`, `DocumentView.tsx`), one viewer for every way in, all through
-`openDocument` (`useDocuments.ts`). The pane is drawn as a sheet over the terminals (`sheetOf`, `WorkspaceMain.tsx`),
+`openDocument` (`useDocuments.ts`). The pane is drawn as a sheet inside the floating side panel (`sheetInPanel`,
+`WorkspaceSidePanel.tsx`), or over the terminals while the panel is pinned or away (`sheetOf`, `WorkspaceMain.tsx`),
 never as a column beside them, so opening a file resizes no terminal; a click on the dimmed terminals or Esc closes it
-the way its × does.
+the way its × does. It is never a card among the panes and wears no focus ring.
 
 - **Modes** (`documentEdit.ts`): `modesOffered` decides which of Preview, Changes, File and Edit apply, and a mode that
   does not apply is not drawn; `shownMode` picks the opener's ask, else the way last chosen for that file.

@@ -30,6 +30,18 @@ export function panelPlacement(narrow: boolean, pinned = false): PanelPlacement 
   return pinned && !narrow ? 'docked' : 'floating'
 }
 
+/** What decides whether a file's sheet is drawn inside the side panel. */
+export type PanelFacts = { open: boolean; focusMode: boolean; session: boolean; refused: boolean; narrow: boolean; pinned: boolean }
+
+/**
+ * Whether the file's sheet is part of the side panel: while the panel shows and floats, the file opens inside it, to the
+ * list's inner side, and the two read as one surface. Pinned, or with the panel away, the sheet floats over the
+ * terminals on its own.
+ */
+export function sheetInPanel({ open, focusMode, session, refused, narrow, pinned }: PanelFacts): boolean {
+  return open && !focusMode && session && !refused && panelPlacement(narrow, pinned) === 'floating'
+}
+
 /**
  * An arrangement split into the file shown as a sheet over the terminals (the newest file pane, maximised or not) and the
  * terminals themselves, laid out as if no file were open: a file never takes a column, so it never resizes a terminal.
