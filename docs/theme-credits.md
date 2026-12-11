@@ -1,10 +1,10 @@
 # Theme sources
 
-> The built-in list is fifty themes: Maiker's six and a dark and a light of twenty-two families
-> (`crates/maitty-settings/themes.json` names them). This page records where the palettes came from, including themes
-> that were built in earlier and no longer ship. Three palettes are newer than the research below: Alucard is Dracula's
-> own light theme (draculatheme.com, MIT), Nord Light uses Nord's Snow Storm ground with its Polar Night text
-> (nordtheme.com, MIT), and the Maiker Retro pair is Maiker's own.
+> `crates/maitty-settings/themes.json` names the built-in themes: Maiker's own and 25 popular families. This page
+> records where the palettes came from, including themes that were built in earlier and no longer ship. Newer than the
+> research below: Alucard is Dracula's own light theme (draculatheme.com, MIT), Tokyo Night Day takes the colours of
+> Tokyo Night Light (tokyo-night/tokyo-night-vscode-theme, MIT), VS Code Dark and Light follow the Modern themes in
+> microsoft/vscode (MIT), and SynthWave '84 follows robb0wen/synthwave-vscode (MIT).
 
 Research checked on 2026-10-14 against the creators' source repositories. The
 catalog covers all 25 requested families with 42 palettes. Before this expansion,
