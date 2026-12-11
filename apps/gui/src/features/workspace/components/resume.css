@@ -1,15 +1,13 @@
 /* The Resume sessions window: header and foot stay put while the list scrolls; colour is only in each project's swatch. */
-.mx-resume { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 70; width: 820px; max-width: calc(100% - 64px); max-height: calc(100% - 64px); display: flex; flex-direction: column; overflow: hidden; background: var(--t1); border: 1px solid var(--line2); border-radius: var(--r-dialog); box-shadow: 0 8px 24px rgba(0, 0, 0, calc(.22 * var(--shk))); color: var(--fg); font-family: var(--ui); }
+.mx-resume { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 70; width: 560px; max-width: calc(100% - 64px); max-height: calc(100% - 64px); display: flex; flex-direction: column; overflow: hidden; background: var(--t1); border: 1px solid var(--line2); border-radius: var(--r-dialog); box-shadow: 0 8px 24px rgba(0, 0, 0, calc(.22 * var(--shk))); color: var(--fg); font-family: var(--ui); }
 .mx-app .mx-resume.mx-resume { background: var(--t1); }
 /* Only enough to set the window apart: what is behind it stays readable. */
 .mx-resume-scrim { position: fixed; inset: 0; z-index: 69; background: rgba(0, 0, 0, calc(.35 * var(--shk))); }
 .mx-resume ul { list-style: none; margin: 0; padding: 0; }
-.mx-resume-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 24px; border-bottom: 1px solid var(--line2); }
+.mx-resume-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line2); }
 .mx-resume-title { margin: 0; font-size: 15px; font-weight: 600; }
 .mx-resume button { border: 0; background: none; font: inherit; cursor: pointer; }
 .mx-resume button:focus-visible { box-shadow: var(--focus-edge); }
-.mx-resume .mx-resume-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-control); color: var(--muted); }
-.mx-resume .mx-resume-close:hover { background: var(--m-hover); color: var(--fg); }
 .mx-resume-body { flex: 1; min-height: 0; overflow: auto; padding: 0 0 16px; }
 .mx-resume-body section { margin-top: 12px; }
 .mx-resume-band { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 24px; background: rgba(var(--ink), .045); border-block: 1px solid var(--line2); }
@@ -21,8 +19,8 @@
 .mx-resume-row:hover { background: var(--m-hover); }
 .mx-resume-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .mx-resume-row[data-off="true"] .mx-resume-name { color: var(--muted); }
-.mx-resume-agent { flex: none; width: 90px; font-size: 12px; color: var(--muted); }
-.mx-resume-tree { flex: none; width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--mono); color: var(--muted); }
+.mx-resume-agent { flex: none; width: 76px; font-size: 12px; color: var(--muted); }
+.mx-resume-tree { flex: none; width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--mono); color: var(--muted); }
 .mx-app .mx-resume-box { appearance: none; flex: none; display: inline-grid; place-content: center; width: 15px; height: 15px; margin: 0; border: 1.5px solid var(--dim); border-radius: var(--r-badge); background: none; cursor: pointer; }
 .mx-app .mx-resume-box:is(:checked, :indeterminate) { border-color: var(--fg); background: var(--fg); }
 .mx-app .mx-resume-box:checked::after { content: ''; width: 3px; height: 7px; margin-top: -2px; border: solid var(--t0); border-width: 0 2px 2px 0; transform: rotate(45deg); }

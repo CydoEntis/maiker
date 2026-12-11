@@ -165,10 +165,10 @@ versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes b
 
 **Paused sessions.** An agent a restart stopped is listed with `TermInfo.interrupted`. One window (`ResumeDialog.tsx`)
 asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not picked closes, and
-**Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. Only the cross or
-Esc leaves them paused: the sidebar row wears a pause mark, and the pane floats a small bar with **Resume** and, when
-there are more, **See all**, which reopens the window. A paused pane takes no keys (`takesKeys`), so nothing typed
-lands in front of the resume command.
+**Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. The window has
+no cross, and Esc or a click outside does nothing: nothing is left paused. Until it is answered (it waits behind
+another dialog or while the service is away) a paused row wears a pause mark, its pane is dimmed and takes no keys
+(`takesKeys`), so nothing typed lands in front of the resume command.
 
 **Errors in the desktop app** (`lib/toast.ts`, `components/ui/feedback.tsx`; look in DESIGN › *Errors*). A failure
 shows where it happened, only as loud as what it blocks: a `FieldError` under the field (`aria-invalid`, shown once the

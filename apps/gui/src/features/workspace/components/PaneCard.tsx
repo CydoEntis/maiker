@@ -16,7 +16,6 @@ import { menuPoint } from './menuPoint'
 import { focusTerminalFromPadding, isPaneMenuTarget } from './paneEvents'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { IconButton } from '@/components/ui/icon-button'
-import { PausedBar } from './PausedBar'
 
 export type PaneCardProps = {
   pane: PaneSlot
@@ -60,10 +59,6 @@ export type PaneCardProps = {
   onRename: () => void
   /** Before the agent's tile: a control the window puts there (Show sidebar, while the sidebar is hidden). */
   leading?: ReactNode
-  /** For a paused session: brings its agent back. */
-  onResume: () => void
-  /** How many sessions are paused anywhere, and the way to the list of them. */
-  paused: { count: number; show: () => void }
   /** Starts a new shell in an ended pane's folder, in its place. */
   onRestart: (paneId: string) => void
   /** Opens, outside the pane, the dialog that answers what a session shown as a terminal asks (its toast opens the same one). */
@@ -143,7 +138,6 @@ export function PaneCard(props: PaneCardProps) {
       >
         {props.terminal}
         {props.overlay}
-        {isPaused && <PausedBar onResume={props.onResume} all={props.paused} />}
       </div>
       {props.dropTarget && <span className="mx-pane-drop" aria-hidden="true">{props.dropWord}</span>}
     </section>

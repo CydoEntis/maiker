@@ -11,7 +11,7 @@ const session = (id: string, repoName: string, name: string): SessionView => ({
 const SESSIONS = [session('1', 'maiker', 'Fix login'), session('2', 'maiker', 'Write docs'), session('3', 'shop', 'Add cart')]
 
 function setup() {
-  const props = { sessions: SESSIONS, home: '/home/ada', onResume: vi.fn(), onCloseAll: vi.fn(), onNotNow: vi.fn() }
+  const props = { sessions: SESSIONS, home: '/home/ada', onResume: vi.fn(), onCloseAll: vi.fn() }
   render(<ResumeDialog {...props} />)
   return props
 }
@@ -62,14 +62,14 @@ describe('the Resume sessions window', () => {
     await user.click(screen.getByRole('button', { name: 'Close all' }))
     expect(props.onCloseAll).toHaveBeenCalledOnce()
     expect(props.onResume).not.toHaveBeenCalled()
-    expect(props.onNotNow).not.toHaveBeenCalled()
   })
 
-  it('decides nothing on the cross', async () => {
+  it('has no cross and stays open on Escape: every session is resumed or closed here', async () => {
     const user = userEvent.setup()
     const props = setup()
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    expect(props.onNotNow).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Resume sessions' })).toBeInTheDocument()
     expect(props.onCloseAll).not.toHaveBeenCalled()
     expect(props.onResume).not.toHaveBeenCalled()
   })

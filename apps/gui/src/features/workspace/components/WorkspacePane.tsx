@@ -26,7 +26,7 @@ export function WorkspacePane({ shown, pane, kept }: {
   pane: PaneSlot
   kept: boolean
 }) {
-  const { paneSessions, ownsTerminals, panelFocused, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, dropZone, online, setOpenAsk, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, dockFocused, sidebarMode, toggleSidebar, focusMode, resumeInterrupted, pausedCount, showPaused } = useWorkspace()
+  const { paneSessions, ownsTerminals, panelFocused, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, dropZone, online, setOpenAsk, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, dockFocused, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
   const tip = useTipWithKeys()
   const session = paneSessions.get(pane.sessionId)
   if (!session) return null
@@ -95,8 +95,6 @@ export function WorkspacePane({ shown, pane, kept }: {
       onCopyPath={() => { copyPathOf(session.id) }}
       onRename={() => { setRenameId(session.id) }}
       onRestart={restartPane}
-      onResume={() => { resumeInterrupted(session) }}
-      paused={{ count: pausedCount, show: showPaused }}
       outsideAsks={{ onHelpers: () => { setOpenAsk({ kind: 'helpers', sessionId: session.id }) }, onSecret: (askId) => { setOpenAsk({ kind: 'secret', sessionId: session.id, askId }) } }}
     />
   )

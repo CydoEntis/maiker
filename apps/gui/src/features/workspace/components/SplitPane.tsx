@@ -14,7 +14,6 @@ import { beginPointerDrag } from './dragSession'
 import { MenuPopup, type MenuEntry } from './MenuPopup'
 import { menuPoint } from './menuPoint'
 import { focusTerminalFromPadding, isPaneMenuTarget } from './paneEvents'
-import { PausedBar } from './PausedBar'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
 const CLEAR_SCREEN = '\x0c'
@@ -50,7 +49,7 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
   onSplit: (direction: SplitDir) => void
   onClose: () => void
 }) {
-  const { preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, root, sendTo, copyPathOf, dockFocused, panelFocused, resumeInterrupted } = useWorkspace()
+  const { preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, root, sendTo, copyPathOf, dockFocused, panelFocused } = useWorkspace()
   const shortcutText = useShortcutText()
   const tip = useTipWithKeys()
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
@@ -118,7 +117,6 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
               else terminalHandles.current.delete(shell.id)
             }}
           />
-          {shell.interrupted && <PausedBar onResume={() => { resumeInterrupted(shell) }} />}
         </div>
       </section>
       {/* Beside the pane, not in it: a pane has `contain: paint`, which would place the menu's fixed anchor from the pane's corner. */}

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { agentLabel, type SessionView } from '../model/session'
 import { projectColor, projectOf, rowTitle, worktreeName } from '../model/sidebar'
@@ -15,8 +14,6 @@ type Props = {
   onResume: (picked: readonly SessionView[], always: boolean) => void
   /** Close all: none is resumed, every one closes. */
   onCloseAll: () => void
-  /** The cross and Escape: nothing is decided, every session stays paused. */
-  onNotNow: () => void
 }
 
 type Group = { key: string; name: string; path: string; rows: SessionView[] }
@@ -53,7 +50,7 @@ function Box({ checked, partial = false, label, onChange }: { checked: boolean; 
  * The one window after Maiker closed with agents running, whatever closed it: every paused session by project, all
  * picked. A session that joins while it is up (another machine coming back) joins picked.
  */
-export function ResumeDialog({ sessions, home, onResume, onCloseAll, onNotNow }: Props) {
+export function ResumeDialog({ sessions, home, onResume, onCloseAll }: Props) {
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const [always, setAlways] = useState(false)
   const go = useRef<HTMLButtonElement>(null)
@@ -71,18 +68,19 @@ export function ResumeDialog({ sessions, home, onResume, onCloseAll, onNotNow }:
   }
   const all = picked.length === sessions.length
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onNotNow() }}>
-      <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }}>
+    // It has no cross and Escape or a click outside does nothing: a session is resumed or closed here, never left
+    // half-way, so the window waits for one of its two answers.
+    <Dialog open>
+      <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }} onEscapeKeyDown={(event) => { event.preventDefault() }} onPointerDownOutside={(event) => { event.preventDefault() }} onInteractOutside={(event) => { event.preventDefault() }}>
         <div
           className="mx-resume"
           onKeyDown={(event) => {
-            // Radix closes on Escape; this keeps the key from reaching the app's own handlers.
+            // Escape does nothing here; this keeps the key from reaching the app's own handlers.
             if (event.key === 'Escape') event.stopPropagation()
           }}
         >
           <header className="mx-resume-head">
             <DialogTitle className="mx-resume-title">Resume sessions</DialogTitle>
-            <button type="button" className="mx-resume-close" aria-label="Close" onClick={onNotNow}><X size={14} aria-hidden="true" /></button>
           </header>
           <div className="mx-resume-body">
             {groups.map((group) => {
