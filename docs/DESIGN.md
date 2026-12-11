@@ -375,7 +375,9 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes | PRs | Worktrees | Skills**
   switcher (the shared segmented control, a count of changed files on Changes; a surface that is not picked and has no
   count shows its icon alone, so the row fits). **Pull requests** lists the project's open ones, those that need you
-  first; it asks GitHub only while it is on screen, and a row opens in the browser. The title bar's button opens the panel on its
+  first; it asks GitHub only while it is on screen, and a row opens the pull request to read, as a sheet drawn where a
+  file's is: description, checks, comments and reviews, then the changed files, each closed until picked, with **Open on
+  GitHub** in its head. It only reads. The title bar's button opens the panel on its
   first screen, which lists the surfaces, each on its letter; Show files, Changes and their keys open that surface. Long lines of a file or a diff wrap when
   **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left

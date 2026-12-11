@@ -21,11 +21,14 @@ import { useReducedMotion } from './motion'
 import { suggestedCommitMessage } from '../model/agentMessage'
 import { openFileOf, panelPlacement, PICKING_A_FILE_HIDES_THE_PANEL, sheetInPanel, sheetOf } from '../model/filePane'
 import { toggleMaximize } from '../model/layout'
+import type { Arrangement, PaneSlot } from '../model/layout'
+import type { OpenPull } from '../model/pullSheet'
 import { projectColor, projectOf } from '../model/sidebar'
 import { terminalName } from '../model/terminalTabs'
 import { useDiscardFile } from '../useDiscardFile'
 import { useWorkspace } from '../workspaceContext'
 import { DocPane } from './DocPane'
+import { PullPane } from './PullPane'
 import { PanelTerminal } from './PanelTerminal'
 import { WorktreesSurface } from './WorktreesSurface'
 
@@ -46,23 +49,35 @@ const PANEL_EXIT_MS = 220
 /** How long a closed file takes to slide out of the panel (`--t-slow`). */
 const SHEET_EXIT_MS = 260
 
+/** What the panel's sheet holds: a file's pane, or a pull request. */
+type Sheet = { sessionId: string; max: boolean } & ({ pane: PaneSlot; shown: Arrangement } | { pull: OpenPull })
+
+function sameSheet(a: Sheet, b: Sheet): boolean {
+  if (a.max !== b.max) return false
+  if ('pull' in a) return 'pull' in b && a.pull === b.pull
+  return 'pane' in b && a.pane === b.pane && a.shown === b.shown
+}
+
 /**
  * The side panel for the focused session: Files, Changes, Pull requests, Worktrees and Skills. It floats over the panes' edge (or, pinned, takes a column),
- * and while it floats a file picked in it opens as a sheet inside it.
+ * and while it floats a file or a pull request picked in it opens as a sheet inside it.
  */
 export function WorkspaceSidePanel() {
-  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, signInGitHub, gitHubSignInsEnded, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout, modalOpen } = useWorkspace()
+  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, signInGitHub, gitHubSignInsEnded, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout, modalOpen, shownPull, openPull, closePull } = useWorkspace()
   const reducedMotion = useReducedMotion()
   const presence = usePresence(inspectOpen, PANEL_EXIT_MS, reducedMotion)
   const floating = panelPlacement(narrow, preferences.panelPinned) === 'floating'
   // The file open in front, drawn inside the panel while it floats (WorkspaceMain draws it over the terminals otherwise).
   const { sheet, sheetMax } = arrangement === undefined ? { sheet: undefined, sheetMax: false } : sheetOf(arrangement)
-  const held = sheet !== undefined && arrangement !== undefined && sheetInPanel({ open: inspectOpen, focusMode, session: true, refused: false, narrow, pinned: preferences.panelPinned }) ? { pane: sheet, shown: arrangement, max: sheetMax } : null
-  // A closed file stays drawn while it slides out, so the list beside it never moves.
+  const holds = sheetInPanel({ open: inspectOpen, focusMode, session: true, refused: false, narrow, pinned: preferences.panelPinned })
+  const heldFile: Sheet | null = holds && sheet !== undefined && arrangement !== undefined ? { sessionId: sheet.sessionId, pane: sheet, shown: arrangement, max: sheetMax } : null
+  // A pull request lies over an open file: it was picked after it.
+  const held: Sheet | null = holds && shownPull !== null ? { sessionId: shownPull.sessionId, pull: shownPull, max: shownPull.max } : heldFile
+  // A closed sheet stays drawn while it slides out, so the list beside it never moves.
   const [last, setLast] = useState(held)
-  if (held !== null && (last?.pane !== held.pane || last.shown !== held.shown || last.max !== held.max)) setLast(held)
+  if (held !== null && (last === null || !sameSheet(last, held))) setLast(held)
   const sheetPresence = usePresence(held !== null, SHEET_EXIT_MS, reducedMotion)
-  const drawnSheet = held ?? (sheetPresence.leaving && floating && last?.pane.sessionId === focusedSession?.id ? last : null)
+  const drawnSheet = held ?? (sheetPresence.leaving && floating && last?.sessionId === focusedSession?.id ? last : null)
   const discardFile = useDiscardFile()
   // Files reads this computer's checkouts, so nothing is read ahead for a session of another machine.
   usePreloadFiles(focusedSession?.machineName === null ? inspectTerm : null, loadTopFolder)
@@ -72,7 +87,8 @@ export function WorkspaceSidePanel() {
   const panel = panelOf(session.id)
   const terminals = agentTerminals.get(session.id) ?? []
   const nameOf = (tab: PanelTab) => (tab.kind === 'terminal' ? terminalName(terminals, tab.id) : SURFACES[tab.kind].label)
-  const closeSheet = () => { if (sheet !== undefined) closePaneById(sheet.id) }
+  const closeFile = () => { if (sheet !== undefined) closePaneById(sheet.id) }
+  const closeSheet = () => { if (held !== null && 'pull' in held) closePull(); else closeFile() }
   const open = (kind: SurfaceKind) => {
     if (SURFACES[kind].many) addAgentTerminal(session.id)
     else changePanel(session.id, (current) => openTab(current, tabOf(kind)))
@@ -112,7 +128,7 @@ export function WorkspaceSidePanel() {
     switch (tab.kind) {
       case 'pulls': {
         const named = session.machineName === null ? null : machineLabel(session.machineName)
-        return <PullRequestsSurface key={checkout} folder={checkout} machine={session.machine} where={named ?? 'this computer'} onSignInThere={() => { signInGitHub(session.machine, named ?? '') }} signInsEnded={gitHubSignInsEnded} />
+        return <PullRequestsSurface key={checkout} folder={checkout} machine={session.machine} where={named ?? 'this computer'} onSignInThere={() => { signInGitHub(session.machine, named ?? '') }} signInsEnded={gitHubSignInsEnded} openNumber={shownPull?.number ?? null} onOpen={(pull) => { openPull({ sessionId: session.id, machine: session.machine, folder: checkout, number: pull.number, url: pull.url }) }} />
       }
       case 'terminal':
         return <PanelTerminal terminalId={tab.id} leaving={presence.leaving} />
@@ -150,7 +166,7 @@ export function WorkspaceSidePanel() {
       active={panel.active}
       offered={OFFERED}
       counts={{ changes: changedCount }}
-      {...(drawnSheet !== null ? { sheet: { node: <DocPane shown={drawnSheet.shown} pane={drawnSheet.pane} kept={false} expand={{ on: drawnSheet.max, toggle: () => { setLayout((current) => toggleMaximize(current, drawnSheet.pane.id)) } }} />, max: drawnSheet.max, leaving: held === null, onClose: closeSheet } } : {})}
+      {...(drawnSheet !== null ? { sheet: { node: 'pull' in drawnSheet ? <PullPane pull={drawnSheet.pull} /> : <DocPane shown={drawnSheet.shown} pane={drawnSheet.pane} kept={false} expand={{ on: drawnSheet.max, toggle: () => { setLayout((current) => toggleMaximize(current, drawnSheet.pane.id)) } }} />, max: drawnSheet.max, leaving: held === null, onClose: closeSheet } } : {})}
       nameOf={nameOf}
       menuRoot={root}
       leaving={presence.leaving}
@@ -167,7 +183,7 @@ export function WorkspaceSidePanel() {
       onCloseOthers={closeOthers}
       onPin={(id) => { pinTerminal(session.id, id) }}
       // The file it holds goes with it, so it does not drop onto the terminals as the panel slides out.
-      onClosePanel={() => { if (held !== null) closeSheet(); setInspectOpen(false); setTurnDiff(null) }}
+      onClosePanel={() => { closePull(); if (heldFile !== null) closeFile(); setInspectOpen(false); setTurnDiff(null) }}
     >
       {body}
     </SidePanel>

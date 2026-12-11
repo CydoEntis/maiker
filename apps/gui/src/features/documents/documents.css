@@ -37,13 +37,13 @@
 .mx-docview-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Syntax colours are the theme's seven roles wherever the pane draws code: a file, a diff, a code block of a drawn page.
    Both highlighters name what they find by the same `tok-*` classes. */
-.mx-docview .tok-keyword { color: var(--sy-kw); }
-.mx-docview .tok-string { color: var(--sy-str); }
-.mx-docview .tok-number { color: var(--sy-num); font-weight: 400; }
-.mx-docview .tok-comment { color: var(--sy-com); font-style: italic; }
-.mx-docview .tok-variable { color: var(--sy-fn); font-weight: 400; }
-.mx-docview .tok-type { color: var(--sy-ty); }
-.mx-docview .tok-flag { color: var(--sy-prop); font-weight: 400; }
+:is(.mx-docview, .mx-prv) .tok-keyword { color: var(--sy-kw); }
+:is(.mx-docview, .mx-prv) .tok-string { color: var(--sy-str); }
+:is(.mx-docview, .mx-prv) .tok-number { color: var(--sy-num); font-weight: 400; }
+:is(.mx-docview, .mx-prv) .tok-comment { color: var(--sy-com); font-style: italic; }
+:is(.mx-docview, .mx-prv) .tok-variable { color: var(--sy-fn); font-weight: 400; }
+:is(.mx-docview, .mx-prv) .tok-type { color: var(--sy-ty); }
+:is(.mx-docview, .mx-prv) .tok-flag { color: var(--sy-prop); font-weight: 400; }
 .mx-docview-cannot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
 .mx-docview-cannot strong { font-size: 14px; font-weight: 600; color: var(--fg); }
 .mx-docview-cannot p { margin: 0; font-size: 12.5px; color: var(--dim); }

@@ -1,11 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef } from 'react'
-import { LOCAL_MACHINE } from '@/api/machines'
-import { loadPullRequests } from '@/api/pullRequests'
-import { followLink } from '@/features/markdown/followLink'
+import { useCallback, useRef } from 'react'
+import { loadPullRequests, type PullRequest } from '@/api/pullRequests'
 import { SignInCard } from '@/features/signin/SignInCard'
-import { useAgentSignIn } from '@/features/signin/useAgentSignIn'
 import { PullRequestList } from './PullRequestList'
+import { useGitHubSignIn } from './useGitHubSignIn'
 
 /** How often the list is read again while it is on screen: five minutes. */
 const PULLS_REFRESH_MS = 300_000
@@ -20,6 +18,10 @@ type Props = {
   onSignInThere: () => void
   /** Counts the terminal sign-ins that have ended: each one is a reason to read the list again. */
   signInsEnded: number
+  /** The number of the pull request being read; null when none is. */
+  openNumber: number | null
+  /** Opens a pull request to read. */
+  onOpen: (pull: PullRequest) => void
 }
 
 /**
@@ -27,7 +29,7 @@ type Props = {
  * machine, where `gh` and its sign-in are. Nothing is asked while the surface is closed. On this computer a sign-in
  * runs through the daemon and shows its code and link here.
  */
-export function PullRequestsSurface({ folder, machine, where, onSignInThere, signInsEnded }: Props) {
+export function PullRequestsSurface({ folder, machine, where, onSignInThere, signInsEnded, openNumber, onOpen }: Props) {
   // Set for the one read that must go past the list the daemon keeps for a minute.
   const fresh = useRef(false)
   const pulls = useQuery({
@@ -44,13 +46,7 @@ export function PullRequestsSurface({ folder, machine, where, onSignInThere, sig
     fresh.current = true
     void refetch()
   }, [refetch])
-  const signIn = useAgentSignIn(refresh)
-  const seenSignIns = useRef(signInsEnded)
-  useEffect(() => {
-    if (seenSignIns.current === signInsEnded) return
-    seenSignIns.current = signInsEnded
-    refresh()
-  }, [signInsEnded, refresh])
+  const signIn = useGitHubSignIn(machine, onSignInThere, signInsEnded, refresh)
   const shown = signIn.view
   return (
     <div className="mx-pr" aria-busy={pulls.isFetching}>
@@ -59,9 +55,10 @@ export function PullRequestsSurface({ folder, machine, where, onSignInThere, sig
         answer={pulls.data ?? null}
         loading={pulls.isFetching}
         where={where}
-        onOpen={followLink}
+        openNumber={openNumber}
+        onOpen={onOpen}
         onRefresh={refresh}
-        onSignIn={() => { if (machine === LOCAL_MACHINE) signIn.begin('github'); else onSignInThere() }}
+        onSignIn={signIn.start}
       />
     </div>
   )

@@ -42,7 +42,7 @@ describe('the pull request list', () => {
     await userEvent.click(screen.getByRole('button', { name: /#7/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Refresh pull requests' }))
 
-    expect(actions.onOpen).toHaveBeenCalledWith('https://github.com/o/r/pull/7')
+    expect(actions.onOpen).toHaveBeenCalledWith(pull(7))
     expect(actions.onRefresh).toHaveBeenCalledOnce()
   })
 

@@ -355,7 +355,8 @@ The desktop window has no foot of its own. Its parts are in
   is the shared `Segmented` over one region (the first screen, `SurfacePicker`, while no surface is open); a terminal
   tab opened before is a choice after the surfaces. **A surface
   lists; it never shows a file**: Files and Changes open files in the file pane through `FileActions`, which the
-  floating panel draws as its own sheet (`sheetInPanel`). Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
+  floating panel draws as its own sheet (`sheetInPanel`). A pull request opens the same way (`useOpenPull`, `PullPane`),
+  over any file sheet, and goes when a file is opened or the panel closes. Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
   host command off the UI thread). Panel placement is `panelPlacement`; widths are `panelWidth.ts`. Closing a terminal
   tab ends its shell and asks first; hiding, pinning or switching never ends it. Pull requests are asked for only while
   the window is in front, and which need the person is the daemon's to say.

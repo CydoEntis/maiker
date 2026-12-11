@@ -1,4 +1,5 @@
-/* The Pull requests surface in the side panel: one row a pull request, told apart by tone alone. */
+/* The Pull requests surface in the side panel (one row a pull request, told apart by tone alone) and the reader a row
+   opens, a sheet drawn where a file's is. */
 .mx-pr { display: flex; flex-direction: column; gap: 4px; }
 .mx-pr .mx-aside { width: 100%; margin: 0 0 4px; align-self: stretch; }
 .mx-pr-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -6,10 +7,8 @@
 .mx-pr-row { width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: var(--r-control); text-align: left; transition: background-color var(--t-fast) var(--ease); }
 .mx-pr-row:hover { background: var(--m-hover); }
 .mx-pr-row:focus-visible { outline: none; box-shadow: var(--focus-edge); }
-.mx-pr-head { display: flex; align-items: flex-start; gap: 8px; }
-.mx-pr-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--fg); }
-.mx-pr-out { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--muted); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.mx-pr-row:hover .mx-pr-out, .mx-pr-row:focus-visible .mx-pr-out { opacity: 1; }
+.mx-pr-row[aria-current="true"] { background: var(--m-hover); }
+.mx-pr-title { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--fg); }
 .mx-pr-detail { font: 400 11.5px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-pr-detail b { font-weight: 500; color: var(--muted); }
 .mx-pr-standing { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; font-size: 12px; color: var(--muted); }
@@ -30,3 +29,51 @@
 .mx-pr-state-body { margin: 0; font-size: 13px; line-height: 1.55; color: var(--fg2); text-wrap: pretty; }
 .mx-pr-state-detail { width: 100%; box-sizing: border-box; margin: 4px 0 0; padding: 10px 12px; border-radius: var(--r-control); background: var(--m-well); font: 400 11.5px/1.5 var(--mono); color: var(--muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mx-pr-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+
+/* The reader: a head like a file's, then one scrolling column. */
+.mx-prv { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.mx-prv-bar { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); }
+.mx-prv-bar .mx-pane-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-prv-scroll { flex: 1 1 0; min-height: 0; overflow: auto; }
+.mx-prv-scroll .mx-aside { margin: 12px 18px 0; }
+.mx-prv-page { display: flex; flex-direction: column; gap: 10px; padding: 18px 18px 32px; font-size: 13.5px; line-height: 1.6; color: var(--fg); }
+.mx-prv-title { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.mx-prv-title span { font-weight: 400; color: var(--dim); }
+.mx-prv-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--muted); }
+.mx-prv-meta b { font-weight: 600; color: var(--fg2); }
+.mx-prv-meta code { padding: 1px 6px; border-radius: var(--r-badge); background: var(--m-well); font: 400 11.5px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
+.mx-prv-state { padding: 1px 8px; border-radius: var(--r-badge); font-size: 12px; font-weight: 600; color: var(--tone); background: color-mix(in oklab, var(--tone) 14%, transparent); }
+.mx-prv-state.is-open { --tone: var(--ok); }
+.mx-prv-state.is-draft { --tone: var(--muted); }
+.mx-prv-state.is-merged { --tone: var(--accent); }
+.mx-prv-state.is-closed { --tone: var(--danger); }
+.mx-prv-warn { color: var(--needs); }
+.mx-prv-section { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; min-width: 0; }
+.mx-prv-section > h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; }
+.mx-prv-section > h3 span { font-weight: 400; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.mx-prv-quiet { margin: 0; font-size: 12.5px; color: var(--dim); }
+.mx-prv-text { min-width: 0; overflow-wrap: anywhere; }
+.mx-prv-checks, .mx-prv-remarks, .mx-prv-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mx-prv-checks { gap: 2px; font-size: 12.5px; color: var(--fg2); }
+.mx-prv-checks > li > span { overflow-wrap: anywhere; }
+.mx-prv-remarks { gap: 8px; }
+.mx-prv-remark { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-panel); background: var(--m-card); }
+.mx-prv-remark-who { margin: 0; font-size: 12.5px; color: var(--muted); }
+.mx-prv-remark-who b { font-weight: 600; color: var(--fg); }
+.mx-prv-remark-who .is-approved { color: var(--ok); }
+.mx-prv-remark-who .is-changes-requested { color: var(--needs); }
+.mx-prv-files { gap: 2px; }
+/* A file off screen is not laid out, so a long list of them scrolls freely. */
+.mx-prv-file { content-visibility: auto; contain-intrinsic-block-size: auto 30px; }
+.mx-prv-file-head { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-control); background: var(--m-card); text-align: left; font-size: 12px; }
+.mx-prv-file-head:hover { background: var(--m-hover); }
+.mx-prv-file-head:focus-visible { outline: none; box-shadow: var(--focus-edge); }
+.mx-prv-caret { flex: none; width: 13px; height: 13px; color: var(--muted); }
+.mx-prv-file-head[aria-expanded="true"] .mx-prv-caret { transform: rotate(90deg); }
+.mx-prv-file-path { flex: 1; min-width: 0; font-family: var(--mono); color: var(--fg); overflow-wrap: anywhere; }
+.mx-prv-file-kind { flex: none; color: var(--dim); }
+.mx-prv-add, .mx-prv-section > h3 .mx-prv-add { flex: none; font: 400 11.5px var(--mono); color: var(--ok); }
+.mx-prv-del, .mx-prv-section > h3 .mx-prv-del { flex: none; font: 400 11.5px var(--mono); color: var(--danger); }
+.mx-prv-file > .mx-prv-quiet { padding: 8px; }
+.mx-prv-diff { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 0 8px; }
+.mx-prv-diff > .mx-src { flex: none; width: 100%; box-sizing: border-box; max-height: 70vh; border-radius: var(--r-control); background: var(--m-well); }

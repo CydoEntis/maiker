@@ -1,4 +1,4 @@
-import type { PullRequest } from '@/api/pullRequests'
+import type { PullRemark, PullRequest, PullRequestDetail } from '@/api/pullRequests'
 
 /** `pulls` with the ones that need the person first; each group keeps the order GitHub gave (the newest first). */
 export function orderPulls(pulls: readonly PullRequest[]): PullRequest[] {
@@ -9,7 +9,7 @@ export function orderPulls(pulls: readonly PullRequest[]): PullRequest[] {
 export type PullTone = 'failed' | 'running' | 'passed' | 'none'
 
 /** Where a pull request's checks stand, in words and the tone of the mark beside them. */
-export function checkStanding(pull: PullRequest): { text: string; tone: PullTone } {
+export function checkStanding(pull: Pick<PullRequest, 'checks'>): { text: string; tone: PullTone } {
   switch (pull.checks) {
     case 'failed': return { text: 'Checks failed', tone: 'failed' }
     case 'running': return { text: 'Checks running', tone: 'running' }
@@ -45,7 +45,7 @@ const OLD_SERVICE = /this was removed from maiker|service running is older/i
 export function explainPullsFailure(why: string, where: string): PullsFailure {
   const detail = why.trim()
   if (OLD_SERVICE.test(detail)) {
-    return { title: 'The Maiker service needs a restart', body: `The service running on ${where} is older than this app and can’t list pull requests yet. Update Maiker there if needed, then restart the service.`, detail, signIn: false }
+    return { title: 'The Maiker service needs a restart', body: `The service running on ${where} is older than this app and can’t read pull requests yet. Update Maiker there if needed, then restart the service.`, detail, signIn: false }
   }
   const missing = REPO_NOT_FOUND.exec(detail)
   if (missing !== null) {
@@ -60,4 +60,64 @@ export function explainPullsFailure(why: string, where: string): PullsFailure {
   if (RATE_LIMITED.test(detail)) return { title: 'GitHub is limiting requests', body: 'Too many requests were made to GitHub in a short time. Try again in a few minutes.', detail, signIn: false }
   if (OFFLINE.test(detail)) return { title: 'GitHub could not be reached', body: `${where === 'this computer' ? 'This computer' : where} could not reach GitHub. Check the connection, then try again.`, detail, signIn: false }
   return { title: 'Could not read the pull requests', body: 'The request ended with an error. Its message is below.', detail, signIn: false }
+}
+
+/** A pull request's state in a word, and the tone it is drawn in. A draft is only a draft while it is open. */
+export function stateWord(pull: Pick<PullRequestDetail, 'state' | 'draft'>): { text: string; tone: 'open' | 'draft' | 'merged' | 'closed' } {
+  switch (pull.state) {
+    case 'open': return pull.draft ? { text: 'Draft', tone: 'draft' } : { text: 'Open', tone: 'open' }
+    case 'merged': return { text: 'Merged', tone: 'merged' }
+    case 'closed': return { text: 'Closed', tone: 'closed' }
+    case 'unknown': return { text: 'State not known', tone: 'draft' }
+  }
+}
+
+/** What a comment or review did, as it reads after its author's name. */
+export const REMARK_WORDS: Readonly<Record<PullRemark['kind'], string>> = {
+  comment: 'commented',
+  approved: 'approved',
+  'changes-requested': 'requested changes',
+  reviewed: 'reviewed',
+  dismissed: 'reviewed (dismissed)',
+  unknown: 'reviewed',
+}
+
+/** The checks with the failed ones first, then those running, then the rest, each group in GitHub's order. */
+export function orderChecks(checks: PullRequestDetail['checks']): PullRequestDetail['checks'] {
+  const rank = { failed: 0, running: 1, passed: 2, none: 2 } as const
+  return [...checks].sort((a, b) => rank[a.state] - rank[b.state])
+}
+
+/** All the checks in a line: how many failed, are running and passed. */
+export function checkCounts(checks: PullRequestDetail['checks']): string {
+  const count = (state: PullRequest['checks']) => checks.filter((check) => check.state === state).length
+  return ([['failed', 'failed'], ['running', 'running'], ['passed', 'passed']] as const)
+    .map(([state, word]) => (count(state) === 0 ? '' : `${String(count(state))} ${word}`))
+    .filter((part) => part !== '')
+    .join(' · ')
+}
+
+/** A GitHub time as a day ("Jan 2, 2026"); empty when there is none. */
+export function dayOf(time: string): string {
+  const at = new Date(time)
+  return time === '' || Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+const COMMENT_OPEN = '<!--'
+const COMMENT_CLOSE = '-->'
+
+/**
+ * Markdown without its HTML comments, which GitHub hides and pull request templates are full of. Scanned once, so
+ * text full of unclosed comments costs no more than any other.
+ */
+export function withoutHtmlComments(text: string): string {
+  let out = ''
+  let from = 0
+  for (;;) {
+    const start = text.indexOf(COMMENT_OPEN, from)
+    const end = start === -1 ? -1 : text.indexOf(COMMENT_CLOSE, start + COMMENT_OPEN.length)
+    if (end === -1) return (out + text.slice(from)).trim()
+    out += text.slice(from, start)
+    from = end + COMMENT_CLOSE.length
+  }
 }

@@ -788,6 +788,7 @@ pub fn run() {
             terminal_stream::retry_machine,
             open_link::open_link,
             pull_requests::pull_requests,
+            pull_requests::pull_request,
             markdown_file::read_markdown_file,
             opened_documents::take_opened_documents,
             daemon_log::open_daemon_log,

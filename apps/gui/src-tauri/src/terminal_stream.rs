@@ -374,6 +374,16 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_policy::vet_pull_requests_reply)
     }
 
+    /// Where a question about one pull request goes: `daemon`, taking only a cleaned pull request from
+    /// another machine.
+    pub fn pull_request_daemon(
+        &self,
+        machine: Option<u16>,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        self.daemon_vetting(machine, local, maitty_machines::remote_policy::vet_pull_request_reply)
+    }
+
     /// `daemon`, with `vet` deciding what another machine's daemon may answer.
     fn daemon_vetting(
         &self,
