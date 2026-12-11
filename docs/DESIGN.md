@@ -367,7 +367,12 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 
 **Side panel and files.**
 
-- The side panel docks beside the main pane, with no scrim, and floats over the file pane while a file is open. Files
+- The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
+  redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
+  once. It offers Files and Changes; every session is a terminal already. A file opens as a **sheet** over the
+  terminals beside the floating panel (`sheetOf`), at most `min(880px, the room left less 72px)` so a strip of terminal
+  always shows; the terminals dim to 45% and keep their size, and a click on them or Esc puts the sheet away. Maximised,
+  the sheet covers all but the panel. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
   shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
   choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says

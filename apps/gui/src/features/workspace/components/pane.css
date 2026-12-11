@@ -14,7 +14,18 @@
 /* The tab showing, over the tabs kept mounted behind it. A kept tab has the same box as the one showing, so its
    terminals keep their size and nothing is measured again when it comes back; it is not painted and takes no input. */
 .mx-pane-stack { flex: 1; min-height: 0; position: relative; display: flex; }
-.mx-panes { flex: 1; min-width: 0; min-height: 0; padding: 12px; display: flex; flex-direction: row; gap: var(--frame-gap); }
+.mx-panes { position: relative; flex: 1; min-width: 0; min-height: 0; padding: 12px; display: flex; flex-direction: row; gap: var(--frame-gap); }
+/* A file opens as a sheet that floats over the terminals' right side, beside a floating side panel (`--sheet-right`, set
+   by the panel), and always leaves a strip of terminal showing as the way back; maximised it covers all but the panel.
+   The terminals behind it dim and keep their size. */
+@keyframes mxSheetIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.mx-sheet { position: absolute; top: 0; bottom: 0; right: var(--sheet-right, 0px); z-index: 6; width: min(880px, calc(100% - var(--sheet-right, 0px) - 72px)); display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--t1); box-shadow: var(--float-sh); animation: mxSheetIn .24s var(--ease); }
+.mx-sheet.is-max { width: calc(100% - var(--sheet-right, 0px)); }
+.mx-sheet > .mx-pane { flex: 1; min-height: 0; }
+.mx-sheet-veil { position: absolute; inset: 0; z-index: 5; }
+.mx-panes.is-peeking > .mx-pane-column, .mx-panes.is-peeking > .mx-split-handle { opacity: .45; transition: opacity var(--t-base) var(--ease); }
+:root[data-reduced-motion="true"] .mx-sheet, .mx-app[data-motion="reduced"] .mx-sheet { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-sheet { animation: none; } }
 .mx-panes.is-kept { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .mx-app.is-narrow .mx-panes { flex-direction: column; }
 .mx-pane-column { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--frame-gap); }

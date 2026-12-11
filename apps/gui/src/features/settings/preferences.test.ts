@@ -25,7 +25,7 @@ const DEFAULTS: SettingsPreferences = {
   
   defaultAgent: 'claude',
   confirmSkipped: [],
-  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', autoResume: false, colourFileNames: true, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
+  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', autoResume: false, colourFileNames: true, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
 }
 
 describe('settings preferences', () => {

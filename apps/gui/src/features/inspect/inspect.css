@@ -222,12 +222,14 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-src.is-diff .mx-src-text::before { content: ""; display: inline-block; width: 18px; }
 .mx-src.is-diff .is-add .mx-src-text::before { content: "+"; color: var(--ok); }
 .mx-src.is-diff .is-remove .mx-src-text::before { content: "−"; color: var(--danger); }
-.mx-src-line.is-add { background: color-mix(in srgb, var(--ok) 11%, transparent); }
+/* A light tint, never a full wash; the number and the mark carry the colour. */
+.mx-src-line.is-add { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .mx-src-line.is-add .mx-src-no { color: var(--ok); }
-.mx-src-line.is-remove { background: color-mix(in srgb, var(--danger) 11%, transparent); color: var(--muted); }
+.mx-src-line.is-remove { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--muted); }
 .mx-src-line.is-remove .mx-src-no { color: var(--danger); }
 .mx-src-line.is-remove [class^="tok-"] { opacity: .75; }
-.mx-src-line.is-meta { color: var(--dim); }
+/* A hunk's header sits on a strip of its own. */
+.mx-src-line.is-meta { color: var(--dim); background: rgba(var(--ink), .04); }
 .mx-src-gap { display: block; height: 0; margin: 7px 0; border-top: 1px dashed var(--pane-line); overflow: hidden; }
 /* Old beside new: two columns whose long lines wrap, so the two stay level. */
 .mx-src.is-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; }

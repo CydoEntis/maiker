@@ -9,6 +9,8 @@ import { surfaceForKey, SURFACES } from './surfaces'
 import './inspect.css'
 
 const KEY_STEP_PX = 24
+/** The room between a floating panel and a file's sheet beside it. */
+const SHEET_GAP_PX = 8
 // A new key since a file opens in its own pane and the panel holds lists only; the key before it is read until a width
 // is chosen again, to carry over one that still fits.
 const WIDTH_KEY = 'maiker.inspect.width.v5'
@@ -63,6 +65,8 @@ type Props = {
   onCloseOthers: (id: string) => void
   /** Moves a terminal tab to the drawer under the main pane. */
   onPin: (id: string) => void
+  /** Whether the panel has a column of its own, and the way to change it; absent where it cannot be pinned. */
+  pinned?: { on: boolean; toggle: () => void } | undefined
   onClosePanel: () => void
   /** The body of the tab that shows. */
   children: (tab: PanelTab) => ReactNode
@@ -121,7 +125,7 @@ function SurfacePicker({ offered, onOpen }: { offered: readonly SurfaceKind[]; o
  * a close; the others their icon alone, so several fit. `+` opens another surface, a right-click on a tab closes it or
  * the others (and pins a terminal to the bottom), and with no tab open the panel offers the surfaces instead.
  */
-export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = false, floating = false, onOpen, onShow, onClose, onCloseOthers, onPin, onClosePanel, children }: Props) {
+export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = false, floating = false, onOpen, onShow, onClose, onCloseOthers, onPin, pinned, onClosePanel, children }: Props) {
   const [dragged, setDragged] = useState(readWidth)
   const [menu, setMenu] = useState<{ tab: PanelTab; at: { x: number; y: number } } | null>(null)
   const width = dragged ?? DEFAULT_WIDTH_PX
@@ -150,6 +154,14 @@ export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = f
     else if (event.key === 'ArrowRight') save(clampWidth(width - KEY_STEP_PX))
   }
 
+  // A file's sheet floats beside a floating panel, never under it: the panel's width is said to the window.
+  const aside = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const app = aside.current?.closest<HTMLElement>('.mx-app')
+    if (!app) return undefined
+    app.style.setProperty('--sheet-right', floating && !leaving ? `${String(width + SHEET_GAP_PX)}px` : '0px')
+    return () => { app.style.setProperty('--sheet-right', '0px') }
+  }, [floating, leaving, width])
   const shown = tabs.find((tab) => tab.id === active)
   // The arrows walk the tabs, as a tab list's do; the tab they land on shows and keeps the keys.
   const walk = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -170,6 +182,7 @@ export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = f
 
   return (
     <aside
+      ref={aside}
       className={`mx-inspect${leaving ? ' is-leaving' : ''}${floating ? ' is-floating' : ''}`}
       style={{ width: `min(${String(width)}px, var(--inspect-max))` }}
       aria-label="Side panel"
@@ -226,6 +239,7 @@ export function SidePanel({ tabs, active, offered, nameOf, menuRoot, leaving = f
         )}
         <span className="mx-spacer" />
         {shown?.kind === 'terminal' && <IconButton label="Pin terminal to the bottom" tip="Pin to the bottom" onClick={() => { onPin(shown.id) }}><Icon name="drawer" /></IconButton>}
+        {pinned !== undefined && <IconButton label={pinned.on ? 'Unpin the panel' : 'Pin the panel'} tip={pinned.on ? 'Float over the panes again' : 'Give the panel a column of its own'} aria-pressed={pinned.on} onClick={pinned.toggle}><Icon name="pin" /></IconButton>}
         <IconButton label="Close panel" tip="Close (Esc)" onClick={onClosePanel}><Icon name="close" /></IconButton>
       </header>
       {shown === undefined

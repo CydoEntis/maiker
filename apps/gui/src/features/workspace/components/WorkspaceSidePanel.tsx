@@ -28,7 +28,7 @@ const PANEL_EXIT_MS = 220
  * a file is open in the file pane, a float over that pane's right.
  */
 export function WorkspaceSidePanel() {
-  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, ownsTerminals, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root } = useWorkspace()
+  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root, preferences, setPreferences } = useWorkspace()
   const presence = usePresence(inspectOpen, PANEL_EXIT_MS, useReducedMotion())
   const discardFile = useDiscardFile()
   // Files reads this computer's checkouts, so nothing is read ahead for a session of another machine.
@@ -38,8 +38,9 @@ export function WorkspaceSidePanel() {
   const panel = panelOf(session.id)
   const terminals = agentTerminals.get(session.id) ?? []
   const nameOf = (tab: PanelTab) => (tab.kind === 'terminal' ? terminalName(terminals, tab.id) : SURFACES[tab.kind].label)
-  // A terminal is this computer's to start, so a session of another machine is offered the surfaces that only read.
-  const offered = SURFACE_KINDS.filter((kind) => kind !== 'terminal' || ownsTerminals(session))
+  // Files and Changes only: every session is a terminal already, and a split gives it a second shell. A terminal tab
+  // opened before stays until it is closed.
+  const offered = SURFACE_KINDS.filter((kind) => kind !== 'terminal')
   const open = (kind: SurfaceKind) => {
     if (SURFACES[kind].many) addAgentTerminal(session.id)
     else changePanel(session.id, (current) => openTab(current, tabOf(kind)))
@@ -107,7 +108,8 @@ export function WorkspaceSidePanel() {
       nameOf={nameOf}
       menuRoot={root}
       leaving={presence.leaving}
-      floating={panelPlacement(narrow) === 'floating'}
+      floating={panelPlacement(narrow, preferences.panelPinned) === 'floating'}
+      {...(narrow ? {} : { pinned: { on: preferences.panelPinned, toggle: () => { setPreferences((current) => ({ ...current, panelPinned: !current.panelPinned })) } } })}
       onOpen={open}
       onShow={(id, by) => {
         changePanel(session.id, (current) => showTab(current, id))

@@ -60,6 +60,8 @@ export type SettingsPreferences = {
   /** What a pane's edge is coloured by, and whether its background is washed in the same colour. */
   paneColourBy: PaneColourBy
   paneTint: boolean
+  /** The side panel has a column of its own (the panes narrow once) instead of floating over them. */
+  panelPinned: boolean
   /** How a project's icon is drawn in the sidebar, and whether in its colour. */
   projectIconStyle: ProjectIconStyle
   projectIconTint: ProjectIconTint
@@ -189,6 +191,7 @@ function defaults(): SettingsPreferences {
     confirmSkipped: [],
     paneColourBy: 'machine',
     paneTint: false,
+    panelPinned: false,
     projectIconStyle: 'letters',
     projectIconTint: 'colour',
     statusMarks: 'icons',
@@ -290,6 +293,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       confirmSkipped: skippedConfirmsOf(preferences.confirmSkipped) ?? fallback.confirmSkipped,
       paneColourBy: PANE_COLOUR_CHOICES.find((choice) => choice === preferences.paneColourBy) ?? fallback.paneColourBy,
       paneTint: bool(preferences.paneTint, fallback.paneTint),
+      panelPinned: bool(preferences.panelPinned, fallback.panelPinned),
       projectIconStyle: PROJECT_ICON_STYLES.find((choice) => choice === preferences.projectIconStyle) ?? fallback.projectIconStyle,
       projectIconTint: PROJECT_ICON_TINTS.find((choice) => choice === preferences.projectIconTint) ?? fallback.projectIconTint,
       statusMarks: STATUS_MARK_STYLES.find((choice) => choice === preferences.statusMarks) ?? fallback.statusMarks,
