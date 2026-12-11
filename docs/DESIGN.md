@@ -229,6 +229,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 
 ### Decisions that override the handoff
 
+- **Terminals only** ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)): the handoff's Chat view is not
+  built. That drops its section 5 and the data in section 15: the needs-you cards, the chat box, the model picker, the
+  chips and the *Open sessions in* setting. Every session opens as the agent's own terminal.
 - **Adding a machine** keeps the one-field flow of [ADR 0017](adr/0017-remote-machines-rely-on-your-ssh-setup.md): no
   checklist, no fingerprint question, no password, no key copied over.
 - **One shortcut set for both views.** On Windows and Linux the window takes Ctrl+Shift+letter, Alt, function keys and
