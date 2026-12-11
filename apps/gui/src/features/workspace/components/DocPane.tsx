@@ -25,8 +25,11 @@ function changeLineOf(branch: string | null, file: ChangedFile, ofTurn: boolean)
 }
 
 /** The file of a session's checkout, with its diff read through the same question the Changes surface asks. */
-function SessionFile({ term, session, pane, doc }: { term: number; session: SessionView; pane: PaneSlot; doc: PaneDocument }) {
-  const { closePaneById, openDocument } = useWorkspace()
+/** The sheet's widen-and-narrow button: whether it covers the terminals, and the way to change that. */
+export type SheetExpand = { on: boolean; toggle: () => void }
+
+function SessionFile({ term, session, pane, doc, expand }: { term: number; session: SessionView; pane: PaneSlot; doc: PaneDocument; expand?: SheetExpand | undefined }) {
+  const { closePaneById, openDocument, preferences, setPreferences } = useWorkspace()
   // Comments sent on diffs in this pane, by file: a comment stays pinned on its line while other files are read.
   const [sent, setSent] = useState<ReadonlyMap<string, readonly SentComment[]>>(() => new Map())
   const range = doc.ask?.range
@@ -63,6 +66,8 @@ function SessionFile({ term, session, pane, doc }: { term: number; session: Sess
       }}
       onOpenPath={(next) => { openDocument(pane.sessionId, next) }}
       onClose={() => { closePaneById(pane.id) }}
+      expand={expand}
+      wrap={{ on: preferences.wrapLines, toggle: () => { setPreferences((current) => ({ ...current, wrapLines: !current.wrapLines })) } }}
     />
   )
 }
@@ -71,24 +76,25 @@ function SessionFile({ term, session, pane, doc }: { term: number; session: Sess
  * The file pane: one file of a session's checkout in a card of its own, beside the session it belongs to. It reads and
  * saves through that session's daemon pane; closing the pane takes only the pane out, never the file or the session.
  */
-export function DocPane({ shown, pane, kept }: { shown: Arrangement; pane: PaneSlot; kept: boolean }) {
+export function DocPane({ shown, pane, kept, expand }: { shown: Arrangement; pane: PaneSlot; kept: boolean; /** The sheet's widen button, where it can widen. */ expand?: SheetExpand | undefined }) {
   const { paneSessions, repoPaneOf, setLayout, outsidePanes } = useWorkspace()
   const session = paneSessions.get(pane.sessionId)
   const doc = pane.doc
   if (session === undefined || doc === undefined) return null
   const term = repoPaneOf(session)
   const focused = pane.id === shown.focus && !kept && !outsidePanes
-  const multi = shown.panes.length > 1
+  // A file is always a sheet (beside the side panel, or over the terminals), never a card among the panes: it wears no
+  // focus ring of its own.
   return (
     <section
-      className={`mx-pane is-doc${multi ? ' is-card' : ''}${focused && multi ? ' is-focused' : ''}`}
+      className="mx-pane is-doc"
       aria-label={`File pane, ${doc.path}${focused ? ', focused' : ''}`}
       data-pane={pane.id}
       onMouseDown={() => { setLayout((current) => focusPane(current, pane.id)) }}
     >
       {term === null
         ? <p className="mx-docview-note is-error" role="alert">This file cannot be read while its session is not here.</p>
-        : <SessionFile term={term} session={session} pane={pane} doc={doc} />}
+        : <SessionFile term={term} session={session} pane={pane} doc={doc} expand={expand} />}
     </section>
   )
 }

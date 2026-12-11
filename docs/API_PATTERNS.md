@@ -170,6 +170,14 @@ JavaScript number carries it exactly, and is reused only for the same text resen
 **Prewarm.** `Command::Prewarm` runs a hidden spare agent (`daemon/warm.rs`). Only an app window
 may ask, never a pane or a structured runtime.
 
+**Sessions running elsewhere.** `Query::ImportableChats` marks a conversation a Claude or Codex process is running
+outside this daemon's panes (`ImportableChat.running`, `scan::agents_elsewhere`): a process of the daemon's own user,
+under none of its panes and not under the daemon itself, the outermost of its agent, and not a one-off run (`-p`,
+`exec`). Its conversation is the one its command line resumes, else the newest saved for its folder.
+`Command::StopElsewhere` stops one (human clients only, with the start grant): the daemon checks again that the id is
+still that process (its start time) and passes the same tests, asks it to end, and ends it after a wait. Nothing else in
+the protocol stops a process it did not start.
+
 **Worktrees from a window.** `Command::BranchWorktree` makes a worktree for a window with no pane
 to ask from. The daemon checks `branch` as the branch agent does; `project` must be a git
 repository the app shows, or from a person's own window any folder the person picked

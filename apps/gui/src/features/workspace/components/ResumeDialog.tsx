@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
+import { shortPath } from '../model/folderPick'
+import { LOCAL_HEAD, machineTitle, type MachineHead } from '../model/machines'
+import { ageOf } from '../model/newChatHost'
 import { agentLabel, type SessionView } from '../model/session'
-import { projectColor, projectOf, rowTitle, worktreeName } from '../model/sidebar'
+import { projectColor, projectOf, rowTitle } from '../model/sidebar'
+import { PickMachines, type PickGroup, type PickMachine, type PickRow } from './SessionPicker'
 import { windowRoot } from './windowRoot'
 import './resume.css'
 
@@ -11,118 +15,100 @@ type Props = {
   sessions: readonly SessionView[]
   /** This computer's home folder, so paths under it are written short; empty until known. */
   home: string
+  /** Every machine's header, for its name, its dot and, while it is down, Reconnect. */
+  machines: readonly MachineHead[]
   /** Resume the picked ones and close the rest. `always` is not to be asked again. */
   onResume: (picked: readonly SessionView[], always: boolean) => void
-  /** Close all: none is resumed, every one closes. */
+  /** Start fresh: none is resumed, every one closes. */
   onCloseAll: () => void
-  /** The cross and Escape: nothing is decided, every session stays paused. */
-  onNotNow: () => void
+  /** Dials a machine that is down again. */
+  onReconnect: (name: string) => void
 }
 
-type Group = { key: string; name: string; path: string; rows: SessionView[] }
+const MS_PER_SECOND = 1000
 
-const shortPath = (path: string, home: string): string => (home !== '' && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path)
+/** How long a session has been as it is, in the sidebar's words; empty when not known. */
+const ageWords = (session: SessionView, now: number): string => (session.statusSince === null ? '' : ageOf(Math.floor(session.statusSince / MS_PER_SECOND), now))
 
-/** By project, in the order first met; the same name on two machines is two projects. */
-function grouped(sessions: readonly SessionView[], home: string): Group[] {
-  const groups = new Map<string, Group>()
+/** The header of a machine the window has none for (one whose sessions came before its state). */
+const headFor = (session: SessionView): MachineHead => ({ ...LOCAL_HEAD, key: `machine-${String(session.machine)}`, machine: session.machine, name: session.machineName, label: session.machineName ?? LOCAL_HEAD.label })
+
+type Building = { head: MachineHead; groups: Map<string, PickGroup & { rows: PickRow[] }> }
+
+/** By machine, then by project, each in the order first met; the same name on two machines is two projects. */
+function grouped(sessions: readonly SessionView[], machines: readonly MachineHead[], home: string, now: number): PickMachine[] {
+  const byMachine = new Map<number, Building>()
   for (const session of sessions) {
+    const head = machines.find((candidate) => candidate.machine === session.machine) ?? (session.machine === LOCAL_HEAD.machine ? LOCAL_HEAD : headFor(session))
+    const machine: Building = byMachine.get(session.machine) ?? { head, groups: new Map() }
     const name = projectOf(session)
     const root = session.repoRoot ?? session.cwd
     const key = `${String(session.machine)}:${root}`
-    const group = groups.get(key) ?? { key, name, path: session.machineName === null ? shortPath(root, home) : `${session.machineName}: ${root}`, rows: [] }
-    group.rows.push(session)
-    groups.set(key, group)
+    const group = machine.groups.get(key) ?? { key, name, colour: projectColor(name), path: session.machineName === null ? shortPath(root, home) : root, rows: [] }
+    group.rows.push({ key: session.id, name: rowTitle(session), agent: session.interrupted === null ? 'Terminal' : agentLabel(session.interrupted.agent), agentKey: session.interrupted?.agent.toLowerCase() ?? null, branch: session.branch, age: ageWords(session, now), lastPrompt: session.lastPrompt })
+    machine.groups.set(key, group)
+    byMachine.set(session.machine, machine)
   }
-  return [...groups.values()]
+  return [...byMachine.values()].map(({ head, groups }) => ({ key: head.key, name: machineTitle(head), head, groups: [...groups.values()] }))
 }
 
-/** What the footer says is picked; once some are left out, that those close. */
+/** What the header says is picked; once some are left out, that those close. */
 const selectedLine = (picked: number, total: number): string =>
   picked === total ? `${String(picked)} of ${String(total)} selected` : `${String(picked)} of ${String(total)} selected, ${String(total - picked)} will close`
 
-/** A checkbox that can also show a part of its rows picked. */
-function Box({ checked, partial = false, label, onChange }: { checked: boolean; partial?: boolean; label?: string; onChange: () => void }) {
-  const box = useRef<HTMLInputElement>(null)
-  // The dash has no attribute: only the element's own property draws it and says "mixed".
-  useEffect(() => { if (box.current) box.current.indeterminate = partial })
-  return <input ref={box} type="checkbox" data-bare className="mx-resume-box" checked={checked} aria-label={label} onChange={onChange} />
-}
-
 /**
- * The one window after Maiker closed with agents running, whatever closed it: every paused session by project, all
- * picked. A session that joins while it is up (another machine coming back) joins picked.
+ * The one window after Maiker closed with agents running, whatever closed it: every paused session by machine and
+ * project, all picked. A session that joins while it is up (another machine coming back) joins picked. It is answered,
+ * never left half-way: Enter resumes the picked ones, Escape is Start fresh, and it has no cross.
  */
-export function ResumeDialog({ sessions, home, onResume, onCloseAll, onNotNow }: Props) {
+export function ResumeDialog({ sessions, home, machines, onResume, onCloseAll, onReconnect }: Props) {
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const [always, setAlways] = useState(false)
+  const [now] = useState(() => Math.floor(Date.now() / MS_PER_SECOND))
   const go = useRef<HTMLButtonElement>(null)
-  const groups = grouped(sessions, home)
   const picked = sessions.filter((session) => !left.has(session.id))
-  const set = (rows: readonly SessionView[], on: boolean) => {
+  const set = (keys: readonly string[], on: boolean) => {
     setLeft((current) => {
       const next = new Set(current)
-      for (const row of rows) {
-        if (on) next.delete(row.id)
-        else next.add(row.id)
+      for (const key of keys) {
+        if (on) next.delete(key)
+        else next.add(key)
       }
       return next
     })
   }
   const all = picked.length === sessions.length
+  const resume = () => { if (picked.length > 0) onResume(picked, always) }
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onNotNow() }}>
-      <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }}>
+    <Dialog open>
+      <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }} onEscapeKeyDown={(event) => { event.preventDefault(); onCloseAll() }} onPointerDownOutside={(event) => { event.preventDefault() }} onInteractOutside={(event) => { event.preventDefault() }}>
         <div
           className="mx-resume"
           onKeyDown={(event) => {
-            // Radix closes on Escape; this keeps the key from reaching the app's own handlers.
+            // Escape is Start fresh (above); this keeps the key from reaching the app's own handlers.
             if (event.key === 'Escape') event.stopPropagation()
+            // Enter resumes from anywhere but a control that takes it itself.
+            if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement)) {
+              event.preventDefault()
+              resume()
+            }
           }}
         >
           <header className="mx-resume-head">
             <DialogTitle className="mx-resume-title">Resume sessions</DialogTitle>
-            <button type="button" className="mx-resume-close" aria-label="Close" onClick={onNotNow}><X size={14} aria-hidden="true" /></button>
+            <span className="mx-resume-selected" role="status">{selectedLine(picked.length, sessions.length)}</span>
+            <button type="button" className="mx-resume-link" onClick={() => { set(sessions.map((session) => session.id), !all) }}>{all ? 'Select none' : 'Select all'}</button>
           </header>
-          <div className="mx-resume-body">
-            {groups.map((group) => {
-              const count = group.rows.filter((row) => !left.has(row.id)).length
-              const whole = count === group.rows.length
-              return (
-                <section key={group.key} aria-label={group.name}>
-                  <div className="mx-resume-band">
-                    <Box checked={whole} partial={count > 0 && !whole} label={`All in ${group.name}`} onChange={() => { set(group.rows, !whole) }} />
-                    <span className="mx-resume-swatch" style={{ background: projectColor(group.name) }} aria-hidden="true" />
-                    <span className="mx-resume-project">{group.name}</span>
-                    <span className="mx-resume-path">{group.path}</span>
-                    <span className="mx-resume-count">{`${String(count)} of ${String(group.rows.length)}`}</span>
-                  </div>
-                  <ul>
-                    {group.rows.map((row) => (
-                      <li key={row.id}>
-                        <label className="mx-resume-row" data-off={left.has(row.id)}>
-                          <Box checked={!left.has(row.id)} onChange={() => { set([row], left.has(row.id)) }} />
-                          <span className="mx-resume-name">{rowTitle(row)}</span>
-                          <span className="mx-resume-agent">{row.interrupted === null ? 'Terminal' : agentLabel(row.interrupted.agent)}</span>
-                          <span className="mx-resume-tree">{worktreeName(row) ?? ''}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )
-            })}
-          </div>
+          <PickMachines machines={grouped(sessions, machines, home, now)} ticked={(key) => !left.has(key)} set={set} onReconnect={onReconnect} />
           <footer className="mx-resume-foot">
             <label className="mx-resume-always">
-              <input type="checkbox" data-bare className="mx-resume-box" checked={always} onChange={() => { setAlways(!always) }} />
+              <Switch checked={always} onCheckedChange={setAlways} aria-label="Always resume after a restart" />
               Always resume after a restart
             </label>
-            <span className="mx-resume-selected" role="status">{selectedLine(picked.length, sessions.length)}</span>
-            <button type="button" className="mx-resume-link" onClick={() => { set(sessions, !all) }}>{all ? 'Select none' : 'Select all'}</button>
-            <button type="button" className="mx-resume-later" onClick={onCloseAll}>Close all</button>
-            <button ref={go} type="button" className="mx-resume-go" disabled={picked.length === 0} onClick={() => { onResume(picked, always) }}>
+            <button type="button" className="mx-resume-later" onClick={onCloseAll}>Start fresh</button>
+            <button ref={go} type="button" className="mx-resume-go" disabled={picked.length === 0} onClick={resume}>
               {picked.length === 0 ? 'Resume' : `Resume ${String(picked.length)}`}
+              <kbd className="mx-resume-key" aria-hidden="true">Enter</kbd>
             </button>
           </footer>
         </div>

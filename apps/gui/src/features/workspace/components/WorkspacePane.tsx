@@ -11,6 +11,7 @@ import { SplitTree } from './SplitTree'
 import { AGENT_LEAF, leavesOf } from '../model/splitTree'
 import { type Arrangement, focusPane, type PaneSlot, toggleMaximize } from '../model/layout'
 import { isShell } from '../model/sidebar'
+import { takesKeys } from '../model/session'
 import { ShowSidebarButton } from './ShowSidebarButton'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
@@ -25,7 +26,7 @@ export function WorkspacePane({ shown, pane, kept }: {
   pane: PaneSlot
   kept: boolean
 }) {
-  const { paneSessions, ownsTerminals, panelFocused, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, dropZone, online, setOpenAsk, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, dockFocused, sidebarMode, toggleSidebar, focusMode, resumeInterrupted, pausedCount, showPaused } = useWorkspace()
+  const { paneSessions, ownsTerminals, panelFocused, outsidePanes, dropId, dragId, dropLeaf, dragLeaf, dropZone, online, setOpenAsk, preferences, addAgentTerminal, root, look, modalOpen, mirrorInput, openPath, pasteImage, terminalHandles, setLayout, split, closePaneById, sendTo, copyPathOf, restartPane, setRenameId, splitsOf, splitRefusalOf, focusSplit, resizeSplit, closeSplit, sessionMap, dockFocused, sidebarMode, toggleSidebar, focusMode } = useWorkspace()
   const tip = useTipWithKeys()
   const session = paneSessions.get(pane.sessionId)
   if (!session) return null
@@ -49,7 +50,8 @@ export function WorkspacePane({ shown, pane, kept }: {
       session={session}
       paneCount={shown.panes.length}
       leaf={isSplit ? leafKey(session.id, AGENT_LEAF) : undefined}
-      card={isSplit || shown.panes.length > 1}
+      // A file's sheet is not a pane beside it: only terminals make a pane a card of its own.
+      card={isSplit || shown.panes.filter((each) => each.doc === undefined).length > 1}
       colour={paneColour(session, preferences.paneColourBy)}
       tinted={preferences.paneTint}
       splitRefusal={splitRefusal}
@@ -70,7 +72,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           fontSize={preferences.terminalFontSize}
           look={look}
           label={`Shell in ${session.cwdLabel}`}
-          inputDisabled={!online}
+          inputDisabled={!takesKeys(session, online)}
           ended={session.ended}
           focused={focused && splits.focus === AGENT_LEAF && !modalOpen && !dockFocused && !panelFocused}
           paused={kept}
@@ -94,8 +96,6 @@ export function WorkspacePane({ shown, pane, kept }: {
       onCopyPath={() => { copyPathOf(session.id) }}
       onRename={() => { setRenameId(session.id) }}
       onRestart={restartPane}
-      onResume={() => { resumeInterrupted(session) }}
-      paused={{ count: pausedCount, show: showPaused }}
       outsideAsks={{ onHelpers: () => { setOpenAsk({ kind: 'helpers', sessionId: session.id }) }, onSecret: (askId) => { setOpenAsk({ kind: 'secret', sessionId: session.id, askId }) } }}
     />
   )

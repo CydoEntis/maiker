@@ -11,10 +11,10 @@ function statusOf(head: MachineHead, sessions: number): MachineStatus {
 
 /** The Machines button wired to the window. `afterPick` closes the narrow window's drawer. */
 export function SidebarMachines({ afterPick }: { afterPick: () => void }) {
-  const { sidebarMachineHeads: heads, sidebarSessions, focusedMachineNumber, showSessionById, newTerminal, setSettingsSection, setOpenProject } = useWorkspace()
+  const { sidebarMachineHeads: heads, sidebarSessions, focusedMachineNumber, showSessionById, newTerminal, setSettingsSection, setOpenProject, retryNamed } = useWorkspace()
   const entries: MachineEntry[] = heads.map((head) => {
     const sessions = sidebarSessions.filter((session) => session.machine === head.machine).length
-    return { id: head.key, name: machineTitle(head), local: head.name === null, host: head.target ?? machineTitle(head), status: statusOf(head, sessions), sessions }
+    return { id: head.key, name: machineTitle(head), local: head.name === null, host: head.target ?? machineTitle(head), status: statusOf(head, sessions), sessions, reconnectable: head.name !== null && head.updateAction === null }
   })
 
   // Picking a machine goes to the newest session on it, else starts a terminal there; one that is down shows why.
@@ -29,5 +29,5 @@ export function SidebarMachines({ afterPick }: { afterPick: () => void }) {
   }
 
   const current = heads.find((head) => head.machine === focusedMachineNumber)?.key ?? ''
-  return <MachinesSelect machines={entries} currentId={current} onSelect={select} onAddMachine={() => { afterPick(); setOpenProject(ADD_MACHINE) }} />
+  return <MachinesSelect machines={entries} currentId={current} onSelect={select} onAddMachine={() => { afterPick(); setOpenProject(ADD_MACHINE) }} onReconnect={(id) => { const name = heads.find((head) => head.key === id)?.name; if (name !== null && name !== undefined) retryNamed(name) }} />
 }

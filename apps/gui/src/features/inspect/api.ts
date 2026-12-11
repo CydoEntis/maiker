@@ -61,6 +61,9 @@ export const repoFileStamped = (term: number, path: string, machine: number = LO
 export const repoDiff = (term: number, path: string | null = null, machine: number = LOCAL_MACHINE) => ask(term, { Diff: { path } }, 'Diff', DiffSchema, machine)
 export const repoDiffRange = (term: number, from: string, to: string, path: string | null = null) =>
   ask(term, { DiffRange: { from, to, path } }, 'Diff', DiffSchema)
+/** Files of this computer's checkout whose path matches `query`, best first: the walk the daemon keeps, never ignored or hidden ones. */
+export const repoFindFiles = (term: number, query: string, limit: number) =>
+  ask(term, { FindFiles: { query, limit } }, 'Files', z.object({ paths: z.array(z.string()), truncated: z.boolean() }))
 export const repoBranches = (term: number) => ask(term, 'Branches', 'Branches', z.array(BranchSchema))
 export const repoWorktrees = (term: number) => ask(term, 'Worktrees', 'Worktrees', z.array(WorktreeSchema))
 export const repoSnapshots = (term: number) => ask(term, 'Snapshots', 'Snapshots', z.array(SnapshotSchema))

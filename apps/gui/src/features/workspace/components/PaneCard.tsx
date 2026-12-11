@@ -1,4 +1,5 @@
-import { paneColourProps } from '../model/paneColour'
+import { paneStyle } from '../model/paneColour'
+import { markOf, StatusIcon } from '@/components/ui/status-icon'
 import { useState, type ReactNode } from 'react'
 import type { PaneSlot } from '../model/layout'
 import type { SplitDir } from '../model/splitTree'
@@ -15,7 +16,6 @@ import { menuPoint } from './menuPoint'
 import { focusTerminalFromPadding, isPaneMenuTarget } from './paneEvents'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { IconButton } from '@/components/ui/icon-button'
-import { PausedBar } from './PausedBar'
 
 export type PaneCardProps = {
   pane: PaneSlot
@@ -59,10 +59,6 @@ export type PaneCardProps = {
   onRename: () => void
   /** Before the agent's tile: a control the window puts there (Show sidebar, while the sidebar is hidden). */
   leading?: ReactNode
-  /** For a paused session: brings its agent back. */
-  onResume: () => void
-  /** How many sessions are paused anywhere, and the way to the list of them. */
-  paused: { count: number; show: () => void }
   /** Starts a new shell in an ended pane's folder, in its place. */
   onRestart: (paneId: string) => void
   /** Opens, outside the pane, the dialog that answers what a session shown as a terminal asks (its toast opens the same one). */
@@ -105,11 +101,11 @@ export function PaneCard(props: PaneCardProps) {
     // The close key ends the focused session; a pane that only leaves the layout has no key.
     { label: closeLabel, ...(closeLabel === 'Close pane' ? {} : { hint: shortcutText('close') }), danger: true, run: () => { props.onClose(pane.id) } },
   ]
-  const colouring = paneColourProps(props.colour ?? null, props.tinted === true)
+  const colouring = paneStyle(session, props.colour ?? null, props.tinted === true)
   return (
     <>
     <section
-      className={`mx-pane is-terminal${props.card ? ' is-card' : ''}${focused && props.card ? ' is-focused' : ''}${props.broadcast ? ' is-broadcast' : ''}${props.dropTarget ? ' is-drop-target' : ''}${props.dragging ? ' is-dragging' : ''}${isPaused ? ' is-paused' : ''}${colouring.className}`}
+      className={`mx-pane is-terminal${props.card ? ' is-card' : ''}${focused ? ' is-focused' : ''}${props.broadcast ? ' is-broadcast' : ''}${props.dropTarget ? ' is-drop-target' : ''}${props.dragging ? ' is-dragging' : ''}${isPaused ? ' is-paused' : ''}${colouring.className}`}
       style={colouring.style}
       aria-label={`Terminal ${String(props.index + 1)}: ${session.cwdLabel}${focused ? ', focused' : ''}`}
       data-session-id={session.id}
@@ -142,7 +138,6 @@ export function PaneCard(props: PaneCardProps) {
       >
         {props.terminal}
         {props.overlay}
-        {isPaused && <PausedBar onResume={props.onResume} all={props.paused} />}
       </div>
       {props.dropTarget && <span className="mx-pane-drop" aria-hidden="true">{props.dropWord}</span>}
     </section>
@@ -179,6 +174,8 @@ function PaneTitle({ session }: { session: SessionView }) {
         <AppIcon process={session.process} size={20} />
         {!shell && <><span className="mx-pane-project">{projectOf(session)}</span><span className="mx-pane-slash" aria-hidden="true">/</span></>}
         <span className="mx-pane-name">{rowTitle(session)}</span>
+        {/* Waiting on you is said here too, so a pane in a split shows it without a look at the sidebar. */}
+        {markOf(session.status) === 'needs' && <StatusIcon status="needs" named size={14} className="mx-pane-needs" />}
       </span>
     </>
   )

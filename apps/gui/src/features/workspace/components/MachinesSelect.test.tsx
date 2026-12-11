@@ -12,12 +12,12 @@ function show(machines: MachineEntry[] = [LOCAL, AWAY]) {
   return { ...calls, user: userEvent.setup() }
 }
 
-const trigger = () => screen.getByRole('button', { name: /Machines\s*\d/ })
+const trigger = () => screen.getByRole('button', { name: /Machines$/ })
 
 describe('the Machines button', () => {
-  it('counts the machines and marks that one is offline', () => {
+  it('marks that one is offline', () => {
     show()
-    expect(trigger()).toHaveTextContent('Machines2')
+    expect(trigger()).toHaveTextContent('Machines')
     expect(screen.getByRole('img', { name: 'A machine is offline' })).toBeInTheDocument()
   })
 
@@ -25,7 +25,7 @@ describe('the Machines button', () => {
     const { user, onSelect } = show()
     await user.click(trigger())
     const rows = within(screen.getByRole('group', { name: 'Machine list' })).getAllByRole('button')
-    expect(rows.map((row) => row.textContent)).toEqual(['This computer4 sessions', 'kingdom'])
+    expect(rows.map((row) => row.textContent)).toEqual(['This computer4 sessions', 'kingdom, offline'])
     expect(screen.queryByRole('textbox', { name: 'Filter machines' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /kingdom/ }))
     expect(onSelect).toHaveBeenCalledWith('m1')
@@ -48,6 +48,15 @@ describe('the Machines button', () => {
     await user.click(screen.getByRole('button', { name: 'Add machine' }))
     expect(onAddMachine).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('reconnects a machine that is down from its row', async () => {
+    const onReconnect = vi.fn()
+    const user = userEvent.setup()
+    render(<div className="mx-app"><MachinesSelect machines={[LOCAL, { ...AWAY, reconnectable: true }]} currentId="local" onSelect={vi.fn()} onAddMachine={vi.fn()} onReconnect={onReconnect} /></div>)
+    await user.click(trigger())
+    await user.click(screen.getByRole('button', { name: 'Reconnect kingdom' }))
+    expect(onReconnect).toHaveBeenCalledExactlyOnceWith('m1')
   })
 
   it('offers a filter only past eight machines', async () => {

@@ -110,8 +110,9 @@ ground; then outlined buttons; Copy details, which says Copied in the same width
 code beside it (the code is the button's name and tooltip, and is listed in Settings › Updates & help).
 
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
-  error or warning is a `!` in a circle, the toast's own mark, since neither is a session state). Bottom right, newest
-  on top; from 3 on only the newest shows with two layers behind it. Success and notes show a countdown line. An error
+  error or warning is a `!` in a circle, the toast's own mark, since neither is a session state; a confirmation such as
+  committed or resumed is a green dot). Bottom right, 10px apart, newest on top and what needs you at the bottom, nearest
+  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes show a countdown line. An error
   toast's title is what failed and its reason why in plain words (`explainError`). A needs-you toast names the session
   and offers **Allow** only when the window can answer. A progress toast has no ✕, only **Cancel**, and becomes its
   outcome in place. Under software painting or reduced motion toasts only fade or slide.
@@ -160,9 +161,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 
   | State | Mark | Means |
   | --- | --- | --- |
-  | Needs you | amber speech bubble with `?` | the agent stopped and waits for your answer: an approval, a question, a helpers request |
-  | Working | teal spinner | it is doing something, starting up and waiting on helpers or a free slot included |
-  | Done | green speech bubble with a tick | it finished its turn; its changes are there to review |
+  | Needs you | amber speech bubble with `?` (dots: an amber dot with a halo) | the agent stopped and waits for your answer: an approval, a question, a helpers request |
+  | Working | teal spinner (dots: a dot that pulses) | it is doing something, starting up and waiting on helpers or a free slot included |
+  | Done | green speech bubble with a tick (dots: a green tick) | it finished its turn; its changes are there to review |
   | Idle | no mark, the row dimmed | nothing going on |
 
   **Needs you means a question only you can answer.** The daemon alone decides status
@@ -185,7 +186,7 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   | `--t1` | panes and the sidebar |
   | `--t2` | the selected row, anything raised |
   | `--t3` | inputs |
-  | `--float-bg` | menus, dialogs, toasts |
+  | `--float-bg` | menus, popovers, tips, toasts (a dialog, the palette and Settings sit on `--t1`, as the side panel does) |
   | `--well` | code, and fields inside a float |
   | `--fg`, `--fg2`, `--muted`, `--dim` | text, four levels |
   | `--ink` | hairlines and hover fills: one colour at low opacity (white in a dark theme, black in a light one) |
@@ -199,12 +200,14 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   focus, a destructive action. Icons are monochrome, and every icon button is **26px with a 14px glyph**. **Selection
   looks the same everywhere**, the sidebar's selected-row fill: no check marks and no accent outline for "selected".
 - **Confirm only what is destructive or surprising.** One confirm dialog, used for: close a session, close a terminal
-  or split, switch the view, discard changes, remove a project, pull when the branch has diverged. Each has **Don't ask
+  or split, switch the view, discard changes, remove a project, pull when the branch has diverged, stop a session running
+  elsewhere to bring it in. Each has **Don't ask
   again**, stored per kind, except a discard that deletes a file no commit has, which asks every time. The one
   exception is removing several things that can each lose different work (the Workspace panel's Remove worktrees): it
   confirms inside its own panel as a list, a row per item saying what it would lose and a tick for each that loses
   work, with no **Don't ask again**. Nothing else confirms.
-- **The window.** Title bar: the Maiker logo and name; at the right **one side-panel button** and the window controls.
+- **The window.** Title bar: the Maiker logo and name; centred on the window, the **search bar** that opens the command
+  palette (its key in plain mono); at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
   the others are cards with gaps; the side panel floats only in a narrow window. There is no status bar: the **usage limits** sit at the bottom
   of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of three surfaces: Files, Changes,
@@ -218,7 +221,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   outside the headings (the rail, a hover card)
   carries a machine tag, its name in mono in the text colour; a machine
   that only needs Maiker updated gets an **Update** button after its tag. Sessions are set in under their project with
-  a rule down their left edge. A session row is its name, how long it has been as it is, and its status mark; no agent
+  a guide down their left edge from the badge's centre, in the project's colour at 45%. A project with no session is its
+  heading alone at 42% opacity, with no words; one on a machine that is not connected is at 42% with no `+`. There is no
+  New session row: the header's `+`, a project's `+` and a machine's `+` start one. A session row is its name, how long it has been as it is, and its status mark; no agent
   icon. A lead shows the state of its most urgent helper. There is no Put away section and no snooze in the desktop app.
 
 ### Decisions that override the handoff
@@ -276,9 +281,11 @@ holds the rules behind them.
 other action), `danger` and `link`. **IconButton** is the one icon button; a caller places it and never sizes or colours
 it, and `label` is required. Nothing on screen says Loading; a skeleton's label is for screen readers only.
 
-**Status marks** (`StatusIcon`): needs you a speech bubble with `?` in `--needs`, done the bubble with a tick in `--ok`,
-working a half-lit ring in `--working`; idle draws **nothing** and the row dims. With motion reduced the ring stands
-still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
+**Status marks** (`StatusIcon`), in one of two styles (Settings › Appearance › Status marks, `StatusMarkStyleContext`).
+**Icons**, the default: needs you a speech bubble with `?` in `--needs`, done the bubble with a tick in `--ok`, working
+a half-lit ring in `--working`. **Dots**: needs you a 7px dot in `--needs` with a halo of its colour, working a 7px dot
+in `--working` that pulses by opacity, done a tick in `--ok`. Idle draws **nothing** in either and the row dims. Each
+style tells the three apart without colour. With motion reduced the ring and the dot stand still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
 words; `named` makes it an image where there are none. There is no failed mark.
 
 **Selection and controls.** A picked row is `--m-sel` and bold (`menu-row.css`), never a tick; the shared menus have no
@@ -290,7 +297,7 @@ stays a checkbox. Focus is UI's one focus rule (*GUI design system rules*).
 (`usePresence`). A popover grows from its anchor's corner and shrinks back; a dialog does not grow. Panes change places
 with a glide (`movePanes`, pictures only, so text never reflows; none on Linux, where it crashes the web view); picking a session shows it at once, the layout never
 eases, and changing the view plays no animation. No waves, shimmer or glow on rows and tabs; the only loop is the
-spinner, which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
+working mark (the spinner, or the dot's pulse), which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
 tint or flash when their status changes. The terminal caret is steady unless Settings turns blinking on.
 
 **Window and frame.**
@@ -298,8 +305,10 @@ tint or flash when their status changes. The terminal caret is steady unless Set
 - **Title bar** (`AppTitleBar`): the M mark and "Maiker" take no pointer, so a press on them drags; the one side-panel
   button is disabled while no session is in focus; the window buttons are drawn as the platform draws them.
 - **The frame**: the sidebar has no card; main, side panel, split panes, file pane and terminal drawer are cards on
-  `--t1` lifted by tone alone. Among several panes the one with the keys has a neutral ring (`--pane-focus-line`), never
-  the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
+  `--t1` lifted by tone alone. The pane with the keys, alone or among several, has a ring in its project's colour at 60%
+  (`paneStyle`), so it says which project has the keys; a project with no colour keeps the neutral `--pane-focus-line`.
+  A click in the sidebar or a window over the app takes the ring away.
+  Never the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
   bar. The side panel gives way first.
 - **Tooltips** are the themed `HoverTips`, never the browser's: anything with a `title` and every icon-only button,
   radio or switch gets one. Anything clickable shows the pointer; a disabled control keeps the arrow.
@@ -315,12 +324,15 @@ A **limited** session is idle and never counted as needs you. The rail lists eve
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
 **Pane** (`PaneCard.tsx`): one header line with a breadcrumb (a remote session starts it with a dot and the machine's
-name), the grey **Context** meter, Split right and a `⋯` menu; no view switch, no status strip, no close button.
+name) and the needs-you dot after the name while it waits on you, the grey **Context** meter, Split right and a `⋯`
+menu; no view switch, no status strip, no close button.
 
-**Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is plain
-mono text, never a boxed keycap.
+**Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is a row
+of keycaps, one per key (`Ctrl` `Shift` `P`): a small fill with no edge, in mono.
 
-**Usage limits** (`UsageLimits`): above the sidebar's foot, every limit of each agent; a meter opens them all.
+**Usage limits** (`UsageLimits`): a filled card above the sidebar's foot with the limits of the focused session's agent
+(the last one shown while a shell has the focus): its mark, name and plan, then a row per limit with a bar, the figure and
+when it starts over. A meter opens every agent's limits.
 Every meter is a bar. **Updates** are a dialog, never a toast. **Update window** (`UpdateWindow`): the new
 version, what's new and the one next step (Update, Restart now, Try again, or Finish now for a service still on the
 older release), with Later, Skip this version and Don't show again. It opens by itself at most once a day
@@ -349,7 +361,7 @@ density, icon colour, an accent or status headings.
 and digits are read by position (`KeyboardEvent.code`). No plain Ctrl+letter is ever taken. The window's keys stand down
 during onboarding, a confirm, the Open a project palette, Settings and key capture. The web view's own keys have their
 page default cancelled (`pageKeys.ts`) but are not stopped. Esc closes the topmost layer (`model/escLadder.ts`); a new
-dialog adds its id there. The command palette offers an action only where it can act. There is no Inbox.
+dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% from the top) lists the sessions first (Recent sessions, or Sessions while filtering), then the actions under Session actions, Panel, Machines and App, each with a line icon and its keys as keycaps; the highlighted row is a fill, and a strip at its foot says the keys. It offers an action only where it can act, and one guarded by a machine that is down opens Machines instead. There is no Inbox.
 
 - **A secret** goes from the field to the daemon and nowhere else: never kept in state, a toast, a log or the clipboard,
   and the field is emptied either way (ADR 0006). This computer's sessions only.
@@ -357,7 +369,21 @@ dialog adds its id there. The command palette offers an action only where it can
 
 **Side panel and files.**
 
-- The side panel docks beside the main pane, with no scrim, and floats over the file pane while a file is open. Files
+- The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
+  redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
+  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes**
+  switcher (the shared segmented control, a count of changed files on Changes). The title bar's button opens it on its
+  first screen, which lists the surfaces, each on its letter; Show files, Changes and their keys open that surface. Long lines of a file or a diff wrap when
+  **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
+  with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
+  less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
+  on its own (`sheetOf`). While the panel floats or a sheet is open, the terminals dim under a veil and keep their size; a
+  click on them or Esc (wherever the keys are, a terminal behind included) puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
+  width to hold it, and another file only takes its place. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
+  name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
+  the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file
+  carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a
+  deleted one shows its last text from its diff. Its diff is Changes'. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
   shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
   choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says

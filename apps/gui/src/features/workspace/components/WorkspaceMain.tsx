@@ -6,6 +6,7 @@ import { FindBar } from '@/features/find/FindBar'
 import { LookingForSessions } from './states'
 import { EmptyStart } from './EmptyStart'
 import { paneColumns, setColumnWidths, setPaneHeights } from '../model/layout'
+import { sheetInPanel, sheetOf } from '../model/filePane'
 import { displayName } from '../model/session'
 import { WorkspacePane } from './WorkspacePane'
 import { DocPane } from './DocPane'
@@ -24,7 +25,9 @@ function MainEmpty() {
 
 /** The middle of the window: find, the service's state, and the panes of each mounted tab. */
 export function WorkspaceMain() {
-  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap } = useWorkspace()
+  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, closePaneById, inspectOpen, focusMode, inspectRefusal, setInspectOpen, setTurnDiff } = useWorkspace()
+  // The side panel holds the file's sheet while it shows and floats (WorkspaceSidePanel); the terminals still dim behind it.
+  const inPanel = sheetInPanel({ open: inspectOpen, focusMode, session: focusedSession !== undefined, refused: inspectRefusal !== null, narrow, pinned: preferences.panelPinned })
   const reduced = useReducedMotion()
   const terminal = usePresence(terminalShown, TERMINAL_DOCK_EXIT_MS, reduced)
   // The dock shows the focused session's terminals; while it slides out it keeps the session it was showing.
@@ -57,12 +60,15 @@ export function WorkspaceMain() {
                   <div className="mx-pane-stack">
                   {mountedTabs.map((tab) => {
                   const kept = tab.id !== layout.activeId
+                  // A file opens as a sheet over the terminals, never as a column beside them: a terminal told a new size
+                  // redraws its shell and garbles. The newest file is the sheet; maximised, it covers the terminals.
+                  const { sheet, sheetMax, terminals } = sheetOf(tab)
                   // Two panes or more on screen, whether the arrangement holds several or a session is split: each is a card of its own.
-                  const onScreen = tab.max === null ? tab.panes : tab.panes.filter((pane) => pane.id === tab.max)
+                  const onScreen = terminals.max === null ? terminals.panes : terminals.panes.filter((pane) => pane.id === terminals.max)
                   const paneCount = onScreen.reduce((count, pane) => count + paneCountOf(pane), 0)
                   return (
                   <div key={tab.id} className={`mx-panes${paneCount > 1 ? ' is-split' : ''}${kept ? ' is-kept' : ''}`} aria-hidden={kept ? true : undefined} inert={kept}>
-                    {paneColumns(tab, narrow).map((column, columnIndex, columns) => (
+                    {paneColumns(terminals, narrow).map((column, columnIndex, columns) => (
                       <Fragment key={column[0]?.id ?? columnIndex}>
                         {columnIndex > 0 && tab.max === null && !narrow && (
                           <SplitHandle
@@ -91,6 +97,32 @@ export function WorkspaceMain() {
                       </div>
                       </Fragment>
                     ))}
+                    {/* While the side panel floats over them, or a file's sheet does, the terminals dim under a veil so what
+                        lies over them reads; a click on it puts the sheet away first, then the panel. */}
+                    {!kept && (sheet !== undefined || inPanel) && (
+                      <div
+                        className="mx-sheet-veil"
+                        aria-hidden="true"
+                        onPointerDown={() => {
+                          if (sheet !== undefined) closePaneById(sheet.id)
+                          else { setInspectOpen(false); setTurnDiff(null) }
+                        }}
+                      />
+                    )}
+                    {sheet !== undefined && (
+                      <>
+                        {!(inPanel && !kept) && <div
+                          className={`mx-sheet${sheetMax ? ' is-max' : ''}`}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Escape' || event.defaultPrevented) return
+                            event.stopPropagation()
+                            closePaneById(sheet.id)
+                          }}
+                        >
+                          <DocPane shown={tab} pane={sheet} kept={kept} />
+                        </div>}
+                      </>
+                    )}
                   </div>
                   )
                   })}

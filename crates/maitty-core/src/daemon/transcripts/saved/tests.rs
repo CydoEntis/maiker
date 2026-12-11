@@ -329,3 +329,28 @@ fn a_folders_own_list_carries_the_names_too() {
 
     assert_eq!(found.into_iter().map(|saved| saved.title).collect::<Vec<_>>(), [Some("Login fix".to_string())]);
 }
+
+#[test]
+fn a_session_running_elsewhere_comes_first_marked_by_the_conversation_it_names_or_its_folders_newest() {
+    let root = scratch("running");
+    let claude = root.join("claude");
+    let (app, api) = (root.join("app"), root.join("api"));
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&api).unwrap();
+    // Resolved as the lister resolves them: Windows hands out the temp folder by its short
+    // `RUNNER~1` name, and Claude names its folder from the long one.
+    let (app, api) = (real_folder(&app), real_folder(&api));
+    let transcript = |folder: &Path, id: &str| claude.join(claude_folder_name(folder)).join(format!("{id}.jsonl"));
+    write(&transcript(&app, "c-old"), &[claude_user(&app, serde_json::json!("An older task"))], 300);
+    write(&transcript(&app, "c-new"), &[claude_user(&app, serde_json::json!("The newest task"))], 60);
+    write(&transcript(&api, "c-api"), &[claude_user(&api, serde_json::json!("Add the endpoint"))], 30);
+    let store = stores(&claude, &root.join("none"));
+    let elsewhere = |cwd: &Path, session: Option<&str>, pid: u32| crate::daemon::scan::Elsewhere { agent: "claude".into(), pid, started: 7, cwd: cwd.to_path_buf(), session: session.map(str::to_owned), host: Some("herdr".into()) };
+
+    let chats = with_running(importable(&store, &HashSet::new()), vec![elsewhere(&app, None, 1), elsewhere(&app, Some("c-old"), 2), elsewhere(&api, None, 3)], &store, &HashSet::from(["c-api".to_string()]));
+
+    let marked: Vec<(String, Option<u32>)> = chats.iter().map(|chat| (chat.saved.id.clone(), chat.running.as_ref().map(|r| r.pid))).collect();
+    // The api session is held here already, so its process is not offered, and its own row stays as the list had it.
+    assert_eq!(marked, [("c-new".to_string(), Some(1)), ("c-old".to_string(), Some(2)), ("c-api".to_string(), None)]);
+    assert_eq!(chats[0].running.as_ref().and_then(|r| r.host.as_deref()), Some("herdr"));
+}

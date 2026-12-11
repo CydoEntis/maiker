@@ -83,6 +83,12 @@ describe('the tabs a session is shown with', () => {
     expect(live.active).toBe('t3')
   })
 
+  it('stays on its first screen, with its tabs kept, once put there', () => {
+    const live = livePanel({ tabs: [tabOf('files'), tabOf('changes')], active: null, pinned: [] }, [])
+    expect(live.active).toBeNull()
+    expect(ids(live)).toEqual(['files', 'changes'])
+  })
+
   it('is the empty panel for a session with nothing remembered and no terminal', () => {
     expect(livePanel(undefined, [])).toEqual(EMPTY_PANEL)
   })

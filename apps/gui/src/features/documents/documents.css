@@ -3,8 +3,11 @@
    hover or focus. */
 .mx-docview { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--m-pane); container-type: inline-size; }
 /* The pane header's own measures (pane.css), so a file pane and a session pane line up. */
-.mx-docview-bar { flex: none; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); container: pane-head / inline-size; }
+.mx-docview-bar { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); container: pane-head / inline-size; }
 .mx-docview-bar .mx-pane-title { margin: 0; font-weight: 400; }
+/* The file's folders before its name, quieter: `src / engine / combat.ts`. They go first when the header is narrow. */
+.mx-docview-crumb { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; color: var(--muted); }
+@container pane-head (max-width: 420px) { .mx-docview-crumb { display: none; } }
 .mx-docview-bar .mx-text-button { flex: none; height: 24px; padding: 0 9px; font-size: 12px; }
 
 .mx-docview-note { flex: none; margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--dim); border-bottom: 1px solid var(--pane-line); }

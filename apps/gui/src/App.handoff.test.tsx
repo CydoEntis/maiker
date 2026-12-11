@@ -43,6 +43,9 @@ const daemon = vi.hoisted(() => ({
   prewarmAgentSession: vi.fn<(folder: string, agent: string, flags: readonly string[]) => Promise<boolean>>(() => Promise.resolve(true)),
   dropPrewarmedAgent: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   loadMachines: vi.fn(() => Promise.resolve({ names: [], error: null })),
+  // Null is a service older than the question: nothing is offered to bring in unless a test says otherwise.
+  importableChats: vi.fn<() => Promise<unknown[] | null>>(() => Promise.resolve(null)),
+  stopElsewhere: vi.fn<(running: { pid: number; started: number }) => Promise<boolean>>(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/api/daemon', () => ({
@@ -137,6 +140,7 @@ describe('desktop terminal multiplexer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     daemon.agentsInstalled.mockResolvedValue([])
+    daemon.importableChats.mockResolvedValue(null)
     window.localStorage.clear()
     setSettings()
     daemon.defaultSessionFolder.mockResolvedValue(HOME)
@@ -301,6 +305,13 @@ describe('desktop terminal multiplexer', () => {
     expect(first.closest('.mx-panes')).not.toHaveClass('is-kept')
     expect(first).toHaveAttribute('data-focused', 'true')
     expect(screen.getByText('Pane 3').closest('.mx-panes')).toHaveClass('is-kept')
+  })
+
+  it('rings the pane with the keys even when it is the only one', async () => {
+    daemon.loadConversations.mockResolvedValue([inRepo(2, `${HOME}/code/maiker`, `${HOME}/code/maiker/apps`)])
+    renderDesktopApp()
+    await screen.findByRole('region', { name: 'Shell in ~/code/maiker/apps' })
+    expect(await screen.findByRole('region', { name: 'Terminal 1: ~/code/maiker/apps, focused' })).toHaveClass('is-focused')
   })
 
   it('splits the focused pane into a shell of the session, in its folder and out of the sidebar, and Ctrl+Shift+W closes only that split', async () => {
@@ -922,6 +933,8 @@ describe('desktop overlays and pane tools', () => {
     vi.clearAllMocks()
     window.localStorage.clear()
     setSettings()
+    // A test that offers sessions to bring in must not leave the offer for the next one.
+    daemon.importableChats.mockResolvedValue(null)
     daemon.defaultSessionFolder.mockResolvedValue(HOME)
     daemon.startShellSession.mockResolvedValue(undefined)
     daemon.sendTerminalInput.mockResolvedValue(undefined)
@@ -941,6 +954,34 @@ describe('desktop overlays and pane tools', () => {
     expect(box).toHaveValue('')
     await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
     expect(box).toHaveValue('codex')
+  })
+
+  it('offers once to bring in a session running elsewhere, stops it there after one question, and resumes it in its folder', async () => {
+    const user = userEvent.setup()
+    const saved = { id: 'abc-123', first_message: 'Fix the login', title: 'Login bug', last_active: Math.floor(Date.now() / 1000) - 60 }
+    const running = { pid: 42, started: 7, host: 'herdr' }
+    daemon.importableChats.mockResolvedValue([{ agent: 'claude', folder: `${HOME}/app`, saved, running }])
+    renderDesktopApp()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Bring in sessions' })
+    expect(within(dialog).getByRole('checkbox', { name: /Login bug/ })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Bring in 1 session' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop there and bring in' }))
+
+    await waitFor(() => { expect(daemon.stopElsewhere).toHaveBeenCalledWith(running) })
+    await waitFor(() => { expect(daemon.startAgentSession).toHaveBeenCalledWith(`${HOME}/app`, 'claude', expect.arrayContaining(['--resume', 'abc-123'])) })
+    expect(window.localStorage.getItem('maiker.gui.import-offered.v2')).toBe('1')
+  })
+
+  it('opens the palette from the search bar in the title bar, which shows its key', async () => {
+    const user = userEvent.setup()
+    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
+    renderDesktopApp()
+    await screen.findByRole('region', { name: 'Shell in ~/a' })
+    const search = screen.getByRole('button', { name: /Search sessions, projects and actions/ })
+    expect(within(search).getAllByText(/^(Ctrl|Shift|P)$/)).toHaveLength(3)
+    await user.click(search)
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
   })
 
   it('opens the palette with Ctrl+Shift+P, finds a session by typing, opens it with Enter and closes with Escape', async () => {

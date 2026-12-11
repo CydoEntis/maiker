@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commentMessage, patchLines, splitRows } from './patchLines'
+import { commentMessage, deletedText, patchLines, splitRows } from './patchLines'
 
 const PATCH = [
   'diff --git a/src/a.ts b/src/a.ts',
@@ -67,5 +67,11 @@ describe('a diff side by side', () => {
   it('marks the gap between two hunks and leaves git’s header lines out', () => {
     const two = [PATCH.split('\n').slice(0, 3).join('\n'), '@@ -1 +1 @@', '-a', '+b', '@@ -9 +9 @@', ' z'].join('\n')
     expect(splitRows(patchLines(two)).map((row) => row.kind)).toEqual(['lines', 'gap', 'lines'])
+  })
+})
+
+describe('a deleted file’s text', () => {
+  it('is every line its diff takes out, without the minus, even a line that itself starts with dashes', () => {
+    expect(deletedText('diff --git a/a b/a\ndeleted file mode 100644\n--- a/a\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-one\n--- two\n-\n')).toBe('one\n-- two\n')
   })
 })

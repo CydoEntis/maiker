@@ -713,6 +713,30 @@ export async function closedSessions(): Promise<ClosedSession[] | null> {
   return invokeParsed('closed_sessions', z.array(ClosedSessionSchema).nullable())
 }
 
+const SavedConversationSchema = z.object({ id: z.string(), first_message: z.string(), title: z.string().nullish(), last_active: z.number().int().nonnegative() })
+export type SavedConversation = z.infer<typeof SavedConversationSchema>
+const RunningElsewhereSchema = z.object({ pid: z.number().int().nonnegative(), started: z.number().int().nonnegative(), host: z.string().nullish() })
+export type RunningElsewhere = z.infer<typeof RunningElsewhereSchema>
+// The agent is any name: a newer service may list one this app cannot resume, which the window leaves out.
+const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema, running: RunningElsewhereSchema.nullish() })
+export type ImportableChat = z.infer<typeof ImportableChatSchema>
+
+/**
+ * The conversations Claude and Codex saved in any folder on this computer that Maiker does not run, newest first, for
+ * Bring in sessions. Null when the service running is older than the question.
+ */
+export async function importableChats(): Promise<ImportableChat[] | null> {
+  return invokeParsed('importable_chats', z.array(ImportableChatSchema).nullable())
+}
+
+/**
+ * Stops a Claude or Codex session that runs outside Maiker (`ImportableChat.running`), so its conversation resumes here.
+ * Resolves once it is gone; false when the service running is older than the question. A refusal says why.
+ */
+export async function stopElsewhere(running: RunningElsewhere): Promise<boolean> {
+  return invokeParsed('stop_elsewhere', z.boolean(), { pid: running.pid, started: running.started })
+}
+
 /**
  * Has this computer's service reopen a closed session it keeps: its worktree made again when the folder is gone, then
  * its agent started there with its conversation. False when the service running is older than this and was not asked.

@@ -9,14 +9,15 @@ import { activeArrangement, type Layout, setColumnWidths } from './model/layout'
 import type { SplitDir } from './model/splitTree'
 import type { SessionView } from './model/session'
 import { byUrgency, isShell, rowTitle } from './model/sidebar'
-import { outputSnippet, type PaletteItem } from './model/palette'
+import { outputSnippet, type PaletteItem, type PaletteSection } from './model/palette'
+import type { IconName } from './components/glyphs'
 import type { SearchHit } from '@/features/find/api'
 import { THEMES } from './theme/themes'
 import { SETUP_AGENTS } from '@/features/welcome/setup'
 import { ADD_MACHINE, type OpenProjectRequest } from './useOpenProject'
 
 /** The command palette's list: sessions, actions and themes. */
-export function usePaletteItems({ paletteOpen, platform, layout, sessions, projectOf, showSessionById, focusedMachineNumber, newTerminal, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setOpenProject }: {
+export function usePaletteItems({ paletteOpen, platform, layout, sessions, projectOf, showSessionById, focusedMachineNumber, newTerminal, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject }: {
   /** The project Workspace… opens (`workspaceTargetOf`); null when no project on this computer is in front or picked. */
   /** Asks for a file to pull from the machine of a session. */
   paletteOpen: boolean
@@ -46,13 +47,14 @@ export function usePaletteItems({ paletteOpen, platform, layout, sessions, proje
   setLayout: Dispatch<SetStateAction<Layout>>
   startAgent: (program: string) => void
   setRecentOpen: Dispatch<SetStateAction<boolean>>
+  setImportOpen: Dispatch<SetStateAction<boolean>>
   setOpenProject: (request: OpenProjectRequest) => void
 }) {
   const paletteItems: PaletteItem[] = useMemo(() => {
     // Thirty-odd items with closures, built only while the palette can show them.
     if (!paletteOpen) return []
     const keys = (shortcut: ShortcutAction) => shortcutText(shortcut, platform, preferences.keyOverrides)
-    const action = (id: string, label: string, run: () => void, shortcut?: string): PaletteItem => ({ id, label, kind: 'Action', run, ...(shortcut ? { shortcut } : {}) })
+    const action = (id: string, label: string, run: () => void, shortcut?: string, section: PaletteSection = 'session', icon: IconName = 'prompt'): PaletteItem => ({ id, label, kind: 'Action', run, section, icon, ...(shortcut ? { shortcut } : {}) })
     const showing = activeArrangement(layout)
     // Sessions first, most urgent first, then actions: what the palette is mostly for is jumping.
     const urgent = byUrgency(sessions)
@@ -67,39 +69,41 @@ export function usePaletteItems({ paletteOpen, platform, layout, sessions, proje
     }))
     const items: PaletteItem[] = [
       ...sessionItems,
-      action('recent-sessions', 'Recent sessions…', () => { setRecentOpen(true) }),
       // Everything here acts where the palette was opened: a new terminal opens in the folder of the session in front.
-      action('new-terminal', 'New terminal', () => { newTerminal(focusedMachineNumber, focusedSession?.cwd) }, keys('new-terminal')),
-      ...(focusedSession && !isShell(focusedSession) ? [action('open-terminal', 'New terminal for this session', () => { addAgentTerminal(focusedSession.id) })] : []),
-      ...heads.filter((head) => head.name !== null && head.chip?.tone === 'ok' && online).flatMap((head) => [
-        action(`new-terminal-on-${head.key}`, `New terminal on ${head.label}…`, () => { newTerminal(head.machine) }),
-      ]),
+      action('new-terminal', 'New terminal', () => { newTerminal(focusedMachineNumber, focusedSession?.cwd) }, keys('new-terminal'), 'session', 'terminal'),
+      ...(focusedSession && !isShell(focusedSession) ? [action('open-terminal', 'New terminal for this session', () => { addAgentTerminal(focusedSession.id) }, undefined, 'session', 'terminal')] : []),
+      // A machine that is down still has its row: picking it opens Machines, where it can be brought back, rather than failing.
+      ...heads.filter((head) => head.name !== null).map((head) => head.chip?.tone === 'ok' && online
+        ? action(`new-terminal-on-${head.key}`, `New terminal on ${head.label}…`, () => { newTerminal(head.machine) }, undefined, 'session', 'server')
+        : action(`new-terminal-on-${head.key}`, `New terminal on ${head.label}…`, () => { setSettingsSection('machines') }, undefined, 'session', 'server')),
+      action('jump-needs', 'Jump to the next session that needs you', () => { runShortcut('jump-needs') }, keys('jump-needs'), 'session', 'bang'),
+      action('find', 'Find in this pane or every session', () => { setFindOpen(true) }, keys('find'), 'session', 'search'),
+      action('broadcast', showing?.broadcast ? 'Stop broadcasting' : 'Broadcast typing to all panes', () => { runShortcut('broadcast') }, keys('broadcast'), 'session', 'broadcast'),
       // Splits are of the pane in front.
       ...(!focusedSession ? [] : [
-        action('split-right', 'Split right', () => { split(null, 'right') }, keys('split-right')),
-        action('split-down', 'Split down', () => { split(null, 'down') }, keys('split-down')),
+        action('split-right', 'Split right', () => { split(null, 'right') }, keys('split-right'), 'session', 'splitRight'),
+        action('split-down', 'Split down', () => { split(null, 'down') }, keys('split-down'), 'session', 'splitDown'),
+        action('new-worktree', 'New worktree', () => { runShortcut('new-worktree') }, keys('new-worktree'), 'session', 'worktree'),
       ]),
-      action('usage', 'Open usage and cost', () => { setSettingsSection('usage') }, keys('usage')),
-      action('jump-needs', 'Jump to the next session that needs you', () => { runShortcut('jump-needs') }, keys('jump-needs')),
+      action('recent-sessions', 'Recent sessions…', () => { setRecentOpen(true) }, undefined, 'session', 'clock'),
+      action('import-sessions', 'Bring in sessions…', () => { setImportOpen(true) }, undefined, 'session', 'download'),
       // The side panel shows the session in front, so with none there is nothing for it to show.
       ...(focusedSession ? [
-        action('inspect', 'Show the side panel', () => { if (inspectRefusal !== null) toast.info(inspectRefusal); else setInspectOpen(true) }, keys('inspect')),
-        action('show-changes', 'Show changes', () => { showPanelView('changes') }, keys('changes')),
-        action('show-files', 'Show files', () => { showPanelView('files') }, keys('files')),
+        action('show-files', 'Show files', () => { showPanelView('files') }, keys('files'), 'panel', 'files'),
+        action('show-changes', 'Review changes', () => { showPanelView('changes') }, keys('changes'), 'panel', 'changes'),
+        action('inspect', 'Show the side panel', () => { if (inspectRefusal !== null) toast.info(inspectRefusal); else setInspectOpen(true) }, keys('inspect'), 'panel', 'sidePanel'),
       ] : []),
-      ...(focusedSession ? [action('new-worktree', 'New worktree', () => { runShortcut('new-worktree') }, keys('new-worktree'))] : []),
-      action('find', 'Find in the pane or every session', () => { setFindOpen(true) }, keys('find')),
-      action('broadcast', showing?.broadcast ? 'Stop broadcasting' : 'Broadcast typing to all panes', () => { runShortcut('broadcast') }, keys('broadcast')),
-      action('focus', 'Focus mode', () => { setFocusMode(true) }, keys('focus-mode')),
-      action('settings', 'Open settings', () => { setSettingsSection('general') }, keys('settings')),
-      action('machines', 'Add a remote machine…', () => { setOpenProject(ADD_MACHINE) }, keys('add-machine')),
-      action('shortcuts', 'Keyboard shortcuts', () => { setShortcutsOpen(true) }, keys('shortcuts')),
-      ...(showing?.widths ? [action('reset-widths', 'Reset pane widths', () => { setLayout((current) => setColumnWidths(current, showing.id, null)) })] : []),
-      ...SETUP_AGENTS.map(({ program, label }) => ({ ...action(`start-${program}`, `Start ${label}`, () => { startAgent(program) }), needsQuery: true })),
+      action('machines', 'Add a remote machine…', () => { setOpenProject(ADD_MACHINE) }, keys('add-machine'), 'machines', 'serverPlus'),
+      action('usage', 'Usage and cost', () => { setSettingsSection('usage') }, keys('usage'), 'app', 'chart'),
+      action('focus', 'Focus mode', () => { setFocusMode(true) }, keys('focus-mode'), 'app', 'maximize'),
+      action('settings', 'Settings', () => { setSettingsSection('general') }, keys('settings'), 'app', 'gear'),
+      action('shortcuts', 'Keyboard shortcuts', () => { setShortcutsOpen(true) }, keys('shortcuts'), 'app', 'grid'),
+      ...(showing?.widths ? [action('reset-widths', 'Reset pane widths', () => { setLayout((current) => setColumnWidths(current, showing.id, null)) }, undefined, 'app', 'layout')] : []),
+      ...SETUP_AGENTS.map(({ program, label }) => ({ ...action(`start-${program}`, `Start ${label}`, () => { startAgent(program) }, undefined, 'session', 'terminal'), needsQuery: true })),
     ]
     for (const candidate of THEMES) items.push({ id: `theme-${candidate.name}`, label: candidate.name, detail: candidate.family, kind: 'Theme', needsQuery: true, run: () => { setPreferences((current) => ({ ...current, themeMode: candidate.light ? 'light' : 'dark', ...(candidate.light ? { lightTheme: candidate.name } : { darkTheme: candidate.name }) })) } })
     return items
-  }, [paletteOpen, layout, sessions, focusedSession, heads, preferences.keyOverrides, platform, projectOf, showSessionById, focusedMachineNumber, newTerminal, addAgentTerminal, runShortcut, online, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setOpenProject])
+  }, [paletteOpen, layout, sessions, focusedSession, heads, preferences.keyOverrides, platform, projectOf, showSessionById, focusedMachineNumber, newTerminal, addAgentTerminal, runShortcut, online, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject])
   /** A line some session printed, as a row that opens that session; null when the pane is not one of the window's sessions. */
   const paletteOutputItem = useCallback((hit: SearchHit, query: string): PaletteItem | null => {
     const owner = sessions.find((member) => member.machine === hit.machine && member.pane === hit.term)

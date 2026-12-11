@@ -103,18 +103,26 @@ describe('a pane of another machine and the features that need its files', () =>
     const user = await openRemotePane()
     await user.click(screen.getByRole('button', { name: 'Side panel' }))
     const panel = within(await screen.findByRole('complementary', { name: 'Side panel' }))
-    // A terminal is this computer's to start, so the machine's session is offered the surfaces that only read.
+    // The machine's session is offered the surfaces that only read.
     const picker = within(panel.getByRole('group', { name: 'Open a surface' }))
     expect(picker.queryByRole('button', { name: /Terminal/ })).toBeNull()
     await user.click(picker.getByRole('button', { name: /Changes/ }))
-    expect(await panel.findByRole('tab', { name: 'Changes', selected: true })).toBeInTheDocument()
+    expect(await panel.findByRole('radio', { name: /Changes/, checked: true })).toBeInTheDocument()
     expect(screen.queryByText(REFUSAL('Inspect'))).toBeNull()
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     await user.type(within(await screen.findByRole('dialog', { name: 'Command palette' })).getByRole('combobox'), 'Show files{Enter}')
     // Files is no longer refused: it lists the machine's folders and opens its markdown documents.
-    expect(await panel.findByRole('tab', { name: 'Files', selected: true })).toBeInTheDocument()
+    expect(await panel.findByRole('radio', { name: 'Files', checked: true })).toBeInTheDocument()
     expect(await panel.findByRole('navigation', { name: 'Files' })).toBeInTheDocument()
     expect(panel.queryByText(REFUSAL('Files'))).toBeNull()
+
+    // The title bar's button opens it on its first screen every time, after a surface was open too.
+    await user.click(screen.getByRole('button', { name: 'Side panel' }))
+    await waitFor(() => { expect(screen.queryByRole('complementary', { name: 'Side panel' })).toBeNull() })
+    await user.click(screen.getByRole('button', { name: 'Side panel' }))
+    const again = within(await screen.findByRole('complementary', { name: 'Side panel' }))
+    expect(again.getByRole('group', { name: 'Open a surface' })).toBeInTheDocument()
+    expect(again.queryByRole('navigation', { name: 'Files' })).toBeNull()
   })
 
   it('says Worktrees is local-only and opens no dialog', async () => {

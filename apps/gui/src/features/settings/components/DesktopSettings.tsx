@@ -1,4 +1,6 @@
 import { ProjectBadge } from '@/features/workspace/components/ProjectBadge'
+import { STATUS_MARK_STYLES, StatusMarkStyleContext } from '@/components/ui/statusMarkStyle'
+import { StatusIcon } from '@/components/ui/status-icon'
 import { PROJECT_ICON_STYLES, type ProjectIconStyle } from '@/features/workspace/components/projectIconContext'
 import { HelpersSection } from './HelpersSection'
 import { toast } from '@/lib/toast'
@@ -611,6 +613,11 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
           <SegmentedChoice label="Interface size" value={preferences.interfaceSize} options={INTERFACE_SIZE_OPTIONS} onChange={(value) => { update('interfaceSize', value) }} />
         </Row>
       </Card>
+      <Card title="Status marks">
+        <Row label="Style" detail="How a session that is working, needs you or is done is marked, everywhere in the window.">
+          <SegmentedChoice label="Status marks" value={preferences.statusMarks} options={STATUS_MARK_OPTIONS} onChange={(value) => { update('statusMarks', value) }} />
+        </Row>
+      </Card>
       <Card title="Project icons">
         <Row label="Style" detail="What sits beside each project's name in the sidebar.">
           <SegmentedChoice label="Project icons" value={preferences.projectIconStyle} options={PROJECT_ICON_STYLES.map((style) => [style, <span key={style} className="mx-icon-choice"><ProjectBadge name="Maiker" look={{ style, tint: preferences.projectIconTint }} />{PROJECT_ICON_NAMES[style]}</span>] as const)} onChange={(value) => { update('projectIconStyle', value) }} />
@@ -622,6 +629,9 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
       <Card title="Documents">
         <Row label="Colour file names" detail="Draws a file's name in the colour of its type (TypeScript, Rust, Markdown and so on). Off shows plain names.">
           <Switch aria-label="Colour file names" checked={preferences.colourFileNames} onCheckedChange={(value) => { update('colourFileNames', value) }} />
+        </Row>
+        <Row label="Wrap long lines" detail="Long lines of a file or a diff wrap onto the next line instead of scrolling sideways. The wrap button in a file's header switches it too.">
+          <Switch aria-label="Wrap long lines" checked={preferences.wrapLines} onCheckedChange={(value) => { update('wrapLines', value) }} />
         </Row>
       </Card>
       <Card title="Motion">
@@ -635,6 +645,16 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
 
 const PROJECT_ICON_NAMES: Readonly<Record<ProjectIconStyle, string>> = { letters: 'Letters', swatch: 'Swatch', folder: 'Folder', filled: 'Filled' }
 const PROJECT_TINT_OPTIONS = [['colour', 'Colour'], ['gray', 'Grayscale']] as const
+
+/** Each style shown with its three marks, drawn in that style whatever the window uses now. */
+const STATUS_MARK_OPTIONS = STATUS_MARK_STYLES.map((style) => [style, (
+  <span key={style} className="mx-icon-choice">
+    <StatusMarkStyleContext.Provider value={style}>
+      {(['working', 'needs', 'done'] as const).map((status) => <StatusIcon key={status} status={status} size={14} />)}
+    </StatusMarkStyleContext.Provider>
+    {style === 'icons' ? 'Icons' : 'Dots'}
+  </span>
+)] as const)
 
 const ACCOUNT_AGENTS = [['claude', 'Claude'], ['codex', 'Codex']] as const
 type AccountAgent = (typeof ACCOUNT_AGENTS)[number][0]

@@ -31,5 +31,6 @@ kbd { align-items: center; background: var(--secondary); border: 1px solid var(-
 .title-bar-logo { height: 20px; pointer-events: none; width: 20px; object-fit: contain; }
 .title-bar-name { font-size: 12px; pointer-events: none; }
 /* A shortcut is plain mono text everywhere: no box, border or fill. */
-.mx-app :is(kbd, .mx-keycap):is(kbd, .mx-keycap) { min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--fg2); }
-.mx-app .mx-keycap:not(.is-symbol) + .mx-keycap::before { content: '+'; }
+/* A key is a keycap: a small fill with no edge, one per key, so `Ctrl` `Shift` `T` read as three keys to press. */
+.mx-app :is(kbd, .mx-keycap):is(kbd, .mx-keycap) { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: var(--r-badge); background: rgba(var(--ink), .08); box-shadow: none; font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--fg2); }
+.mx-app :is(kbd, .mx-keycap) + :is(kbd, .mx-keycap) { margin-left: 3px; }

@@ -1,7 +1,12 @@
+import type { IconName } from '../components/glyphs'
 import type { SessionStatus } from './session'
 import type { SearchHit } from '@/features/find/api'
 
 export type PaletteKind = 'Action' | 'Session' | 'Project' | 'Theme' | 'Output'
+
+/** The named sections actions are listed under, in this order after the sessions. */
+export const PALETTE_SECTIONS = ['session', 'panel', 'machines', 'app'] as const
+export type PaletteSection = (typeof PALETTE_SECTIONS)[number]
 
 export type PaletteItem = {
   id: string
@@ -17,6 +22,10 @@ export type PaletteItem = {
   status?: SessionStatus
   /** Themes only appear once something is typed. */
   needsQuery?: boolean
+  /** The section an action is listed under; sessions, projects and themes have their own. */
+  section?: PaletteSection
+  /** An action's line icon at the row's left. */
+  icon?: IconName
   run: () => void
 }
 
@@ -120,4 +129,10 @@ export function outputSnippet(line: string, query: string): string {
   const whole = fitCells(rest, SNIPPET_CELLS - lead.length)
   if (whole.length === rest.length) return lead + whole.join('')
   return lead + fitCells(rest, SNIPPET_CELLS - lead.length - ELLIPSIS.length).join('') + ELLIPSIS
+}
+
+/** A shortcut as its keys, one keycap each: `Ctrl+Shift+T` is three, and a Mac's `⌘⇧K` is too. */
+export function shortcutKeys(shortcut: string): string[] {
+  if (shortcut.includes('+') && shortcut.length > 1) return shortcut.split('+').map((key, index, keys) => (key === '' && index === keys.length - 1 ? '+' : key)).filter((key) => key !== '')
+  return Array.from(shortcut)
 }

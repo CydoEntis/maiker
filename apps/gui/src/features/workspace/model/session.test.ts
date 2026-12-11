@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { hasFault, displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, tildePath, toSessionView, truncatePrompt } from './session'
+import { hasFault, displayName, folderNameOf, helpersOnly, inCreationOrder, keepLabels, limitedWord, nextResumeAt, processName, takesKeys, tildePath, toSessionView, truncatePrompt } from './session'
 import { markSeen, START_SETTLE_MS, trackSessions } from './tracking'
 import { bypassFor, knownStartFolder, resolveStartFolder } from './startFolder'
 
@@ -291,5 +291,14 @@ describe('a chat after a restart or with sub agents', () => {
   it('has a stop to announce only when the daemon says why', () => {
     expect(hasFault(chat({ stopReason: null }))).toBe(false)
     expect(hasFault(chat({ stopReason: 'Claude Code exited' }))).toBe(true)
+  })
+})
+
+describe('whether a pane takes keys', () => {
+  it('takes none while the service is away or while the pane is paused, so nothing lands in front of its resume', () => {
+    const paused = { interrupted: { agent: 'claude', resume: 'claude --resume abc' } }
+    expect(takesKeys({ interrupted: null }, true)).toBe(true)
+    expect(takesKeys({ interrupted: null }, false)).toBe(false)
+    expect(takesKeys(paused, true)).toBe(false)
   })
 })

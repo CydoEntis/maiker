@@ -51,8 +51,13 @@ export type FileAsk = { mode?: FileMode | null; line?: number; range?: SnapshotS
 /** Where a file was picked, which decides how it opens: the Changes surface opens a file as its diff. */
 export type FileSource = 'files' | 'changes'
 
-export function modeAskedBy(source: FileSource): FileMode | null {
-  return source === 'changes' ? 'changes' : null
+/**
+ * The mode a pick asks for: Changes opens the diff; Files opens the file as itself (drawn, for markdown), whatever was
+ * last chosen for it, since a file browsed to is read, not reviewed.
+ */
+export function modeAskedBy(source: FileSource, markdown = false): FileMode {
+  if (source === 'changes') return 'changes'
+  return markdown ? 'preview' : 'file'
 }
 
 /** The width from which two columns fit: old beside new in a diff. */

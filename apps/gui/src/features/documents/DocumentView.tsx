@@ -5,7 +5,7 @@ import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { machineLabel } from '@/data/machineNicknames'
 import { Markdown } from '@/features/markdown/components/Markdown'
 import { CodeView } from '@/features/inspect/CodeView'
-import { commentHint } from '@/features/inspect/patchLines'
+import { commentHint, deletedText } from '@/features/inspect/patchLines'
 import { PatchView, type PatchComments } from '@/features/inspect/PatchView'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { documentTargetOf, routeDocumentLinks } from './documentLinks'
@@ -28,6 +28,11 @@ function linkTargetOf(element: HTMLElement): string | null {
 
 function nameOf(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/** The folders a file is in, as the header's crumbs before its name: `src / engine`. */
+function foldersOf(path: string): string[] {
+  return path.split('/').slice(0, -1).filter((part) => part !== '')
 }
 
 /** What a file's diff says: the patch, and whether there is a file left to read beside it. */
@@ -56,6 +61,10 @@ type Props = {
   onOpenPath: (path: string) => void
   /** Closes this viewer (a pane). */
   onClose?: (() => void) | undefined
+  /** Widens the viewer over the terminals and back. */
+  expand?: { on: boolean; toggle: () => void } | undefined
+  /** Whether long lines wrap (a setting of the whole app), and the way to switch it. */
+  wrap?: { on: boolean; toggle: () => void } | undefined
   io?: DocumentIO
 }
 
@@ -64,7 +73,7 @@ type Props = {
  * text, numbered and coloured). The text of the file is untrusted: it is only ever drawn as text or by the markdown
  * reader, which makes elements and never HTML.
  */
-export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, io = daemonDocumentIO }: Props) {
+export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, expand, wrap, io = daemonDocumentIO }: Props) {
   const key = modeKey(root, path)
   const [chosen, setChosen] = useState<FileMode | null>(() => ask?.mode ?? rememberedMode(key))
   const [seenAsk, setSeenAsk] = useState(ask?.key)
@@ -74,8 +83,12 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
 
   const markdown = isMarkdownPath(path)
   // Another machine hands over its markdown documents only (ADR 0014), and a deleted file has no text left to read.
-  const readable = (machine === LOCAL_MACHINE || markdown) && change?.deleted !== true
-  const doc = useDocument({ term, machine, path, enabled: readable, io })
+  const onDisk = (machine === LOCAL_MACHINE || markdown) && change?.deleted !== true
+  const live = useDocument({ term, machine, path, enabled: onDisk, io })
+  // A deleted file still reads as itself: its last committed text is every line its diff takes out.
+  const gone = change?.deleted === true && !change.binary ? deletedText(change.patch) : null
+  const doc = gone === null ? live : { ...live, phase: 'ready' as const, text: gone }
+  const readable = onDisk || gone !== null
   // A change that is gone (committed, or discarded from the file's menu) may have left other text on disk than the
   // one shown: read it again.
   const changed = change !== null
@@ -136,8 +149,8 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
   return (
     <section ref={shell} className="mx-docview" aria-label={`File ${path}`}>
       <header className="mx-docview-bar">
-        <h3 className="mx-pane-title" title={path}>
-          {project !== undefined && <><span className="mx-pane-project">{project}</span><span className="mx-pane-slash" aria-hidden="true">/</span></>}
+        <h3 className="mx-pane-title mx-docview-crumbs" title={project === undefined ? path : `${project}/${path}`}>
+          {foldersOf(path).map((folder, index) => <span key={`${folder}-${String(index)}`} className="mx-docview-crumb">{folder}<span className="mx-pane-slash" aria-hidden="true">/</span></span>)}
           <span className="mx-pane-name">{name}</span>
         </h3>
         {mode !== null && modes.length > 1 && (
@@ -151,12 +164,14 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
             <SegmentedItem value="split">Split</SegmentedItem>
           </Segmented>
         )}
-        {onClose !== undefined && <IconButton label={`Close ${name}`} tip="Close file" onClick={onClose}><Icon name="close" /></IconButton>}
+        {wrap !== undefined && mode !== 'preview' && mode !== null && <IconButton label="Wrap long lines" tip={wrap.on ? 'Stop wrapping long lines' : 'Wrap long lines'} aria-pressed={wrap.on} onClick={wrap.toggle}><Icon name="wrapLines" /></IconButton>}
+        {expand !== undefined && <IconButton label={expand.on ? `Narrow ${name}` : `Widen ${name}`} tip={expand.on ? 'Narrow' : 'Widen over the terminals'} aria-pressed={expand.on} onClick={expand.toggle}><Icon name="maximize" /></IconButton>}
+        {onClose !== undefined && <IconButton label={`Close ${name}`} tip="Close file (Esc)" onClick={onClose}><Icon name="close" /></IconButton>}
       </header>
 
       {mode === null && (
         <p className="mx-docview-note" role="status">
-          {change?.deleted === true ? 'This file was deleted.' : `Only Markdown documents open from ${machineLabel(machineName) ?? 'another machine'}; its other files stay there.`}
+          {change?.deleted === true ? 'This file was deleted, and its old text cannot be shown.' : `Only Markdown documents open from ${machineLabel(machineName) ?? 'another machine'}; its other files stay there.`}
         </p>
       )}
       {mode !== 'changes' && doc.phase === 'loading' && (

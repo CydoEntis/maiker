@@ -143,9 +143,10 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
     const tab = layout.arrangements.find((candidate) => candidate.panes.some((pane) => pane.id === paneId))
     const pane = tab?.panes.find((candidate) => candidate.id === paneId)
     if (!tab || !pane) return
-    // A document pane shows a file beside its session: closing it takes the pane out and nothing else.
+    // A document pane shows a file beside its session: closing it takes the pane out and nothing else. It is a sheet, not
+    // a pane among the terminals, so nothing glides: a glide would redraw the whole window, side panel and all.
     if (pane.doc) {
-      movePanes(() => { setLayout((current) => removePane(current, paneId)) })
+      setLayout((current) => removePane(current, paneId))
       return
     }
     const session = paneSessions.get(pane.sessionId)

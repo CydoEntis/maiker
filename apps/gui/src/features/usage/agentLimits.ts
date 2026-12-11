@@ -51,3 +51,11 @@ export function agentUsages(sessions: readonly Reporter[], plans: Readonly<Recor
     return tightest === null ? [] : [{ agent, name: agentLabel(agent), plan, items, tightest }]
   })
 }
+
+/**
+ * The one agent the sidebar's usage card shows: the agent of the session in focus when it reported limits, else the one
+ * it showed last (so moving to a shell does not swap the card), else the first. Null when no agent reported any.
+ */
+export function shownUsage(usages: readonly AgentUsage[], focusedAgent: string | null, lastAgent: string | null): AgentUsage | null {
+  return usages.find((usage) => usage.agent === focusedAgent) ?? usages.find((usage) => usage.agent === lastAgent) ?? usages[0] ?? null
+}
