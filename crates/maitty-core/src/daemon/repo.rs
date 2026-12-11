@@ -38,6 +38,7 @@ pub fn answer(dir: &Path, request: &RepoRequest) -> Result<RepoReply> {
             | RepoRequest::File { .. }
             | RepoRequest::FileStamped { .. }
             | RepoRequest::FindFiles { .. }
+            | RepoRequest::Locate { .. }
                 if dir.is_dir() =>
             {
                 dir.to_string_lossy().into_owned()
@@ -572,6 +573,10 @@ mod tests {
             panic!("a file");
         };
         assert_eq!(text, "hello");
+        assert_eq!(
+            answer(dir.path(), &RepoRequest::Locate { path: "notes.txt".into() }).expect("located"),
+            RepoReply::Located("notes.txt".into())
+        );
         assert!(answer(dir.path(), &RepoRequest::Status).is_err());
     }
 
