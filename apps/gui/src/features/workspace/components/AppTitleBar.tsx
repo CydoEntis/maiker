@@ -27,7 +27,7 @@ export function AppTitleBar() {
       </span>
       <WindowServiceChip />
       {/* Centred on the window, not on the room left, so it stays put when the sidebar folds. */}
-      <button type="button" className="mx-tbar-search" onClick={() => { setPaletteOpen(true) }}>
+      <button type="button" className="mx-tbar-search" disabled={modalOpen || welcomeOpen} onClick={() => { setPaletteOpen(true) }}>
         <Icon name="search" size={13} />
         <span className="mx-tbar-search-words">Search sessions, projects and actions</span>
         {paletteKeys !== '' && <span className="mx-tbar-search-keys">{paletteKeys}</span>}

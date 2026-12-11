@@ -16,9 +16,13 @@
 .mx-tbar-word { font-size: 13px; font-weight: 600; }
 /* The bar that opens the command palette: centred on the window, a filled field with no edge, its key in plain mono. It
    gives way to the logo and the window buttons on a narrow window. */
-.mx-app .title-bar { position: relative; }
+/* The bar stays above every scrim and takes the pointer while a modal holds the rest of the window (a Radix modal turns
+   the page's pointer off), so the window can always be moved, sized and closed. What would act behind a modal is
+   disabled by the window instead (`modalOpen`). */
+.mx-app .title-bar { position: relative; z-index: 93; pointer-events: auto; }
 .mx-tbar-search { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 420px)); height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; border-radius: var(--r-control); background: rgba(var(--ink), .05); color: var(--muted); font-size: 13px; text-align: left; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.mx-tbar-search:hover { background: rgba(var(--ink), .08); color: var(--fg2); }
+.mx-tbar-search:hover:enabled { background: rgba(var(--ink), .08); color: var(--fg2); }
+.mx-tbar-search:disabled { cursor: default; opacity: .6; }
 .mx-tbar-search-words { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-tbar-search-keys { flex: none; font: 400 11px var(--mono); color: var(--dim); }
 .title-bar[data-platform="windows"] [data-testid="window-controls"] > button { height: 36px; }

@@ -81,6 +81,8 @@ export function ResumeDialog({ sessions, home, onResume, onCloseAll }: Props) {
         >
           <header className="mx-resume-head">
             <DialogTitle className="mx-resume-title">Resume sessions</DialogTitle>
+            <span className="mx-resume-selected" role="status">{selectedLine(picked.length, sessions.length)}</span>
+            <button type="button" className="mx-resume-link" onClick={() => { set(sessions, !all) }}>{all ? 'Select none' : 'Select all'}</button>
           </header>
           <div className="mx-resume-body">
             {groups.map((group) => {
@@ -116,8 +118,6 @@ export function ResumeDialog({ sessions, home, onResume, onCloseAll }: Props) {
               <input type="checkbox" data-bare className="mx-resume-box" checked={always} onChange={() => { setAlways(!always) }} />
               Always resume after a restart
             </label>
-            <span className="mx-resume-selected" role="status">{selectedLine(picked.length, sessions.length)}</span>
-            <button type="button" className="mx-resume-link" onClick={() => { set(sessions, !all) }}>{all ? 'Select none' : 'Select all'}</button>
             <button type="button" className="mx-resume-later" onClick={onCloseAll}>Close all</button>
             <button ref={go} type="button" className="mx-resume-go" disabled={picked.length === 0} onClick={() => { onResume(picked, always) }}>
               {picked.length === 0 ? 'Resume' : `Resume ${String(picked.length)}`}
