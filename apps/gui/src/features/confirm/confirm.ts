@@ -70,6 +70,21 @@ function discardingCopy({ path, change }: DiscardingFile): ConfirmCopy {
   return { title, body: `${path} goes back to how it was at the last commit.`, note: 'Your changes to it since then are lost and cannot be brought back.', confirmLabel: 'Discard changes', danger: true }
 }
 
+/** Sessions running outside Maiker about to be stopped there and resumed here: what each is called, and where they run. */
+export type MovingSessions = { names: readonly string[]; hosts: readonly string[] }
+
+function movingCopy({ names, hosts }: MovingSessions): ConfirmCopy {
+  const where = hosts.length === 1 ? `in ${hosts[0] ?? ''}` : 'where they run'
+  const many = names.length !== 1
+  return {
+    title: many ? `Move ${String(names.length)} sessions here?` : `Move “${names[0] ?? ''}” here?`,
+    body: `${listed(names)} ${many ? 'stop' : 'stops'} ${where} and ${many ? 'continue' : 'continues'} in Maiker.`,
+    note: 'Each conversation is saved by its agent, so nothing in it is lost.',
+    confirmLabel: 'Stop there and bring in',
+    danger: true,
+  }
+}
+
 /** A machine whose old service is about to be restarted: its name, and how many sessions that ends when it said. */
 export type RestartingService = { name: string; sessions: number | null }
 
@@ -104,6 +119,7 @@ const CONFIRMS = {
   'close-terminal': ({ name }: ClosingTerminal): ConfirmCopy => ({ title: `Close ${name}?`, body: 'Anything still running in this terminal stops.', confirmLabel: 'Close', danger: true }),
   'close-project': closingProjectCopy,
   'discard-file': discardingCopy,
+  'stop-elsewhere': movingCopy,
   'restart-machine-service': ({ name, sessions }: RestartingService): ConfirmCopy => ({
     title: `Restart Maiker on ${name}?`,
     body: `${name} still runs the old Maiker service, which this app cannot connect to, and ${sessions === null ? 'its open sessions' : `its ${String(sessions)} open ${sessions === 1 ? 'session' : 'sessions'}`} were not saved for the new version. Restarting ends what runs in them.`,

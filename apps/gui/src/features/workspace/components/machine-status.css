@@ -1,0 +1,15 @@
+/* A machine's state as a 6px dot on its icon's bottom right corner (MachineStatus.tsx), ringed in the ground it sits on so
+   it reads apart from the icon: the sidebar's, or a float's inside a menu (`--mdot-ring`). */
+.mx-mdot-host { position: relative; flex: none; display: inline-flex; }
+.mx-mdot { position: absolute; right: -3px; bottom: -2px; width: 6px; height: 6px; box-sizing: content-box; border-radius: 50%; border: 1.5px solid var(--mdot-ring, var(--main)); transition: background-color var(--t-fast) var(--ease); }
+.mx-mdot.is-online { background: var(--ok); }
+.mx-mdot.is-offline { background: var(--danger); }
+.mx-mdot.is-connecting, .mx-mdot.is-attention { background: var(--needs); }
+
+/* Reconnect: the circular arrow turns while the machine is dialled again. */
+@keyframes mxReconnectTurn { to { transform: rotate(360deg); } }
+.mx-reconnect.is-turning svg { animation: mxReconnectTurn var(--t-spin) linear infinite; }
+/* Inside a menu it is a filled button, so it reads as the row's one action. */
+.mx-reconnect.is-filled { background: var(--icon-button-fill); color: var(--fg); }
+:root[data-reduced-motion="true"] .mx-reconnect.is-turning svg, .mx-app[data-motion="reduced"] .mx-reconnect.is-turning svg { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-reconnect.is-turning svg { animation: none; } }

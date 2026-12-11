@@ -157,6 +157,15 @@ machines follows the TUI's *Machines dialog*.
 fails (with **Try again**) and when the service is too old (with a restart button). It starts nothing until a pick. A
 row that cannot reopen stays reachable (`aria-disabled`) and says why.
 
+**Bring in sessions** (`ImportSessionsDialog.tsx`, `Query::ImportableChats`) lists the Claude and Codex conversations on
+this computer that the service does not run, whatever tool started them (herdr, tmux, a plain terminal), drawn as Resume
+sessions is; it is offered once (`maiker.gui.import-offered.v2`) and from the palette. **Running now** comes first and
+ticked: each says where it runs, and bringing it in stops it there (`StopElsewhere`, after one question naming them all)
+before its conversation resumes here, since two processes on one conversation write one file. Then the **Last 24 hours**
+and, behind **Show older**, the rest, unticked. Each pick opens as a terminal in its folder running its agent's own
+resume. One written to within `OPEN_ELSEWHERE_SECONDS` that the service did not see running says to close it where it is
+open. An agent this app cannot resume is left out.
+
 **Desktop service states** (`ServiceStatus.tsx`, `model/serviceState.ts`). While the service does not answer every
 status reads Unknown. The first 3 s (`OFFLINE_AFTER_MS`) only the title-bar chip says **Reconnecting…**; then one window
 dialog says sessions are safe, with **Start service**, **Not now** and **Copy details**. A service of another protocol asks
@@ -164,10 +173,14 @@ dialog says sessions are safe, with **Start service**, **Not now** and **Copy de
 versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes by itself after a restart.
 
 **Paused sessions.** An agent a restart stopped is listed with `TermInfo.interrupted`. One window (`ResumeDialog.tsx`)
-asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not picked closes, and
-**Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. Only the cross or
-Esc leaves them paused: the sidebar row wears a pause mark, and the pane floats a small bar with **Resume** and, when
-there are more, **See all**, which reopens the window.
+asks which to bring back, whatever closed the app, by machine (a header that sticks and folds, with Reconnect for one
+that is down) and by project (a row that folds, its box in the project's colour), each session with its agent, branch,
+age and last prompt (`SessionPicker.tsx`, shared with Bring in sessions); **Always resume after a restart** skips it.
+What is not picked closes, and **Start fresh** closes every one; the service keeps each closed one in Recent sessions,
+where it reopens. The window has no cross: Enter resumes, Esc is Start fresh, a click outside does nothing, so nothing
+is left paused. Until it is answered (it waits behind
+another dialog or while the service is away) a paused row wears a pause mark, its pane is dimmed and takes no keys
+(`takesKeys`), so nothing typed lands in front of the resume command.
 
 **Errors in the desktop app** (`lib/toast.ts`, `components/ui/feedback.tsx`; look in DESIGN › *Errors*). A failure
 shows where it happened, only as loud as what it blocks: a `FieldError` under the field (`aria-invalid`, shown once the
@@ -330,21 +343,31 @@ status line.
 The desktop window has no foot of its own. Its parts are in
 `apps/gui/src/features/workspace/components/` (look in [DESIGN](DESIGN.md#desktop-app)).
 
-- **Title bar** (`AppTitleBar`): **one** side-panel button (`SidePanelButton`, `toggleInspect`, `aria-pressed` while
-  the panel shows) and the window buttons; no per-surface button. Everything that is not a button stays a drag area
+- **Title bar** (`AppTitleBar`): the search bar that opens the command palette (`setPaletteOpen`), centred on the
+  window so it stays put when the sidebar folds, showing the palette's key from `BINDINGS`; **one** side-panel button
+  (`SidePanelButton`, `toggleInspect`, `aria-pressed` while the panel shows) and the window buttons; no per-surface button.
+  The bar keeps the pointer while a modal is open, and Resume sessions' scrim starts under it, so a window waiting for
+  that answer can still be moved and closed; its search bar is disabled behind a modal. The bar sets no layer of its
+  own, so menus and tips draw over it. Everything that is not a button stays a drag area
   (`data-tauri-drag-region`) on every platform.
 - **Side panel surfaces** (`features/inspect/`): the tab model is pure (`panelTabs.ts`). A new surface is registered,
-  never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The strip
-  is a `tablist` over one `tabpanel`. **A surface lists; it never shows a file**: Files and Changes open files in the
-  file pane through `FileActions`. Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
+  never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The head
+  is the shared `Segmented` over one region (the first screen, `SurfacePicker`, while no surface is open); a terminal
+  tab opened before is a choice after the surfaces. **A surface
+  lists; it never shows a file**: Files and Changes open files in the file pane through `FileActions`, which the
+  floating panel draws as its own sheet (`sheetInPanel`). A pull request opens the same way (`useOpenPull`, `PullPane`),
+  over any file sheet, and goes when a file is opened or the panel closes. Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
   host command off the UI thread). Panel placement is `panelPlacement`; widths are `panelWidth.ts`. Closing a terminal
   tab ends its shell and asks first; hiding, pinning or switching never ends it. Pull requests are asked for only while
   the window is in front, and which need the person is the daemon's to say.
 - **Cards and gaps** (`frame.css`): fill and edge come from the panel role in `material.css`; every gap is a frame
   token. A card casts no shadow.
-- **Machines** (`MachinesSelect`, the sidebar foot): a count, a red dot while any machine is offline, and a menu
-  upward of every machine, whose last row opens the New machine window. A machine that is down shows an offline icon
-  in the menu and on its sidebar heading. A machine going down raises no toast: those two say it.
+- **Machines** (`MachinesSelect`, the sidebar foot): an up caret that turns over while the menu is open, an amber dot
+  while any machine is offline, and a menu upward of every machine, whose last row opens the New machine window. Every
+  machine icon carries its state as a dot (`MachineDot`, `machineDotState`): green connected, red down, amber
+  connecting or waiting on an update of Maiker. A machine that is down has **Reconnect** (`ReconnectButton`,
+  `retryNamed`) at the end of its sidebar heading and on its menu row; it turns while the machine is dialled again. A
+  machine going down raises no toast: the dots say it.
 - **Pane header** (`PaneTitle`): a machine tag (other machines only), the mark of the agent or shell in it,
   `project / session name` (a split shows its number as a coloured badge instead of a name), close. A header that can
   be dragged shows a grip in its middle while the pointer is on the pane. **Colour panes by** (Settings › Appearance;
@@ -361,8 +384,9 @@ The desktop window has no foot of its own. Its parts are in
   the daemon says it is answered.
 - **Session titles** (`rowTitle`): your name for it, else the first prompt cut at `TITLE_LENGTH`, else its worktree's
   name, else "New session"; never the repository's name. A shell is named by its folder.
-- **Usage limits** (`UsageLimits`), above the sidebar's foot: every limit of each agent, in a box of its own. The
-  data is `Snapshot.limits`; an agent with no reported limit has none (ADR 0009). A meter is always a bar (`MeterBar`).
+- **Usage limits** (`UsageLimits`), above the sidebar's foot: one agent's limits, the focused session's (`shownUsage`),
+  in a card of its own. The data is `Snapshot.limits`; an agent with no reported limit has none (ADR 0009). A meter is
+  always a bar (`MeterBar`).
 
 ## Project-specific: UI conventions
 
@@ -555,7 +579,9 @@ The window title says "Maiker · N need you" and the app icon carries the count 
   `BACKOFF` with no limit, and a connect waits at most `ipc::CONNECT_WITHIN`. Peers that cannot read each other do not
   talk, so *Service update needed* (`restart_prompt.rs`) has no read-only mode.
 - **Links in the terminal view** (desktop): Cmd/Ctrl-click opens a file in the file pane (`findPathLinks`) or a web
-  address in the default browser through the host's `open_link` (`findWebLinks`).
+  address in the default browser through the host's `open_link` (`findWebLinks`). A program's own hyperlinks (OSC 8)
+  follow the same rule, and hovering one shows its address. A Markdown file outside the pane's project, or one the
+  system opened with the app, shows in the same viewer over the window (`OutsideDocumentViewer.tsx`).
 - **Service a release behind** (desktop, `serviceRestart.ts`): with **Restart the service when idle** on (the default)
   the window restarts it at the first quiet moment. A service that cannot say who is working, or whose sessions are not
   saved, is never restarted unasked. Whether it is behind is read from the real version mismatch.
@@ -648,9 +674,12 @@ Rules for `apps/gui/src/features/settings/components/DesktopSettings.tsx` (look 
 - **A setting is removed with what reads it.** A stored key the app no longer reads is ignored on read and dropped on
   the next save.
 
-## Project-specific: Extensions page (desktop)
+## Project-specific: Skills (desktop)
 
-Removed.
+The side panel's **Skills** surface (`features/skills/`) lists the focused project's skills, then the user's own, for
+Claude Code and Codex. This computer's sessions only. It reads and removes; it installs nothing, and there is no
+plugin, MCP server or marketplace interface. A project's skill opens in the file pane; a user's, which is outside every
+project, opens read-only in a window. Removing asks first, with Cancel focused.
 
 ## Project-specific: desktop chat view
 
@@ -675,16 +704,22 @@ There is none ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 ## Project-specific: the file pane and markdown documents
 
 A file opens in the **file pane** (`DocPane.tsx`, `DocumentView.tsx`), one viewer for every way in, all through
-`openDocument` (`useDocuments.ts`).
+`openDocument` (`useDocuments.ts`). The pane is drawn as a sheet inside the floating side panel (`sheetInPanel`,
+`WorkspaceSidePanel.tsx`), or over the terminals while the panel is pinned or away (`sheetOf`, `WorkspaceMain.tsx`),
+never as a column beside them, so opening a file resizes no terminal; a click on the dimmed window or Esc closes it,
+and the floating panel with it, while its × closes only the file. It is never a card among the panes and wears no focus ring.
 
 - **Modes** (`documentEdit.ts`): `modesOffered` decides which of Preview, Changes, File and Edit apply, and a mode that
   does not apply is not drawn; `shownMode` picks the opener's ask, else the way last chosen for that file.
 - An arrangement holds one file pane; its × closes only the pane, and it never trades places with a session pane.
-- Changes never names a branch the diff was not made against. Edit keeps line endings and the final newline.
+- Changes never names a branch the diff was not made against. Edit is for Markdown only, saves with **Save** or
+  Ctrl/Cmd+S, and keeps line endings and the final newline.
 - A save over a changed file is refused with **Reload** and **Overwrite**. The app watches no files; it looks when the
   window regains focus. Errors are an inline line with Retry, never a banner or toast.
-- **Unsaved work is never lost silently.** Every way a document can go asks through `documents/draftGuard.ts`, with
-  **Keep editing** focused. Not covered yet: quitting the app or closing its window.
+- **Unsaved work is never lost silently.** Drafts are kept in `documents/draftGuard.ts`, not in the viewer, so moving
+  or hiding a file keeps them, and Preview and File show them. Every way a document can go (its pane or session
+  closing, another file taking its pane, discarding its changes, restarting for an update, closing or quitting the
+  window) asks through `guardDrafts` or `askAboutDrafts`, with **Keep editing** focused. A new way must ask too.
 - Task lists are read-only checkboxes (`role="checkbox"`, `aria-readonly`), the same size ticked or not.
 - Other machines edit Markdown through their own daemon (ADR 0014). On this computer the daemon refuses links, `.git`,
-  new files and anything over 256 KiB.
+  new files and anything over 2 MiB.

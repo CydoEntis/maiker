@@ -1,8 +1,10 @@
-/* The agents' limits, in a box of their own above the sidebar's foot: the fill sets it apart without a rule. */
-.mx-limits { flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 40%; overflow-y: auto; margin: 8px 8px 2px; padding: 10px 12px 8px; border-radius: var(--r-panel); background: rgba(var(--ink), .045); }
-.mx-limits-agent { display: flex; flex-direction: column; gap: 2px; }
+/* The usage card above the sidebar's foot: a filled card with no rule, one agent's name and plan, then a row per limit:
+   its name, a bar that takes the room left, the figure and when it starts over. */
+.mx-limits { flex: none; display: flex; flex-direction: column; gap: 6px; margin: 8px 8px 2px; padding: 10px 12px; border-radius: var(--r-panel); background: rgba(var(--ink), .045); }
 .mx-limits-name { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; font: 500 12px var(--ui); color: var(--fg2); }
-.mx-limits .mx-usage-item { display: grid; grid-template-columns: 38px 1fr 34px; align-items: center; gap: 8px; width: 100%; height: 20px; border-radius: var(--r-badge); font: 400 11px var(--mono); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
-.mx-limits .mx-usage-item .mx-usage-name { display: inline; }
+.mx-limits-plan { font-weight: 400; color: var(--dim); }
+.mx-limits .mx-usage-item { display: grid; grid-template-columns: 34px 1fr 30px 46px; align-items: center; gap: 10px; width: 100%; height: 18px; border-radius: var(--r-badge); font: 400 11.5px var(--ui); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+.mx-limits .mx-usage-item .mx-usage-name { display: inline; color: var(--muted); }
 .mx-limits .mx-usage-item .mx-usage-bar { width: 100%; height: 4px; }
-.mx-limits .mx-usage-figure { text-align: right; }
+.mx-limits .mx-usage-figure { text-align: right; color: var(--fg2); }
+.mx-limits .mx-usage-reset { text-align: right; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

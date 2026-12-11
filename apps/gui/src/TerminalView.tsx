@@ -12,7 +12,7 @@ import type { TerminalHandle } from '@/features/terminal/handle'
 import { brightBlackGround, type Channels } from '@/features/terminal/brightBlackGround'
 import { isPasteChord, listenForImagePaste } from '@/features/terminal/clipboardImage'
 import { COPY_TOAST_ID, COPY_TOAST_MS } from '@/features/terminal/copyToast'
-import { findPathLinks, findWebLinks } from '@/features/terminal/pathLinks'
+import { findPathLinks, findWebLinks, hyperlinkTarget } from '@/features/terminal/pathLinks'
 import { appendToScreen, cachedScreen, replaceScreen, screenKey } from '@/features/terminal/screenCache'
 import { isWindowActive, useWindowActive } from '@/lib/window-activity'
 import { hasWebgl2 } from '@/lib/gpu'
@@ -366,6 +366,21 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
           screenReaderMode: lookRef.current.screenReader ?? false,
           theme: lookRef.current.theme ?? DEFAULT_THEME,
           minimumContrastRatio: lookRef.current.minimumContrast ?? NO_MINIMUM_CONTRAST,
+          // A hyperlink a program printed (OSC 8). Without this xterm offers web addresses only, and opens them with
+          // a `window.open` the desktop window does not have.
+          linkHandler: {
+            allowNonHttpProtocols: true,
+            activate: (event, uri) => {
+              if (!event.metaKey && !event.ctrlKey) return
+              const target = hyperlinkTarget(uri)
+              if (target === null) return
+              if ('url' in target) openLink(target.url).catch((error: unknown) => { toast.failed('Could not open the link', error) })
+              else onOpenPathRef.current?.(target.path, target.line)
+            },
+            // The words shown can say anything, so hovering tells where the link really goes.
+            hover: (_event, uri) => { hostElement.title = uri },
+            leave: () => { hostElement.removeAttribute('title') },
+          },
         })
         const terminalInstance = emulator
         const fit = new FitAddon()

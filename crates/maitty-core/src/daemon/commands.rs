@@ -96,6 +96,16 @@ impl Daemon {
                 self.ready_closed_folder(client, &agent, &session)?;
                 return Ok(false);
             }
+            Command::StopElsewhere { pid, started } => {
+                let agents = self.agents.clone();
+                let pane_roots = self.pane_roots();
+                let tx = self.tx.clone();
+                tokio::task::spawn_blocking(move || {
+                    let result = super::scan::stop_elsewhere(&agents, &pane_roots, pid, started);
+                    let _ = tx.blocking_send(Ev::StoppedElsewhere { client, result });
+                });
+                return Ok(false);
+            }
             Command::SaveWorkspace { project, sessions } => self.saved_workspaces.save(project, sessions)?,
             Command::CloseWorkspace { ws } => {
                 let terms = self.workspace_panes(ws);
@@ -1090,6 +1100,11 @@ impl Daemon {
                 let before = crate::shared_settings::read(&self.cfg);
                 self.cfg = Config::load()?;
                 let after = crate::shared_settings::read(&self.cfg);
+                // Panes already running follow the theme too, not only ones started after it changed.
+                let colors = crate::theme::Theme::named(&self.cfg.theme).terminal_foreground_background_rgb();
+                for term in self.terms.values_mut() {
+                    term.set_colors(colors);
+                }
                 // A raised limit starts the helpers waiting for it now, not on the next tick.
                 self.start_waiting_helpers();
                 if after != before {

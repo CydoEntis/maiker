@@ -2,19 +2,30 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { windowRoot } from './windowRoot'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ResultsList, ResultsOption } from '@/components/ui/results-list'
-import { firstHitPerPane, searchPalette, withOutputHits, type PaletteItem } from '../model/palette'
+import { firstHitPerPane, searchPalette, shortcutKeys, withOutputHits, type PaletteItem, type PaletteSection } from '../model/palette'
 import type { SearchHit } from '@/features/find/api'
 import { usePaletteOutput } from '../usePaletteOutput'
 import { Icon, type IconName } from './glyphs'
 import { StatusIcon } from '@/components/ui/status-icon'
 
-/** The palette's groups (layout 2h), in the order they are listed; a theme is something to do, so it sits with the actions. */
-const GROUPS: ReadonlyArray<{ id: string; name: string; kinds: readonly PaletteItem['kind'][] }> = [
-  { id: 'chats', name: 'Sessions', kinds: ['Session'] },
-  { id: 'actions', name: 'Actions', kinds: ['Action', 'Theme'] },
-  { id: 'projects', name: 'Projects', kinds: ['Project'] },
-  { id: 'in-sessions', name: 'In sessions', kinds: ['Output'] },
+type Group = { id: string; name: string; holds: (item: PaletteItem) => boolean }
+
+const inSection = (section: PaletteSection) => (item: PaletteItem): boolean => item.kind === 'Action' && (item.section ?? 'session') === section
+
+/**
+ * The palette's sections, in the order they are listed: the sessions first ("Recent sessions" until something is typed),
+ * then the actions under named sections, then projects, themes and what sessions printed.
+ */
+const groupsFor = (filtering: boolean): readonly Group[] => [
+  { id: 'chats', name: filtering ? 'Sessions' : 'Recent sessions', holds: (item) => item.kind === 'Session' },
+  { id: 'session', name: 'Session actions', holds: inSection('session') },
+  { id: 'panel', name: 'Panel', holds: inSection('panel') },
+  { id: 'machines', name: 'Machines', holds: inSection('machines') },
+  { id: 'app', name: 'App', holds: (item) => inSection('app')(item) || item.kind === 'Theme' },
+  { id: 'projects', name: 'Projects', holds: (item) => item.kind === 'Project' },
+  { id: 'in-sessions', name: 'In sessions', holds: (item) => item.kind === 'Output' },
 ]
+
 
 /** The mark at a row's left, so a chat, a project and an action read apart before their words do. */
 const MARKS: Record<PaletteItem['kind'], IconName> = { Session: 'chat', Project: 'folder', Action: 'prompt', Theme: 'palette', Output: 'terminal' }
@@ -34,7 +45,8 @@ export function CommandPalette({ items, outputItem, onClose }: Props) {
   const hits = usePaletteOutput(query)
   const results = useMemo(() => withOutputHits(searchPalette(items, query), firstHitPerPane(hits).flatMap((hit) => outputItem(hit, query) ?? [])), [items, query, hits, outputItem])
   // Each group keeps the search's ranking inside it; the arrows walk the rows in the order they are drawn.
-  const groups = useMemo(() => GROUPS.map((group) => ({ ...group, items: results.filter((item) => group.kinds.includes(item.kind)) })).filter((group) => group.items.length > 0), [results])
+  const filtering = query.trim() !== ''
+  const groups = useMemo(() => groupsFor(filtering).map((group) => ({ ...group, items: results.filter(group.holds) })).filter((group) => group.items.length > 0), [results, filtering])
   const shown = useMemo(() => groups.flatMap((group) => group.items), [groups])
   const active = Math.min(selected, Math.max(0, shown.length - 1))
   const list = useRef<HTMLDivElement>(null)
@@ -50,12 +62,12 @@ export function CommandPalette({ items, outputItem, onClose }: Props) {
   }
   const row = (item: PaletteItem, index: number) => (
     <ResultsOption key={item.id} id={optionId(index)} selected={index === active} className={`mx-palette-row${index === active ? ' is-selected' : ''}`} onMouseMove={() => { setSelected(index) }} onClick={() => { run(item) }}>
-      <span className="mx-palette-mark" aria-hidden="true">{item.status ? <StatusIcon status={item.status} /> : <Icon name={MARKS[item.kind]} size={14} />}</span>
+      <span className="mx-palette-mark" aria-hidden="true">{item.status ? <StatusIcon status={item.status} /> : <Icon name={item.icon ?? MARKS[item.kind]} size={15} />}</span>
       <span className="mx-palette-label">{item.label}</span>
       {item.detail && <span className={`mx-palette-detail${item.kind === 'Output' ? ' is-output' : ''}`}>{item.detail}</span>}
       <span className="mx-spacer" />
       {item.badge && <span className="mx-palette-badge">{item.badge}</span>}
-      {item.shortcut && <kbd className="mx-palette-keys">{item.shortcut}</kbd>}
+      {item.shortcut && <span className="mx-palette-keys" aria-label={item.shortcut}>{shortcutKeys(item.shortcut).map((key, index) => <kbd key={`${key}-${String(index)}`} className="mx-keycap">{key}</kbd>)}</span>}
     </ResultsOption>
   )
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -99,9 +111,9 @@ export function CommandPalette({ items, outputItem, onClose }: Props) {
               </div>
             )
           })}
-          {shown.length === 0 && <div className="mx-palette-empty">Nothing matches "{query}"</div>}
+          {shown.length === 0 && <div className="mx-palette-empty">{`No matches for "${query}"`}</div>}
         </ResultsList>
-        <div className="mx-palette-foot"><span><kbd className="mx-keycap">↑↓</kbd>move</span><span><kbd className="mx-keycap">Enter</kbd>open</span></div>
+        <div className="mx-palette-foot"><span><kbd className="mx-keycap">↑</kbd><kbd className="mx-keycap">↓</kbd>move</span><span><kbd className="mx-keycap">Enter</kbd>run</span><span><kbd className="mx-keycap">Esc</kbd>close</span></div>
       </DialogContent>
     </Dialog>
   )

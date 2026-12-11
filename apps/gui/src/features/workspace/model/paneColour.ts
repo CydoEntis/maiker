@@ -26,3 +26,17 @@ export function paneColourProps(colour: string | null, tinted: boolean): { class
   if (colour === null) return { className: '', style: undefined }
   return { className: ` is-coloured${tinted ? ' is-tinted' : ''}`, style: { '--pane-colour': colour } }
 }
+
+/** How strong a project's colour is on the edge of the pane with the keys. */
+const FOCUS_EDGE_PERCENT = 60
+
+/**
+ * The style a pane takes for its colour, with the edge it wears while it has the keys: its project's colour at 60%, so
+ * the focused pane says which project you are typing into. A project set to no colour keeps the neutral edge.
+ */
+export function paneStyle(session: SessionView, colour: string | null, tinted: boolean): { className: string; style: Record<string, string> | undefined } {
+  const coloured = paneColourProps(colour, tinted)
+  const project = paneColour(session, 'project')
+  if (project === null) return coloured
+  return { className: coloured.className, style: { ...coloured.style, '--pane-focus-edge': `color-mix(in srgb, ${project} ${String(FOCUS_EDGE_PERCENT)}%, transparent)` } }
+}

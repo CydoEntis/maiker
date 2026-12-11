@@ -18,8 +18,33 @@ function RadioGroupItem({ className, ...props }: React.ComponentProps<typeof Rad
  * frame, room and picked look (components/ui/segmented.css); a caller decides only the choices and, with `full`, that
  * the row fills the width it is given.
  */
-function Segmented({ className, full = false, ...props }: React.ComponentProps<typeof RadioGroupPrimitive.Root> & { full?: boolean }) {
-  return <RadioGroupPrimitive.Root data-slot="segmented" orientation="horizontal" className={cn("mx-segmented", full && "is-full", className)} {...props} />
+function Segmented({ className, full = false, ...props }: Omit<React.ComponentProps<typeof RadioGroupPrimitive.Root>, "ref"> & { full?: boolean }) {
+  return <RadioGroupPrimitive.Root ref={followPicked} data-slot="segmented" orientation="horizontal" className={cn("mx-segmented", full && "is-full", className)} {...props} />
+}
+
+/**
+ * Keeps the thumb under the picked choice: its place and width go to the stylesheet, again whenever the pick, the
+ * choices or their sizes change.
+ */
+function followPicked(root: HTMLDivElement | null) {
+  if (root === null) return undefined
+  let frame = 0
+  const place = () => {
+    const picked = root.querySelector<HTMLElement>(':scope > [aria-checked="true"]')
+    root.style.setProperty("--thumb-x", `${String(picked?.offsetLeft ?? 0)}px`)
+    root.style.setProperty("--thumb-w", `${String(picked?.offsetWidth ?? 0)}px`)
+    if (frame === 0 && (picked?.offsetWidth ?? 0) > 0) frame = requestAnimationFrame(() => { root.dataset.thumb = "ready" })
+  }
+  const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place)
+  const watchSizes = () => {
+    sizes?.observe(root)
+    for (const child of Array.from(root.children)) sizes?.observe(child)
+  }
+  const picks = new MutationObserver(() => { watchSizes(); place() })
+  picks.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-checked"] })
+  watchSizes()
+  place()
+  return () => { cancelAnimationFrame(frame); picks.disconnect(); sizes?.disconnect() }
 }
 
 type SegmentedItemProps = React.ComponentProps<typeof RadioGroupPrimitive.Item> & {

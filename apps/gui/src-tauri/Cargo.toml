@@ -42,6 +42,8 @@ getrandom = "0.3"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-clipboard-manager = "2"
+# A second launch (the system opening a file with the app) hands its arguments to the running one (ADR 0024).
+tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
 maitty-test-support = { path = "../../../crates/maitty-test-support" }

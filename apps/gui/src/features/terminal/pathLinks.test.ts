@@ -1,5 +1,55 @@
 import { describe, expect, it } from 'vitest'
-import { findPathLinks } from './pathLinks'
+import { findPathLinks, hyperlinkTarget } from './pathLinks'
+
+describe('links to Markdown files, the ways an agent writes them', () => {
+  const paths = (line: string) => findPathLinks(line).map((link) => link.path)
+
+  it.each([
+    ['wrote /tmp/plan.md', '/tmp/plan.md'],
+    ['wrote ~/.claude/plans/plan.md.', '~/.claude/plans/plan.md'],
+    ['see [the plan](docs/plan.md)', 'docs/plan.md'],
+    ['see [the plan](file:///home/me/plan.md)', '/home/me/plan.md'],
+    ['see file:///home/me/My%20Notes/plan.md, then', '/home/me/My Notes/plan.md'],
+    ['see file:///C:/Users/me/plan.md', 'C:/Users/me/plan.md'],
+    ['see [the plan](My Notes/plan.md)', 'My Notes/plan.md'],
+    ['see [the plan](<~/My Notes/plan.md>)', '~/My Notes/plan.md'],
+    ['Write(/home/me/My Notes/plan.md)', '/home/me/My Notes/plan.md'],
+    ['saved to "~/My Notes/plan.md" now', '~/My Notes/plan.md'],
+    ["saved to 'C:\\My Notes\\plan.md'", 'C:\\My Notes\\plan.md'],
+    ['saved to `./My Notes/plan.md`', './My Notes/plan.md'],
+    ['  ⎿  /home/me/My Notes/plan.md', '/home/me/My Notes/plan.md'],
+  ])('%s', (line, path) => {
+    expect(paths(line)).toEqual([path])
+  })
+
+  it('underlines the whole name and keeps its line number', () => {
+    const line = 'at "/tmp/a b.md:12" and file:///tmp/c.md#L7'
+    const links = findPathLinks(line)
+    expect(links.map((link) => [link.path, link.line, line.slice(link.start, link.end)])).toEqual([
+      ['/tmp/a b.md', 12, '/tmp/a b.md:12'],
+      ['/tmp/c.md', 7, 'file:///tmp/c.md#L7'],
+    ])
+  })
+
+  it('does not read prose or a command as one long file name', () => {
+    expect(paths('(see docs/notes.md for this)')).toEqual(['docs/notes.md'])
+    expect(paths('ran `/bin/cat /tmp/a.md`')).toEqual(['/tmp/a.md'])
+    expect(paths("it's in the user's notes.md")).toEqual(['notes.md'])
+  })
+
+  it("leaves another computer's file address alone", () => {
+    expect(paths('file://build-box/etc/notes.md')).toEqual([])
+  })
+
+  it('reads where a hyperlink leads, and opens no other kind of address', () => {
+    expect(hyperlinkTarget('https://example.com')).toEqual({ url: 'https://example.com' })
+    expect(hyperlinkTarget('file://localhost/tmp/a%20b.md')).toEqual({ path: '/tmp/a b.md' })
+    expect(hyperlinkTarget('docs/a.md:3')).toEqual({ path: 'docs/a.md', line: 3 })
+    for (const uri of ['javascript:alert(1)', 'vscode://file/tmp/a.md', 'file://elsewhere/a.md', 'file:///%zz.md']) {
+      expect(hyperlinkTarget(uri), uri).toBeNull()
+    }
+  })
+})
 
 describe('findPathLinks', () => {
   it('finds a relative path with its line number', () => {

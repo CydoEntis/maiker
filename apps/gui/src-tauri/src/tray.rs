@@ -129,7 +129,7 @@ fn menu(app: &AppHandle, rows: &[Row]) -> tauri::Result<Menu<tauri::Wry>> {
     builder.build()
 }
 
-fn show_window(app: &AppHandle) {
+pub fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         // Each is best effort: a window that is already up refuses none of them in a way worth telling.
         let _ = window.unminimize();

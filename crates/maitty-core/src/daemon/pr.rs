@@ -8,7 +8,7 @@
 //! doesn't announce what was already known.
 
 use super::{Daemon, Ev};
-use crate::protocol::{PrChecks, PrInfo, PrReview, PrState, Status, TermId};
+use crate::protocol::{PrChecks, PrChecksState, PrInfo, PrReview, PrState, Status, TermId};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -186,6 +186,32 @@ fn outcome(c: &RawCheck) -> CheckOutcome {
         "SUCCESS" | "NEUTRAL" | "SKIPPED" => CheckOutcome::Passed,
         _ => CheckOutcome::Failed,
     }
+}
+
+/// One check's name (its context for a commit status) and where it stands.
+pub(super) fn named_check(check: &RawCheck) -> (&str, PrChecksState) {
+    let name = check.name.as_deref().or(check.context.as_deref()).unwrap_or_default();
+    let state = match outcome(check) {
+        CheckOutcome::Passed => PrChecksState::Passed,
+        CheckOutcome::Pending => PrChecksState::Running,
+        CheckOutcome::Failed => PrChecksState::Failed,
+    };
+    (name, state)
+}
+
+/// Where `checks` stand taken together: one that failed outweighs one still running, which
+/// outweighs those that passed.
+pub(super) fn standing(checks: &[RawCheck]) -> PrChecksState {
+    let mut standing = PrChecksState::None;
+    for check in checks {
+        match outcome(check) {
+            CheckOutcome::Failed => return PrChecksState::Failed,
+            CheckOutcome::Pending => standing = PrChecksState::Running,
+            CheckOutcome::Passed if standing == PrChecksState::None => standing = PrChecksState::Passed,
+            CheckOutcome::Passed => {}
+        }
+    }
+    standing
 }
 
 /// What GitHub's review decision for a pull request (`reviewDecision`) says.

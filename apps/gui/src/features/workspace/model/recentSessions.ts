@@ -21,7 +21,7 @@ export type RecentRead = { kind: 'loading' } | { kind: 'listed'; list: readonly 
 const RESUMABLE = ['claude', 'codex'] as const
 type ResumableAgent = (typeof RESUMABLE)[number]
 
-function resumableAgent(agent: string): ResumableAgent | null {
+export function resumableAgent(agent: string): ResumableAgent | null {
   return RESUMABLE.find((known) => known === agent) ?? null
 }
 

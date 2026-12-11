@@ -175,7 +175,7 @@ export function TerminalDock({ agent, leaving }: { agent: SessionView; leaving: 
                       inputDisabled={!online}
                       ended={shell.ended}
                       focused={focused && dockFocused && !modalOpen && !leaving}
-                      onOpenPath={(path, line) => { openPath(shell, path, line) }}
+                      onOpenPath={(path, line) => { openPath(shell, path, line, agent.id) }}
                       onPasteImage={(image) => { pasteImage(shell.id, image) }}
                       onHandle={(handle) => {
                         if (handle) terminalHandles.current.set(shell.id, handle)

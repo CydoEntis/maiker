@@ -14,12 +14,16 @@ mod highlight;
 mod linux_gpu;
 mod machine_update;
 mod service_repair;
+mod skills;
 mod machines;
 mod changes;
 mod new_chat;
+mod markdown_file;
 mod open_link;
+mod opened_documents;
 mod output_socket;
 mod performance;
+mod pull_requests;
 pub mod routing;
 pub mod streams;
 
@@ -291,6 +295,25 @@ async fn repo_query(
         .map_err(|error| format!("{error:#}"))
 }
 
+/// Saves an editor's text over an existing file of the checkout `term` is in, when it is still the `version`
+/// the editor read. The daemon refuses anything but a plain file inside the checkout. A pane of another machine saves
+/// only a markdown document, through that machine's own daemon (ADR 0014).
+#[tauri::command]
+async fn save_project_file(
+    app: tauri::AppHandle,
+    wire: tauri::State<'_, terminal_stream::Wire>,
+    machine: Option<u16>,
+    term: u32,
+    path: String,
+    contents: String,
+    version: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let daemon = wire.save_daemon(machine, &path, || daemon_executable(&app))?;
+    maitty_desktop_client::save_project_file(term, path, contents, version, daemon)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// A worktree of the project at `folder` on `branch`, made by the daemon (trusted like its repo, the repo's
 /// setup run, tracked for tidy-up). Answers its folder. The daemon of `machine` makes it (this computer's when
 /// absent); the web view names no executable.
@@ -315,6 +338,24 @@ async fn add_branch_worktree(
 #[tauri::command]
 async fn closed_sessions() -> Result<serde_json::Value, String> {
     maitty_desktop_client::closed_sessions()
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// The Claude and Codex conversations saved on this computer that the service does not run, for Bring in sessions;
+/// null when the service running is older. This computer's daemon only: the folders it names are on this disk.
+#[tauri::command]
+async fn importable_chats() -> Result<serde_json::Value, String> {
+    maitty_desktop_client::importable_chats()
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// Stops a Claude or Codex session running outside Maiker, for Bring in sessions to resume it here; false when the service
+/// running is older. This computer's daemon only: the process is on this computer.
+#[tauri::command]
+async fn stop_elsewhere(pid: u32, started: u64) -> Result<serde_json::Value, String> {
+    maitty_desktop_client::stop_elsewhere(pid, started)
         .await
         .map_err(|error| format!("{error:#}"))
 }
@@ -665,7 +706,17 @@ async fn restart_stale_daemon(
 pub fn run() {
     #[cfg(target_os = "linux")]
     linux_gpu::prefer_gpu_drawing();
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // First, so a second launch ends before anything else starts. A development build, or one pointed at a service of
+    // its own, stays a window of its own beside the installed app.
+    if !cfg!(debug_assertions) && maitty_shared::brand::env_var_os("SOCKET").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            tray::show_window(app);
+            let args = args.into_iter().skip(1).map(Into::into);
+            opened_documents::offer(app, opened_documents::from_args(args, std::path::Path::new(&cwd)));
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -679,7 +730,10 @@ pub fn run() {
         .manage(performance::ProcessStats::default())
         .manage(add_machine::AddProbe::default())
         .manage(file_send::Transfers::default())
+        .manage(opened_documents::OpenedDocuments::default())
         .setup(|app| {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            opened_documents::offer(app.handle(), opened_documents::from_args(std::env::args_os().skip(1), &cwd));
             app_log::start(&app.package_info().version.to_string());
             // The development server's origin is let in only by a debug build.
             let dev_origin = cfg!(debug_assertions)
@@ -717,6 +771,8 @@ pub fn run() {
             add_branch_worktree,
             mark_conversation_seen,
             closed_sessions,
+            importable_chats,
+            stop_elsewhere,
             reopen_closed_session,
             ready_closed_folder,
             changes::git_commit_all,
@@ -731,6 +787,10 @@ pub fn run() {
             terminal_stream::list_machines_overview,
             terminal_stream::retry_machine,
             open_link::open_link,
+            pull_requests::pull_requests,
+            pull_requests::pull_request,
+            markdown_file::read_markdown_file,
+            opened_documents::take_opened_documents,
             daemon_log::open_daemon_log,
             daemon_log::export_daemon_log,
             app_log::log_problem,
@@ -779,6 +839,9 @@ pub fn run() {
             terminal_stream::terminal_input,
             pane_terminal_resize,
             repo_query,
+            skills::skills,
+            skills::skill_file,
+            save_project_file,
             git_identities,
             git_identity_rule,
             search_panes,
@@ -809,6 +872,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Maiker desktop host failed")
         .run(|app, event| {
+            // macOS hands an opened file over as an event, never as an argument.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                tray::show_window(app);
+                let args = urls.iter().map(|url| url.to_string().into());
+                opened_documents::offer(app, opened_documents::from_args(args, std::path::Path::new("/")));
+            }
             if let tauri::RunEvent::ExitRequested {
                 code: Some(code),
                 api,

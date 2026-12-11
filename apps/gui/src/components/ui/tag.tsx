@@ -45,9 +45,12 @@ function typeTone(tag: string): string {
   return TYPE_TONE[tag] ?? "var(--tag-text)"
 }
 
-/** The small square type tag before a file's name (TS, MD, …). */
-function TypeTag({ tag }: { tag: string }) {
+/** The small square type tag before a file's name (TS, MD, …); `bare`, the letters alone in their colour, as a tree draws them. */
+function TypeTag({ tag, bare = false }: { tag: string; bare?: boolean }) {
   const tone = typeTone(tag)
+  if (bare) {
+    return <span data-slot="type-tag" className="inline-flex flex-none justify-center font-(family-name:--mono) text-[8.5px] font-bold text-(--tone)" style={{ "--tone": tone } as React.CSSProperties}>{tag}</span>
+  }
   return (
     <span
       data-slot="type-tag"

@@ -41,6 +41,8 @@ mod pane_terminal;
 mod permission_ask;
 mod persist;
 mod pr;
+mod pr_list;
+mod pr_read;
 mod reopen;
 mod pull_request;
 mod repeats;
@@ -51,6 +53,7 @@ mod scan;
 mod search;
 mod secrets;
 mod snooze;
+mod skills;
 mod specialists;
 mod status;
 mod sync;
@@ -246,6 +249,21 @@ pub enum Ev {
         client: ClientId,
         tag: u64,
         report: crate::protocol::GitHubReport,
+    },
+    /// A session outside the panes was stopped, or could not be, off the loop.
+    StoppedElsewhere {
+        client: ClientId,
+        result: Result<(), String>,
+    },
+    /// `gh` listed (or could not list) the open pull requests of the repository `folder` is in.
+    PullRequestsListed {
+        folder: PathBuf,
+        answer: crate::protocol::GitHubAnswer<crate::protocol::ProjectPulls>,
+    },
+    /// `gh` read (or could not read) one pull request of the repository a folder is in.
+    PullRequestRead {
+        key: (PathBuf, u32),
+        answer: crate::protocol::GitHubAnswer<maitty_shared::pull_detail::PullAnswer>,
     },
     /// A GitHub list `gh` was asked for off the loop, as the reply to send.
     Answered {
@@ -446,6 +464,10 @@ struct Daemon {
     /// The agents' sign-ins this daemon runs on a window's request.
     sign_ins: agent_sign_in::SignIns,
     prs: pr::Prs,
+    /// Projects' open pull requests, as clients asked for them (`Query::PullRequests`).
+    pr_lists: pr_list::Lists,
+    /// Single pull requests in full, by folder and number (`Query::PullRequest`).
+    pr_reads: pr_list::Asks<(PathBuf, u32), maitty_shared::pull_detail::PullAnswer>,
     last_secret_files: Instant,
     git_busy: bool,
     /// Lines added and removed against HEAD, by checkout (`git::diff_counts`).
@@ -983,6 +1005,10 @@ impl Daemon {
                 anyhow::bail!("reopening a closed session is yours to do, not a pane's")
             }
             Command::ReopenClosedSession { .. } | Command::ReadyClosedFolder { .. } => self.may(client, Grant::Start, None),
+            Command::StopElsewhere { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("stopping a session outside Maiker is yours to do, not a pane's")
+            }
+            Command::StopElsewhere { .. } => self.may(client, Grant::Start, None),
             Command::SaveWorkspace { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("saving a project's open sessions is yours to do, not a pane's")
             }
@@ -1200,6 +1226,8 @@ impl Daemon {
             secrets: secrets::Secrets::default(),
             sign_ins: agent_sign_in::SignIns::default(),
             prs: pr::Prs::default(),
+            pr_lists: pr_list::Lists::default(),
+            pr_reads: pr_list::Asks::default(),
             last_secret_files: Instant::now(),
             git_busy: false,
             diff_counts: HashMap::new(),
@@ -2016,6 +2044,7 @@ impl Daemon {
                         }
                         t.agent = f.agent;
                         if t.agent.is_some() {
+                            t.take_resume_offer();
                             t.write_status(new, "process: an agent started");
                         }
                         t.hooked = false;
@@ -2301,7 +2330,21 @@ impl Daemon {
                 tag,
                 report,
             } => self.send(client, ServerMsg::Reply(Reply::GitHubAccounts { tag, report })),
+            Ev::PullRequestsListed { folder, answer } => {
+                for (client, tag) in self.pr_lists.finished(&folder, &answer, Instant::now()) {
+                    self.send(client, ServerMsg::Reply(Reply::PullRequests { tag, answer: answer.clone() }));
+                }
+            }
+            Ev::PullRequestRead { key, answer } => {
+                for (client, tag) in self.pr_reads.finished(&key, &answer, Instant::now()) {
+                    self.send(client, ServerMsg::Reply(Reply::PullRequest { tag, answer: answer.clone() }));
+                }
+            }
             Ev::Answered { client, reply } => self.send(client, ServerMsg::Reply(reply)),
+            Ev::StoppedElsewhere { client, result } => match result {
+                Ok(()) => self.send(client, ServerMsg::Reply(Reply::Ok)),
+                Err(why) => self.send(client, ServerMsg::Error(why)),
+            },
             Ev::SavedConversationsReady { client, tag, found } => {
                 self.send(client, ServerMsg::Reply(Reply::SavedConversations { tag, found }));
             }
@@ -2785,7 +2828,7 @@ impl Daemon {
                     {
                         ServerMsg::Error("Only a human client can ask about a folder's branches or the machine".into())
                     }
-                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. }
+                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. } | Query::PullRequests { .. } | Query::PullRequest { .. }
                         if self.clients.get(&client).is_some_and(|client| {
                             client.from.is_some()
                         }) =>
@@ -2813,8 +2856,73 @@ impl Daemon {
                             }
                         }
                     }
-                    Query::Extensions { .. } | Query::PullRequests { .. } => {
-                        ServerMsg::Error("This was removed from Maiker".into())
+                    Query::PullRequests { folder, fresh, tag } => {
+                        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+                        let resolved = (folder.len() <= folders::PATH_MAX_BYTES).then(|| folders::resolve(&folder, home.as_deref())).flatten();
+                        let asked = match &resolved {
+                            Some(folder) => self.pr_lists.ask(folder, fresh, (client, tag), Instant::now()),
+                            None => pr_list::Ask::Answer(crate::protocol::GitHubAnswer::Failed("Choose the folder by its full path".into())),
+                        };
+                        match (asked, resolved) {
+                            (pr_list::Ask::Answer(answer), _) => ServerMsg::Reply(Reply::PullRequests { tag, answer }),
+                            (pr_list::Ask::Run, Some(folder)) => {
+                                let tx = self.tx.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    let answer = pr_list::list(&folder);
+                                    let _ = tx.blocking_send(Ev::PullRequestsListed { folder, answer });
+                                });
+                                return;
+                            }
+                            (pr_list::Ask::Wait | pr_list::Ask::Run, _) => return,
+                        }
+                    }
+                    Query::Extensions { .. } | Query::SkillFile { .. }
+                        if self.clients.get(&client).is_some_and(|client| {
+                            client.from.is_some()
+                        }) =>
+                    {
+                        ServerMsg::Error("Only a human client can read or change this machine's skills".into())
+                    }
+                    Query::Extensions { request, tag } => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let reply = Reply::Extensions { tag, answer: skills::answer(request) };
+                            let _ = tx.blocking_send(Ev::Answered { client, reply });
+                        });
+                        return;
+                    }
+                    Query::SkillFile { target, tag } => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let reply = Reply::SkillFile { tag, answer: skills::text(target) };
+                            let _ = tx.blocking_send(Ev::Answered { client, reply });
+                        });
+                        return;
+                    }
+                    Query::PullRequest { folder, number, fresh, tag } => {
+                        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+                        let resolved = (folder.len() <= folders::PATH_MAX_BYTES).then(|| folders::resolve(&folder, home.as_deref())).flatten();
+                        match resolved {
+                            None => {
+                                let answer = crate::protocol::GitHubAnswer::Failed("Choose the folder by its full path".into());
+                                ServerMsg::Reply(Reply::PullRequest { tag, answer })
+                            }
+                            Some(folder) => {
+                                let key = (folder, number);
+                                match self.pr_reads.ask(&key, fresh, (client, tag), Instant::now()) {
+                                    pr_list::Ask::Answer(answer) => ServerMsg::Reply(Reply::PullRequest { tag, answer }),
+                                    pr_list::Ask::Wait => return,
+                                    pr_list::Ask::Run => {
+                                        let tx = self.tx.clone();
+                                        tokio::task::spawn_blocking(move || {
+                                            let answer = pr_read::read(&key.0, key.1);
+                                            let _ = tx.blocking_send(Ev::PullRequestRead { key, answer });
+                                        });
+                                        return;
+                                    }
+                                }
+                            }
+                        }
                     }
                     Query::GitIdentities { .. } | Query::GitIdentityRule { .. }
                         if self.clients.get(&client).is_some_and(|client| {
@@ -2958,9 +3066,12 @@ impl Daemon {
                         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
                         let stores = transcripts::saved::Stores::of_this_user(home.as_deref());
                         let held = self.held_agent_sessions();
+                        let agents = self.agents.clone();
+                        let pane_roots = self.pane_roots();
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let chats = transcripts::saved::importable(&stores, &held);
+                            let running = scan::agents_elsewhere(&agents, &pane_roots);
+                            let chats = transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held);
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
                         });
                         return;

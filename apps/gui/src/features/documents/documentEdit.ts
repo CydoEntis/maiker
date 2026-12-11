@@ -1,13 +1,13 @@
 /** How a file's pane shows it, decided from plain values so it can be tested without a screen. */
 
-/** How a file is shown in its pane: drawn (markdown), as its diff, or as its text. */
-export type FileMode = 'preview' | 'changes' | 'file'
+/** How a file is shown in its pane: drawn (markdown), as its diff, as its text, or in the editor. */
+export type FileMode = 'preview' | 'changes' | 'file' | 'edit'
 
 /** Every mode, in the order the pane's header offers them. */
-export const FILE_MODES: readonly FileMode[] = ['preview', 'changes', 'file']
+export const FILE_MODES: readonly FileMode[] = ['preview', 'changes', 'file', 'edit']
 
 export function isFileMode(value: unknown): value is FileMode {
-  return value === 'preview' || value === 'changes' || value === 'file'
+  return value === 'preview' || value === 'changes' || value === 'file' || value === 'edit'
 }
 
 /** What decides the modes of a file. */
@@ -18,11 +18,13 @@ export type FileFacts = {
   changed: boolean
   /** Its whole text can be read from here: it still exists, and its machine hands it over (ADR 0014). */
   readable: boolean
+  /** It can be edited here: a markdown document whose text can be saved back, or one with a draft already open. */
+  editable: boolean
 }
 
 /** The modes a file's pane offers; one that does not apply is left out, never shown disabled. */
-export function modesOffered({ markdown, changed, readable }: FileFacts): readonly FileMode[] {
-  const applies: Record<FileMode, boolean> = { preview: markdown && readable, changes: changed, file: readable }
+export function modesOffered({ markdown, changed, readable, editable }: FileFacts): readonly FileMode[] {
+  const applies: Record<FileMode, boolean> = { preview: markdown && readable, changes: changed, file: readable, edit: editable }
   return FILE_MODES.filter((mode) => applies[mode])
 }
 
@@ -51,8 +53,13 @@ export type FileAsk = { mode?: FileMode | null; line?: number; range?: SnapshotS
 /** Where a file was picked, which decides how it opens: the Changes surface opens a file as its diff. */
 export type FileSource = 'files' | 'changes'
 
-export function modeAskedBy(source: FileSource): FileMode | null {
-  return source === 'changes' ? 'changes' : null
+/**
+ * The mode a pick asks for: Changes opens the diff; Files opens the file as itself (drawn, for markdown), whatever was
+ * last chosen for it, since a file browsed to is read, not reviewed.
+ */
+export function modeAskedBy(source: FileSource, markdown = false): FileMode {
+  if (source === 'changes') return 'changes'
+  return markdown ? 'preview' : 'file'
 }
 
 /** The width from which two columns fit: old beside new in a diff. */

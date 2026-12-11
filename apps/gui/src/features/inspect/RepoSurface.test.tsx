@@ -17,7 +17,7 @@ function daemonAnswers(replies: Record<string, unknown>) {
   vi.mocked(invoke).mockReset().mockImplementation((_command, args) => {
     const question = (args as { question: Question }).question
     const kind = typeof question === 'string' ? question : (Object.keys(question)[0] ?? '')
-    if (kind in replies) return Promise.resolve({ [kind === 'DiffRange' ? 'Diff' : kind === 'Locate' ? 'Located' : kind]: replies[kind] })
+    if (kind in replies) return Promise.resolve({ [kind === 'DiffRange' ? 'Diff' : kind === 'Locate' ? 'Located' : kind === 'FindFiles' ? 'Files' : kind]: replies[kind] })
     return Promise.reject(new Error(`unexpected ${kind}`))
   })
 }
@@ -114,7 +114,10 @@ describe('the side panel’s Files and Changes', () => {
     })
     renderPanel('files')
     expect(await names(await screen.findByRole('button', { name: 'plain.ts' }))).toEqual(['Open', 'Copy path', 'Copy relative path', 'Reveal in file manager'])
-    expect(await names(within(screen.getByRole('list', { name: 'Changed files' })).getByRole('button', { name: /gone\.ts/ }))).toEqual(['Open changes', 'Copy path', 'Copy relative path'])
+    cleanup()
+    // A deleted file is no longer on disk, so it is Changes' to list.
+    renderPanel('changes')
+    expect(await names(within(await screen.findByRole('list', { name: 'Changed files' })).getByRole('button', { name: /gone\.ts/ }))).not.toContain('Reveal in file manager')
     cleanup()
     renderOnBuild('files')
     expect(await names(await screen.findByRole('button', { name: 'plain.ts' }))).toEqual(['Open', 'Copy path', 'Copy relative path'])
@@ -146,18 +149,50 @@ describe('the side panel’s Files and Changes', () => {
       { path: 'src/new.ts', change: 'new' },
     ])
     cleanup()
+    daemonAnswers({ Diff: { ...diff, files: [{ path: 'new.ts', additions: 1, deletions: 0, binary: false, patch: patchOf('new file mode 100644\n') }] }, Status: { branch: 'main', ahead: 0, behind: 0, files: [] }, Tree: [{ name: 'new.ts', is_directory: false }, { name: 'plain.ts', is_directory: false }] })
     renderPanel('files', fileActions({ onDiscard }))
     fireEvent.contextMenu(await screen.findByRole('button', { name: 'plain.ts' }))
     await screen.findByRole('menuitem', { name: 'Open' })
     expect(screen.queryByRole('menuitem', { name: 'Discard changes…' })).toBeNull()
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
-    fireEvent.contextMenu(within(screen.getByRole('list', { name: 'Changed files' })).getByRole('button', { name: /new\.ts/ }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /new\.ts/ }))
     expect(await screen.findByRole('menuitem', { name: 'Discard changes…' })).toBeInTheDocument()
     cleanup()
     // One turn's changes are a diff between two snapshots; a discard would act on the working tree instead.
     const ofTurn = fileMenu({ path: 'src/edited.ts', changed: true, deleted: false, range: { from: 'before', to: 'after' } }, 'changes', fileActions({ onDiscard }))
     expect(ofTurn.some((entry) => typeof entry === 'object' && 'label' in entry && entry.label === 'Discard changes…')).toBe(false)
+  })
+
+  it('hides dotfiles until the eye shows them, marks a changed file and a folded folder that holds one', async () => {
+    daemonAnswers({
+      Tree: [{ name: 'src', is_directory: true }, { name: '.env', is_directory: false }, { name: 'main.ts', is_directory: false }],
+      Diff: { files: [{ path: 'main.ts', additions: 1, deletions: 1, binary: false, patch: '@@ -1 +1 @@\n-old\n+new\n' }, { path: 'src/deep.ts', additions: 1, deletions: 1, binary: false, patch: '@@ -1 +1 @@\n-old\n+new\n' }], additions: 2, deletions: 2, total_files: 2, truncated: false },
+    })
+    renderPanel('files')
+    expect(await screen.findByRole('button', { name: /main\.ts/ })).toHaveTextContent('M')
+    expect(screen.queryByRole('button', { name: '.env' })).toBeNull()
+    expect(await screen.findByRole('img', { name: 'Holds changed files' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show hidden files' }))
+
+    expect(screen.getByRole('button', { name: '.env' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide hidden files' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('filters by asking the service for matching files, and opens a match as itself', async () => {
+    daemonAnswers({
+      Tree: [{ name: 'main.ts', is_directory: false }],
+      Diff: { files: [], additions: 0, deletions: 0, total_files: 0, truncated: false },
+      FindFiles: { paths: ['src/engine/combat.ts'], truncated: false },
+    })
+    const { files } = renderPanel('files')
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Filter files' }), { target: { value: 'comb' } })
+    const match = await screen.findByRole('button', { name: /combat\.ts/ })
+    expect(match).toHaveTextContent('src/engine')
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith('repo_query', { term: 5, question: { FindFiles: { query: 'comb', limit: 60 } } })
+    fireEvent.click(match)
+    expect(files.onOpen).toHaveBeenCalledWith('src/engine/combat.ts', 'files')
   })
 
   it('reads the changes of a session on another machine from that machine', async () => {

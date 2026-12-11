@@ -28,7 +28,7 @@ This amends [0007](0007-multiple-machines.md) for markdown documents only; the r
 
 **What stays.** The window never touches a remote disk. The daemon on that machine does the read and the
 write, inside its own project root: relative path, no `..`, no link followed at any step, not under
-`.git`, an existing plain file only, text up to 256 KiB, a temporary file renamed over the original,
+`.git`, an existing plain file only, text up to 2 MiB, a temporary file renamed over the original,
 permissions kept, the version checked again just before the rename. Nothing crosses between the two
 machines' disks; the window carries text and a version word. Reading any other file whole (`File`),
 saving any other kind of file (`WriteFile`), branches, history, snapshots, references, find and opening a

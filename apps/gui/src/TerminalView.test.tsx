@@ -444,6 +444,18 @@ describe('terminal view', () => {
     expect(onOpenPath).toHaveBeenCalledWith('src/main.rs', 42)
   })
 
+  it('opens a file hyperlink the program printed, on Cmd or Ctrl click only', async () => {
+    const onOpenPath = vi.fn()
+    render(<TerminalView conversation={conversation} desktop fontSize={12} onOpenPath={onOpenPath} />)
+    await waitFor(() => { expect(terminalState.linkProvider).toBeDefined() })
+    const { linkHandler } = terminalState.options as { linkHandler: { activate: (event: MouseEvent, uri: string) => void } }
+
+    linkHandler.activate({ metaKey: false, ctrlKey: false } as MouseEvent, 'file:///tmp/a%20b.md')
+    expect(onOpenPath).not.toHaveBeenCalled()
+    linkHandler.activate({ metaKey: false, ctrlKey: true } as MouseEvent, 'file:///tmp/a%20b.md')
+    expect(onOpenPath).toHaveBeenCalledWith('/tmp/a b.md', undefined)
+  })
+
   it('hands the window a find handle while the terminal is open and takes it back when it closes', async () => {
     const onHandle = vi.fn()
     const view = render(<TerminalView conversation={conversation} desktop fontSize={12} onHandle={onHandle} />)

@@ -13,7 +13,16 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 134;
+pub const PROTOCOL_VERSION: u32 = 137;
+
+/// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
+/// full. An older daemon is never asked for one, and an older client never asks.
+pub const PULL_REQUEST_READ_SINCE: u32 = 137;
+
+/// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
+/// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
+/// not read `Query::SkillFile`.
+pub const SKILLS_SINCE: u32 = 136;
 
 /// The first version that reads a value it does not know in `Status`, `SubagentState`,
 /// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
@@ -108,7 +117,7 @@ pub const IMPORTABLE_CHATS_MAX: usize = 60;
 pub const IMPORTABLE_CHATS_PER_FOLDER: usize = 5;
 
 /// A conversation an agent saved on the daemon's computer that the daemon does not hold: one a
-/// client can offer to bring in as a chat (`Query::ImportableChats`).
+/// client can offer to bring in, resumed in a terminal (`Query::ImportableChats`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportableChat {
     /// `claude` or `codex`.
@@ -116,6 +125,24 @@ pub struct ImportableChat {
     /// The folder it ran in, as the agent recorded it. It exists on the daemon's computer.
     pub folder: PathBuf,
     pub saved: SavedConversation,
+    /// Its agent is running it right now outside any pane of this daemon (another multiplexer, a
+    /// plain terminal); none when nothing is seen running it. Absent from a daemon before
+    /// `STOP_ELSEWHERE_SINCE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<RunningElsewhere>,
+}
+
+/// An agent process running a conversation outside this daemon's panes: what
+/// `Command::StopElsewhere` names to stop it, and where it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningElsewhere {
+    pub pid: u32,
+    /// When the process started (unix seconds), so a stop never reaches another process that was
+    /// given the same id later.
+    pub started: u64,
+    /// The program it runs under (`herdr`, `tmux`), when one other than a shell is found.
+    #[serde(default)]
+    pub host: Option<String>,
 }
 
 /// What `Query::SavedConversations` found.
@@ -1361,6 +1388,15 @@ pub enum Command {
         agent: String,
         session: String,
     },
+    /// Stop the agent process `pid`, started at `started`, that runs a conversation outside this
+    /// daemon's panes (`ImportableChat.running`), so the conversation can be resumed here (human
+    /// clients only). The daemon stops it only while it is still that process, a Claude or Codex
+    /// of the daemon's own user, under none of its panes; it asks it to end, then ends it. Answered
+    /// with `Ok` once it is gone, else an `Error` that says why.
+    StopElsewhere {
+        pid: u32,
+        started: u64,
+    },
     /// Keep `sessions` as the set open in `project` (an absolute folder), replacing what the daemon
     /// kept for it; an empty set forgets the project (human clients only). The daemon cleans every
     /// record and caps what it keeps (`WORKSPACE_SESSIONS_MAX`, `WORKSPACE_PROJECTS_MAX`).
@@ -1500,6 +1536,15 @@ pub enum Query {
         fresh: bool,
         tag: u64,
     },
+    /// Pull request `number` of the repository `folder` is in, in full: description, checks,
+    /// comments, reviews and the changed files with their diffs (human clients only). `folder` and
+    /// `fresh` are as in `PullRequests`. The answer is `Reply::PullRequest` with the same `tag`.
+    PullRequest {
+        folder: String,
+        number: u32,
+        fresh: bool,
+        tag: u64,
+    },
     /// The slash commands and skills `agent` takes in `folder` on this daemon's computer (human
     /// clients only), asked of the agent's own program: its own, and the person's and the
     /// project's. The folder is used only when it is an absolute path to a folder that exists; the
@@ -1618,6 +1663,13 @@ pub enum Query {
     ClosedSessions,
     /// The set `Command::SaveWorkspace` kept for `project`; answered with `Reply::Workspace`.
     Workspace { project: PathBuf },
+    /// The text of one skill's `SKILL.md` on this daemon's computer (human clients only). `target`
+    /// names a skill `Query::Extensions` listed. The answer is `Reply::SkillFile` with the same
+    /// `tag`. Read since `SKILLS_SINCE`.
+    SkillFile {
+        target: crate::extensions::ExtTarget,
+        tag: u64,
+    },
 }
 
 /// What you chose when a session asked to start helpers.
@@ -1873,6 +1925,10 @@ pub enum Reply {
         tag: u64,
         answer: GitHubAnswer<ProjectPulls>,
     },
+    PullRequest {
+        tag: u64,
+        answer: GitHubAnswer<crate::pull_detail::PullAnswer>,
+    },
     /// The commands a `Query::AgentCommands` found, or why the agent could not be asked (it is not
     /// installed there, it did not answer in time).
     AgentCommands {
@@ -1926,6 +1982,11 @@ pub enum Reply {
     SideAnswer {
         tag: u64,
         answer: SideAnswer,
+    },
+    /// The text a `Query::SkillFile` read, hidden characters taken out, or why there is none.
+    SkillFile {
+        tag: u64,
+        answer: Result<String, crate::extensions::ExtError>,
     },
 }
 
@@ -2944,7 +3005,9 @@ impl ServerMsg {
     /// own arm here; everything else is as old as the window.
     pub fn introduced_in(&self) -> u32 {
         match self {
+            ServerMsg::Reply(Reply::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
             ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+            ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
             ServerMsg::Reply(Reply::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
             ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
@@ -2966,9 +3029,12 @@ impl ClientMsg {
                 Command::SaveFile { term, .. } | Command::WriteFile { term, .. } | Command::RestoreSnapshot { term, .. },
             ) if chat_in(*term).is_some() => CHAT_FOLDER_SINCE,
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
+            ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+            ClientMsg::Query(Query::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
+            ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3036,6 +3102,10 @@ pub const CONVERSATION_FORK_SINCE: u32 = 133;
 /// The first version whose daemon reads `Query::ServiceLog`. An older one passes it over and never
 /// answers, so a report about that machine is made without its log.
 pub const SERVICE_LOG_SINCE: u32 = 134;
+
+/// The first version whose daemon reads `Command::StopElsewhere` and fills `ImportableChat.running`.
+/// An older one passes the command over and never answers, so a client does not send it.
+pub const STOP_ELSEWHERE_SINCE: u32 = 135;
 
 /// The most of a daemon's log `Query::ServiceLog` answers with.
 pub const SERVICE_LOG_MAX_BYTES: u64 = 256 * 1024;
@@ -3233,6 +3303,16 @@ mod tests {
                     },
                 },
                 tag: 7,
+            }),
+            ClientMsg::Query(Query::SkillFile {
+                target: crate::extensions::ExtTarget {
+                    agent: crate::extensions::ExtAgent::Claude,
+                    kind: crate::extensions::ExtKind::Skill,
+                    id: "notes".into(),
+                    scope: crate::extensions::ExtScope::User,
+                    project: None,
+                },
+                tag: 8,
             }),
             ClientMsg::Query(Query::AgentCommands {
                 agent: crate::conversation::Provider::Claude,
@@ -3451,6 +3531,7 @@ mod tests {
                 agent: "claude".into(),
                 session: "abc".into(),
             }),
+            ClientMsg::Command(Command::StopElsewhere { pid: 42, started: 7 }),
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::Conversation { id, generation: 2 },
                 branch: Some("chat/one".into()),
@@ -3509,6 +3590,7 @@ mod tests {
             clients.push(ClientMsg::Command(Command::SetSetting { key, value }));
         }
         clients.push(ClientMsg::Query(Query::PullRequests { folder: "~/code/app".into(), fresh: true, tag: 6 }));
+        clients.push(ClientMsg::Query(Query::PullRequest { folder: "~/code/app".into(), number: 12, fresh: false, tag: 7 }));
         clients
     }
 
@@ -3717,7 +3799,9 @@ mod tests {
         ] {
             servers.push(ServerMsg::Reply(Reply::Extensions { tag: 7, answer }));
         }
+        servers.push(ServerMsg::Reply(Reply::SkillFile { tag: 8, answer: Ok("# Notes".into()) }));
         servers.push(ServerMsg::Reply(Reply::PullRequests { tag: 6, answer: GitHubAnswer::Listed(sample_pull_requests()) }));
+        servers.push(ServerMsg::Reply(Reply::PullRequest { tag: 7, answer: GitHubAnswer::Listed(sample_pull_request()) }));
         servers
     }
 
@@ -3769,7 +3853,10 @@ mod tests {
             let since = match m {
                 ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
                 ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ClientMsg::Query(Query::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
+                ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
+                ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -3794,7 +3881,9 @@ mod tests {
         }
         for m in every_server_message() {
             let since = match m {
+                ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
                 ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ServerMsg::Reply(Reply::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
                 ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
                 ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
                 ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3879,6 +3968,36 @@ mod tests {
         unreadable_before::<Command125, _>(&active);
         round_trips(&active);
         assert_eq!(ClientMsg::Command(active).introduced_in(), CHAT_ACTIVE_AT_SINCE);
+    }
+
+    /// 135 added `Command::StopElsewhere` and `ImportableChat.running`. A peer at 134 still talks to
+    /// this build, cannot read the command and is never sent it, and reads a chat with or without
+    /// the field; a chat from it reads here as not running.
+    #[test]
+    fn a_peer_from_before_stopping_elsewhere_still_talks_and_is_never_sent_it() {
+        #[derive(Serialize, Deserialize)]
+        enum Command134 {
+            DropPrewarm,
+        }
+        #[derive(Serialize, Deserialize)]
+        struct ImportableChat134 {
+            agent: String,
+            folder: PathBuf,
+            saved: SavedConversation,
+        }
+        const { assert!(STOP_ELSEWHERE_SINCE > COMPATIBLE_SINCE && STOP_ELSEWHERE_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(STOP_ELSEWHERE_SINCE - 1, 0));
+        let stop = Command::StopElsewhere { pid: 42, started: 7 };
+        unreadable_before::<Command134, _>(&stop);
+        round_trips(&stop);
+        assert_eq!(ClientMsg::Command(stop).introduced_in(), STOP_ELSEWHERE_SINCE);
+
+        let saved = SavedConversation { id: "abc".into(), first_message: "Fix it".into(), title: None, last_active: 9 };
+        let running = ImportableChat { agent: "claude".into(), folder: "/code/app".into(), saved: saved.clone(), running: Some(RunningElsewhere { pid: 42, started: 7, host: Some("herdr".into()) }) };
+        let new = rmp_serde::to_vec_named(&running).unwrap();
+        assert_eq!(decode::<ImportableChat134>(&new).unwrap().saved.id, "abc");
+        let old = rmp_serde::to_vec_named(&ImportableChat134 { agent: "codex".into(), folder: "/code/api".into(), saved }).unwrap();
+        assert_eq!(decode::<ImportableChat>(&old).unwrap().running, None);
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the
@@ -4066,6 +4185,7 @@ mod tests {
                 agent: "claude".into(),
                 folder: "/code/app".into(),
                 saved: SavedConversation { id: "abc".into(), first_message: "Fix the login".into(), title: None, last_active: 9 },
+                running: None,
             }],
         };
         unreadable_before::<Reply124, _>(&reply);
@@ -4119,6 +4239,52 @@ mod tests {
         assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::GitHubOwners { tag: 3, answer: GitHubAnswer::Listed(owners) } if owners == ["me"]));
         let old = encode(&Reply122::GitHubRepos { tag: 2, answer: GitHubAnswer::NotSignedIn }).unwrap();
         assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::GitHubRepos { tag: 2, answer: GitHubAnswer::NotSignedIn }));
+    }
+
+    /// A peer from before a pull request could be read in full is inside the window, so it still
+    /// talks and is never sent one.
+    #[test]
+    fn a_peer_from_before_reading_a_pull_request_still_talks_and_is_never_sent_one() {
+        #[derive(Serialize, Deserialize)]
+        enum Query136 {
+            PullRequests { folder: String, fresh: bool, tag: u64 },
+        }
+        #[derive(Serialize, Deserialize)]
+        enum Reply136 {
+            PullRequests { tag: u64, answer: GitHubAnswer<ProjectPulls> },
+        }
+        const { assert!(PULL_REQUEST_READ_SINCE > COMPATIBLE_SINCE && PULL_REQUEST_READ_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(PULL_REQUEST_READ_SINCE - 1, 0));
+
+        let ask = Query::PullRequest { folder: "~/code/app".into(), number: 12, fresh: false, tag: 4 };
+        unreadable_before::<Query136, _>(&ask);
+        assert_eq!(ClientMsg::Query(ask).introduced_in(), PULL_REQUEST_READ_SINCE);
+        for answer in [GitHubAnswer::NotSignedIn, GitHubAnswer::Listed(crate::pull_detail::PullAnswer::NotOnGitHub), GitHubAnswer::Listed(sample_pull_request())] {
+            let reply = Reply::PullRequest { tag: 4, answer };
+            unreadable_before::<Reply136, _>(&reply);
+            round_trips(&reply);
+            assert_eq!(ServerMsg::Reply(reply).introduced_in(), PULL_REQUEST_READ_SINCE);
+        }
+
+        let old = encode(&Query136::PullRequests { folder: "~/code/app".into(), fresh: true, tag: 2 }).unwrap();
+        assert!(matches!(decode::<Query>(&old).unwrap(), Query::PullRequests { fresh: true, tag: 2, .. }));
+        let old = encode(&Reply136::PullRequests { tag: 2, answer: GitHubAnswer::NotSignedIn }).unwrap();
+        assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::PullRequests { tag: 2, answer: GitHubAnswer::NotSignedIn }));
+    }
+
+    fn sample_pull_request() -> crate::pull_detail::PullAnswer {
+        use crate::pull_detail::{PullAnswer, PullCheck, PullDetail, PullFile, PullPatch, PullRemark, PullRemarkKind, PullState};
+        PullAnswer::Read(Box::new(PullDetail {
+            number: 12,
+            url: "https://github.com/o/r/pull/12".into(),
+            title: "Fix the cart total".into(),
+            state: PullState::Open,
+            checks: vec![PullCheck { name: "test".into(), state: PrChecksState::Passed }],
+            remarks: vec![PullRemark { author: "ana".into(), kind: PullRemarkKind::Approved, body: "Good".into(), body_cut: false, at: "2026-01-02T03:04:05Z".into() }],
+            files: vec![PullFile { path: "a.rs".into(), additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+a".into(), shown: PullPatch::Shown }],
+            files_total: 1,
+            ..PullDetail::default()
+        }))
     }
 
     /// Every message added since some older peer was built, against that peer's own enum.

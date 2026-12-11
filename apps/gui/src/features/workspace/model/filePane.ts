@@ -1,4 +1,4 @@
-import type { Arrangement } from './layout'
+import type { Arrangement, PaneSlot } from './layout'
 
 /**
  * Whether picking a file also hides the side panel. It does not: the panel stays beside the file pane, and the title
@@ -22,9 +22,33 @@ export function filePaneShowing(shown: Arrangement | undefined, sessionId: strin
 export type PanelPlacement = 'docked' | 'floating'
 
 /**
- * The panel takes its own room beside the panes, a file pane too: lying over the file it hid what the person had just
- * opened. Only a narrow window, with no room beside the pane, has it float.
+ * The panel floats over the panes' right edge, so opening it never resizes a terminal: a pty told a new size makes its
+ * shell redraw, and the screen garbles. Pinned (the person's choice) it takes a column of its own and the panes narrow
+ * once; a narrow window has no room for that column, so there it floats either way.
  */
-export function panelPlacement(narrow: boolean): PanelPlacement {
-  return narrow ? 'floating' : 'docked'
+export function panelPlacement(narrow: boolean, pinned = false): PanelPlacement {
+  return pinned && !narrow ? 'docked' : 'floating'
+}
+
+/** What decides whether a file's sheet is drawn inside the side panel. */
+export type PanelFacts = { open: boolean; focusMode: boolean; session: boolean; refused: boolean; narrow: boolean; pinned: boolean }
+
+/**
+ * Whether the file's sheet is part of the side panel: while the panel shows and floats, the file opens inside it, to the
+ * list's inner side, and the two read as one surface. Pinned, or with the panel away, the sheet floats over the
+ * terminals on its own.
+ */
+export function sheetInPanel({ open, focusMode, session, refused, narrow, pinned }: PanelFacts): boolean {
+  return open && !focusMode && session && !refused && panelPlacement(narrow, pinned) === 'floating'
+}
+
+/**
+ * An arrangement split into the file shown as a sheet over the terminals (the newest file pane, maximised or not) and the
+ * terminals themselves, laid out as if no file were open: a file never takes a column, so it never resizes a terminal.
+ */
+export function sheetOf(tab: Arrangement): { sheet: PaneSlot | undefined; sheetMax: boolean; terminals: Arrangement } {
+  const sheet = tab.panes.filter((pane) => pane.doc !== undefined).at(-1)
+  const sheetMax = sheet !== undefined && tab.max === sheet.id
+  const maxIsTerminal = tab.panes.some((pane) => pane.id === tab.max && pane.doc === undefined)
+  return { sheet, sheetMax, terminals: { ...tab, panes: tab.panes.filter((pane) => pane.doc === undefined), max: maxIsTerminal ? tab.max : null } }
 }

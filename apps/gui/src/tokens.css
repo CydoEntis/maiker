@@ -84,6 +84,7 @@
   --t-base: 180ms;
   --t-slow: 260ms;
   --t-spin: 900ms;
+  --t-pulse: 1300ms;
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
 :root[data-reduced-motion="true"] .mx-app { --t-fast: 0ms; --t-base: 0ms; --t-slow: 0ms; }

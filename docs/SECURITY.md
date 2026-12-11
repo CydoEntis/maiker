@@ -141,6 +141,11 @@ Host commands that run or write something take only the agent's name, a machine,
   the user can write, but cannot overwrite or write a program.
 - **`open_link`**: only `http(s)` with a host, as one argument to the system opener, only on a click.
   The webview never navigates.
+- **`read_markdown_file`** ([ADR 0024](adr/0024-the-desktop-host-reads-markdown-outside-a-project.md)):
+  the path comes from terminal output or the system. A full local path (never a network one), a Markdown
+  name before and after links are followed, a regular text file, bounded. The window calls it only on a
+  click or a file opened with the app, never because output named a file. A network path in output is not
+  looked up at all.
 - **`agent_auth_status`, `agent_sign_out`**: constant arguments to the agent's own CLI. The host reads
   and keeps no credential file. The account email and plan are shown only in Settings, never logged.
   Signing in is the agent's own command in a terminal session.
@@ -294,7 +299,7 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Clipboard` | gated by `clipboard` (on unless `false`) | bounded; the toast names the machine |
 | `Notice`, `Raise` | gated by `notices` | a cleaned toast, never this computer's undo hint |
 | `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` reply never fills this computer's picker |
-| `Reply::ClosedSessions`, `Reply::PullRequests` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
+| `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
 | `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady`, `WorktreesTidied` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
 
@@ -364,12 +369,15 @@ daemon reads, stores and logs no token.
     a plain change, new file, untracked file or staged rename is refused with a typed `DiscardError`.
   - git gets `--literal-pathspecs` and the path after `--`.
   - Not covered: the steps are not atomic, no lock is held against an agent, nothing is kept.
-- **GitHub** (`Query::GitHubAccounts`, `GitHubRepos`, `GitHubOwners`, `PullRequests`): fixed `gh`
-  arguments; `--show-token` is never passed. Only logins leave, checked by `is_login` here and again
+- **GitHub** (`Query::GitHubAccounts`, `GitHubRepos`, `GitHubOwners`, `PullRequests`, `PullRequest`): fixed `gh`
+  arguments (one pull request adds only its number); `--show-token` is never passed. Only logins leave, checked by `is_login` here and again
   from a machine. An owner passes `is_login`; a search is plain characters with no `:` (so no qualifier
   widens it), after `--`. A clone address is rebuilt from a checked `owner/name` (`clone_address`). A
   project's folder is only where `gh` runs. A PR is kept only with an exact GitHub pull request address.
   Nothing `gh` prints is logged.
+  A pull request's text and diff are anyone's words: `PullDetail::cleaned` bounds them and takes out
+  control and hidden characters (a diff shows a mark where one was), here and again for another
+  machine's, and the window draws them only as text or through `features/markdown/`.
 - **Specialists** (`Query::Specialists`, ADR 0010) read only the fixed agent folders, need read access
   to the pane, write nothing, and are bounded and cleaned.
 - **One-shot commands** (`--on`, `--pane`) clean what a machine answers; `read --raw` is the person's
@@ -511,7 +519,15 @@ The desktop host sends terminal output to its window over a WebSocket
 
 ## Project-specific: editing a project file (markdown viewer)
 
-Removed: a file opened in the desktop app is read-only.
+- Markdown is drawn by `features/markdown/` as elements, never HTML; only `http(s)` links are kept;
+  images are not loaded. A `.md` link is followed only inside the project (`documentPaths.ts`).
+- `Command::SaveFile` goes through the pane's own daemon, which applies the read jail (relative, no
+  `..`, no links, not under `.git`), writes only an existing plain file, bounded, atomically, and
+  refuses with `ChangedOnDisk` when the file changed. Agent clients cannot send it.
+- On another machine only markdown is saved (`remote_repo::may_save`, checked there too), and replies
+  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only.
+- The window skips the version check only after the person pressed Overwrite.
+- Not covered: a change between the last check and the rename.
 
 ## Project-specific: remote machine logins from the desktop
 

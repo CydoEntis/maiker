@@ -28,11 +28,109 @@ export function findWebLinks(text: string): WebLink[] {
   return links
 }
 
+type PathTarget = { path: string; line?: number }
+
+const FILE_URL = /file:\/\/[^\s<>"'`]+/gi
+// What closes a sentence or a bracket around an address, and is not part of it.
+const TRAILING = /[.,;:!?)\]}]+$/
+const LINE_SUFFIX = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/
+const MARKDOWN_END = /\.(?:md|markdown|mdx)$/i
+/** How a path with spaces must begin where only its surroundings say it is one: rooted, under home, `./`, or `file:`. */
+const ANCHORED = /^(?:file:\/\/|~[\\/]|\.{1,2}[\\/]|[\\/]|[A-Za-z]:[\\/])/i
+/** A markdown link's target, which is a path whatever it begins with: `](My Notes/plan.md)`, `](<a b.md>)`. */
+const LINK_TARGET = /\]\(<?([^()<>]+?)>?\)/g
+const ENCLOSED = [/"([^"]+)"/g, /(?<!\w)'([^']+)'(?!\w)/g, /`([^`]+)`/g, /<([^<>]+)>/g, /\(([^()]+)\)/g]
+/** A line that is nothing but one full path, after any list mark or tree line an agent draws before it. */
+const WHOLE_LINE = /^([\s>*•●⎿│└├-]*)((?:~[\\/]|\/|[A-Za-z]:[\\/]).*?\.(?:md|markdown|mdx)(?::\d+)?)\s*$/i
+
+function withLine(path: string, line: number | undefined): PathTarget {
+  return line === undefined ? { path } : { path, line }
+}
+
+function splitLine(text: string): PathTarget {
+  const suffix = LINE_SUFFIX.exec(text)
+  if (suffix === null) return { path: text }
+  return withLine(text.slice(0, suffix.index), Number(suffix[1] ?? suffix[2]))
+}
+
 /**
- * File-like words in one line of terminal output: `src/main.rs:42`, `./a/b.ts`, `C:\dev\x.md`. A word
- * needs an extension that starts with a letter, so versions, numbers and bare words are left alone.
+ * The file a `file:` address names on this computer, or null: another host's file is not here. `#L12` or `:12` at
+ * its end is the line.
+ */
+export function pathOfFileUrl(url: string): PathTarget | null {
+  const parts = /^file:\/\/([^/?#]*)(\/[^?#]*)(?:\?[^#]*)?(#.*)?$/i.exec(url)
+  const host = parts?.[1]?.toLowerCase()
+  if (parts === null || (host !== '' && host !== 'localhost')) return null
+  const target = splitLine(`${parts[2] ?? ''}${parts[3] ?? ''}`)
+  try {
+    // A fragment that is not a line number names a heading, not part of the file's name.
+    const path = decodeURIComponent(target.path.split('#')[0] ?? '').replace(/^\/(?=[A-Za-z]:)/, '')
+    return withLine(path, target.line)
+  } catch {
+    return null
+  }
+}
+
+/** What an OSC 8 hyperlink's address leads to: a web page, a file of this computer, or nothing that is opened. */
+export function hyperlinkTarget(uri: string): { url: string } | PathTarget | null {
+  if (/^https?:\/\//i.test(uri)) return { url: uri }
+  if (/^file:/i.test(uri)) return pathOfFileUrl(uri)
+  const target = splitLine(uri)
+  // Two letters before a colon are a scheme; one is a Windows drive.
+  if (/^[a-z][a-z0-9+.-]+:/i.test(target.path)) return null
+  return MARKDOWN_END.test(target.path) ? target : null
+}
+
+/** `inner`, found at `start`, as a link to a Markdown file whose name may hold spaces. */
+function spacedLink(inner: string, start: number): PathLink | null {
+  const target = /^file:/i.test(inner) ? pathOfFileUrl(inner) : splitLine(inner)
+  if (target === null || !MARKDOWN_END.test(target.path)) return null
+  return { start, end: start + inner.length, ...target }
+}
+
+/**
+ * Links the word-by-word search cannot see: `file:` addresses, and Markdown files with spaces in their path, told
+ * apart from prose by what encloses them (a link's brackets, quotes, parentheses) or by being the whole line.
+ */
+function findEnclosedLinks(text: string): PathLink[] {
+  const found: PathLink[] = []
+  const add = (link: PathLink | null) => {
+    if (link !== null && !found.some((other) => link.start < other.end && other.start < link.end)) found.push(link)
+  }
+  for (const match of text.matchAll(LINK_TARGET)) {
+    const inner = match[1] ?? ''
+    if (inner.includes(' ') && !/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(inner)) add(spacedLink(inner, match.index + match[0].indexOf(inner)))
+  }
+  for (const pattern of ENCLOSED) {
+    for (const match of text.matchAll(pattern)) {
+      const inner = match[1] ?? ''
+      // A second root inside means a command such as `cat /tmp/a.md`, not one name.
+      if (inner.includes(' ') && ANCHORED.test(inner) && !/ [~/]/.test(inner)) add(spacedLink(inner, match.index + 1))
+    }
+  }
+  const line = WHOLE_LINE.exec(text)
+  const alone = line?.[2] ?? ''
+  if (alone.includes(' ') && !/ [~/-]/.test(alone)) add(spacedLink(alone, line?.[1]?.length ?? 0))
+  for (const match of text.matchAll(FILE_URL)) {
+    const shown = match[0].replace(TRAILING, '')
+    const target = pathOfFileUrl(shown)
+    if (target !== null) add({ start: match.index, end: match.index + shown.length, ...target })
+  }
+  return found
+}
+
+/**
+ * Files named in one line of terminal output: `src/main.rs:42`, `./a/b.ts`, `C:\dev\x.md`, `file:///tmp/a.md`, and
+ * `"~/My Notes/plan.md"`. A bare word needs an extension that starts with a letter, so versions, numbers and bare
+ * words are left alone.
  */
 export function findPathLinks(text: string): PathLink[] {
+  const enclosed = findEnclosedLinks(text)
+  const words = findWordLinks(text).filter((word) => !enclosed.some((link) => word.start < link.end && link.start < word.end))
+  return [...enclosed, ...words].sort((a, b) => a.start - b.start)
+}
+
+function findWordLinks(text: string): PathLink[] {
   const links: PathLink[] = []
   for (const match of text.matchAll(CANDIDATE)) {
     const whole = match[0]

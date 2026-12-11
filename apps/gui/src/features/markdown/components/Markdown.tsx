@@ -1,4 +1,4 @@
-import { memo, useContext, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useContext, useId, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Fold } from '@/components/ui/fold'
@@ -12,7 +12,7 @@ import { codeExtension, tableCsv, tableHtml, tableMarkdown } from '@/features/ma
 import { numericColumns } from '@/features/markdown/tableColumns'
 import { OpenFileContext } from '@/features/markdown/openFile'
 import { saveBlock } from '@/features/markdown/saveBlock'
-import { typeTone } from '@/components/ui/tag'
+import { TypeTag } from '@/components/ui/tag'
 import { Block as BlockBox, BlockHead } from '@/features/markdown/components/Block'
 import { CopyButton } from '@/features/markdown/components/CopyButton'
 import type { Askable } from '@/features/markdown/plainQuestions'
@@ -36,8 +36,8 @@ function LinkButton({ href, children }: { href: string; children: ReactNode }) {
 
 /**
  * Inline code. A web address opens like a link, still set as code: agents often quote the address to visit that way.
- * A file's name stays code with no icon, so a sentence that names files reads straight through; it is tinted in its type's
- * colour (a setting) and, where the chat can open files, is a button that opens the file (and its line).
+ * A file's name wears the same type mark the Files tree gives it and no box, so a sentence that names files reads
+ * straight through; where files can be opened it is a button that opens the file (and its line).
  */
 function InlineCode({ text }: { text: string }) {
   const open = useContext(OpenFileContext)
@@ -47,8 +47,7 @@ function InlineCode({ text }: { text: string }) {
   const path = named?.[1]
   const tag = path === undefined ? null : fileTag(path)
   if (path === undefined || tag === null) return <CodeChip>{text}</CodeChip>
-  // The name is the badge: its type's colour is set here and drawn by `[data-file-colours]` (a setting).
-  const chip = <CodeChip className="mx-file-name" style={{ '--tone': typeTone(tag) } as CSSProperties}>{text}</CodeChip>
+  const chip = <code className="mx-file-name"><span aria-hidden="true"><TypeTag tag={tag} bare /></span>{text}</code>
   if (open === null) return chip
   const line = named?.[2] === undefined ? null : Number(named[2])
   return <button type="button" title={`Open ${path}`} className="cursor-pointer border-0 bg-transparent p-0 text-left hover:underline" onClick={() => { open(path, line) }}>{chip}</button>

@@ -8911,7 +8911,12 @@ fn a_restored_agent_comes_back_as_a_shell_that_offers_the_resume() {
     );
 
     // Once an agent runs in the pane again, there is nothing left to offer.
-    d.terms.get_mut(&interrupted).unwrap().agent = Some("codex".into());
+    let secret = d.terms[&interrupted].token.clone();
+    d.apply_hook(report(interrupted, &secret, 4242, HookStatus::Idle, "SessionStart"), Some(true), vec![4242]);
+    assert_eq!(d.snapshot().terms[&interrupted].interrupted, None);
+    // Nor once it has exited: the pane is an ordinary shell, to type in.
+    d.apply_hook(report(interrupted, &secret, 4242, HookStatus::Gone, "SessionEnd"), Some(true), vec![4242]);
+    assert_eq!(d.terms[&interrupted].agent, None);
     assert_eq!(d.snapshot().terms[&interrupted].interrupted, None);
     close(&mut d, &[interrupted, finished, in_terminal]);
 }

@@ -6,7 +6,7 @@ import { useWorkspace } from '../workspaceContext'
  * daemon owns the shell; the panel only shows it, so hiding the panel or switching tabs leaves it running.
  */
 export function PanelTerminal({ terminalId, leaving }: { terminalId: string; leaving: boolean }) {
-  const { sessionMap, preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, panelFocused, setPanelFocused } = useWorkspace()
+  const { sessionMap, focusedSession, preferences, look, online, modalOpen, openPath, pasteImage, terminalHandles, panelFocused, setPanelFocused } = useWorkspace()
   const shell = sessionMap.get(terminalId)
   if (shell === undefined) return null
   return (
@@ -21,7 +21,7 @@ export function PanelTerminal({ terminalId, leaving }: { terminalId: string; lea
         inputDisabled={!online}
         ended={shell.ended}
         focused={panelFocused && !modalOpen && !leaving}
-        onOpenPath={(path, line) => { openPath(shell, path, line) }}
+        onOpenPath={(path, line) => { openPath(shell, path, line, focusedSession?.id) }}
         onPasteImage={(image) => { pasteImage(shell.id, image) }}
         onHandle={(handle) => {
           if (handle) terminalHandles.current.set(shell.id, handle)

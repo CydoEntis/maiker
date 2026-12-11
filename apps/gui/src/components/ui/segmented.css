@@ -1,11 +1,18 @@
-/* The one segmented control (Segmented in radio-group.tsx): a 28px frame on the well with a 1px edge and 2px of room,
-   22px choices, the picked one raised. Nothing outside this file styles it; a caller may only place it. */
-.mx-segmented { display: inline-flex; align-items: center; flex: none; box-sizing: border-box; height: 28px; gap: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--m-well); }
+/* The one segmented control (Segmented in radio-group.tsx): a 28px tray with 3px of room, 22px choices, and one thumb
+   under the picked one that slides to the next. No outlines: the tray and the thumb are told apart by tone alone.
+   Nothing outside this file styles it; a caller may only place it. */
+.mx-segmented { --seg-thumb: rgba(var(--ink), .17); position: relative; isolation: isolate; display: inline-flex; align-items: center; flex: none; box-sizing: border-box; height: 28px; gap: 0; padding: 3px; border-radius: var(--r-control); background: rgba(var(--ink), .08); }
+/* On a light ground a darker thumb reads as pressed in, so the thumb is the light one on a darker tray. */
+.mx-app[data-theme-kind="light"] .mx-segmented { --seg-thumb: color-mix(in srgb, var(--float-bg) 30%, white); background: rgba(var(--ink), .12); }
+.mx-segmented::before { content: ''; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 0; width: var(--thumb-w, 0px); transform: translateX(var(--thumb-x, 0px)); border-radius: var(--r-control); background: var(--seg-thumb); }
+/* Set once the thumb has its first place, so it does not slide in from the edge when the control appears. */
+.mx-segmented[data-thumb="ready"]::before { transition: transform var(--t-base) var(--ease), width var(--t-base) var(--ease); }
+@media (prefers-reduced-motion: reduce) { .mx-segmented[data-thumb="ready"]::before { transition: none; } }
 .mx-segmented.is-full { display: flex; flex: 1 1 auto; min-width: 0; }
-.mx-segmented > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: var(--r-control); font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--muted); background: transparent; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.mx-segmented > button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: var(--r-control); font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--muted); background: transparent; transition: color var(--t-fast) var(--ease); }
 .mx-segmented.is-full > button { flex: 1; min-width: 0; }
 .mx-segmented > button:hover { color: var(--fg); }
-.mx-segmented > button[aria-checked="true"] { color: var(--fg); background: var(--m-sel); box-shadow: inset 0 0 0 1px var(--line2); }
+.mx-segmented > button[aria-checked="true"] { color: var(--fg); }
 .mx-segmented > button[data-icon-only] { width: 26px; padding: 0; }
 /* A choice that is not picked shows its mark alone, each saying its name on hover. */
 .mx-segmented > button[data-compact][aria-checked="false"] .mx-seg-word { display: none; }

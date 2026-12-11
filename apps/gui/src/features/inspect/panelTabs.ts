@@ -5,7 +5,7 @@
  */
 
 /** Every kind of surface the panel can hold. A new kind is one name here and one entry in `surfaces.ts`. */
-export const SURFACE_KINDS = ['files', 'changes', 'terminal'] as const
+export const SURFACE_KINDS = ['files', 'changes', 'pulls', 'worktrees', 'skills', 'terminal'] as const
 
 export type SurfaceKind = (typeof SURFACE_KINDS)[number]
 
@@ -43,6 +43,11 @@ export function openTab(panel: PanelTabs, tab: PanelTab): PanelTabs {
   const pinned = panel.pinned.filter((id) => id !== tab.id)
   if (panel.tabs.some((each) => each.id === tab.id)) return { ...panel, pinned, active: tab.id }
   return { tabs: [...panel.tabs, tab], active: tab.id, pinned }
+}
+
+/** `panel` on its first screen, which lists the surfaces: no tab in front, every tab kept to come back to. */
+export function firstScreen(panel: PanelTabs): PanelTabs {
+  return panel.active === null ? panel : { ...panel, active: null }
 }
 
 /** `panel` with the tab `id` in front; unchanged when it has no such tab. */
@@ -103,7 +108,9 @@ export function livePanel(saved: PanelTabs | undefined, terminalIds: readonly st
   const kept = remembered.tabs.filter((tab) => tab.kind !== 'terminal' || (live.has(tab.id) && !pinned.includes(tab.id)))
   const placed = new Set([...pinned, ...kept.map((tab) => tab.id)])
   const tabs = [...kept, ...terminalIds.filter((id) => !placed.has(id)).map((id) => tabOf('terminal', id))]
-  const active = tabs.some((tab) => tab.id === remembered.active) ? remembered.active : tabs.at(-1)?.id ?? null
+  // A panel put on its first screen (`firstScreen`) stays there: no tab in front until one is picked.
+  const onFirstScreen = saved !== undefined && remembered.active === null
+  const active = onFirstScreen ? null : tabs.some((tab) => tab.id === remembered.active) ? remembered.active : tabs.at(-1)?.id ?? null
   return { tabs, active, pinned }
 }
 

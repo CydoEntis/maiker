@@ -467,7 +467,7 @@ async fn a_new_worktree_on_a_machine_that_is_down_or_too_old_is_refused_naming_i
 // The test plants a symlink out of the checkout, which Windows only allows with extra rights.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_markdown_document_on_a_machine_is_read_by_that_machines_daemon_inside_its_checkout() {
+async fn a_markdown_document_on_a_machine_is_read_and_saved_by_that_machines_daemon_inside_its_checkout() {
     use maitty_shared::repo::RepoRequest;
     let mut sandbox = Sandbox::new();
     sandbox.start_daemon();
@@ -498,6 +498,20 @@ async fn a_markdown_document_on_a_machine_is_read_by_that_machines_daemon_inside
     let daemon = wire.repo_daemon(Some(BOX.0), &read, not_here).expect("a markdown document may be asked");
     let stamped = maitty_desktop_client::repo_query(term, read.clone(), daemon).await.expect("the document comes back");
     assert_eq!(stamped["FileStamped"]["text"], "# Title\n- [ ] task\n");
+    let version = stamped["FileStamped"]["version"].as_str().unwrap().to_string();
+
+    // Saving with that version writes through that machine's daemon; saving with it again finds the file changed.
+    let save = |text: &str, version: Option<String>| {
+        let daemon = wire.save_daemon(Some(BOX.0), "README.md", not_here).expect("a markdown document may be saved");
+        maitty_desktop_client::save_project_file(term, "README.md".into(), text.into(), version, daemon)
+    };
+    let saved = save("# Title\r\n- [x] task\r\n", Some(version.clone())).await.expect("the save is answered");
+    assert!(saved["Saved"]["version"].as_str().is_some_and(|new| new != version), "{saved}");
+    let changed = save("lost\n", Some(version)).await.expect("the refusal is answered");
+    assert_eq!(changed, serde_json::json!("ChangedOnDisk"));
+    assert_eq!(std::fs::read_to_string(repository.join("README.md")).unwrap(), "# Title\r\n- [x] task\r\n", "a refused save writes nothing");
+    let refused = wire.save_daemon(Some(BOX.0), "main.rs", not_here).err().expect("only markdown is saved on a machine");
+    assert!(refused.contains("local-only"), "{refused}");
     #[cfg(unix)]
     {
         let escape = RepoRequest::FileStamped { path: "link.md".into() };

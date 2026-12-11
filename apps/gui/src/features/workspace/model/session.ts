@@ -398,3 +398,11 @@ export function folderNameOf(session: Pick<SessionView, 'repoRoot' | 'cwd'>): st
   const place = session.repoRoot ?? session.cwd
   return baseName(place)
 }
+
+/**
+ * Whether a pane's terminal takes keys: not while the service is away, and not while it is paused, since a key typed
+ * there would land in front of the resume command Resume types and break it.
+ */
+export function takesKeys(session: Pick<SessionView, 'interrupted'>, online: boolean): boolean {
+  return online && session.interrupted === null
+}

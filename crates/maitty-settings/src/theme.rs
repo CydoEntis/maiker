@@ -110,7 +110,7 @@ pub fn renamed(name: &str) -> Option<&'static str> {
 const ALIASES: &[(&str, &str)] = &[
     ("maitty-night", "night"),
     ("maitty-day", "day"),
-    ("gruvbox-material", "gruvbox"),
+    ("gruvbox-material", "gruvbox-material-dark"),
     ("koda", "github-dark"),
     ("melange", "github-dark"),
     ("apprentice", "gruvbox"),
@@ -153,7 +153,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("cendre", "github-dark"),
     ("cendre-medium", "tokyo-night"),
     ("cendre-soft", "tokyo-night"),
-    ("cobalt2", "gruvbox"),
     ("code-2026-dark", "github-dark"),
     ("code-2026-light", "github-light"),
     ("code-dark", "tokyo-night"),
@@ -199,21 +198,18 @@ const ALIASES: &[(&str, &str)] = &[
     ("modus-operandi", "github-light"),
     ("mono", "maiker-dark"),
     ("monokai", "gruvbox"),
-    ("monokai-pro", "github-dark"),
     ("moonfly", "maiker-dark"),
     ("moonlit", "github-dark"),
     ("moss", "github-dark"),
     ("moss-day", "catppuccin-latte"),
     ("neovim-dark", "github-dark"),
     ("neovim-light", "tokyo-night-day"),
-    ("night-owl", "night"),
     ("nightfly", "night"),
     ("nordfox", "github-dark"),
     ("nordic", "github-dark"),
     ("oceanic-next", "github-dark"),
     ("onenord", "github-dark"),
     ("oxocarbon", "github-dark"),
-    ("palenight", "github-dark"),
     ("panda", "gruvbox"),
     ("paper", "github-light"),
     ("rigel", "gruvbox"),
@@ -225,7 +221,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("solarized-osaka-light", "gruvbox-light"),
     ("sonokai", "github-dark"),
     ("spacecamp-lite", "tokyo-night"),
-    ("synthwave-84", "catppuccin-mocha"),
     ("tango-dark", "github-dark"),
     ("tender", "gruvbox"),
     ("terafox", "gruvbox"),
@@ -244,22 +239,8 @@ const ALIASES: &[(&str, &str)] = &[
     ("yui-dark", "catppuccin-mocha"),
     ("yui-light", "maiker-light"),
     ("zephyr", "github-dark"),
-    ("alucard", "github-light"),
-    ("ayu-dark", "github-dark"),
-    ("ayu-light", "github-light"),
-    ("cyberdream", "github-dark"),
-    ("cyberdream-light", "github-light"),
-    ("dayfox", "github-light"),
     ("doom-one", "github-dark"),
     ("doom-one-light", "github-light"),
-    ("everforest-dark", "gruvbox"),
-    ("everforest-light", "gruvbox-light"),
-    ("flexoki-dark", "github-dark"),
-    ("flexoki-light", "github-light"),
-    ("gruvbox-material-dark", "gruvbox"),
-    ("gruvbox-material-light", "gruvbox-light"),
-    ("kanagawa-lotus", "github-light"),
-    ("kanagawa-wave", "github-dark"),
     ("maiker-abyss", "maiker-dark"),
     ("maiker-dusk", "maiker-dark"),
     ("maiker-ember", "maiker-dark"),
@@ -268,34 +249,20 @@ const ALIASES: &[(&str, &str)] = &[
     ("maiker-midnight", "maiker-dark"),
     ("maiker-mist", "maiker-light"),
     ("maiker-moss", "maiker-dark"),
-    ("maiker-paper", "maiker-light"),
     ("maiker-retro-dark", "maiker-dark"),
     ("maiker-retro-light", "maiker-light"),
     ("maiker-rose", "maiker-light"),
     ("maiker-sage", "maiker-light"),
     ("melange-dark", "github-dark"),
     ("melange-light", "github-light"),
-    ("nightfox", "github-dark"),
     ("nord-light", "github-light"),
-    ("one-dark", "github-dark"),
-    ("one-half-dark", "github-dark"),
-    ("one-half-light", "github-light"),
-    ("one-light", "github-light"),
-    ("papercolor-dark", "github-dark"),
-    ("papercolor-light", "github-light"),
-    ("rose-pine", "catppuccin-mocha"),
-    ("rose-pine-dawn", "catppuccin-latte"),
-    ("solarized-dark", "gruvbox"),
-    ("solarized-light", "gruvbox-light"),
-    ("tomorrow", "github-light"),
-    ("tomorrow-night", "github-dark"),
     ("zenbones-dark", "github-dark"),
     ("zenbones-light", "github-light"),
     ("maitty-abyss", "maiker-dark"),
     ("maitty-dusk", "maiker-dark"),
     ("maitty-ember", "maiker-dark"),
     ("maitty-moss", "maiker-dark"),
-    ("maitty-paper", "maiker-light"),
+    ("maitty-paper", "maiker-paper"),
     ("maitty-retro-dark", "maiker-dark"),
     ("maitty-retro-light", "maiker-light"),
 ];
@@ -317,20 +284,55 @@ pub fn is_light(name: &str) -> bool {
 /// Every built-in theme, kept in alphabetical order of its display name: the theme browser,
 /// the Theme setting's cycling and the unknown-theme warning all list it as written.
 pub const BUILTIN: &[&str] = &[
+    "alucard",
+    "ayu-dark",
+    "ayu-light",
     "catppuccin-latte",
     "catppuccin-mocha",
+    "cobalt2",
+    "cyberdream",
+    "cyberdream-light",
+    "dayfox",
     "dracula",
+    "everforest-dark",
+    "everforest-light",
+    "flexoki-dark",
+    "flexoki-light",
     "github-dark",
     "github-light",
     "gruvbox",
     "gruvbox-light",
+    "gruvbox-material-dark",
+    "gruvbox-material-light",
+    "kanagawa-lotus",
+    "kanagawa-wave",
     "maiker-dark",
     "day",
     "maiker-light",
     "night",
+    "monokai-pro",
+    "night-owl",
+    "nightfox",
     "nord",
+    "one-dark",
+    "one-half-dark",
+    "one-half-light",
+    "one-light",
+    "palenight",
+    "maiker-paper",
+    "papercolor-dark",
+    "papercolor-light",
+    "rose-pine",
+    "rose-pine-dawn",
+    "solarized-dark",
+    "solarized-light",
+    "synthwave-84",
     "tokyo-night",
     "tokyo-night-day",
+    "tomorrow",
+    "tomorrow-night",
+    "vscode-dark",
+    "vscode-light",
 ];
 
 /// The display names Settings shows; a theme missing here shows its config name in title case.
@@ -396,6 +398,13 @@ pub const DESIGN: &[(&str, &str)] = &[
     ("tomorrow-night", "Tomorrow Night"),
     ("zenbones-dark", "Zenbones Dark"),
     ("zenbones-light", "Zenbones Light"),
+    ("monokai-pro", "Monokai Pro"),
+    ("night-owl", "Night Owl"),
+    ("palenight", "Palenight"),
+    ("cobalt2", "Cobalt2"),
+    ("vscode-dark", "VS Code Dark"),
+    ("vscode-light", "VS Code Light"),
+    ("synthwave-84", "SynthWave '84"),
 ];
 
 /// Needs-you ambers: gold-orange on dark grounds, a deeper brown-orange on light ones, and a
@@ -905,9 +914,224 @@ impl Theme {
                 ],
             ),
             "tokyo-night-day" => Theme::palette(
-                ["#e1e2e7", "#3760bf", "#a1a6c5", "#2e7de9"],
+                ["#e6e7ed", "#343b58", "#6c6e75", "#2959aa"],
                 [
-                    "#f52a65", "#587539", "#8c6c3e", "#2e7de9", "#9854f1", "#007197", "#6172b0",
+                    "#8c4351", "#33635c", "#8f5e15", "#2959aa", "#7b43ba", "#006c86", "#707280",
+                ],
+            ),
+            "maiker-paper" => Theme::palette(
+                ["#faf6ee", "#1f1b14", "#5c5446", "#b5552b"],
+                [
+                    "#b3261e", "#2f6b3a", "#9a6b00", "#2b5aa8", "#7a3fa8", "#2c6e63", "#5c5446",
+                ],
+            ),
+            "alucard" => Theme::palette(
+                ["#fffbeb", "#1f1f1f", "#6c664b", "#644ac9"],
+                [
+                    "#cb3a2a", "#14710a", "#846e15", "#036a96", "#a3144d", "#036a96", "#6c664b",
+                ],
+            ),
+            "one-dark" => Theme::palette(
+                ["#282c34", "#abb2bf", "#3e4452", "#61afef"],
+                [
+                    "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#5c6370",
+                ],
+            ),
+            "one-light" => Theme::palette(
+                ["#fafafa", "#383a42", "#a0a1a7", "#4078f2"],
+                [
+                    "#e45649", "#50a14f", "#c18401", "#4078f2", "#a626a4", "#0184bc", "#a0a1a7",
+                ],
+            ),
+            "solarized-dark" => Theme::palette(
+                ["#002b36", "#93a1a1", "#586e75", "#268bd2"],
+                [
+                    "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+                ],
+            ),
+            "solarized-light" => Theme::palette(
+                ["#fdf6e3", "#586e75", "#93a1a1", "#268bd2"],
+                [
+                    "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+                ],
+            ),
+            "rose-pine" => Theme::palette(
+                ["#191724", "#e0def4", "#6e6a86", "#c4a7e7"],
+                [
+                    "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4",
+                ],
+            ),
+            "rose-pine-dawn" => Theme::palette(
+                ["#faf4ed", "#575279", "#9893a5", "#907aa9"],
+                [
+                    "#b4637a", "#286983", "#ea9d34", "#56949f", "#907aa9", "#d7827e", "#575279",
+                ],
+            ),
+            "kanagawa-wave" => Theme::palette(
+                ["#1f1f28", "#dcd7ba", "#727169", "#7e9cd8"],
+                [
+                    "#c34043", "#76946a", "#c0a36e", "#7e9cd8", "#957fb8", "#6a9589", "#c8c093",
+                ],
+            ),
+            "kanagawa-lotus" => Theme::palette(
+                ["#f2ecbc", "#545464", "#8a8980", "#4d699b"],
+                [
+                    "#c84053", "#6f894e", "#77713f", "#4d699b", "#b35b79", "#597b75", "#545464",
+                ],
+            ),
+            "everforest-dark" => Theme::palette(
+                ["#2d353b", "#d3c6aa", "#859289", "#7fbbb3"],
+                [
+                    "#e67e80", "#a7c080", "#dbbc7f", "#7fbbb3", "#d699b6", "#83c092", "#d3c6aa",
+                ],
+            ),
+            "everforest-light" => Theme::palette(
+                ["#fdf6e3", "#5c6a72", "#939f91", "#3a94c5"],
+                [
+                    "#f85552", "#8da101", "#dfa000", "#3a94c5", "#df69ba", "#35a77c", "#5c6a72",
+                ],
+            ),
+            "ayu-dark" => Theme::palette(
+                ["#0f1419", "#e6e1cf", "#5c6773", "#36a3d9"],
+                [
+                    "#f07178", "#b8cc52", "#f29718", "#36a3d9", "#ffee99", "#95e6cb", "#ffffff",
+                ],
+            ),
+            "ayu-light" => Theme::palette(
+                ["#fafafa", "#5c6773", "#abb0b6", "#36a3d9"],
+                [
+                    "#f07178", "#86b300", "#ff6a00", "#36a3d9", "#a37acc", "#4cbf99", "#ffffff",
+                ],
+            ),
+            "nightfox" => Theme::palette(
+                ["#192330", "#cdcecf", "#738091", "#719cd6"],
+                [
+                    "#c94f6d", "#81b29a", "#dbc074", "#719cd6", "#9d79d6", "#63cdcf", "#575860",
+                ],
+            ),
+            "dayfox" => Theme::palette(
+                ["#f6f2ee", "#3d2b5a", "#837a72", "#2848a9"],
+                [
+                    "#a5222f", "#396847", "#ac5402", "#2848a9", "#6e33ce", "#287980", "#534c45",
+                ],
+            ),
+            "gruvbox-material-dark" => Theme::palette(
+                ["#282828", "#d4be98", "#928374", "#7daea3"],
+                [
+                    "#ea6962", "#a9b665", "#d8a657", "#7daea3", "#d3869b", "#89b482", "#5a524c",
+                ],
+            ),
+            "gruvbox-material-light" => Theme::palette(
+                ["#fbf1c7", "#654735", "#928374", "#45707a"],
+                [
+                    "#c14a4a", "#6c782e", "#b47109", "#45707a", "#945e80", "#4c7a5d", "#654735",
+                ],
+            ),
+            "flexoki-dark" => Theme::palette(
+                ["#100f0f", "#cecdc3", "#575653", "#da702c"],
+                [
+                    "#d14d41", "#879a39", "#d0a215", "#4385be", "#ce5d97", "#3aa99f", "#575653",
+                ],
+            ),
+            "flexoki-light" => Theme::palette(
+                ["#fffcf0", "#100f0f", "#6f6e69", "#205ea6"],
+                [
+                    "#af3029", "#66800b", "#ad8301", "#205ea6", "#a02f6f", "#24837b", "#6f6e69",
+                ],
+            ),
+            "one-half-dark" => Theme::palette(
+                ["#282c34", "#dcdfe4", "#5d677a", "#61afef"],
+                [
+                    "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#dcdfe4",
+                ],
+            ),
+            "one-half-light" => Theme::palette(
+                ["#fafafa", "#383a42", "#383a42", "#0184bc"],
+                [
+                    "#e45649", "#40a14f", "#c18401", "#0184bc", "#a626a4", "#0997b3", "#fafafa",
+                ],
+            ),
+            "tomorrow-night" => Theme::palette(
+                ["#1d1f21", "#c5c8c6", "#969896", "#81a2be"],
+                [
+                    "#cc6666", "#b5bd68", "#f0c674", "#81a2be", "#b294bb", "#8abeb7", "#666666",
+                ],
+            ),
+            "tomorrow" => Theme::palette(
+                ["#ffffff", "#4d4d4c", "#8e908c", "#4271ae"],
+                [
+                    "#c82829", "#718c00", "#eab700", "#4271ae", "#8959a8", "#3e999f", "#666666",
+                ],
+            ),
+            "papercolor-dark" => Theme::design(
+                [
+                    "#1c1c1c", "#d0d0d0", "#262626", "#303030", "#3a3a3a", "#444444", "#808080",
+                    "#b2b2b2", "#eeeeee", "#00afaf", "#1c1c1c", "#ffaf00", "#5faf00", "#ff5f87",
+                    "#3a3a3a", "#5f5faf",
+                ],
+                ["#af87d7", "#5fafd7", "#ff5faf", "#5f8787"],
+                [
+                    "#ff5f87", "#5faf00", "#d7af5f", "#5fafd7", "#af87d7", "#00afaf", "#808080",
+                ],
+            ),
+            "papercolor-light" => Theme::palette(
+                ["#eeeeee", "#444444", "#878787", "#005f87"],
+                [
+                    "#af0000", "#008700", "#d75f00", "#005faf", "#8700af", "#005f87", "#878787",
+                ],
+            ),
+            "cyberdream" => Theme::palette(
+                ["#16181a", "#ffffff", "#7b8496", "#5ea1ff"],
+                [
+                    "#ff6e5e", "#5eff6c", "#f1ff5e", "#5ea1ff", "#bd5eff", "#5ef1ff", "#3c4048",
+                ],
+            ),
+            "cyberdream-light" => Theme::palette(
+                ["#ffffff", "#16181a", "#7b8496", "#0057d1"],
+                [
+                    "#d11500", "#008b0c", "#997b00", "#0057d1", "#a018ff", "#008c99", "#acacac",
+                ],
+            ),
+            "monokai-pro" => Theme::palette(
+                ["#2d2a2e", "#fcfcfa", "#727072", "#ffd866"],
+                [
+                    "#ff6188", "#a9dc76", "#ffd866", "#fc9867", "#ab9df2", "#78dce8", "#727072",
+                ],
+            ),
+            "night-owl" => Theme::palette(
+                ["#011627", "#d6deeb", "#575656", "#82aaff"],
+                [
+                    "#ef5350", "#22da6e", "#c5e478", "#82aaff", "#c792ea", "#21c7a8", "#ffffff",
+                ],
+            ),
+            "palenight" => Theme::palette(
+                ["#292d3e", "#bfc7d5", "#697098", "#82b1ff"],
+                [
+                    "#ff5370", "#c3e88d", "#ffcb6b", "#82b1ff", "#c792ea", "#89ddff", "#697098",
+                ],
+            ),
+            "cobalt2" => Theme::palette(
+                ["#122738", "#ffffff", "#aaaaaa", "#ffc600"],
+                [
+                    "#ff628c", "#3ad900", "#ffc600", "#0088ff", "#fb94ff", "#80fcff", "#ffffff",
+                ],
+            ),
+            "vscode-dark" => Theme::palette(
+                ["#1f1f1f", "#cccccc", "#9d9d9d", "#4daafc"],
+                [
+                    "#f14c4c", "#23d18b", "#e5e510", "#3b8eea", "#d670d6", "#29b8db", "#9d9d9d",
+                ],
+            ),
+            "vscode-light" => Theme::palette(
+                ["#ffffff", "#3b3b3b", "#6e6e6e", "#005fb8"],
+                [
+                    "#cd3131", "#107c10", "#795e26", "#0451a5", "#bc05bc", "#0598bc", "#555555",
+                ],
+            ),
+            "synthwave-84" => Theme::palette(
+                ["#262335", "#ffffff", "#a599c9", "#ff7edb"],
+                [
+                    "#fe4450", "#72f1b8", "#fede5d", "#03edf9", "#ff7edb", "#36f9f6", "#848bbd",
                 ],
             ),
             _ => Theme::base(DEFAULT),
@@ -1267,8 +1491,8 @@ mod audit {
         assert!(near.is_empty(), "grounds near the line: {near:?}");
         assert!(!super::is_light("not-a-theme"));
         let light = super::BUILTIN.iter().filter(|n| super::is_light(n)).count();
-        assert_eq!(light, 6, "six light themes");
-        assert_eq!(super::BUILTIN.len() - light, 8, "and eight dark ones");
+        assert_eq!(light, 22, "light themes");
+        assert_eq!(super::BUILTIN.len() - light, 27, "and the dark ones");
     }
 
     /// Every theme gives each status its own colour, as the design's roles do: working,

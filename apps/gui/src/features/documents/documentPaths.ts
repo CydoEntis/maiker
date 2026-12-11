@@ -7,6 +7,11 @@ export function isMarkdownPath(path: string): boolean {
   return MARKDOWN_EXTENSIONS.some((extension) => lower.endsWith(extension))
 }
 
+/** `path` as a program in `folder` means it: a rooted path or one under `~` as it is, any other under the folder. */
+export function fullPathFrom(folder: string, path: string): string {
+  return /^(?:~[\\/]|[\\/]|[A-Za-z]:[\\/])/.test(path) ? path : `${folder}/${path}`
+}
+
 /** The first readme among a folder's file names, or null. A markdown one wins over a bare `README`. */
 export function readmeOf(names: readonly string[]): string | null {
   return names.find((name) => /^readme\.(md|markdown|mdx)$/i.test(name)) ?? null

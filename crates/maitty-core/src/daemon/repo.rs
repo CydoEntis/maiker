@@ -38,6 +38,7 @@ pub fn answer(dir: &Path, request: &RepoRequest) -> Result<RepoReply> {
             | RepoRequest::File { .. }
             | RepoRequest::FileStamped { .. }
             | RepoRequest::FindFiles { .. }
+            | RepoRequest::Locate { .. }
                 if dir.is_dir() =>
             {
                 dir.to_string_lossy().into_owned()
@@ -496,7 +497,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join(".git/config")).unwrap(), "keep");
         assert!(!root.parent().unwrap().join("outside.txt").exists());
         // A text past the preview limit is refused rather than cut.
-        assert!(write_file(root, "src/a.txt", &"x".repeat(300 * 1024)).is_err());
+        assert!(write_file(root, "src/a.txt", &"x".repeat(2 * 1024 * 1024 + 1)).is_err());
     }
 
     #[test]
@@ -572,6 +573,10 @@ mod tests {
             panic!("a file");
         };
         assert_eq!(text, "hello");
+        assert_eq!(
+            answer(dir.path(), &RepoRequest::Locate { path: "notes.txt".into() }).expect("located"),
+            RepoReply::Located("notes.txt".into())
+        );
         assert!(answer(dir.path(), &RepoRequest::Status).is_err());
     }
 

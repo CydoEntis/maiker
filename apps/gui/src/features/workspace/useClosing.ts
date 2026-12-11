@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { closeSession } from '@/api/daemon'
 import { confirmAsk, type ConfirmAsk } from '@/features/confirm/confirm'
+import { guardDrafts, inPane, ofSessions } from '@/features/documents/draftGuard'
 import type { Confirm } from '@/features/confirm/useConfirm'
 import { useLatest } from '@/lib/useLatest'
 import { type Layout, removePane, removeSessions } from './model/layout'
@@ -61,10 +62,7 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
   // Ending a session takes a moment, and the layout may change meanwhile (a split, a resize, another close):
   // the pane is taken out of the layout as it is when the daemon answers, not as it was when the close began.
   const layoutNow = useLatest(() => layout)
-  const endSessions = useCallback((ids: string[]) => {
-    // An agent's own terminals go with it. Left running they were listed as sessions of their own under Terminals,
-    // so stopping an agent looked as if it had turned into a terminal.
-    const gone = new Set(ids.flatMap((id) => [id, ...(agentTerminals.get(id) ?? [])]))
+  const endSessionsNow = useCallback((gone: ReadonlySet<string>) => {
     markClosed(gone)
     const running = sessions.filter((session) => gone.has(session.id))
     // Panes of sessions that already ended have nothing to stop: they just close.
@@ -90,7 +88,13 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
         await queryClient.invalidateQueries({ queryKey: ['conversations'] })
       })
       .catch((error: unknown) => { toast.failed('Could not end the session', error) })
-  }, [sessions, setLayout, layoutNow, queryClient, agentTerminals])
+  }, [sessions, setLayout, layoutNow, queryClient])
+  const endSessions = useCallback((ids: string[]) => {
+    // An agent's own terminals go with it. Left running they were listed as sessions of their own under Terminals,
+    // so stopping an agent looked as if it had turned into a terminal.
+    const gone = new Set(ids.flatMap((id) => [id, ...(agentTerminals.get(id) ?? [])]))
+    guardDrafts(ofSessions(gone), () => { endSessionsNow(gone) })
+  }, [agentTerminals, endSessionsNow])
 
   /** The agents running in a session's own splits: closing the session ends them too. */
   const agentsInside = useCallback((id: string): SessionView[] => (agentTerminals.get(id) ?? []).flatMap((inside) => {
@@ -143,9 +147,10 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
     const tab = layout.arrangements.find((candidate) => candidate.panes.some((pane) => pane.id === paneId))
     const pane = tab?.panes.find((candidate) => candidate.id === paneId)
     if (!tab || !pane) return
-    // A document pane shows a file beside its session: closing it takes the pane out and nothing else.
+    // A document pane shows a file beside its session: closing it takes the pane out and nothing else. It is a sheet, not
+    // a pane among the terminals, so nothing glides: a glide would redraw the whole window, side panel and all.
     if (pane.doc) {
-      movePanes(() => { setLayout((current) => removePane(current, paneId)) })
+      guardDrafts(inPane(paneId), () => { setLayout((current) => removePane(current, paneId)) })
       return
     }
     const session = paneSessions.get(pane.sessionId)

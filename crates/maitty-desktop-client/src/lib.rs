@@ -973,6 +973,31 @@ pub async fn repo_query(term: u32, question: maitty_shared::repo::RepoRequest, d
     }
 }
 
+/// Save an editor's text over an existing file of the checkout `term` is in, when the file is still
+/// the `version` the editor read (`None`: overwrite). The answer is `{"Saved": {"version"}}` or
+/// `"ChangedOnDisk"`, as the daemon gave it; this computer's daemon from before saving is refused in words (a
+/// machine's is never older than this app: the window turns that away when it connects).
+pub async fn save_project_file(term: u32, path: String, contents: String, version: Option<String>, daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Command(Command::SaveFile {
+        term,
+        tag: 0,
+        path,
+        contents,
+        version,
+    });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        daemon => request(message, daemon).await?,
+    };
+    match reply {
+        Reply::Repo {
+            reply: reply @ (maitty_shared::repo::RepoReply::Saved { .. } | maitty_shared::repo::RepoReply::ChangedOnDisk),
+            ..
+        } => Ok(serde_json::to_value(reply)?),
+        _ => bail!("daemon returned an unexpected save reply"),
+    }
+}
+
 /// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
 /// not have; its answer says what to do about it instead.
 fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {
@@ -998,6 +1023,23 @@ pub async fn git_identity_rule(change: maitty_shared::protocol::GitRuleChange, d
         Reply::GitIdentityRuleDone { outcome: Ok(files), .. } => Ok(serde_json::to_value(files)?),
         Reply::GitIdentityRuleDone { outcome: Err(why), .. } => bail!("{why}"),
         _ => bail!("The Maiker service gave an answer this app does not understand (answer about a folder's rule). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// List or remove skills on this computer, as `Result<ExtReply, ExtError>` in JSON. A daemon
+/// older than the question is refused in words.
+pub async fn skills(request: maitty_shared::extensions::ExtRequest) -> Result<Value> {
+    match ask_running_daemon_if_it_reads(&ClientMsg::Query(Query::Extensions { request, tag: 0 })).await? {
+        Reply::Extensions { answer, .. } => Ok(serde_json::to_value(answer)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (skills). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// The text of one skill's `SKILL.md` on this computer, as `Result<String, ExtError>` in JSON.
+pub async fn skill_file(target: maitty_shared::extensions::ExtTarget) -> Result<Value> {
+    match ask_running_daemon_if_it_reads(&ClientMsg::Query(Query::SkillFile { target, tag: 0 })).await? {
+        Reply::SkillFile { answer, .. } => Ok(serde_json::to_value(answer)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (a skill's file). Restart the service in Settings, or update the app so both are the same version."),
     }
 }
 
@@ -1265,6 +1307,45 @@ pub async fn answer_helpers(
 
 
 
+/// The open pull requests of the repository `folder` is in, from the daemon of the machine the folder is on, where
+/// `gh` and its sign-in are; `fresh` asks past the list that daemon keeps for a minute. This computer's daemon may
+/// be older than the question and is then refused in words; another machine's is on this version or not used.
+/// The daemon gives `gh` less time than a request has, so the usual limit is enough.
+pub async fn pull_requests(
+    folder: String,
+    fresh: bool,
+    daemon: impl Into<Daemon>,
+) -> Result<maitty_shared::protocol::GitHubAnswer<maitty_shared::protocol::ProjectPulls>> {
+    let message = ClientMsg::Query(Query::PullRequests { folder, fresh, tag: 0 });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::PullRequests { answer, .. } => Ok(answer),
+        _ => bail!("The Maiker service gave an answer this app does not understand (pull requests). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// Pull request `number` of the repository `folder` is in, in full, asked of the same daemon `pull_requests` asks.
+/// The daemon gives its calls of `gh` less time than a request has.
+pub async fn pull_request(
+    folder: String,
+    number: u32,
+    fresh: bool,
+    daemon: impl Into<Daemon>,
+) -> Result<maitty_shared::protocol::GitHubAnswer<maitty_shared::pull_detail::PullAnswer>> {
+    let message = ClientMsg::Query(Query::PullRequest { folder, number, fresh, tag: 0 });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::PullRequest { answer, .. } => Ok(answer),
+        _ => bail!("The Maiker service gave an answer this app does not understand (pull request). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// How long a report waits for a daemon's log: an older daemon never answers.
 const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -1406,10 +1487,38 @@ pub async fn closed_sessions() -> Result<Value> {
     .await
 }
 
+/// The conversations Claude and Codex saved in any folder of this computer that the daemon does not run,
+/// newest first, as the daemon's `ImportableChat` list, for Bring in sessions. Null when the daemon running is
+/// older than the question: it would never answer.
+pub async fn importable_chats() -> Result<Value> {
+    let message = ClientMsg::Query(Query::ImportableChats { tag: 0 });
+    answered_within(REQUEST_TIMEOUT, async {
+        let (mut connection, version) = ipc::open_for_user_knowing_version()
+            .await
+            .context("Could not reach the Maiker service")?;
+        if !daemon_reads(&message, version) {
+            return Ok(Value::Null);
+        }
+        match ask(&mut connection, &message).await? {
+            Reply::ImportableChats { chats, .. } => Ok(serde_json::to_value(chats)?),
+            _ => bail!("The Maiker service gave an answer this app does not understand (sessions to bring in). Restart the service in Settings, or update the app so both are the same version."),
+        }
+    })
+    .await
+}
+
 /// Have this computer's daemon reopen a closed session it keeps, making its worktree again when the folder is gone.
 /// The daemon starts the agent itself. False when the daemon running is from before this and was not asked.
 pub async fn reopen_closed_session(agent: String, session: String) -> Result<Value> {
     let asked = ask_if_known(reopen_closed_message(agent, session)).await?;
+    Ok(Value::Bool(asked))
+}
+
+/// Have this computer's daemon stop the Claude or Codex `pid`, started at `started`, that runs outside its panes, so its
+/// conversation can be resumed here. True once it is gone; false when the daemon running is from before this and was
+/// not asked. The daemon's refusal is the error.
+pub async fn stop_elsewhere(pid: u32, started: u64) -> Result<Value> {
+    let asked = ask_if_known(ClientMsg::Command(Command::StopElsewhere { pid, started })).await?;
     Ok(Value::Bool(asked))
 }
 
@@ -1775,6 +1884,8 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::GitHubRepos { .. }
         | Query::GitHubOwners { .. }
         | Query::PullRequests { .. }
+        | Query::PullRequest { .. }
+        | Query::SkillFile { .. }
         | Query::AgentCommands { .. }
         | Query::Repositories { .. }
         | Query::GitIdentities { .. }

@@ -1,0 +1,2 @@
+/* The file viewer over the window, for a file that belongs to no session: the viewer is the whole sheet. */
+.mx-outside-doc { display: flex; flex-direction: column; width: min(900px, 100%); height: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-dialog); outline: none; }

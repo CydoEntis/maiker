@@ -32,6 +32,10 @@ export function usePreferenceEffects({ preferences, reducedMotion }: {
     document.documentElement.dataset.fileColours = preferences.colourFileNames ? 'on' : 'off'
   }, [preferences.colourFileNames])
 
+  useEffect(() => {
+    document.documentElement.dataset.wrapLines = preferences.wrapLines ? 'on' : 'off'
+  }, [preferences.wrapLines])
+
   useEffect(() => { markGpu() }, [])
 
   // Looping effects pause in the stylesheet while the window is hidden or in the background. It is an

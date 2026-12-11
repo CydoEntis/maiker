@@ -182,6 +182,12 @@ impl crate::daemon::Daemon {
     pub(in crate::daemon) fn held_agent_sessions(&self) -> HashSet<String> {
         self.terms.values().filter_map(|term| term.session.clone()).collect()
     }
+
+    /// The processes everything this daemon runs sits under: each pane's own, and the daemon itself, which starts
+    /// helpers of its own. An agent under none of them runs elsewhere.
+    pub(in crate::daemon) fn pane_roots(&self) -> Vec<u32> {
+        self.terms.values().filter_map(|term| term.pid).chain(std::iter::once(std::process::id())).collect()
+    }
 }
 
 /// The conversations Claude and Codex saved in any folder, newest first, leaving out those whose id
@@ -194,6 +200,44 @@ pub(in crate::daemon) fn importable(stores: &Stores, held: &HashSet<String>) -> 
     chats.sort_by_key(|chat| std::cmp::Reverse(chat.saved.last_active));
     chats.truncate(IMPORTABLE_CHATS_MAX);
     chats
+}
+
+/// `chats` with the sessions running outside this daemon's panes (`running`) marked and first: each is matched to the
+/// conversation its command line names, else the newest one saved for its folder, and one not in `chats` (older than
+/// the list keeps) is added. One whose conversation cannot be told, or that this daemon already holds, is left out.
+pub(in crate::daemon) fn with_running(
+    mut chats: Vec<ImportableChat>,
+    running: Vec<crate::daemon::scan::Elsewhere>,
+    stores: &Stores,
+    held: &HashSet<String>,
+) -> Vec<ImportableChat> {
+    let mut first: Vec<ImportableChat> = Vec::new();
+    for elsewhere in running {
+        let SavedConversations::Listed(saved) = list(&elsewhere.agent, &elsewhere.cwd, stores) else {
+            continue;
+        };
+        let conversation = match &elsewhere.session {
+            Some(id) => saved.into_iter().find(|s| &s.id == id),
+            None => saved.into_iter().next(),
+        };
+        let Some(conversation) = conversation else {
+            continue;
+        };
+        if held.contains(&conversation.id) || first.iter().any(|c| c.agent == elsewhere.agent && c.saved.id == conversation.id) {
+            continue;
+        }
+        let marker = Some(crate::protocol::RunningElsewhere { pid: elsewhere.pid, started: elsewhere.started, host: elsewhere.host.clone() });
+        match chats.iter().position(|c| c.agent == elsewhere.agent && c.saved.id == conversation.id) {
+            Some(at) => {
+                let mut chat = chats.remove(at);
+                chat.running = marker;
+                first.push(chat);
+            }
+            None => first.push(ImportableChat { agent: elsewhere.agent, folder: elsewhere.cwd, saved: conversation, running: marker }),
+        }
+    }
+    first.extend(chats);
+    first
 }
 
 fn claude_everywhere(root: &Path, held: &HashSet<String>) -> Vec<ImportableChat> {
@@ -241,7 +285,7 @@ fn codex_everywhere(root: &Path, held: &HashSet<String>) -> Vec<ImportableChat> 
 
 /// A chat to offer, when its folder is still there to start it in.
 fn importable_chat(agent: &str, folder: PathBuf, saved: SavedConversation) -> Option<ImportableChat> {
-    folder.is_dir().then(|| ImportableChat { agent: agent.to_owned(), folder, saved })
+    folder.is_dir().then(|| ImportableChat { agent: agent.to_owned(), folder, saved, running: None })
 }
 
 /// How many chats each folder has given.
