@@ -220,6 +220,14 @@ describe('a project heading', () => {
     expect(heading('shop')).toHaveAttribute('aria-expanded', 'true')
   })
 
+  it('draws a project with no session quiet, with no words and no New session row under it', () => {
+    show([], {}, [NOTES])
+    const row = screen.getByRole('button', { name: 'notes, no sessions' }).closest('.mx-sb-head')
+    expect(row).toHaveClass('is-empty')
+    expect(screen.queryByText('No sessions')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(1)
+  })
+
   it('starts a terminal and the worktree dialogs from its + menu', async () => {
     const user = userEvent.setup()
     const { projectActions } = show([], {}, [NOTES])
@@ -316,8 +324,22 @@ describe('a project on another machine', () => {
     expect(await screen.findByRole('menu', { name: 'devbox' })).toHaveTextContent(SENTENCE)
     await user.click(screen.getByRole('menuitem', { name: 'Retry' }))
     expect(onRetryMachine).toHaveBeenCalledWith('devbox')
-    await user.click(screen.getByRole('button', { name: 'New terminal or worktree in api' }))
-    expect(await screen.findByRole('menuitem', { name: /New terminal/ })).toHaveAttribute('aria-disabled', 'true')
+    // Its projects go quiet with no + to start anything, and the machine has none either.
+    expect(screen.queryByRole('button', { name: 'New terminal or worktree in api' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New terminal on devbox' })).toBeNull()
+  })
+
+  it('reconnects a machine that is not connected from its heading, and turns until it is back', async () => {
+    const user = userEvent.setup()
+    const onRetryMachine = vi.fn()
+    const { again } = show([onDevbox(1, 'There')], { machines: [LOCAL_HEAD, DEVBOX_DOWN], onRetryMachine })
+    const reconnect = screen.getByRole('button', { name: 'Reconnect devbox' })
+    await user.click(reconnect)
+    expect(onRetryMachine).toHaveBeenCalledExactlyOnceWith('devbox')
+    expect(reconnect).toBeDisabled()
+    expect(reconnect).toHaveClass('is-turning')
+    again({ machines: [LOCAL_HEAD, DEVBOX] })
+    expect(screen.queryByRole('button', { name: 'Reconnect devbox' })).toBeNull()
   })
 
   it('offers the one Install or Update when that is what the machine needs, and the command and sign-in when those are', async () => {
@@ -508,7 +530,8 @@ describe('machine headings', () => {
     const user = userEvent.setup()
     const onNewTerminal = vi.fn()
     show([session(1, 'Here')], { machines: [LOCAL_HEAD, DEVBOX], onNewTerminal })
-    await user.click(within(screen.getByRole('region', { name: 'devbox' })).getByRole('button', { name: 'New session' }))
+    expect(within(screen.getByRole('region', { name: 'devbox' })).getByText('No projects yet')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'New terminal on devbox' }))
     expect(onNewTerminal).toHaveBeenCalledWith(DEVBOX.machine)
   })
 

@@ -14,6 +14,13 @@
 /* The side-panel button, before the window buttons. */
 .mx-tbar-panels { display: flex; align-items: center; gap: 2px; margin-right: 6px; }
 .mx-tbar-word { font-size: 13px; font-weight: 600; }
+/* The bar that opens the command palette: centred on the window, a filled field with no edge, its key in plain mono. It
+   gives way to the logo and the window buttons on a narrow window. */
+.mx-app .title-bar { position: relative; }
+.mx-tbar-search { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 420px)); height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; border-radius: var(--r-control); background: rgba(var(--ink), .05); color: var(--muted); font-size: 13px; text-align: left; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.mx-tbar-search:hover { background: rgba(var(--ink), .08); color: var(--fg2); }
+.mx-tbar-search-words { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-tbar-search-keys { flex: none; font: 400 11px var(--mono); color: var(--dim); }
 .title-bar[data-platform="windows"] [data-testid="window-controls"] > button { height: 36px; }
 
 /* Under the title bar: sidebar | main | side panel. The sidebar sits flat on the window's ground (material.css); main and
@@ -36,10 +43,12 @@
 /* A split pane's edge is the card's hairline until it has the keys, then a 2px ring in a strong ink: neutral, never the
    accent, and the other panes are not dimmed. The ring is drawn over the pane's content on its own layer, rounded with the
    pane, because a recoloured 1px border was too faint to find and the terminal and header painted over its corners. */
-.mx-app .mx-pane.is-card { background: var(--t1); border-color: var(--panel-line); box-shadow: none; }
-/* The pane clips to inside its border, so the ring is its border plus a 1px ring just inside it, together 2px. */
-.mx-app .mx-pane.is-card.is-focused { border-color: var(--pane-focus-line); }
-.mx-app .mx-pane.is-card.is-focused::after { content: ''; position: absolute; inset: 0; z-index: 40; border-radius: calc(var(--r-panel) - 1px); box-shadow: inset 0 0 0 1px var(--pane-focus-line); pointer-events: none; }
+.mx-app .mx-pane.is-card { background: var(--t1); border-color: var(--panel-line); box-shadow: none; transition: border-color var(--t-base) var(--ease); }
+/* The pane clips to inside its border, so the ring is its border plus a 1px ring just inside it, together 2px. It is the
+   project's colour at 60% (`--pane-focus-edge`, from `paneStyle`), so it also says which project has the keys; a project
+   with no colour keeps the neutral line. */
+.mx-app .mx-pane.is-card.is-focused { border-color: var(--pane-focus-edge, var(--pane-focus-line)); }
+.mx-app .mx-pane.is-card.is-focused::after { content: ''; position: absolute; inset: 0; z-index: 40; border-radius: calc(var(--r-panel) - 1px); box-shadow: inset 0 0 0 1px var(--pane-focus-edge, var(--pane-focus-line)); pointer-events: none; }
 
 /* A pane with a colour (Settings › Appearance › Colour panes by) wears it on its edge, faint at rest and full where the
    keys are. A pane alone has it too: that is when it is easiest to forget which machine you are typing into. */

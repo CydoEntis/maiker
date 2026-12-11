@@ -943,6 +943,17 @@ describe('desktop overlays and pane tools', () => {
     expect(box).toHaveValue('codex')
   })
 
+  it('opens the palette from the search bar in the title bar, which shows its key', async () => {
+    const user = userEvent.setup()
+    daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
+    renderDesktopApp()
+    await screen.findByRole('region', { name: 'Shell in ~/a' })
+    const search = screen.getByRole('button', { name: /Search sessions, projects and actions/ })
+    expect(search).toHaveTextContent('Ctrl+Shift+P')
+    await user.click(search)
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
+  })
+
   it('opens the palette with Ctrl+Shift+P, finds a session by typing, opens it with Enter and closes with Escape', async () => {
     const user = userEvent.setup()
     daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`), term(3, `${HOME}/b`, { agent: 'codex' })])

@@ -1,17 +1,18 @@
-import { Fragment, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Plus, WifiOff } from 'lucide-react'
+import { Fragment, useCallback, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { helperDiff, helperLinks, helpersWord, helperSummary, summarySpoken } from '../model/helpers'
-import { downSentence, machineTitle, type MachineHead, type UpdateAction } from '../model/machines'
+import { machineTitle, type MachineHead, type UpdateAction } from '../model/machines'
 import { sameProject, type MachineProjects, type OpenedProject } from '../model/openedProjects'
 import type { SessionView } from '../model/session'
-import { rowTitle } from '../model/sidebar'
+import { projectColor, rowTitle } from '../model/sidebar'
 import { helpersFoldKey, machineFoldKey, machineSections, NO_FILTER, sidebarOrder, type MachineSection, type ProjectGroup, type SessionNode, type SidebarSort } from '../model/sidebarTree'
 import { Collapse } from './Collapse'
 import { Icon } from './glyphs'
 import { machineMenuEntries, type MachineActions } from './machineMenu'
+import { MachineDot, ReconnectButton } from './MachineStatus'
 import { MachineTag } from './MachineTag'
 import { MenuPopup, type MenuEntry } from './MenuPopup'
 import { colourMenuEntry } from './colourMenu'
@@ -160,6 +161,17 @@ function Expanded(props: SidebarProps) {
 
   // The session whose name is being typed in its row.
   const [renaming, setRenaming] = useState<string | null>(null)
+  // The machines a Reconnect is turning for, by name: their dots go amber with it.
+  const [reconnecting, setReconnecting] = useState<ReadonlySet<string>>(() => new Set())
+  const setSpin = useCallback((name: string, spinning: boolean) => {
+    setReconnecting((current) => {
+      if (current.has(name) === spinning) return current
+      const next = new Set(current)
+      if (spinning) next.add(name)
+      else next.delete(name)
+      return next
+    })
+  }, [])
   const { onSaveSessionName, onRenameSession } = props
   const rename = (id: string) => {
     endHover()
@@ -184,7 +196,7 @@ function Expanded(props: SidebarProps) {
 
   const sections = machineSections(props.machines, shown, needle !== '')
   const machineTag = (head: MachineHead, name: string) => (
-    <MachineTag head={head} progress={props.updateProgress?.[name]} onMenu={(event) => { openMenu(event, { title: machineTitle(head), at: under(event.currentTarget), items: [...machineMenuEntries(head, name, machineActions), 'separator', colourMenuEntry(machineColourKey(name))] }) }} onUpdate={() => { const fix = head.updateAction; if (fix !== null) props.onUpdateMachine(name, fix) }} />
+    <MachineTag head={head} reconnecting={reconnecting.has(name)} progress={props.updateProgress?.[name]} onMenu={(event) => { openMenu(event, { title: machineTitle(head), at: under(event.currentTarget), items: [...machineMenuEntries(head, name, machineActions), 'separator', colourMenuEntry(machineColourKey(name))] }) }} onUpdate={() => { const fix = head.updateAction; if (fix !== null) props.onUpdateMachine(name, fix) }} />
   )
 
   const targetOf = (group: ProjectGroup): ProjectTarget => ({
@@ -252,11 +264,9 @@ function Expanded(props: SidebarProps) {
   ))
 
   const nothingListed = order.projects.length === 0
-  const newSessionRow = (machine: number | null) => (
-    <button type="button" className="mx-sb-new" disabled={!props.canStart} onClick={() => { props.onNewTerminal(machine) }}><Icon name="plus" size={13} />New session</button>
-  )
-  const renderProject = (group: ProjectGroup) => (
-    <Project key={group.key} group={group} open={folds.isOpen(group.key)} onToggle={() => { folds.toggle(group.key) }} menus={headOf(group)}>
+  /** `offline`: its machine is not connected, so nothing can start there. */
+  const renderProject = (group: ProjectGroup, offline = false) => (
+    <Project key={group.key} group={group} offline={offline} open={folds.isOpen(group.key)} onToggle={() => { folds.toggle(group.key) }} menus={offline ? { ...headOf(group), onPlus: null } : headOf(group)}>
       {renderRows(group.rows)}
     </Project>
   )
@@ -284,10 +294,10 @@ function Expanded(props: SidebarProps) {
           )}
           {needle !== '' && shown.length === 0 && <p className="mx-sb-note">No session matches.</p>}
           {sections === null
-            ? <>{shown.map(renderProject)}{needle === '' && !nothingListed && newSessionRow(null)}</>
+            ? shown.map((group) => renderProject(group))
             : sections.map((section) => (
-              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} canStart={props.canStart} newRow={needle === '' && !section.head.down ? newSessionRow(section.head.machine) : null}>
-                {section.projects.map(renderProject)}
+              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} onReconnect={section.head.name === null ? null : () => { if (section.head.name !== null) props.onRetryMachine(section.head.name) }} onSpin={setSpin} canStart={props.canStart} searching={needle !== ''}>
+                {section.projects.map((group) => renderProject(group, section.head.down))}
               </Machine>
             ))}
         </div>
@@ -306,11 +316,12 @@ function Expanded(props: SidebarProps) {
 }
 
 /**
- * One machine and its projects. Another machine's name is its tag, which says whether it is connected and opens its
- * menu. Folded, the heading carries the most urgent mark under it, so nothing that needs the person goes unseen.
- * A terminal starts there from the heading's `+`, or from a button in its place while the machine has no project.
+ * One machine and its projects. Its icon carries a dot for whether it is connected (`MachineDot`); another machine's
+ * name is its tag, which opens its menu. A machine that is not connected offers Reconnect at the end of its heading.
+ * Folded, the heading carries the most urgent mark under it, so nothing that needs the person goes unseen. A terminal
+ * starts there from the heading's `+`.
  */
-function Machine({ section, open, onToggle, tag, onNewTerminal, canStart, newRow, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; /** Null while the machine is down. */ onNewTerminal: (() => void) | null; canStart: boolean; newRow: ReactNode; children: ReactNode }) {
+function Machine({ section, open, onToggle, tag, onNewTerminal, onReconnect, onSpin, canStart, searching, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; /** Null while the machine is down. */ onNewTerminal: (() => void) | null; /** Null for this computer. */ onReconnect: (() => void) | null; onSpin: (name: string, spinning: boolean) => void; canStart: boolean; searching: boolean; children: ReactNode }) {
   const title = machineTitle(section.head)
   const state = section.mark === null || section.mark === 'idle' ? null : section.mark
   const empty = section.projects.length === 0
@@ -320,19 +331,18 @@ function Machine({ section, open, onToggle, tag, onNewTerminal, canStart, newRow
       <div className="mx-sb-machine-head">
         <button type="button" className="mx-sb-machine-fold" aria-expanded={open} aria-label={`${title}${open || state === null ? '' : `, ${PROJECT_STATE_WORDS[state]}`}`} onClick={onToggle}>
           <span className={`mx-sb-caret${open ? ' is-open' : ''}`} aria-hidden="true"><Icon name="caret" /></span>
-          {tag === null && <><Icon name="monitor" size={12} /><span>{title}</span></>}
+          {tag === null && <><MachineDot head={section.head}><Icon name="monitor" size={12} /></MachineDot><span>{title}</span></>}
         </button>
         {tag}
         <span className="mx-spacer" />
-        {section.head.down && <span className="mx-sb-head-note is-down" role="img" aria-label="Offline" title={downSentence(section.head)}><WifiOff size={13} aria-hidden="true" /></span>}
         {state !== null && !open && <span className="mx-sb-head-state" aria-hidden="true" title={PROJECT_STATE_WORDS[state]}><StatusIcon status={state} size={SUMMARY_MARK_PX} /></span>}
-        {!empty && onNewTerminal !== null && (
+        {section.head.down && section.head.updateAction === null && onReconnect !== null && <ReconnectButton head={section.head} onReconnect={onReconnect} onSpin={onSpin} />}
+        {onNewTerminal !== null && (
           <IconButton className="mx-sb-add" label={startWords} disabled={!canStart} onClick={onNewTerminal}><Icon name="plus" /></IconButton>
         )}
       </div>
       <Collapse open={open}>
-        {empty ? newRow !== null && <p className="mx-sb-note">No projects yet</p> : children}
-        {newRow}
+        {empty ? !section.head.down && !searching && <p className="mx-sb-note">No projects yet</p> : children}
       </Collapse>
     </section>
   )
@@ -389,7 +399,7 @@ const PROJECT_STATE_WORDS: Readonly<Record<'needs' | 'working' | 'done', string>
  * with nothing going on is drawn grey (`.is-idle`) until the pointer or the keyboard is on it. One with no session has
  * nothing to fold: its heading opens the `+` menu itself, with "No sessions" at its right.
  */
-function Project({ group, open, onToggle, menus, children }: { group: ProjectGroup; open: boolean; onToggle: () => void; menus: HeadMenus; children: ReactNode }) {
+function Project({ group, offline, open, onToggle, menus, children }: { group: ProjectGroup; offline: boolean; open: boolean; onToggle: () => void; menus: HeadMenus; children: ReactNode }) {
   const { onPlus } = menus
   const empty = group.rows.length === 0
   const quiet = group.mark === null || group.mark === 'idle'
@@ -401,9 +411,10 @@ function Project({ group, open, onToggle, menus, children }: { group: ProjectGro
     </>
   )
   return (
-    <div className={`mx-sb-group${quiet ? ' is-idle' : ''}`}>
+    // The guide down the left of its sessions is the project's colour, as its badge is; No project's is the quiet grey.
+    <div className={`mx-sb-group${quiet ? ' is-idle' : ''}`} style={{ '--project': group.loose ? 'var(--muted)' : projectColor(group.name) } as CSSProperties}>
       {/* A row holding the folding button and the buttons beside it: a button cannot hold a button. */}
-      <div className={`mx-sb-head${quiet ? ' is-idle' : ''}`} data-project={group.key} onContextMenu={menus.onContextMenu} onKeyDown={menus.onKeyDown}>
+      <div className={`mx-sb-head${quiet ? ' is-idle' : ''}${empty ? ' is-empty' : ''}${offline ? ' is-offline' : ''}`} data-project={group.key} onContextMenu={menus.onContextMenu} onKeyDown={menus.onKeyDown}>
         {empty ? (
           <button type="button" className="mx-sb-head-main" {...(onPlus === null ? { disabled: true } : { 'aria-haspopup': 'menu' as const, onClick: onPlus })} title={`Start a session or a worktree in ${group.name}`}>
             {name}
@@ -417,7 +428,6 @@ function Project({ group, open, onToggle, menus, children }: { group: ProjectGro
         )}
         {menus.tag}
         <span className="mx-spacer" />
-        {empty && <span className="mx-sb-head-note" aria-hidden="true">No sessions</span>}
         {/* The sessions under an open project show their own state; folded, the project carries the most urgent one. */}
         {state !== null && !open && <span className="mx-sb-head-state" aria-hidden="true" title={PROJECT_STATE_WORDS[state]}><StatusIcon status={state} size={SUMMARY_MARK_PX} /></span>}
         {!empty && <span className={`mx-sb-caret is-quiet${open ? ' is-open' : ''}`} aria-hidden="true"><Icon name="caret" /></span>}

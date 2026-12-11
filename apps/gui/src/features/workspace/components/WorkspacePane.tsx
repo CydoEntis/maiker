@@ -11,6 +11,7 @@ import { SplitTree } from './SplitTree'
 import { AGENT_LEAF, leavesOf } from '../model/splitTree'
 import { type Arrangement, focusPane, type PaneSlot, toggleMaximize } from '../model/layout'
 import { isShell } from '../model/sidebar'
+import { takesKeys } from '../model/session'
 import { ShowSidebarButton } from './ShowSidebarButton'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
@@ -70,7 +71,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           fontSize={preferences.terminalFontSize}
           look={look}
           label={`Shell in ${session.cwdLabel}`}
-          inputDisabled={!online}
+          inputDisabled={!takesKeys(session, online)}
           ended={session.ended}
           focused={focused && splits.focus === AGENT_LEAF && !modalOpen && !dockFocused && !panelFocused}
           paused={kept}

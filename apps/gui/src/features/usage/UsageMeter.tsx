@@ -23,11 +23,13 @@ type MeterProps = {
   graded?: boolean
   /** Shown before the name, such as an agent's mark. */
   lead?: ReactNode
+  /** After the figure, when the limit starts over (`2h 14m`). */
+  showReset?: boolean
   className?: string
 }
 
 /** One usage meter: a short name, a bar and the figure. The chat box's row and the status bar both draw it. */
-export function UsageMeter({ item, onOpen, openLabel = 'Open Usage & cost', graded = false, lead, className = '' }: MeterProps) {
+export function UsageMeter({ item, onOpen, openLabel = 'Open Usage & cost', graded = false, lead, showReset = false, className = '' }: MeterProps) {
   const level = graded ? levelOf(item.percent) : null
   const tip = meterTip(item)
   const classes = `mx-usage-item is-${item.tone}${item.window === null ? ' is-context' : ''}${level === null ? '' : ` is-${level}`}${className === '' ? '' : ` ${className}`}`
@@ -37,6 +39,7 @@ export function UsageMeter({ item, onOpen, openLabel = 'Open Usage & cost', grad
       <span className="mx-usage-name">{usageName(item)}</span>
       <MeterBar percent={item.percent} label={item.label} />
       <span className="mx-usage-figure">{`${String(item.percent)}%`}</span>
+      {showReset && <span className="mx-usage-reset">{item.resetsIn ?? ''}</span>}
     </>
   )
   return onOpen === undefined

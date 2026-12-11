@@ -66,6 +66,8 @@
 .mx-pane-split[data-tone="3"] { --split: #e5b567; }
 .mx-pane-split[data-tone="4"] { --split: #f07f9e; }
 .mx-pane-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-weight: 500; }
+/* The needs-you dot right after the name. */
+.mx-pane-needs { flex: none; margin-left: 2px; }
 @container pane-head (max-width: 420px) { .mx-pane-project, .mx-pane-slash { display: none; } }
 @container pane-head (max-width: 300px) { .mx-pane-head .mx-context-meter { display: none; } }
 /* Where the Show sidebar button sits; the button itself is the shared icon button. */

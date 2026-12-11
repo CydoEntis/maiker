@@ -313,3 +313,17 @@ export function announcementFor(before: MachineState | undefined, after: Machine
 export function remoteStartRefusal(remote: boolean, machineName: string | null, what: string): string | null {
   return remote ? `${what} is not available on ${machineLabel(machineName) ?? 'another machine'} yet` : null
 }
+
+/** What a machine's dot says: connected, not connected, on its way, or waiting on an update of Maiker there. */
+export type MachineDotState = 'online' | 'offline' | 'connecting' | 'attention'
+
+/**
+ * The dot a machine's icon wears. A machine down only for its Maiker version is never called offline (`versionWord`):
+ * it is the amber of something to do. One reconnecting because it was asked to is amber too.
+ */
+export function machineDotState(head: MachineHead, reconnecting = false): MachineDotState {
+  if (head.down && head.updateAction !== null) return 'attention'
+  if (head.down) return reconnecting ? 'connecting' : 'offline'
+  if (head.chip !== null && head.chip.tone === 'quiet') return 'connecting'
+  return 'online'
+}

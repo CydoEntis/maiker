@@ -1,4 +1,5 @@
-import { paneColourProps } from '../model/paneColour'
+import { paneStyle } from '../model/paneColour'
+import { markOf, StatusIcon } from '@/components/ui/status-icon'
 import { useState, type ReactNode } from 'react'
 import type { PaneSlot } from '../model/layout'
 import type { SplitDir } from '../model/splitTree'
@@ -105,7 +106,7 @@ export function PaneCard(props: PaneCardProps) {
     // The close key ends the focused session; a pane that only leaves the layout has no key.
     { label: closeLabel, ...(closeLabel === 'Close pane' ? {} : { hint: shortcutText('close') }), danger: true, run: () => { props.onClose(pane.id) } },
   ]
-  const colouring = paneColourProps(props.colour ?? null, props.tinted === true)
+  const colouring = paneStyle(session, props.colour ?? null, props.tinted === true)
   return (
     <>
     <section
@@ -179,6 +180,8 @@ function PaneTitle({ session }: { session: SessionView }) {
         <AppIcon process={session.process} size={20} />
         {!shell && <><span className="mx-pane-project">{projectOf(session)}</span><span className="mx-pane-slash" aria-hidden="true">/</span></>}
         <span className="mx-pane-name">{rowTitle(session)}</span>
+        {/* Waiting on you is said here too, so a pane in a split shows it without a look at the sidebar. */}
+        {markOf(session.status) === 'needs' && <StatusIcon status="needs" named size={14} className="mx-pane-needs" />}
       </span>
     </>
   )

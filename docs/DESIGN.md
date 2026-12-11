@@ -160,9 +160,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 
   | State | Mark | Means |
   | --- | --- | --- |
-  | Needs you | amber speech bubble with `?` | the agent stopped and waits for your answer: an approval, a question, a helpers request |
-  | Working | teal spinner | it is doing something, starting up and waiting on helpers or a free slot included |
-  | Done | green speech bubble with a tick | it finished its turn; its changes are there to review |
+  | Needs you | amber dot with a halo | the agent stopped and waits for your answer: an approval, a question, a helpers request |
+  | Working | a dot in `--working` that pulses | it is doing something, starting up and waiting on helpers or a free slot included |
+  | Done | green tick | it finished its turn; its changes are there to review |
   | Idle | no mark, the row dimmed | nothing going on |
 
   **Needs you means a question only you can answer.** The daemon alone decides status
@@ -204,7 +204,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   exception is removing several things that can each lose different work (the Workspace panel's Remove worktrees): it
   confirms inside its own panel as a list, a row per item saying what it would lose and a tick for each that loses
   work, with no **Don't ask again**. Nothing else confirms.
-- **The window.** Title bar: the Maiker logo and name; at the right **one side-panel button** and the window controls.
+- **The window.** Title bar: the Maiker logo and name; centred on the window, the **search bar** that opens the command
+  palette (its key in plain mono); at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
   the others are cards with gaps; the side panel floats only in a narrow window. There is no status bar: the **usage limits** sit at the bottom
   of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of three surfaces: Files, Changes,
@@ -218,7 +219,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   outside the headings (the rail, a hover card)
   carries a machine tag, its name in mono in the text colour; a machine
   that only needs Maiker updated gets an **Update** button after its tag. Sessions are set in under their project with
-  a rule down their left edge. A session row is its name, how long it has been as it is, and its status mark; no agent
+  a guide down their left edge from the badge's centre, in the project's colour at 45%. A project with no session is its
+  heading alone at 42% opacity, with no words; one on a machine that is not connected is at 42% with no `+`. There is no
+  New session row: the header's `+`, a project's `+` and a machine's `+` start one. A session row is its name, how long it has been as it is, and its status mark; no agent
   icon. A lead shows the state of its most urgent helper. There is no Put away section and no snooze in the desktop app.
 
 ### Decisions that override the handoff
@@ -276,9 +279,9 @@ holds the rules behind them.
 other action), `danger` and `link`. **IconButton** is the one icon button; a caller places it and never sizes or colours
 it, and `label` is required. Nothing on screen says Loading; a skeleton's label is for screen readers only.
 
-**Status marks** (`StatusIcon`): needs you a speech bubble with `?` in `--needs`, done the bubble with a tick in `--ok`,
-working a half-lit ring in `--working`; idle draws **nothing** and the row dims. With motion reduced the ring stands
-still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
+**Status marks** (`StatusIcon`): needs you a 7px dot in `--needs` with a halo of its colour, working a 7px dot in
+`--working` that pulses by opacity, done a tick in `--ok`; idle draws **nothing** and the row dims. The halo, the pulse and
+the tick tell them apart without colour. With motion reduced the dot stands still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
 words; `named` makes it an image where there are none. There is no failed mark.
 
 **Selection and controls.** A picked row is `--m-sel` and bold (`menu-row.css`), never a tick; the shared menus have no
@@ -290,7 +293,7 @@ stays a checkbox. Focus is UI's one focus rule (*GUI design system rules*).
 (`usePresence`). A popover grows from its anchor's corner and shrinks back; a dialog does not grow. Panes change places
 with a glide (`movePanes`, pictures only, so text never reflows; none on Linux, where it crashes the web view); picking a session shows it at once, the layout never
 eases, and changing the view plays no animation. No waves, shimmer or glow on rows and tabs; the only loop is the
-spinner, which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
+working dot's pulse, which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
 tint or flash when their status changes. The terminal caret is steady unless Settings turns blinking on.
 
 **Window and frame.**
@@ -298,8 +301,9 @@ tint or flash when their status changes. The terminal caret is steady unless Set
 - **Title bar** (`AppTitleBar`): the M mark and "Maiker" take no pointer, so a press on them drags; the one side-panel
   button is disabled while no session is in focus; the window buttons are drawn as the platform draws them.
 - **The frame**: the sidebar has no card; main, side panel, split panes, file pane and terminal drawer are cards on
-  `--t1` lifted by tone alone. Among several panes the one with the keys has a neutral ring (`--pane-focus-line`), never
-  the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
+  `--t1` lifted by tone alone. Among several panes the one with the keys has a ring in its project's colour at 60%
+  (`paneStyle`), so it says which project has the keys; a project with no colour keeps the neutral `--pane-focus-line`.
+  Never the accent, and the others are not dimmed. Every gap between cards is a drag handle. No tools bar, middle column or tab
   bar. The side panel gives way first.
 - **Tooltips** are the themed `HoverTips`, never the browser's: anything with a `title` and every icon-only button,
   radio or switch gets one. Anything clickable shows the pointer; a disabled control keeps the arrow.
@@ -315,12 +319,15 @@ A **limited** session is idle and never counted as needs you. The rail lists eve
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
 **Pane** (`PaneCard.tsx`): one header line with a breadcrumb (a remote session starts it with a dot and the machine's
-name), the grey **Context** meter, Split right and a `⋯` menu; no view switch, no status strip, no close button.
+name) and the needs-you dot after the name while it waits on you, the grey **Context** meter, Split right and a `⋯`
+menu; no view switch, no status strip, no close button.
 
 **Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is plain
 mono text, never a boxed keycap.
 
-**Usage limits** (`UsageLimits`): above the sidebar's foot, every limit of each agent; a meter opens them all.
+**Usage limits** (`UsageLimits`): a filled card above the sidebar's foot with the limits of the focused session's agent
+(the last one shown while a shell has the focus): its mark, name and plan, then a row per limit with a bar, the figure and
+when it starts over. A meter opens every agent's limits.
 Every meter is a bar. **Updates** are a dialog, never a toast. **Update window** (`UpdateWindow`): the new
 version, what's new and the one next step (Update, Restart now, Try again, or Finish now for a service still on the
 older release), with Later, Skip this version and Don't show again. It opens by itself at most once a day

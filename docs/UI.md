@@ -167,7 +167,8 @@ versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes b
 asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not picked closes, and
 **Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. Only the cross or
 Esc leaves them paused: the sidebar row wears a pause mark, and the pane floats a small bar with **Resume** and, when
-there are more, **See all**, which reopens the window.
+there are more, **See all**, which reopens the window. A paused pane takes no keys (`takesKeys`), so nothing typed
+lands in front of the resume command.
 
 **Errors in the desktop app** (`lib/toast.ts`, `components/ui/feedback.tsx`; look in DESIGN › *Errors*). A failure
 shows where it happened, only as loud as what it blocks: a `FieldError` under the field (`aria-invalid`, shown once the
@@ -330,8 +331,9 @@ status line.
 The desktop window has no foot of its own. Its parts are in
 `apps/gui/src/features/workspace/components/` (look in [DESIGN](DESIGN.md#desktop-app)).
 
-- **Title bar** (`AppTitleBar`): **one** side-panel button (`SidePanelButton`, `toggleInspect`, `aria-pressed` while
-  the panel shows) and the window buttons; no per-surface button. Everything that is not a button stays a drag area
+- **Title bar** (`AppTitleBar`): the search bar that opens the command palette (`setPaletteOpen`), centred on the
+  window so it stays put when the sidebar folds, showing the palette's key from `BINDINGS`; **one** side-panel button
+  (`SidePanelButton`, `toggleInspect`, `aria-pressed` while the panel shows) and the window buttons; no per-surface button. Everything that is not a button stays a drag area
   (`data-tauri-drag-region`) on every platform.
 - **Side panel surfaces** (`features/inspect/`): the tab model is pure (`panelTabs.ts`). A new surface is registered,
   never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The strip
@@ -342,9 +344,12 @@ The desktop window has no foot of its own. Its parts are in
   the window is in front, and which need the person is the daemon's to say.
 - **Cards and gaps** (`frame.css`): fill and edge come from the panel role in `material.css`; every gap is a frame
   token. A card casts no shadow.
-- **Machines** (`MachinesSelect`, the sidebar foot): a count, a red dot while any machine is offline, and a menu
-  upward of every machine, whose last row opens the New machine window. A machine that is down shows an offline icon
-  in the menu and on its sidebar heading. A machine going down raises no toast: those two say it.
+- **Machines** (`MachinesSelect`, the sidebar foot): an up caret that turns over while the menu is open, an amber dot
+  while any machine is offline, and a menu upward of every machine, whose last row opens the New machine window. Every
+  machine icon carries its state as a dot (`MachineDot`, `machineDotState`): green connected, red down, amber
+  connecting or waiting on an update of Maiker. A machine that is down has **Reconnect** (`ReconnectButton`,
+  `retryNamed`) at the end of its sidebar heading and on its menu row; it turns while the machine is dialled again. A
+  machine going down raises no toast: the dots say it.
 - **Pane header** (`PaneTitle`): a machine tag (other machines only), the mark of the agent or shell in it,
   `project / session name` (a split shows its number as a coloured badge instead of a name), close. A header that can
   be dragged shows a grip in its middle while the pointer is on the pane. **Colour panes by** (Settings › Appearance;
@@ -361,8 +366,9 @@ The desktop window has no foot of its own. Its parts are in
   the daemon says it is answered.
 - **Session titles** (`rowTitle`): your name for it, else the first prompt cut at `TITLE_LENGTH`, else its worktree's
   name, else "New session"; never the repository's name. A shell is named by its folder.
-- **Usage limits** (`UsageLimits`), above the sidebar's foot: every limit of each agent, in a box of its own. The
-  data is `Snapshot.limits`; an agent with no reported limit has none (ADR 0009). A meter is always a bar (`MeterBar`).
+- **Usage limits** (`UsageLimits`), above the sidebar's foot: one agent's limits, the focused session's (`shownUsage`),
+  in a card of its own. The data is `Snapshot.limits`; an agent with no reported limit has none (ADR 0009). A meter is
+  always a bar (`MeterBar`).
 
 ## Project-specific: UI conventions
 

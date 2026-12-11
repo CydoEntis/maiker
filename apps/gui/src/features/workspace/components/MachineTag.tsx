@@ -2,12 +2,15 @@ import type { CSSProperties, MouseEvent } from 'react'
 import { downSentence, machineTitle, UPDATE_WORDS, type MachineHead } from '../model/machines'
 import { machineColor } from '../model/sidebar'
 import { MachineIcon } from './glyphs'
+import { MachineDot } from './MachineStatus'
 
 /** The server mark inside a tag. */
 const MARK_PX = 10
 
 type Props = {
   head: MachineHead
+  /** A Reconnect is turning for it: its dot is amber. */
+  reconnecting?: boolean
   /** How far an install or update of the machine has got, 0 to 100, while one runs. */
   progress?: number | undefined
   /** Opens the machine's menu under the tag. */
@@ -22,7 +25,7 @@ type Props = {
  * A machine that only needs Maiker installed or updated is not offline: the tag says so, and its Install or Update button
  * sits right beside it, since that is the one thing that brings the machine back.
  */
-export function MachineTag({ head, progress, onMenu, onUpdate }: Props) {
+export function MachineTag({ head, reconnecting = false, progress, onMenu, onUpdate }: Props) {
   const label = machineTitle(head)
   const fix = head.down && progress === undefined ? head.updateAction : null
   const state = progress !== undefined ? `updating, ${String(progress)}%` : fix !== null ? UPDATE_WORDS[fix].state : head.down ? 'not connected' : 'connected'
@@ -38,7 +41,7 @@ export function MachineTag({ head, progress, onMenu, onUpdate }: Props) {
       onClick={onMenu}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onMenu(event) }}
     >
-      <MachineIcon remote size={MARK_PX} />
+      <MachineDot head={head} reconnecting={reconnecting}><MachineIcon remote size={MARK_PX} /></MachineDot>
       <span className="mx-sb-tag-name">{label}</span>
       {progress !== undefined && <span className="mx-sb-tag-progress">{`${String(progress)}%`}</span>}
     </button>

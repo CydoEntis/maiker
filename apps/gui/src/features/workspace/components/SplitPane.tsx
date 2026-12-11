@@ -1,10 +1,10 @@
-import { paneColour, paneColourProps } from '../model/paneColour'
+import { paneColour, paneStyle } from '../model/paneColour'
 import { useState } from 'react'
 import { TerminalView } from '@/TerminalView'
 import { IconButton } from '@/components/ui/icon-button'
 import { toast } from '@/lib/toast'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
-import type { SessionView } from '../model/session'
+import { takesKeys, type SessionView } from '../model/session'
 import { projectOf } from '../model/sidebar'
 import type { SplitDir } from '../model/splitTree'
 import { splitName } from '../useSessionSplits'
@@ -56,7 +56,7 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const name = splitName(number)
   // A split wears its session's colour: they belong together.
-  const colouring = paneColourProps(paneColour(owner, preferences.paneColourBy), preferences.paneTint)
+  const colouring = paneStyle(owner, paneColour(owner, preferences.paneColourBy), preferences.paneTint)
   const unsplittable = splitRefusal !== null
   const why = splitRefusal === null ? {} : { why: splitRefusal }
   const menuItems: MenuEntry[] = [
@@ -107,7 +107,7 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
             fontSize={preferences.terminalFontSize}
             look={look}
             label={`${name} shell in ${shell.cwdLabel}`}
-            inputDisabled={!online}
+            inputDisabled={!takesKeys(shell, online)}
             ended={shell.ended}
             focused={focused && !modalOpen && !dockFocused && !panelFocused}
             // Found in the session's repository and opened beside the session's pane: the split has no pane of the arrangement.
