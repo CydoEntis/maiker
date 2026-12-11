@@ -53,7 +53,7 @@ export const repoTree = (term: number, path: string | null, machine: number = LO
 export const repoLocate = (term: number, path: string) => ask(term, { Locate: { path } }, 'Located', z.string())
 export const repoFile = (term: number, path: string) => ask(term, { File: { path } }, 'File', z.string())
 /**
- * A text file and its version (opaque; equal for equal bytes), equal when the file has not changed.
+ * A text file and its version (opaque; equal for equal bytes), which a later `saveProjectFile` names to notice a change made meanwhile.
  * Another machine's daemon answers for a markdown document only; an empty version there means its text was changed to be shown safely, so it is not to be saved.
  */
 export const repoFileStamped = (term: number, path: string, machine: number = LOCAL_MACHINE) =>
@@ -89,6 +89,19 @@ export async function commitAll(folder: string, message: string, machine: number
 export async function discardFile(folder: string, path: string, machine: number, term?: number): Promise<void> {
   if (!isTauri()) throw new Error('Discarding is only available in the desktop app')
   await invoke('git_discard_file', { machine, folder, path, ...paneArg(term) })
+}
+
+const SavedSchema = z.union([z.literal('ChangedOnDisk'), z.object({ Saved: z.object({ version: z.string() }) })])
+export type SaveResult = { readonly kind: 'saved'; readonly version: string } | { readonly kind: 'changed' }
+
+/**
+ * Saves `contents` over an existing file when it is still `version` (null: whatever is there, only after the person
+ * chose to overwrite). A file changed meanwhile is the `changed` result, with nothing written.
+ */
+export async function saveProjectFile(term: number, machine: number, path: string, contents: string, version: string | null): Promise<SaveResult> {
+  if (!isTauri()) throw new Error('Editing is only available in the desktop app')
+  const reply = SavedSchema.parse(await invoke<unknown>('save_project_file', { machine, term, path, contents, version }))
+  return reply === 'ChangedOnDisk' ? { kind: 'changed' } : { kind: 'saved', version: reply.Saved.version }
 }
 
 /** What the daemon's refusal says when the running service is older than this app (it cannot save with a version check). */

@@ -425,6 +425,6 @@ alert for the same event replaces it.
 ## Documents
 
 A markdown file in the file pane is flat. Its Preview is rendered markdown on the pane's ground, capped at 78ch and
-centred; the drawn page sits beside the editor from 640px (**Side by side** toggles it). Notes are one line under the
-header: `--danger` for an error, `--dim` for a notice. The room of the controls is kept, and hover and focus change
+centred; Edit is a borderless monospace text box on the same ground. Unsaved edits are an amber dot by the file's name,
+**Unsaved changes** in the foot and a filled **Save** in the header. Notes are one line under the header: `--danger` for an error, `--dim` for a notice. The room of the controls is kept, and hover and focus change
 colour only. A task entry is one flat box in the bullet's slot, the same size ticked or not, so ticking moves nothing.

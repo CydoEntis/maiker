@@ -2,6 +2,7 @@ import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { toast } from '@/lib/toast'
 import { useLatest } from '@/lib/useLatest'
 import type { FileAsk } from '@/features/documents/documentEdit'
+import { guardDrafts, inPane } from '@/features/documents/draftGuard'
 import { repoLocate } from '@/features/inspect/api'
 import { guardLocal } from '@/lib/localOnly'
 import { type Layout, MAX_PANES, openDocumentBeside } from './model/layout'
@@ -21,14 +22,20 @@ export function useDocuments({ layout, setLayout, showSessionById }: {
    * session's own machine (ADR 0014). `ask` is how to open it: as its diff, at a line.
    */
   const openDocument = useCallback((sessionId: string, path: string, ask?: FileAsk) => {
-    const next = openDocumentBeside(layoutNow(), sessionId, path, makeId, ask)
-    if (next === null) {
-      toast.info(`A window holds ${String(MAX_PANES)} panes at most. Close one to open this file.`)
-      return
+    const open = () => {
+      const next = openDocumentBeside(layoutNow(), sessionId, path, makeId, ask)
+      if (next === null) {
+        toast.info(`A window holds ${String(MAX_PANES)} panes at most. Close one to open this file.`)
+        return
+      }
+      // A file is a sheet, never a pane among the terminals: nothing moves, so nothing glides. A glide would redraw the
+      // whole window, and the side panel the file opens in would seem to close and open again.
+      setLayout(next)
     }
-    // A file is a sheet, never a pane among the terminals: nothing moves, so nothing glides. A glide would redraw the
-    // whole window, and the side panel the file opens in would seem to close and open again.
-    setLayout(next)
+    // Another file takes over the session's file pane, so its unsaved edits are asked about first.
+    const replaced = layoutNow().arrangements.flatMap((tab) => tab.panes).find((pane) => pane.sessionId === sessionId && pane.doc !== undefined && pane.doc.path !== path)
+    if (replaced === undefined) open()
+    else guardDrafts(inPane(replaced.id), open)
   }, [layoutNow, setLayout])
 
   /** Cmd/Ctrl-click on a file name in a pane's output: find it in that pane's repository, then open it at its line. */

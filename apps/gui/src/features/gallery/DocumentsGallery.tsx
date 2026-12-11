@@ -68,7 +68,7 @@ const TOTAL_CHANGE: FileChange = {
 }
 
 function pretendDisk(text: string): DocumentIO {
-  return { read: () => Promise.resolve(text) }
+  return { read: () => Promise.resolve({ text, version: 'gallery' }), save: () => Promise.resolve({ kind: 'saved', version: 'gallery' }) }
 }
 
 const NOTHING = () => undefined
@@ -110,6 +110,7 @@ export function DocumentsGallery() {
       <Frame width={780} label="Preview, 780px"><Doc mode="preview" /></Frame>
       <Frame width={360} label="Preview, 360px"><Doc mode="preview" /></Frame>
       <Frame width={780} label="File"><Doc mode="file" /></Frame>
+      <Frame width={780} label="Edit"><Doc mode="edit" /></Frame>
       <Frame width={780} label="Changes"><Code mode="changes" /></Frame>
       <Frame width={780} label="A changed file, as text"><Code mode="file" /></Frame>
       <Beside width={1000} />

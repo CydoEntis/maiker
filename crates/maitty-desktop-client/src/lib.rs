@@ -973,6 +973,31 @@ pub async fn repo_query(term: u32, question: maitty_shared::repo::RepoRequest, d
     }
 }
 
+/// Save an editor's text over an existing file of the checkout `term` is in, when the file is still
+/// the `version` the editor read (`None`: overwrite). The answer is `{"Saved": {"version"}}` or
+/// `"ChangedOnDisk"`, as the daemon gave it; this computer's daemon from before saving is refused in words (a
+/// machine's is never older than this app: the window turns that away when it connects).
+pub async fn save_project_file(term: u32, path: String, contents: String, version: Option<String>, daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Command(Command::SaveFile {
+        term,
+        tag: 0,
+        path,
+        contents,
+        version,
+    });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        daemon => request(message, daemon).await?,
+    };
+    match reply {
+        Reply::Repo {
+            reply: reply @ (maitty_shared::repo::RepoReply::Saved { .. } | maitty_shared::repo::RepoReply::ChangedOnDisk),
+            ..
+        } => Ok(serde_json::to_value(reply)?),
+        _ => bail!("daemon returned an unexpected save reply"),
+    }
+}
+
 /// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
 /// not have; its answer says what to do about it instead.
 fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {

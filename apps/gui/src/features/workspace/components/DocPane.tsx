@@ -70,6 +70,7 @@ function SessionFile({ term, session, pane, doc, expand }: { term: number; sessi
       }}
       onOpenPath={(next) => { openDocument(pane.sessionId, next) }}
       onClose={() => { closePaneById(pane.id) }}
+      owner={{ paneId: pane.id, sessionId: pane.sessionId }}
       expand={expand}
       onCopyPath={() => { copyText(fullPath, 'Path') }}
       onReveal={session.machineName === null ? () => { revealInExplorer(fullPath).catch((error: unknown) => { toast.failed('Could not show the file', error) }) } : undefined}

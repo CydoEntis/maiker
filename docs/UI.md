@@ -709,11 +709,14 @@ the way its × does. It is never a card among the panes and wears no focus ring.
 - **Modes** (`documentEdit.ts`): `modesOffered` decides which of Preview, Changes, File and Edit apply, and a mode that
   does not apply is not drawn; `shownMode` picks the opener's ask, else the way last chosen for that file.
 - An arrangement holds one file pane; its × closes only the pane, and it never trades places with a session pane.
-- Changes never names a branch the diff was not made against. Edit keeps line endings and the final newline.
+- Changes never names a branch the diff was not made against. Edit is for Markdown only, saves with **Save** or
+  Ctrl/Cmd+S, and keeps line endings and the final newline.
 - A save over a changed file is refused with **Reload** and **Overwrite**. The app watches no files; it looks when the
   window regains focus. Errors are an inline line with Retry, never a banner or toast.
-- **Unsaved work is never lost silently.** Every way a document can go asks through `documents/draftGuard.ts`, with
-  **Keep editing** focused. Not covered yet: quitting the app or closing its window.
+- **Unsaved work is never lost silently.** Drafts are kept in `documents/draftGuard.ts`, not in the viewer, so moving
+  or hiding a file keeps them, and Preview and File show them. Every way a document can go (its pane or session
+  closing, another file taking its pane, discarding its changes, restarting for an update, closing or quitting the
+  window) asks through `guardDrafts` or `askAboutDrafts`, with **Keep editing** focused. A new way must ask too.
 - Task lists are read-only checkboxes (`role="checkbox"`, `aria-readonly`), the same size ticked or not.
 - Other machines edit Markdown through their own daemon (ADR 0014). On this computer the daemon refuses links, `.git`,
   new files and anything over 2 MiB.

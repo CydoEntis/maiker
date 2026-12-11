@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type FileFacts, modeAskedBy, modesOffered, shownMode } from './documentEdit'
 
-const file = (facts: Partial<FileFacts> = {}): FileFacts => ({ markdown: false, changed: false, readable: true, ...facts })
+const file = (facts: Partial<FileFacts> = {}): FileFacts => ({ markdown: false, changed: false, readable: true, editable: false, ...facts })
 
 describe('the modes a file offers', () => {
   it('offers only the modes that apply to the file', () => {
@@ -9,6 +9,12 @@ describe('the modes a file offers', () => {
     expect(modesOffered(file({ changed: true }))).toEqual(['changes', 'file'])
     expect(modesOffered(file({ markdown: true }))).toEqual(['preview', 'file'])
     expect(modesOffered(file({ markdown: true, changed: true }))).toEqual(['preview', 'changes', 'file'])
+  })
+
+  it('offers Edit last to a document that can be saved, and never opens in it unasked', () => {
+    const editable = modesOffered(file({ markdown: true, editable: true }))
+    expect(editable).toEqual(['preview', 'file', 'edit'])
+    expect(shownMode(null, editable)).toBe('preview')
   })
 
   it('offers only the diff of a file whose text cannot be read from here: a deleted one, or another machine’s code', () => {

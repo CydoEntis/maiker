@@ -293,6 +293,25 @@ async fn repo_query(
         .map_err(|error| format!("{error:#}"))
 }
 
+/// Saves an editor's text over an existing file of the checkout `term` is in, when it is still the `version`
+/// the editor read. The daemon refuses anything but a plain file inside the checkout. A pane of another machine saves
+/// only a markdown document, through that machine's own daemon (ADR 0014).
+#[tauri::command]
+async fn save_project_file(
+    app: tauri::AppHandle,
+    wire: tauri::State<'_, terminal_stream::Wire>,
+    machine: Option<u16>,
+    term: u32,
+    path: String,
+    contents: String,
+    version: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let daemon = wire.save_daemon(machine, &path, || daemon_executable(&app))?;
+    maitty_desktop_client::save_project_file(term, path, contents, version, daemon)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// A worktree of the project at `folder` on `branch`, made by the daemon (trusted like its repo, the repo's
 /// setup run, tracked for tidy-up). Answers its folder. The daemon of `machine` makes it (this computer's when
 /// absent); the web view names no executable.
@@ -804,6 +823,7 @@ pub fn run() {
             repo_query,
             skills::skills,
             skills::skill_file,
+            save_project_file,
             git_identities,
             git_identity_rule,
             search_panes,

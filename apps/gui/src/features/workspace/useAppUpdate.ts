@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { guardDrafts, hasDrafts } from '@/features/documents/draftGuard'
 import type { SettingsPreferences } from '@/features/settings/preferences'
 import { appVersion } from '@/features/updates/appVersion'
 import { markRestarting, skippedUpdate, takeRestarted } from '@/features/updates/updateMemory'
@@ -40,8 +41,9 @@ export function useAppUpdate({ updater, serviceNewer, preferences, sessions, onl
     // If the install fails, the screen must not stay up: it goes, and so does the "kept running" note for the next launch.
     window.setTimeout(() => { updater.restart(() => { setRestarting(false); takeRestarted() }) }, RESTART_SCREEN_MS)
   }, [updater, runningVersion])
-  const restartNow = useCallback(() => { restartInto(false) }, [restartInto])
-  const installWhenIdle = useCallback(() => { restartInto(true) }, [restartInto])
+  const restartNow = useCallback(() => { guardDrafts(() => true, () => { restartInto(false) }) }, [restartInto])
+  // Nobody is there to answer about an unsaved document, so an idle install waits for it to be saved.
+  const installWhenIdle = useCallback(() => { if (!hasDrafts()) restartInto(true) }, [restartInto])
 
   // The app launched before the release that matches the service may have been published, so look again.
   const checkForUpdateRef = useRef(updater.check)

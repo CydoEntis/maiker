@@ -309,6 +309,21 @@ impl Wire {
     }
 
 
+    /// Where saving a markdown document goes: this computer's daemon, or another machine's, which
+    /// answers with the new version or that the file changed, and nothing else. Any other kind of
+    /// file on another machine is refused here in the window's words for a feature that needs the files.
+    pub fn save_daemon(
+        &self,
+        machine: Option<u16>,
+        path: &str,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        if routing::is_remote(machine) && !maitty_machines::remote_repo::may_save(path) {
+            self.require_local(machine, "Editing a file other than a markdown document")?;
+        }
+        self.daemon_vetting(machine, local, maitty_machines::remote_repo::vet_save_reply)
+    }
+
     /// Where `request` for a pane's checkout on another machine is asked: that machine's daemon,
     /// whose answer is one cleaned line of the kind `request` has. This computer runs its own git
     /// instead.

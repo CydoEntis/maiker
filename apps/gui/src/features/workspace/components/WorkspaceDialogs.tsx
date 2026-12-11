@@ -20,6 +20,7 @@ import { NewWorktreeDialog } from '@/features/worktrees/NewWorktreeDialog'
 import { SpecialistsDialog } from './SpecialistsDialog'
 import { MachineUpdateDialog } from './MachineUpdateDialog'
 import { ConfirmHost } from '@/features/confirm/ConfirmDialog'
+import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
 import { RenameDialog, RenameMachineDialog } from './RenameDialog'
 import { ImportSessions } from './ImportSessions'
 import { RecentSessionsDialog } from './RecentSessionsDialog'
@@ -152,6 +153,7 @@ export function WorkspaceDialogs() {
               <SecretDialog key={askedSecret.id} asker={{ name: rowTitle(asker), project: projectNameOf(asker) }} ask={askedSecret} machine={asker.machine} online={online} onDone={() => { setOpenAsk(null) }} />
             )}
             <ConfirmHost pending={pendingConfirm} />
+            <DraftGuardHost />
             {renamingMachine !== null && (
               <RenameMachineDialog
                 machine={renamingMachine}

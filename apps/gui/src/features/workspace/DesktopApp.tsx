@@ -6,6 +6,7 @@ import { Toaster } from '@/components/ui/toaster'
 import { KeyOverridesContext } from '@/features/shortcuts/platform'
 import { Splash } from '@/features/welcome/Splash'
 import { ReducedMotionContext } from './components/motion'
+import { useCloseGuard } from './useCloseGuard'
 import { useWorkspaceState } from './useWorkspaceState'
 import { WorkspaceContext } from './workspaceContext'
 import { WorkspaceSidebars } from './components/WorkspaceSidebars'
@@ -27,6 +28,7 @@ import '@/features/agents/agents.css'
 
 export function DesktopApp() {
   const workspace = useWorkspaceState()
+  useCloseGuard()
   const { reducedMotion, setRoot, narrow, rootStyle, theme, preferences, machineSaid, sessionsQuery, welcomeOpen } = workspace
   // The next start opens on this theme's ground, not a flash of another colour.
   useEffect(() => { rememberGround(theme.roles.t0) }, [theme.roles.t0])

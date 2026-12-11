@@ -511,7 +511,15 @@ The desktop host sends terminal output to its window over a WebSocket
 
 ## Project-specific: editing a project file (markdown viewer)
 
-Removed: a file opened in the desktop app is read-only.
+- Markdown is drawn by `features/markdown/` as elements, never HTML; only `http(s)` links are kept;
+  images are not loaded. A `.md` link is followed only inside the project (`documentPaths.ts`).
+- `Command::SaveFile` goes through the pane's own daemon, which applies the read jail (relative, no
+  `..`, no links, not under `.git`), writes only an existing plain file, bounded, atomically, and
+  refuses with `ChangedOnDisk` when the file changed. Agent clients cannot send it.
+- On another machine only markdown is saved (`remote_repo::may_save`, checked there too), and replies
+  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only.
+- The window skips the version check only after the person pressed Overwrite.
+- Not covered: a change between the last check and the rename.
 
 ## Project-specific: remote machine logins from the desktop
 
