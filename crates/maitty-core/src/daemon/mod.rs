@@ -2044,6 +2044,7 @@ impl Daemon {
                         }
                         t.agent = f.agent;
                         if t.agent.is_some() {
+                            t.take_resume_offer();
                             t.write_status(new, "process: an agent started");
                         }
                         t.hooked = false;

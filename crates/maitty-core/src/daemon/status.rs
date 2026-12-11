@@ -618,6 +618,7 @@ impl Daemon {
                 t.hooked_process_seen = false;
             }
             t.agent = Some(agent);
+            t.take_resume_offer();
         }
         if new == Status::Working {
             t.last_working_hook = Some(now);

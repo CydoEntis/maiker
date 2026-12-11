@@ -1350,6 +1350,13 @@ impl Term {
         self.parser.process(rest);
     }
 
+    /// An agent runs here again, so the offer to resume the one a restart stopped is used up. Left in place it came
+    /// back when that agent exited, and the pane was paused and deaf to the keyboard for good.
+    pub fn take_resume_offer(&mut self) {
+        self.interrupted = None;
+        self.interrupted_session = None;
+    }
+
     /// The theme changed: answer colour questions with the new colours from now on, and tell a program that asked to
     /// be told, so one that matches the terminal (Claude Code's Auto theme) changes with it.
     pub fn set_colors(&mut self, colors: ((u8, u8, u8), (u8, u8, u8))) {
