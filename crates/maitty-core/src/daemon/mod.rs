@@ -443,6 +443,8 @@ struct Daemon {
     active_ws: Option<WsId>,
     next_id: u32,
     clients: HashMap<ClientId, Client>,
+    /// The clones running, by the client that asked and its tag: set to stop one (`Command::CancelClone`).
+    clones: HashMap<(ClientId, u64), Arc<std::sync::atomic::AtomicBool>>,
     /// The client a person last typed or acted in: the one told when a pane needs them, so several
     /// open windows do not each ring for one event.
     last_used: Option<ClientId>,
@@ -1009,6 +1011,11 @@ impl Daemon {
                 anyhow::bail!("stopping a session outside Maiker is yours to do, not a pane's")
             }
             Command::StopElsewhere { .. } => self.may(client, Grant::Start, None),
+            Command::CancelClone { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("Only a human client can cancel a clone")
+            }
+            // A client only reaches its own clones: they are kept by its id.
+            Command::CancelClone { .. } => Ok(()),
             Command::SaveWorkspace { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("saving a project's open sessions is yours to do, not a pane's")
             }
@@ -1213,6 +1220,7 @@ impl Daemon {
             active_ws: None,
             next_id: 1,
             clients: HashMap::new(),
+            clones: HashMap::new(),
             last_used: None,
             hook_jobs,
             tx,
@@ -2315,7 +2323,10 @@ impl Daemon {
                 client,
                 tag,
                 outcome,
-            } => self.send(client, ServerMsg::Reply(Reply::Cloned { tag, outcome })),
+            } => {
+                self.clones.remove(&(client, tag));
+                self.send(client, ServerMsg::Reply(Reply::Cloned { tag, outcome }));
+            }
             Ev::CloneProgress {
                 client,
                 tag,
@@ -2679,6 +2690,19 @@ impl Daemon {
                         });
                         return;
                     }
+                    Query::KeptWorktrees if self.client_is_agent(client) => {
+                        ServerMsg::Error("Only a human client can list the worktrees".into())
+                    }
+                    Query::KeptWorktrees => {
+                        let template = self.cfg.worktree.dir.clone();
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+                            let list = kept_worktrees(&template, home.as_deref());
+                            let _ = tx.blocking_send(Ev::WorktreeList { client, result: Ok(list) });
+                        });
+                        return;
+                    }
                     Query::ClosedSessions if self.client_is_agent(client) => {
                         ServerMsg::Error("Only a human client can read the closed sessions".into())
                     }
@@ -3010,9 +3034,11 @@ impl Daemon {
                         }
                         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
                         let tx = self.tx.clone();
+                        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        self.clones.insert((client, tag), Arc::clone(&cancelled));
                         tokio::task::spawn_blocking(move || {
                             let progress = tx.clone();
-                            let outcome = clone::clone(&address, &parent, home.as_deref(), clone::CLONE_LIMIT, |phase, percent| {
+                            let outcome = clone::clone(&address, &parent, home.as_deref(), clone::Stop { limit: clone::CLONE_LIMIT, cancelled: &cancelled }, |phase, percent| {
                                 let _ = progress.blocking_send(Ev::CloneProgress { client, tag, phase, percent });
                             });
                             let _ = tx.blocking_send(Ev::CloneReady { client, tag, outcome });
@@ -3071,7 +3097,7 @@ impl Daemon {
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
                             let running = scan::agents_elsewhere(&agents, &pane_roots);
-                            let chats = transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held);
+                            let chats = transcripts::saved::with_projects(transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held));
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
                         });
                         return;

@@ -301,7 +301,8 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` reply never fills this computer's picker |
 | `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
-| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady`, `WorktreesTidied` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
+| `Reply::WorktreesTidied` | ignore on the attached line | taken only on a request line of the Worktrees view, through `remote_worktrees::vet_worktrees_tidied` |
+| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
 
 The opt-ins are read from the machine's `[[machines]]` entry by name; a machine no entry names has
 all of them off.
@@ -348,7 +349,8 @@ daemon reads, stores and logs no token.
 
 - **Cloning** (`Query::CloneRepo`, `daemon/clone.rs`): only an `https://`, `ssh://`, `git://` or
   `user@host:path` address, bounded, with no whitespace, control character or leading `-`, passed after
-  `--`. Local paths, `file://`, `http://` and `ext::` are refused.
+  `--`. Local paths, `file://`, `http://` and `ext::` are refused. `Command::CancelClone` reaches only the clones of
+  the connection that started them, and only a human client's.
 - **Git identities** (`Query::GitIdentities`, `Query::GitIdentityRule`): reading follows only Maiker's
   own `git-identities` files. A rule writes only one `includeIf` entry and one file of Maiker's, with a
   checked GitHub login (`is_login`) in its `gh auth token` helper and no token. The person sees the
@@ -429,6 +431,10 @@ follows the closed-session rules. The file is owner-only. Another machine's answ
 - On another machine only `BranchWorktree` and a bare `NewWorktree` make a worktree; both need that
   daemon's `Start` grant and take back only a plain folder or a cleaned `List`
   (`vet_worktree_reply`, `vet_new_worktree_reply`).
+- The Worktrees view asks another machine's daemon for the worktrees it keeps, where one stands, and to remove some
+  (`Query::KeptWorktrees` and `WorktreeStanding` are human-only; that daemon checks each folder is a worktree its
+  repository lists). An answer naming a folder that is not one plain absolute path is refused whole, never cleaned
+  into another folder (`remote_worktrees`). Merge and Recreate are never sent: they run this computer's git.
 
 ## Project-specific: followed transcripts
 

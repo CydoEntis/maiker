@@ -13,11 +13,19 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 137;
+pub const PROTOCOL_VERSION: u32 = 139;
 
 /// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
 /// full. An older daemon is never asked for one, and an older client never asks.
 pub const PULL_REQUEST_READ_SINCE: u32 = 137;
+
+/// The first version whose daemon reads `Command::CancelClone`. An older one passes it over and the
+/// clone runs on, so a client refuses in words instead of sending it.
+pub const CLONE_CANCEL_SINCE: u32 = 138;
+
+/// The first version whose daemon answers `Query::KeptWorktrees`. An older one never answers it,
+/// so a client refuses in words instead of asking.
+pub const KEPT_WORKTREES_SINCE: u32 = 139;
 
 /// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
 /// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
@@ -130,6 +138,11 @@ pub struct ImportableChat {
     /// `STOP_ELSEWHERE_SINCE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<RunningElsewhere>,
+    /// The main checkout of the repository when `folder` is a linked worktree of it, so a list can group
+    /// by project and not by the worktree's own folder. None for any other folder, and from a daemon
+    /// that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<PathBuf>,
 }
 
 /// An agent process running a conversation outside this daemon's panes: what
@@ -1397,6 +1410,12 @@ pub enum Command {
         pid: u32,
         started: u64,
     },
+    /// Stop the clone this client started with `Query::CloneRepo { tag }` (human clients only). Its
+    /// `Reply::Cloned` still comes, saying it was cancelled, and the folder it began is removed. A
+    /// clone that has ended, or that another client started, is left as it is. Answered with `Ok`.
+    CancelClone {
+        tag: u64,
+    },
     /// Keep `sessions` as the set open in `project` (an absolute folder), replacing what the daemon
     /// kept for it; an empty set forgets the project (human clients only). The daemon cleans every
     /// record and caps what it keeps (`WORKSPACE_SESSIONS_MAX`, `WORKSPACE_PROJECTS_MAX`).
@@ -1652,6 +1671,11 @@ pub enum Query {
         repo: PathBuf,
         folder: PathBuf,
     },
+    /// Every worktree of each repository that has worktrees in the daemon's own worktrees folder
+    /// (`[worktree] dir`, ADR 0015), whether or not a session is open in it (human clients only).
+    /// Answered with `Reply::Worktrees`: each repository's list as git gives it, its main checkout
+    /// first, one repository after another.
+    KeptWorktrees,
     /// The tail of a pane's last output for checkpoint `name` (None: the headline one); the
     /// snapshot carries only a summary.
     CheckOutput {
@@ -3035,6 +3059,8 @@ impl ClientMsg {
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+            ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+            ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3336,6 +3362,7 @@ mod tests {
                 repo: PathBuf::from("/code/app"),
                 folder: PathBuf::from("/code/app-worktrees/task"),
             }),
+            ClientMsg::Query(Query::KeptWorktrees),
             ClientMsg::Query(Query::MachineFacts { tag: 1 }),
             ClientMsg::Query(Query::DiscardFile { term: 3, path: "src/a file.rs".into(), tag: 5 }),
             ClientMsg::Query(Query::CloneRepo {
@@ -3532,6 +3559,7 @@ mod tests {
                 session: "abc".into(),
             }),
             ClientMsg::Command(Command::StopElsewhere { pid: 42, started: 7 }),
+            ClientMsg::Command(Command::CancelClone { tag: 3 }),
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::Conversation { id, generation: 2 },
                 branch: Some("chat/one".into()),
@@ -3857,6 +3885,8 @@ mod tests {
                 ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+                ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+                ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -3993,11 +4023,44 @@ mod tests {
         assert_eq!(ClientMsg::Command(stop).introduced_in(), STOP_ELSEWHERE_SINCE);
 
         let saved = SavedConversation { id: "abc".into(), first_message: "Fix it".into(), title: None, last_active: 9 };
-        let running = ImportableChat { agent: "claude".into(), folder: "/code/app".into(), saved: saved.clone(), running: Some(RunningElsewhere { pid: 42, started: 7, host: Some("herdr".into()) }) };
+        let running = ImportableChat { agent: "claude".into(), folder: "/code/app".into(), saved: saved.clone(), running: Some(RunningElsewhere { pid: 42, started: 7, host: Some("herdr".into()) }), project: Some("/code/main".into()) };
         let new = rmp_serde::to_vec_named(&running).unwrap();
         assert_eq!(decode::<ImportableChat134>(&new).unwrap().saved.id, "abc");
         let old = rmp_serde::to_vec_named(&ImportableChat134 { agent: "codex".into(), folder: "/code/api".into(), saved }).unwrap();
-        assert_eq!(decode::<ImportableChat>(&old).unwrap().running, None);
+        let decoded = decode::<ImportableChat>(&old).unwrap();
+        assert_eq!((decoded.running, decoded.project), (None, None));
+        assert_eq!(decode::<ImportableChat>(&new).unwrap().project.as_deref(), Some(std::path::Path::new("/code/main")));
+    }
+
+    /// 138 added `Command::CancelClone`. A peer at 137 still talks to this build, cannot read the
+    /// command, and is never sent it; the clone's answer is one it already reads.
+    #[test]
+    fn a_peer_from_before_cancelling_a_clone_still_talks_and_is_never_sent_it() {
+        #[derive(Serialize, Deserialize)]
+        enum Command137 {
+            DropPrewarm,
+        }
+        const { assert!(CLONE_CANCEL_SINCE > COMPATIBLE_SINCE && CLONE_CANCEL_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(CLONE_CANCEL_SINCE - 1, 0));
+        let cancel = Command::CancelClone { tag: 3 };
+        unreadable_before::<Command137, _>(&cancel);
+        round_trips(&cancel);
+        assert_eq!(ClientMsg::Command(cancel).introduced_in(), CLONE_CANCEL_SINCE);
+    }
+
+    /// 139 added `Query::KeptWorktrees`. A peer at 138 still talks to this build, cannot read the
+    /// question, and is never asked it; the answer, `Reply::Worktrees`, is one it already reads.
+    #[test]
+    fn a_peer_from_before_the_kept_worktrees_still_talks_and_is_never_asked_for_them() {
+        #[derive(Serialize, Deserialize)]
+        enum Query138 {
+            ClosedSessions,
+        }
+        const { assert!(KEPT_WORKTREES_SINCE > COMPATIBLE_SINCE && KEPT_WORKTREES_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(KEPT_WORKTREES_SINCE - 1, 0));
+        unreadable_before::<Query138, _>(&Query::KeptWorktrees);
+        round_trips(&Query::KeptWorktrees);
+        assert_eq!(ClientMsg::Query(Query::KeptWorktrees).introduced_in(), KEPT_WORKTREES_SINCE);
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the
@@ -4186,6 +4249,7 @@ mod tests {
                 folder: "/code/app".into(),
                 saved: SavedConversation { id: "abc".into(), first_message: "Fix the login".into(), title: None, last_active: 9 },
                 running: None,
+                project: None,
             }],
         };
         unreadable_before::<Reply124, _>(&reply);

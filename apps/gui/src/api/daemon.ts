@@ -718,7 +718,8 @@ export type SavedConversation = z.infer<typeof SavedConversationSchema>
 const RunningElsewhereSchema = z.object({ pid: z.number().int().nonnegative(), started: z.number().int().nonnegative(), host: z.string().nullish() })
 export type RunningElsewhere = z.infer<typeof RunningElsewhereSchema>
 // The agent is any name: a newer service may list one this app cannot resume, which the window leaves out.
-const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema, running: RunningElsewhereSchema.nullish() })
+// `project`: the main checkout, when `folder` is a linked worktree of it; absent from a service that does not say.
+const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema, running: RunningElsewhereSchema.nullish(), project: z.string().nullish() })
 export type ImportableChat = z.infer<typeof ImportableChatSchema>
 
 /**

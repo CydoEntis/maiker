@@ -60,6 +60,8 @@ export type PaletteShell = {
   clone: CloneState
   startClone: (label: string, address: string) => void
   resetClone: () => void
+  /** Stops the running clone; it goes back to none once its machine says so. */
+  cancelClone: () => void
   /** True while a clone or an open runs: nothing else can be chosen and the palette stays. */
   locked: boolean
 }

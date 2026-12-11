@@ -3,11 +3,15 @@
 #
 #   Public repo:   curl -fsSL https://raw.githubusercontent.com/<REPO>/main/install.sh | sh
 #   Private repo:  gh api -H "Accept: application/vnd.github.raw" repos/<REPO>/contents/install.sh | sh
+#   With the desktop app too (x86-64 Linux):  curl -fsSL <the same address> | sh -s -- --desktop
 #
 # Settings (environment variables; the prefix is generic, not the app's name, ADR 0012):
 #   AGENT_VERSION      a tag such as v0.1.0 (default: the latest release)
 #   AGENT_INSTALL_DIR  where the binary goes (default: ~/.local/bin)
 #   AGENT_NO_INTEGRATE set to 1 to leave your agents' config alone (no `<app> integrate`)
+#   AGENT_DESKTOP      set to 1 (or pass --desktop) to install the desktop app too, with an entry in
+#                      the application launcher: Linux x86-64 only
+#   AGENT_APP_DIR      where the desktop app's file goes (default: ~/Applications)
 #   AGENT_FROM         a folder holding a release's files, used in place of downloading them (the
 #                      release workflow tries a release this way before publishing it)
 # The old prefix (MAITTY_) still works when the new name is not set.
@@ -16,6 +20,8 @@ set -eu
 # The app's command and where it is released: the only place this script names it (ADR 0008).
 APP="maiker"
 REPO="CydoEntis/maiker"
+# The desktop app's name as its release files and launcher entry spell it.
+PRODUCT="Maiker"
 
 # The prefix of the app's environment variables, and the one it had before (still read).
 ENV_PREFIX="AGENT"
@@ -27,9 +33,19 @@ DIR="$(setting INSTALL_DIR)"
 DIR="${DIR:-$HOME/.local/bin}"
 NO_INTEGRATE="$(setting NO_INTEGRATE)"
 FROM="$(setting FROM)"
+DESKTOP="$(setting DESKTOP)"
+APP_DIR="$(setting APP_DIR)"
+APP_DIR="${APP_DIR:-$HOME/Applications}"
 
 say() { printf '%s\n' "$*"; }
 fail() { say "$APP install: $*" >&2; exit 1; }
+
+for arg in "$@"; do
+  case "$arg" in
+    --desktop) DESKTOP=1 ;;
+    *) fail "unknown option $arg (the only one is --desktop)" ;;
+  esac
+done
 
 case "$(uname -s)" in
   Linux) os=unknown-linux-musl ;;
@@ -73,14 +89,18 @@ say "Downloading $APP for ${target}..."
 fetch "$asset"
 fetch sha256sums.txt
 
-expected="$(grep " $asset\$" "$tmp/sha256sums.txt" | cut -d' ' -f1)"
-[ -n "$expected" ] || fail "no checksum for $asset"
-if command -v sha256sum >/dev/null 2>&1; then
-  actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"
-else
-  actual="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"
-fi
-[ "$expected" = "$actual" ] || fail "checksum mismatch for $asset"
+# verify NAME: the downloaded file NAME is the one sha256sums.txt lists.
+verify() {
+  expected="$(grep " $1\$" "$tmp/sha256sums.txt" | cut -d' ' -f1)"
+  [ -n "$expected" ] || fail "no checksum for $1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$tmp/$1" | cut -d' ' -f1)"
+  else
+    actual="$(shasum -a 256 "$tmp/$1" | cut -d' ' -f1)"
+  fi
+  [ "$expected" = "$actual" ] || fail "checksum mismatch for $1"
+}
+verify "$asset"
 
 tar -xzf "$tmp/$asset" -C "$tmp"
 mkdir -p "$DIR"
@@ -92,6 +112,46 @@ if [ "$(uname -s)" = Darwin ]; then
   xattr -d com.apple.quarantine "$DIR/$APP" 2>/dev/null || true
 fi
 say "Installed $("$DIR/$APP" --version) to $DIR/$APP"
+
+# The desktop app as an AppImage, which a browser would save without the right to run, and an entry in the
+# launcher so it opens from a search. A failure ends the install: it was asked for.
+install_desktop() {
+  if [ "$(uname -s)" != Linux ] || [ "$arch" != x86_64 ]; then
+    say "The desktop app is built for x86-64 Linux only; left it out."
+    return 0
+  fi
+  version="$("$DIR/$APP" --version | awk '{print $NF}')"
+  image="${PRODUCT}_${version}_amd64.AppImage"
+  say ""
+  say "Downloading the desktop app..."
+  fetch "$image"
+  verify "$image"
+  mkdir -p "$APP_DIR"
+  chmod 755 "$tmp/$image"
+  # A running copy keeps working: the new file replaces the old one in one step.
+  cp "$tmp/$image" "$APP_DIR/.$PRODUCT.new"
+  mv -f "$APP_DIR/.$PRODUCT.new" "$APP_DIR/$PRODUCT.AppImage"
+
+  data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  mkdir -p "$data/applications" "$data/icons/hicolor/256x256/apps"
+  # The icon is inside the AppImage; reading it needs no FUSE. Without one the entry still works.
+  (cd "$tmp" && "$APP_DIR/$PRODUCT.AppImage" --appimage-extract '*.png' >/dev/null 2>&1 \
+    && cp "$(ls squashfs-root/*.png | head -n 1)" "$data/icons/hicolor/256x256/apps/$APP.png") || true
+  cat >"$data/applications/$APP.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$PRODUCT
+Comment=Run and watch many coding agents
+Exec="$APP_DIR/$PRODUCT.AppImage"
+Icon=$APP
+Terminal=false
+Categories=Development;
+EOF
+  update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+  say "Installed the desktop app to $APP_DIR/$PRODUCT.AppImage: search for $PRODUCT in your launcher."
+  say "If it does not open, it needs FUSE 2 (Arch: pacman -S fuse2; Debian, Ubuntu: apt install libfuse2)."
+}
+if [ "$DESKTOP" = 1 ]; then install_desktop; fi
 
 # Status hooks and MCP for every agent installed here; a failure must not fail the install.
 say ""

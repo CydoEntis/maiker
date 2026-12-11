@@ -133,6 +133,10 @@ connection per machine; the web view knows a machine by name, never by where it 
   another machine its home folder. You `cd` where you want and run an agent; the sidebar groups the session under the
   project of the folder it is in. Nothing starts on its own.
 - New worktree on a branch checked out elsewhere cuts a new branch from it (`worktrees::branch_worktree`) (ADR 0015).
+- **Worktrees…** in the command palette (`KeptWorktreesDialog.tsx`, `Query::KeptWorktrees`) lists, per machine, every
+  repository that keeps worktrees in that machine's worktrees folder, open here or not, with the Worktrees tab's own rows
+  and Clean up (`WorktreeList.tsx`). A worktree a session works in is never offered for removal. Merge and Recreate run
+  this computer's git, so another machine's rows do not offer them.
 - While an agent's **Bypass Permissions** switch is on (the default), an agent the window starts uses Bypass permissions,
   except in the folder with no project (`looseFolder`), which starts in the agent's usual mode.
 - On another machine the launch line is built only from fixed lists (`launchFlags`, `everywhereModel`), so no free
@@ -449,8 +453,11 @@ any machine; it never knows which machine it is on.
   **Added** (a Name kept as the nickname), or **Failed** (the host's one sentence, Copy for its `fix_command`, never a
   Trust; **Sign in in a terminal** only for `needs-person`). Leaving the level removes a machine nobody saw added.
   Nothing here asks for a password, shows a fingerprint or copies a key.
-- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`; a clone
-  cannot be cancelled, so the palette stays until it ends.
+- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`. The
+  palette stays while a clone runs: its status offers **Cancel**, and Enter or Esc does the same. A cancelled clone goes
+  back to the address with no failure shown, and its machine removes the folder it began. Cancel is sent on the window's
+  own line, the one the clone went on; this computer's service too old to read it is refused in words, and the clone
+  runs on.
 - **Taking a folder** (`onTake`, `OpenProjectRequest.purpose`): `project` opens it with no session; `session` opens the
   New session draft. A refusal keeps the palette open. Entry points are in `useOpenProject.ts`.
 
@@ -629,7 +636,8 @@ the TUI's (`maitty-terminal-client/src/references.rs`). Not built: a dedicated B
 
 ## Project-specific: features that need a pane's files
 
-Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees) and the
+Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees and the
+palette's Worktrees view, which ask the machine's daemon) and the
 TUI's Resume a conversation here read or change the files of their pane. For a pane on another machine they only show
 one error toast, always: "<Feature> is local-only in v1: the files are on <machine>, not on this computer." The check
 is per pane. Menu entries that would run git in a remote pane's folder are left out of its menu.

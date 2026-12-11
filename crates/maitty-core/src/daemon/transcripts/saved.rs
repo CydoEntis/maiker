@@ -202,6 +202,16 @@ pub(in crate::daemon) fn importable(stores: &Stores, held: &HashSet<String>) -> 
     chats
 }
 
+/// `chats` with `project` set on those whose folder is a linked worktree: the main checkout it belongs to, so a list
+/// groups by project. Each folder is asked once.
+pub(in crate::daemon) fn with_projects(mut chats: Vec<ImportableChat>) -> Vec<ImportableChat> {
+    let mut asked: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    for chat in &mut chats {
+        chat.project = asked.entry(chat.folder.clone()).or_insert_with(|| crate::daemon::git::main_checkout_of_worktree(&chat.folder)).clone();
+    }
+    chats
+}
+
 /// `chats` with the sessions running outside this daemon's panes (`running`) marked and first: each is matched to the
 /// conversation its command line names, else the newest one saved for its folder, and one not in `chats` (older than
 /// the list keeps) is added. One whose conversation cannot be told, or that this daemon already holds, is left out.
@@ -233,7 +243,7 @@ pub(in crate::daemon) fn with_running(
                 chat.running = marker;
                 first.push(chat);
             }
-            None => first.push(ImportableChat { agent: elsewhere.agent, folder: elsewhere.cwd, saved: conversation, running: marker }),
+            None => first.push(ImportableChat { agent: elsewhere.agent, folder: elsewhere.cwd, saved: conversation, running: marker, project: None }),
         }
     }
     first.extend(chats);
@@ -285,7 +295,7 @@ fn codex_everywhere(root: &Path, held: &HashSet<String>) -> Vec<ImportableChat> 
 
 /// A chat to offer, when its folder is still there to start it in.
 fn importable_chat(agent: &str, folder: PathBuf, saved: SavedConversation) -> Option<ImportableChat> {
-    folder.is_dir().then(|| ImportableChat { agent: agent.to_owned(), folder, saved, running: None })
+    folder.is_dir().then(|| ImportableChat { agent: agent.to_owned(), folder, saved, running: None, project: None })
 }
 
 /// How many chats each folder has given.
