@@ -3,6 +3,7 @@ import { MaikerMark } from '@/components/ui/maiker-mark'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { CoachMark } from '@/features/welcome/CoachMark'
 import { useWorkspace } from '../workspaceContext'
+import { shortcutKeys } from '../model/palette'
 import { Icon } from './glyphs'
 import { SidePanelButton } from './SidePanelButton'
 import { WindowServiceChip } from './WindowServiceStatus'
@@ -30,7 +31,7 @@ export function AppTitleBar() {
       <button type="button" className="mx-tbar-search" disabled={modalOpen || welcomeOpen} onClick={() => { setPaletteOpen(true) }}>
         <Icon name="search" size={13} />
         <span className="mx-tbar-search-words">Search sessions, projects and actions</span>
-        {paletteKeys !== '' && <span className="mx-tbar-search-keys">{paletteKeys}</span>}
+        {paletteKeys !== '' && <span className="mx-tbar-search-keys" aria-label={paletteKeys}>{shortcutKeys(paletteKeys).map((key, index) => <kbd key={`${key}-${String(index)}`} className="mx-keycap">{key}</kbd>)}</span>}
       </button>
     </>
   )

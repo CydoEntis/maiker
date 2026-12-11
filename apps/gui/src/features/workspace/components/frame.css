@@ -25,7 +25,7 @@
 .mx-tbar-search:hover:enabled { background: rgba(var(--ink), .08); color: var(--fg2); }
 .mx-tbar-search:disabled { cursor: default; opacity: .6; }
 .mx-tbar-search-words { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mx-tbar-search-keys { flex: none; font: 400 11px var(--mono); color: var(--dim); }
+.mx-tbar-search-keys { flex: none; display: inline-flex; }
 .title-bar[data-platform="windows"] [data-testid="window-controls"] > button { height: 36px; }
 
 /* Under the title bar: sidebar | main | side panel. The sidebar sits flat on the window's ground (material.css); main and

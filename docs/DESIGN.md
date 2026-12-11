@@ -325,8 +325,8 @@ requests badge counts only those that need you, quiet, not amber. Sidebar on the
 name) and the needs-you dot after the name while it waits on you, the grey **Context** meter, Split right and a `⋯`
 menu; no view switch, no status strip, no close button.
 
-**Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is plain
-mono text, never a boxed keycap.
+**Amber means "needs you"**: warnings, a connecting machine and focus. Information is neutral. **A shortcut** is a row
+of keycaps, one per key (`Ctrl` `Shift` `P`): a small fill with no edge, in mono.
 
 **Usage limits** (`UsageLimits`): a filled card above the sidebar's foot with the limits of the focused session's agent
 (the last one shown while a shell has the focus): its mark, name and plan, then a row per limit with a bar, the figure and
@@ -359,7 +359,7 @@ density, icon colour, an accent or status headings.
 and digits are read by position (`KeyboardEvent.code`). No plain Ctrl+letter is ever taken. The window's keys stand down
 during onboarding, a confirm, the Open a project palette, Settings and key capture. The web view's own keys have their
 page default cancelled (`pageKeys.ts`) but are not stopped. Esc closes the topmost layer (`model/escLadder.ts`); a new
-dialog adds its id there. The command palette offers an action only where it can act. There is no Inbox.
+dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% from the top) lists the sessions first (Recent sessions, or Sessions while filtering), then the actions under Session actions, Panel, Machines and App, each with a line icon and its keys as keycaps; the highlighted row is a fill, and a strip at its foot says the keys. It offers an action only where it can act, and one guarded by a machine that is down opens Machines instead. There is no Inbox.
 
 - **A secret** goes from the field to the daemon and nowhere else: never kept in state, a toast, a log or the clipboard,
   and the field is emptied either way (ADR 0006). This computer's sessions only.

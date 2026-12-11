@@ -968,7 +968,7 @@ describe('desktop overlays and pane tools', () => {
     renderDesktopApp()
     await screen.findByRole('region', { name: 'Shell in ~/a' })
     const search = screen.getByRole('button', { name: /Search sessions, projects and actions/ })
-    expect(search).toHaveTextContent('Ctrl+Shift+P')
+    expect(within(search).getAllByText(/^(Ctrl|Shift|P)$/)).toHaveLength(3)
     await user.click(search)
     expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument()
   })
