@@ -2690,6 +2690,19 @@ impl Daemon {
                         });
                         return;
                     }
+                    Query::KeptWorktrees if self.client_is_agent(client) => {
+                        ServerMsg::Error("Only a human client can list the worktrees".into())
+                    }
+                    Query::KeptWorktrees => {
+                        let template = self.cfg.worktree.dir.clone();
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+                            let list = kept_worktrees(&template, home.as_deref());
+                            let _ = tx.blocking_send(Ev::WorktreeList { client, result: Ok(list) });
+                        });
+                        return;
+                    }
                     Query::ClosedSessions if self.client_is_agent(client) => {
                         ServerMsg::Error("Only a human client can read the closed sessions".into())
                     }

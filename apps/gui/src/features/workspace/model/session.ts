@@ -290,6 +290,11 @@ function baseName(path: string): string {
 }
 
 /** `path` with the home folder written as `~`. */
+/** The folders `machine`'s running sessions work in, each its checkout or else its folder: a worktree with one in it is in use. */
+export function workingFolders(sessions: readonly SessionView[], machine: number): string[] {
+  return sessions.filter((each) => each.machine === machine && !each.ended).map((each) => each.checkout ?? each.cwd)
+}
+
 export function tildePath(path: string, home: string): string {
   const clean = trimTrailingSeparator(path)
   const homeClean = home ? trimTrailingSeparator(home) : ''

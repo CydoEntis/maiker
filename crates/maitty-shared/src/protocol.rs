@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 138;
+pub const PROTOCOL_VERSION: u32 = 139;
 
 /// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
 /// full. An older daemon is never asked for one, and an older client never asks.
@@ -22,6 +22,10 @@ pub const PULL_REQUEST_READ_SINCE: u32 = 137;
 /// The first version whose daemon reads `Command::CancelClone`. An older one passes it over and the
 /// clone runs on, so a client refuses in words instead of sending it.
 pub const CLONE_CANCEL_SINCE: u32 = 138;
+
+/// The first version whose daemon answers `Query::KeptWorktrees`. An older one never answers it,
+/// so a client refuses in words instead of asking.
+pub const KEPT_WORKTREES_SINCE: u32 = 139;
 
 /// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
 /// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
@@ -1667,6 +1671,11 @@ pub enum Query {
         repo: PathBuf,
         folder: PathBuf,
     },
+    /// Every worktree of each repository that has worktrees in the daemon's own worktrees folder
+    /// (`[worktree] dir`, ADR 0015), whether or not a session is open in it (human clients only).
+    /// Answered with `Reply::Worktrees`: each repository's list as git gives it, its main checkout
+    /// first, one repository after another.
+    KeptWorktrees,
     /// The tail of a pane's last output for checkpoint `name` (None: the headline one); the
     /// snapshot carries only a summary.
     CheckOutput {
@@ -3051,6 +3060,7 @@ impl ClientMsg {
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
             ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+            ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3352,6 +3362,7 @@ mod tests {
                 repo: PathBuf::from("/code/app"),
                 folder: PathBuf::from("/code/app-worktrees/task"),
             }),
+            ClientMsg::Query(Query::KeptWorktrees),
             ClientMsg::Query(Query::MachineFacts { tag: 1 }),
             ClientMsg::Query(Query::DiscardFile { term: 3, path: "src/a file.rs".into(), tag: 5 }),
             ClientMsg::Query(Query::CloneRepo {
@@ -3875,6 +3886,7 @@ mod tests {
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
                 ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+                ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -4034,6 +4046,21 @@ mod tests {
         unreadable_before::<Command137, _>(&cancel);
         round_trips(&cancel);
         assert_eq!(ClientMsg::Command(cancel).introduced_in(), CLONE_CANCEL_SINCE);
+    }
+
+    /// 139 added `Query::KeptWorktrees`. A peer at 138 still talks to this build, cannot read the
+    /// question, and is never asked it; the answer, `Reply::Worktrees`, is one it already reads.
+    #[test]
+    fn a_peer_from_before_the_kept_worktrees_still_talks_and_is_never_asked_for_them() {
+        #[derive(Serialize, Deserialize)]
+        enum Query138 {
+            ClosedSessions,
+        }
+        const { assert!(KEPT_WORKTREES_SINCE > COMPATIBLE_SINCE && KEPT_WORKTREES_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(KEPT_WORKTREES_SINCE - 1, 0));
+        unreadable_before::<Query138, _>(&Query::KeptWorktrees);
+        round_trips(&Query::KeptWorktrees);
+        assert_eq!(ClientMsg::Query(Query::KeptWorktrees).introduced_in(), KEPT_WORKTREES_SINCE);
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the

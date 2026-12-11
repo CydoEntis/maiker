@@ -280,6 +280,19 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_worktree_reply)
     }
 
+    /// Where a request of the worktrees view goes (the worktrees a machine keeps, where one stands,
+    /// removing some): `daemon`, taking from another machine only the answer `vet` passes
+    /// (`maitty_machines::remote_worktrees`). Merging and recreating run this computer's git, so
+    /// they never come here.
+    pub fn worktrees_daemon(
+        &self,
+        machine: Option<u16>,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+        vet: fn(maitty_shared::protocol::Reply) -> Result<maitty_shared::protocol::Reply, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        self.daemon_vetting(machine, local, vet)
+    }
+
     /// Where a new worktree made off a pane goes (`new_worktree_session`, a project heading's New
     /// worktree): the daemon that owns the pane, taking from another machine only its list, to find
     /// the pane's workspace, and the acknowledgement that the worktree was made.

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { LOCAL_MACHINE } from '@/api/machines'
 import type { RepoWorktree } from '@/features/inspect/api'
 import { worktreeOverlaps, worktreeStanding } from './api'
 
@@ -28,12 +29,15 @@ export function useStanding(machine: number, main: string | null, folder: string
   return useQuery(standingQuery(machine, main, folder))
 }
 
-/** The files more than one checkout changed: they only meet as a conflict at merge time, so saying so now is cheaper. */
+/**
+ * The files more than one checkout changed: they only meet as a conflict at merge time, so saying so now is cheaper.
+ * This computer's git reads them, so another machine's checkouts are not asked about.
+ */
 export function useOverlaps(worktrees: readonly RepoWorktree[], machine: number) {
   return useQuery({
     queryKey: ['worktree-overlaps', machine, worktrees.map((entry) => entry.path)],
     queryFn: () => worktreeOverlaps(worktrees.map((entry) => ({ name: entry.branch, path: entry.path })), machine),
-    enabled: worktrees.some((entry) => !entry.main),
+    enabled: machine === LOCAL_MACHINE && worktrees.some((entry) => !entry.main),
     retry: false,
   })
 }

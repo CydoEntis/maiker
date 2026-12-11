@@ -102,11 +102,21 @@ fn recreate(main: &Path, folder: &Path, branch: &str) -> Result<String, String> 
     Ok(format!("Made {branch} again at {place}"))
 }
 
-/// Where the worktree at `folder` of the repository at `repo` stands, as this computer's daemon reads it.
+/// Where the worktree at `folder` of the repository at `repo` stands, as its machine's daemon reads it.
 #[tauri::command]
-pub async fn worktree_standing(wire: tauri::State<'_, crate::terminal_stream::Wire>, machine: Option<u16>, repo: String, folder: String) -> Result<serde_json::Value, String> {
-    wire.require_local(machine, "Worktrees")?;
-    maitty_desktop_client::worktree_standing(repo.into(), folder.into())
+pub async fn worktree_standing(app: tauri::AppHandle, wire: tauri::State<'_, crate::terminal_stream::Wire>, machine: Option<u16>, repo: String, folder: String) -> Result<serde_json::Value, String> {
+    let daemon = wire.worktrees_daemon(machine, || crate::daemon_executable(&app), maitty_machines::remote_worktrees::vet_worktree_standing)?;
+    maitty_desktop_client::worktree_standing(repo.into(), folder.into(), daemon)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+/// Every worktree a machine keeps in its worktrees folder (ADR 0015), each repository's list with
+/// its main checkout first: the command palette's Worktrees view.
+#[tauri::command]
+pub async fn kept_worktrees(app: tauri::AppHandle, wire: tauri::State<'_, crate::terminal_stream::Wire>, machine: Option<u16>) -> Result<serde_json::Value, String> {
+    let daemon = wire.worktrees_daemon(machine, || crate::daemon_executable(&app), maitty_machines::remote_worktrees::vet_kept_worktrees)?;
+    maitty_desktop_client::kept_worktrees(daemon)
         .await
         .map_err(|error| format!("{error:#}"))
 }
