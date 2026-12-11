@@ -233,18 +233,24 @@ fn worktree_of(head: Option<&crate::gitfs::Head>) -> (Option<PathBuf>, Option<Pa
 
 impl Daemon {
     /// A pane's agent session as it ends, or None for a pane with no agent conversation (a shell)
-    /// or a hidden spare nobody used. Its name is the one you or the agent gave it, never a prompt.
+    /// or a hidden spare nobody used. A shell still offering a resume a restart left is its
+    /// agent's session. Its name is the one you or the agent gave it, never a prompt.
     fn closed_pane(&self, t: &Term) -> Option<ClosedSession> {
         if t.spare {
             return None;
         }
+        let (agent, session) = match (&t.agent, &t.interrupted) {
+            (Some(agent), _) => (agent.clone(), t.session.clone()?),
+            (None, Some(offered)) => (offered.agent.clone(), t.interrupted_session.clone()?),
+            (None, None) => return None,
+        };
         let named = if t.label.trim().is_empty() { &t.name } else { &t.label };
         let (worktree, repo) = worktree_of(t.head.as_ref());
         let title = Some(named.clone())
             .filter(|name| !name.trim().is_empty());
         Some(ClosedSession {
-            agent: t.agent.clone()?,
-            session: t.session.clone()?,
+            agent,
+            session,
             cwd: t.cwd.clone(),
             branch: t.head.as_ref().map(|head| head.branch.clone()),
             title,

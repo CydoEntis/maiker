@@ -302,7 +302,12 @@ impl Daemon {
             cwd: Some(term.cwd.clone()),
             cmd: term.cmd.clone(),
             agent: term.agent.clone(),
-            session: term.agent.as_ref().and(term.session.clone()),
+            // A resume nobody took keeps its conversation id, or a second restart would lose it.
+            session: match (&term.agent, &term.interrupted) {
+                (Some(_), _) => term.session.clone(),
+                (None, Some(_)) => term.interrupted_session.clone(),
+                (None, None) => None,
+            },
             unseen: term.status == Status::Done,
             // A question left unanswered is a turn cut short too: resumed silently, the agent
             // would sit at its prompt as if it had been answered.
@@ -704,6 +709,7 @@ impl Daemon {
                                     t.session = pane.session.clone();
                                     t.agent = pane.agent.clone();
                                 }
+                                t.interrupted_session = interrupted.as_ref().and(pane.session.clone());
                                 t.interrupted = interrupted;
                                 t.restore_unseen = pane.unseen;
                                 t.first_prompt = pane.name.clone();

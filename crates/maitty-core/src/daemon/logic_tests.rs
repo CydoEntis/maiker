@@ -8959,6 +8959,55 @@ fn a_resume_nobody_took_is_still_offered_after_a_second_restart() {
 }
 
 #[test]
+fn a_resume_nobody_took_goes_to_recent_when_closed_even_after_a_second_restart() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let dir = std::env::temp_dir();
+    let one = |pane: persist::SavedPane| persist::Saved {
+        workspaces: vec![persist::SavedWs {
+            name: String::new(),
+            cwd: dir.clone(),
+            worktree: false,
+            color: None,
+            group: None,
+            tabs: vec![persist::SavedTab {
+                name: String::new(),
+                layout: Node::Leaf(1),
+                focus: 1,
+                panes: [(1, pane)].into(),
+            }],
+            active_tab: 0,
+        }],
+        ..Default::default()
+    };
+    d.restore(one(persist::SavedPane {
+        cwd: Some(dir.clone()),
+        cmd: Some("codex".into()),
+        agent: Some("codex".into()),
+        session: Some("cut-1".into()),
+        was_working: true,
+        ..Default::default()
+    }));
+    let first = d.workspaces[0].tabs[0].focus;
+    let saved = d.saved();
+    let pane = saved.workspaces[0].tabs[0].panes.values().next().unwrap().clone();
+    assert_eq!(pane.session.as_deref(), Some("cut-1"), "the shell's save keeps the conversation");
+    close(&mut d, &[first]);
+
+    let (mut d, _rx) = daemon();
+    d.restore(one(pane));
+    let second = d.workspaces[0].tabs[0].focus;
+    assert!(d.snapshot().terms[&second].interrupted.is_some());
+    d.command(0, Command::CloseSession { term: second }).unwrap();
+    closed_ago(&mut d, second, UNDO_WINDOW);
+    d.finish_closes();
+    let [kept] = d.closed_sessions.list() else {
+        panic!("one record: {:?}", d.closed_sessions.list());
+    };
+    assert_eq!((kept.agent.as_str(), kept.session.as_str()), ("codex", "cut-1"));
+}
+
+#[test]
 fn a_pane_asking_a_question_at_a_restart_is_offered_as_cut_short() {
     let (mut d, _rx) = daemon();
     let dir = std::env::temp_dir();
