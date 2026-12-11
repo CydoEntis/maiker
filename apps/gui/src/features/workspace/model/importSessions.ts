@@ -8,8 +8,8 @@ import type { NewChatRequest } from './startRequest'
 
 /** A conversation used this recently may still be open in another tool: it is offered unticked, with a word about it. */
 export const OPEN_ELSEWHERE_SECONDS = 120
-/** Conversations used within this long (a week) are ticked to start with; older ones are listed for the person to pick. */
-export const RECENT_SECONDS = 604_800
+/** Conversations used within this long (a day) are listed under the running ones; older ones wait behind Show older. */
+export const RECENT_SECONDS = 86_400
 
 export type ImportRead = { kind: 'loading' } | { kind: 'listed'; list: readonly ImportableChat[] } | { kind: 'older' } | { kind: 'failed' }
 
@@ -23,9 +23,12 @@ export function savedName(saved: ImportableChat['saved']): string {
   return saved.title?.trim() ? saved.title : saved.first_message
 }
 
-/** Whether `chat` was written to so lately that its agent may still be running it in another tool. */
+/**
+ * Whether `chat` was written to so lately that its agent may still be running it in another tool the service could not
+ * see (one of another user, or one it cannot read).
+ */
 export function maybeOpenElsewhere(chat: ImportableChat, now: number): boolean {
-  return now - chat.saved.last_active < OPEN_ELSEWHERE_SECONDS
+  return chat.running == null && now - chat.saved.last_active < OPEN_ELSEWHERE_SECONDS
 }
 
 /**
@@ -49,10 +52,24 @@ export function importStart(chat: ImportableChat): NewChatRequest | null {
   return { folder: chat.folder, agent, model: DEFAULT_PICK, reasoning: DEFAULT_PICK, mode: 'default', message: '', branch: null, machine: LOCAL_MACHINE, machineName: 'This computer', resume: chat.saved.id, name: savedName(chat.saved), lastActive: chat.saved.last_active }
 }
 
-/** The sessions ticked when the list opens: the recent ones, but none that may still be open elsewhere. */
-export function tickedAtFirst(chats: readonly ImportableChat[], now: number): ReadonlySet<string> {
-  return new Set(chats.filter((chat) => now - chat.saved.last_active < RECENT_SECONDS && !maybeOpenElsewhere(chat, now)).map(importKey))
+/** The sessions ticked when the list opens: the ones running elsewhere now, which is what bringing sessions in is for. */
+export function tickedAtFirst(chats: readonly ImportableChat[]): ReadonlySet<string> {
+  return new Set(chats.filter((chat) => chat.running != null).map(importKey))
 }
+
+/** The list in the window's three parts: running elsewhere now, used within `RECENT_SECONDS`, and older. */
+export function byWhen(chats: readonly ImportableChat[], now: number): { running: ImportableChat[]; recent: ImportableChat[]; older: ImportableChat[] } {
+  const running = chats.filter((chat) => chat.running != null)
+  const rest = chats.filter((chat) => chat.running == null)
+  return {
+    running,
+    recent: rest.filter((chat) => now - chat.saved.last_active < RECENT_SECONDS),
+    older: rest.filter((chat) => now - chat.saved.last_active >= RECENT_SECONDS),
+  }
+}
+
+/** Where a running session runs, as the window says it. */
+export const hostOf = (chat: ImportableChat): string => chat.running?.host ?? 'another terminal'
 
 /** The sessions to bring in, read once off the UI thread when the window opens. */
 export function useImportableSessions(): ImportRead {

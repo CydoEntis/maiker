@@ -222,7 +222,7 @@ export function useWorkspaceState() {
   useEffect(() => { writeLayout(layout) }, [layout])
   const { refetchSessions, retryAt, tracks } = useSessionSync({ sessionsQuery, retryDelay, queryClient, setFailures, sessions, setLayout, machinesRef, visibleKey, flash })
   const { signInGitHub, gitHubSignInsEnded, signInAgent, runStart, startRemoteShell, newTerminal, handoffSession, startNewChat, createWorktree } = useSessionStarts({ queryClient, sessions, setWorktreeFrom, setLayout, flash, focusedSession, online, starting, setStarting, setStartedFrom, sessionMap, preferences, setExpectedAgents, setSettingsSection, home, machinesRef })
-  const { recentOpen, setRecentOpen, reopenSession, resumeEnded, importOpen, setImportOpen, importSessions } = useRecentSessions(startNewChat, starting)
+  const { recentOpen, setRecentOpen, reopenSession, resumeEnded, importOpen, setImportOpen, importSessions } = useRecentSessions(startNewChat, starting, confirm)
   const [openProject, setOpenProject] = useOpenProjectState()
   // This computer's start folder (Settings), where a session with no project runs; null until the home folder is read.
   const startFolder = knownStartFolder(preferences.startFolder, home, homeRead)

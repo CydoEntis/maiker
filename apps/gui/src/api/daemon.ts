@@ -715,8 +715,10 @@ export async function closedSessions(): Promise<ClosedSession[] | null> {
 
 const SavedConversationSchema = z.object({ id: z.string(), first_message: z.string(), title: z.string().nullish(), last_active: z.number().int().nonnegative() })
 export type SavedConversation = z.infer<typeof SavedConversationSchema>
+const RunningElsewhereSchema = z.object({ pid: z.number().int().nonnegative(), started: z.number().int().nonnegative(), host: z.string().nullish() })
+export type RunningElsewhere = z.infer<typeof RunningElsewhereSchema>
 // The agent is any name: a newer service may list one this app cannot resume, which the window leaves out.
-const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema })
+const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema, running: RunningElsewhereSchema.nullish() })
 export type ImportableChat = z.infer<typeof ImportableChatSchema>
 
 /**
@@ -725,6 +727,14 @@ export type ImportableChat = z.infer<typeof ImportableChatSchema>
  */
 export async function importableChats(): Promise<ImportableChat[] | null> {
   return invokeParsed('importable_chats', z.array(ImportableChatSchema).nullable())
+}
+
+/**
+ * Stops a Claude or Codex session that runs outside Maiker (`ImportableChat.running`), so its conversation resumes here.
+ * Resolves once it is gone; false when the service running is older than the question. A refusal says why.
+ */
+export async function stopElsewhere(running: RunningElsewhere): Promise<boolean> {
+  return invokeParsed('stop_elsewhere', z.boolean(), { pid: running.pid, started: running.started })
 }
 
 /**

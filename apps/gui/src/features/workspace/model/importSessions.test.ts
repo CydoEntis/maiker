@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ImportableChat } from '@/api/daemon'
-import { bringable, importKey, importStart, maybeOpenElsewhere, OPEN_ELSEWHERE_SECONDS, RECENT_SECONDS, tickedAtFirst } from './importSessions'
+import { bringable, byWhen, importKey, importStart, maybeOpenElsewhere, OPEN_ELSEWHERE_SECONDS, RECENT_SECONDS, tickedAtFirst } from './importSessions'
 
 const NOW = 2_000_000_000
 
@@ -16,12 +16,16 @@ describe('bringing in sessions', () => {
     expect(importStart(plain)).toMatchObject({ resume: 'b', name: 'Add it', lastActive: NOW - 5 })
   })
 
-  it('ticks the recent sessions, but not old ones or one that may still be open in another tool', () => {
+  it('ticks what runs elsewhere now, and parts the rest into the last day and older', () => {
+    const running: ImportableChat = { ...chat('claude', 'r', '/code/app', 30), running: { pid: 42, started: 7, host: 'herdr' } }
     const recent = chat('claude', 'a', '/code/app', 3_600)
     const old = chat('codex', 'b', '/code/app', RECENT_SECONDS + 1)
     const live = chat('claude', 'c', '/code/api', OPEN_ELSEWHERE_SECONDS - 1)
-    expect([...tickedAtFirst([recent, old, live], NOW)]).toEqual([importKey(recent)])
+    expect([...tickedAtFirst([recent, running, old, live])]).toEqual([importKey(running)])
+    expect(byWhen([recent, running, old, live], NOW)).toEqual({ running: [running], recent: [recent, live], older: [old] })
+    // One the service saw running is not guessed at; one written a moment ago that it did not see may be open elsewhere.
     expect(maybeOpenElsewhere(live, NOW)).toBe(true)
+    expect(maybeOpenElsewhere({ ...live, running: running.running }, NOW)).toBe(false)
     expect(maybeOpenElsewhere(recent, NOW)).toBe(false)
   })
 

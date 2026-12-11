@@ -1433,6 +1433,14 @@ pub async fn reopen_closed_session(agent: String, session: String) -> Result<Val
     Ok(Value::Bool(asked))
 }
 
+/// Have this computer's daemon stop the Claude or Codex `pid`, started at `started`, that runs outside its panes, so its
+/// conversation can be resumed here. True once it is gone; false when the daemon running is from before this and was
+/// not asked. The daemon's refusal is the error.
+pub async fn stop_elsewhere(pid: u32, started: u64) -> Result<Value> {
+    let asked = ask_if_known(ClientMsg::Command(Command::StopElsewhere { pid, started })).await?;
+    Ok(Value::Bool(asked))
+}
+
 fn reopen_closed_message(agent: String, session: String) -> ClientMsg {
     ClientMsg::Command(Command::ReopenClosedSession { agent, session })
 }

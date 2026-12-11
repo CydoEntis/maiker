@@ -200,7 +200,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   focus, a destructive action. Icons are monochrome, and every icon button is **26px with a 14px glyph**. **Selection
   looks the same everywhere**, the sidebar's selected-row fill: no check marks and no accent outline for "selected".
 - **Confirm only what is destructive or surprising.** One confirm dialog, used for: close a session, close a terminal
-  or split, switch the view, discard changes, remove a project, pull when the branch has diverged. Each has **Don't ask
+  or split, switch the view, discard changes, remove a project, pull when the branch has diverged, stop a session running
+  elsewhere to bring it in. Each has **Don't ask
   again**, stored per kind, except a discard that deletes a file no commit has, which asks every time. The one
   exception is removing several things that can each lose different work (the Workspace panel's Remove worktrees): it
   confirms inside its own panel as a list, a row per item saying what it would lose and a tick for each that loses

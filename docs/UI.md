@@ -157,11 +157,14 @@ machines follows the TUI's *Machines dialog*.
 fails (with **Try again**) and when the service is too old (with a restart button). It starts nothing until a pick. A
 row that cannot reopen stays reachable (`aria-disabled`) and says why.
 
-**Bring in sessions** (`ImportSessionsDialog.tsx`, `Query::ImportableChats`) lists the Claude and Codex conversations saved
-on this computer that the service does not run, whatever tool started them, by project; it is offered once
-(`maiker.gui.import-offered.v2`) and from the palette. Each pick opens as a terminal in its folder running its agent's
-own resume. One written to within `OPEN_ELSEWHERE_SECONDS` starts unticked and says to close it where it is open: two
-processes on one conversation write one file. An agent this app cannot resume is left out.
+**Bring in sessions** (`ImportSessionsDialog.tsx`, `Query::ImportableChats`) lists the Claude and Codex conversations on
+this computer that the service does not run, whatever tool started them (herdr, tmux, a plain terminal), drawn as Resume
+sessions is; it is offered once (`maiker.gui.import-offered.v2`) and from the palette. **Running now** comes first and
+ticked: each says where it runs, and bringing it in stops it there (`StopElsewhere`, after one question naming them all)
+before its conversation resumes here, since two processes on one conversation write one file. Then the **Last 24 hours**
+and, behind **Show older**, the rest, unticked. Each pick opens as a terminal in its folder running its agent's own
+resume. One written to within `OPEN_ELSEWHERE_SECONDS` that the service did not see running says to close it where it is
+open. An agent this app cannot resume is left out.
 
 **Desktop service states** (`ServiceStatus.tsx`, `model/serviceState.ts`). While the service does not answer every
 status reads Unknown. The first 3 s (`OFFLINE_AFTER_MS`) only the title-bar chip says **Reconnecting…**; then one window

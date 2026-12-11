@@ -96,6 +96,16 @@ impl Daemon {
                 self.ready_closed_folder(client, &agent, &session)?;
                 return Ok(false);
             }
+            Command::StopElsewhere { pid, started } => {
+                let agents = self.agents.clone();
+                let pane_roots = self.pane_roots();
+                let tx = self.tx.clone();
+                tokio::task::spawn_blocking(move || {
+                    let result = super::scan::stop_elsewhere(&agents, &pane_roots, pid, started);
+                    let _ = tx.blocking_send(Ev::StoppedElsewhere { client, result });
+                });
+                return Ok(false);
+            }
             Command::SaveWorkspace { project, sessions } => self.saved_workspaces.save(project, sessions)?,
             Command::CloseWorkspace { ws } => {
                 let terms = self.workspace_panes(ws);

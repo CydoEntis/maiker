@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { RestartServiceButton } from '@/features/updates/RestartServiceButton'
 import { baseName, shortPath } from '../model/folderPick'
 import { LOCAL_HEAD, machineTitle } from '../model/machines'
-import { importKey, maybeOpenElsewhere, savedName, tickedAtFirst, type ImportRead } from '../model/importSessions'
+import { byWhen, hostOf, importKey, maybeOpenElsewhere, savedName, tickedAtFirst, type ImportRead } from '../model/importSessions'
 import { ageOf } from '../model/newChatHost'
 import { agentLabel } from '../model/session'
 import { PickMachines, type PickGroup, type PickMachine, type PickRow } from './SessionPicker'
@@ -28,6 +28,12 @@ type Props = {
 
 const sessionsWord = (count: number): string => `${String(count)} session${count === 1 ? '' : 's'}`
 
+/** What a row warns of: a running one moves here, and one written to a moment ago may be open where nothing could see it. */
+function noteOf(chat: ImportableChat, now: number): string | undefined {
+  if (chat.running != null) return `Running in ${hostOf(chat)}: it stops there and continues here`
+  return maybeOpenElsewhere(chat, now) ? 'May be open elsewhere: close it there first' : undefined
+}
+
 /** This computer, then its folders, the folder used last first; each keeps the newest-first order the service gave. */
 function grouped(list: readonly ImportableChat[], now: number, home: string): PickMachine[] {
   const groups = new Map<string, PickGroup & { rows: PickRow[] }>()
@@ -43,7 +49,7 @@ function grouped(list: readonly ImportableChat[], now: number, home: string): Pi
       age: ageOf(chat.saved.last_active, now),
       // The first thing typed, under a name its agent gave it; a session with no name is called by it already.
       lastPrompt: title === chat.saved.first_message ? '' : chat.saved.first_message,
-      note: maybeOpenElsewhere(chat, now) ? 'May be open elsewhere: close it there first' : undefined,
+      note: noteOf(chat, now),
     })
     groups.set(chat.folder, group)
   }
@@ -58,21 +64,21 @@ function statusWords(read: ImportRead): string {
 }
 
 /**
- * The Claude and Codex conversations saved on this computer that Maiker does not run, from any tool or terminal (herdr,
- * tmux, a plain shell), drawn as Resume sessions is: by project, the recent ones ticked. Each ticked one opens as a
- * terminal in its folder running its agent's own resume. One written to a moment ago may still be open in the other tool,
- * so it starts unticked and says to close it there first: two copies would write to one file. Unlike Resume sessions it
- * can be put off: Not now, Escape or a click outside closes it and starts nothing.
+ * Claude and Codex sessions on this computer that Maiker does not run, started in any tool or terminal (herdr, tmux, a
+ * plain shell), drawn as Resume sessions is. First what is running elsewhere now, ticked: bringing one in stops it there
+ * and resumes its conversation here. Then what was used in the last day, and behind Show older the rest, unticked.
+ * Unlike Resume sessions it can be put off: Not now, Escape or a click outside closes it and starts nothing.
  */
 export function ImportSessionsDialog({ read, now, home, locked, onImport, onCancel }: Props) {
   const go = useRef<HTMLButtonElement>(null)
   const list = read.kind === 'listed' ? read.list : []
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => tickedAtFirst(list, now))
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => tickedAtFirst(list))
+  const [older, setOlder] = useState(false)
   // The list arrives after the window opens: its first picks are taken once, when it does.
   const [seeded, setSeeded] = useState(read.kind === 'listed')
   if (!seeded && read.kind === 'listed') {
     setSeeded(true)
-    setTicked(tickedAtFirst(read.list, now))
+    setTicked(tickedAtFirst(read.list))
   }
   const set = (keys: readonly string[], on: boolean) => {
     setTicked((current) => {
@@ -85,7 +91,13 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
     })
   }
   const chosen = list.filter((chat) => ticked.has(importKey(chat)))
-  const all = list.length > 0 && chosen.length === list.length
+  const parts = byWhen(list, now)
+  const part = (title: string, chats: readonly ImportableChat[]) => chats.length > 0 && (
+    <>
+      <h3 className="mx-resume-part">{title}</h3>
+      <PickMachines machines={grouped(chats, now, home)} ticked={(key) => ticked.has(key)} set={set} />
+    </>
+  )
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel() }}>
       <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }}>
@@ -103,18 +115,18 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
         >
           <header className="mx-resume-head">
             <DialogTitle className="mx-resume-title">{TITLE}</DialogTitle>
-            {list.length > 0 && (
-              <>
-                <span className="mx-resume-selected" role="status">{`${String(chosen.length)} of ${String(list.length)} selected`}</span>
-                <button type="button" className="mx-resume-link" onClick={() => { set(list.map(importKey), !all) }}>{all ? 'Select none' : 'Select all'}</button>
-              </>
-            )}
+            {list.length > 0 && <span className="mx-resume-selected" role="status">{`${String(chosen.length)} of ${String(list.length)} selected`}</span>}
           </header>
           {list.length > 0
             ? (
                 <>
                   <p className="mx-resume-lead">Claude and Codex sessions on this computer that Maiker is not running, started in any tool or terminal. Each one you tick opens here as a terminal in its folder, picking up where it left off.</p>
-                  <PickMachines machines={grouped(list, now, home)} ticked={(key) => ticked.has(key)} set={set} />
+                  <div className="mx-pick-parts">
+                    {part('Running now', parts.running)}
+                    {part('Last 24 hours', parts.recent)}
+                    {parts.older.length > 0 && !older && <button type="button" className="mx-resume-more" onClick={() => { setOlder(true) }}>{`Show older (${String(parts.older.length)})`}</button>}
+                    {older && part('Older', parts.older)}
+                  </div>
                 </>
               )
             : <p className="mx-resume-lead" role="status">{statusWords(read)}{read.kind === 'older' && <> <RestartServiceButton /></>}</p>}

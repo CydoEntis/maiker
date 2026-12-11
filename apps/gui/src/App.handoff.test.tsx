@@ -45,6 +45,7 @@ const daemon = vi.hoisted(() => ({
   loadMachines: vi.fn(() => Promise.resolve({ names: [], error: null })),
   // Null is a service older than the question: nothing is offered to bring in unless a test says otherwise.
   importableChats: vi.fn<() => Promise<unknown[] | null>>(() => Promise.resolve(null)),
+  stopElsewhere: vi.fn<(running: { pid: number; started: number }) => Promise<boolean>>(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/api/daemon', () => ({
@@ -948,16 +949,19 @@ describe('desktop overlays and pane tools', () => {
     expect(box).toHaveValue('codex')
   })
 
-  it('offers once to bring in sessions from other tools, and opens each picked one as its agent resumed in its folder', async () => {
+  it('offers once to bring in a session running elsewhere, stops it there after one question, and resumes it in its folder', async () => {
     const user = userEvent.setup()
-    const saved = { id: 'abc-123', first_message: 'Fix the login', title: 'Login bug', last_active: Math.floor(Date.now() / 1000) - 3600 }
-    daemon.importableChats.mockResolvedValue([{ agent: 'claude', folder: `${HOME}/app`, saved }])
+    const saved = { id: 'abc-123', first_message: 'Fix the login', title: 'Login bug', last_active: Math.floor(Date.now() / 1000) - 60 }
+    const running = { pid: 42, started: 7, host: 'herdr' }
+    daemon.importableChats.mockResolvedValue([{ agent: 'claude', folder: `${HOME}/app`, saved, running }])
     renderDesktopApp()
 
     const dialog = await screen.findByRole('dialog', { name: 'Bring in sessions' })
     expect(within(dialog).getByRole('checkbox', { name: /Login bug/ })).toBeChecked()
     await user.click(within(dialog).getByRole('button', { name: 'Bring in 1 session' }))
+    await user.click(await screen.findByRole('button', { name: 'Stop there and bring in' }))
 
+    await waitFor(() => { expect(daemon.stopElsewhere).toHaveBeenCalledWith(running) })
     await waitFor(() => { expect(daemon.startAgentSession).toHaveBeenCalledWith(`${HOME}/app`, 'claude', expect.arrayContaining(['--resume', 'abc-123'])) })
     expect(window.localStorage.getItem('maiker.gui.import-offered.v2')).toBe('1')
   })

@@ -328,6 +328,15 @@ async fn importable_chats() -> Result<serde_json::Value, String> {
         .map_err(|error| format!("{error:#}"))
 }
 
+/// Stops a Claude or Codex session running outside Maiker, for Bring in sessions to resume it here; false when the service
+/// running is older. This computer's daemon only: the process is on this computer.
+#[tauri::command]
+async fn stop_elsewhere(pid: u32, started: u64) -> Result<serde_json::Value, String> {
+    maitty_desktop_client::stop_elsewhere(pid, started)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// Reopens a closed session from the Recent sessions list whose folder is gone: the daemon makes its worktree again
 /// from the record it keeps and starts the agent there with its conversation. False when the service running is older.
 /// This computer's daemon only, like `closed_sessions`.
@@ -727,6 +736,7 @@ pub fn run() {
             mark_conversation_seen,
             closed_sessions,
             importable_chats,
+            stop_elsewhere,
             reopen_closed_session,
             ready_closed_folder,
             changes::git_commit_all,

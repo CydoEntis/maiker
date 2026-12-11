@@ -25,3 +25,9 @@
 .mx-app .mx-resume .mx-resume-key::before { content: none; }
 :root[data-reduced-motion="true"] .mx-resume, .mx-app[data-motion="reduced"] .mx-resume { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mx-resume { animation: none; } }
+/* Bring in sessions' parts: running now, the last day, and older behind a button; the list scrolls as one. */
+.mx-pick-parts { flex: 1; min-height: 0; overflow: auto; }
+.mx-pick-parts .mx-pick-body { overflow: visible; }
+.mx-resume-part { margin: 10px 22px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mx-resume .mx-resume-more { margin: 8px 22px 12px; height: 30px; padding: 0 12px; border-radius: var(--r-control); background: rgba(var(--ink), .06); font-size: 12.5px; color: var(--fg2); transition: background-color var(--t-fast) var(--ease); }
+.mx-resume .mx-resume-more:hover { background: rgba(var(--ink), .1); }

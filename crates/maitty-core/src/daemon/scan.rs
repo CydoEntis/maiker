@@ -750,3 +750,208 @@ mod refresh_tests {
         assert!(!super::is_nested(&path(&["maiker", "node", "node"]), ""));
     }
 }
+
+/// The agents whose conversations Bring in sessions can take over: those Maiker resumes by id.
+const BRINGABLE: [&str; 2] = ["claude", "codex"];
+
+/// Programs between an agent and the multiplexer or terminal it runs under, passed over to name that host.
+const NOT_A_HOST: [&str; 7] = ["node", "nodejs", "bun", "conhost", "openconsole", "login", "sudo"];
+
+/// A Claude or Codex process running outside every pane of this daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Elsewhere {
+    pub agent: String,
+    pub pid: u32,
+    /// When it started (unix seconds).
+    pub started: u64,
+    /// Where it runs: the folder its conversation is saved under.
+    pub cwd: std::path::PathBuf,
+    /// The conversation its command line names (`--resume <id>`, `codex resume <id>`); none when it
+    /// started a new one.
+    pub session: Option<String>,
+    /// The program it runs under (`herdr`, `tmux`), when one other than a shell is found.
+    pub host: Option<String>,
+}
+
+/// The conversation an agent's command line resumes, when it names one.
+fn resumed_in(agent: &str, args: &[String]) -> Option<String> {
+    let mut words = args.iter().skip(1);
+    while let Some(word) = words.next() {
+        if let Some(id) = word.strip_prefix("--resume=").or_else(|| word.strip_prefix("--session-id=")) {
+            return Some(id.to_owned());
+        }
+        let takes_id = match agent {
+            "claude" => matches!(word.as_str(), "--resume" | "-r" | "--session-id"),
+            _ => word == "resume",
+        };
+        if takes_id {
+            return words.next().filter(|id| !id.starts_with('-')).cloned();
+        }
+    }
+    None
+}
+
+/// Whether an agent's command line is a one-off run (`claude -p`, `codex exec`), not a session a person works in.
+fn one_off(agent: &str, args: &[String]) -> bool {
+    args.iter().skip(1).any(|word| match agent {
+        "claude" => word == "-p" || word == "--print",
+        _ => word == "exec",
+    })
+}
+
+/// The current process table with what an outside agent is told by: names, command lines, folders and users.
+fn process_table() -> System {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always)
+            .with_user(UpdateKind::Always),
+    );
+    sys
+}
+
+/// The processes above `pid`, nearest first, at most `MAX_ANCESTORS`.
+fn ancestors(sys: &System, pid: Pid) -> Vec<Pid> {
+    let mut chain = Vec::new();
+    let mut cur = sys.process(pid).and_then(|p| p.parent());
+    while let Some(parent) = cur {
+        if chain.len() >= MAX_ANCESTORS || chain.contains(&parent) || parent.as_u32() == 0 {
+            break;
+        }
+        chain.push(parent);
+        cur = sys.process(parent).and_then(|p| p.parent());
+    }
+    chain
+}
+
+/// The agent a process is, among those Bring in sessions can take over.
+fn bringable_agent(process: &sysinfo::Process, agents: &[CompiledAgent]) -> Option<String> {
+    match_agent(&stem(process.name()), process.cmd(), agents).filter(|agent| BRINGABLE.contains(&agent.as_str()))
+}
+
+/// Whether `pid` is a Claude or Codex of this daemon's user that no pane of this daemon runs (`pane_roots`), and the
+/// outermost of its agent (a `node` wrapper over Codex's own binary is one agent).
+fn outside_agent(sys: &System, pid: Pid, agents: &[CompiledAgent], pane_roots: &[u32], me: Option<&sysinfo::Uid>) -> Option<String> {
+    let process = sys.process(pid)?;
+    let agent = bringable_agent(process, agents)?;
+    if me.is_none() || process.user_id() != me {
+        return None;
+    }
+    let above = ancestors(sys, pid);
+    if above.iter().any(|p| pane_roots.contains(&p.as_u32())) {
+        return None;
+    }
+    let under_same = above.first().and_then(|p| sys.process(*p)).and_then(|p| bringable_agent(p, agents)).is_some_and(|parent| parent == agent);
+    (!under_same).then_some(agent)
+}
+
+/// The Claude and Codex sessions running on this computer outside every pane of this daemon. Slow (reads the process
+/// table): only off the event loop, when a person asks.
+pub fn agents_elsewhere(agents: &[CompiledAgent], pane_roots: &[u32]) -> Vec<Elsewhere> {
+    let sys = process_table();
+    let me = sys.process(Pid::from_u32(std::process::id())).and_then(|p| p.user_id()).cloned();
+    let mut found: Vec<Elsewhere> = sys
+        .processes()
+        .iter()
+        .filter_map(|(pid, process)| {
+            let agent = outside_agent(&sys, *pid, agents, pane_roots, me.as_ref())?;
+            let args: Vec<String> = process.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            if one_off(&agent, &args) {
+                return None;
+            }
+            let host = ancestors(&sys, *pid).iter().filter_map(|p| sys.process(*p)).map(|p| stem(p.name())).find(|name| !is_shell(name) && !NOT_A_HOST.contains(&name.as_str()) && !BRINGABLE.contains(&name.as_str()));
+            Some(Elsewhere { session: resumed_in(&agent, &args), agent, pid: pid.as_u32(), started: process.start_time(), cwd: process.cwd()?.to_path_buf(), host })
+        })
+        .collect();
+    found.sort_by_key(|e| std::cmp::Reverse(e.started));
+    found
+}
+
+/// How long a stopped agent is given to end after it was asked to, and again after it was made to.
+const STOP_WAIT: Duration = Duration::from_secs(4);
+const STOP_POLL: Duration = Duration::from_millis(100);
+
+/// Whether `pid`, started at `started`, is still running.
+fn still_running(pid: Pid, started: u64) -> bool {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+    sys.process(pid).is_some_and(|p| p.start_time() == started)
+}
+
+fn gone_within(pid: Pid, started: u64, wait: Duration) -> bool {
+    let until = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < until {
+        if !still_running(pid, started) {
+            return true;
+        }
+        std::thread::sleep(STOP_POLL);
+    }
+    !still_running(pid, started)
+}
+
+/// Stop the Claude or Codex `pid` that runs outside every pane of this daemon, only while it is still the process that
+/// started at `started` and of this daemon's user: it is asked to end first, so it can save, and made to after
+/// `STOP_WAIT`. Slow: off the event loop.
+pub fn stop_elsewhere(agents: &[CompiledAgent], pane_roots: &[u32], pid: u32, started: u64) -> Result<(), String> {
+    let sys = process_table();
+    let me = sys.process(Pid::from_u32(std::process::id())).and_then(|p| p.user_id()).cloned();
+    let target = Pid::from_u32(pid);
+    let Some(process) = sys.process(target).filter(|p| p.start_time() == started) else {
+        // It ended already, which is what was asked.
+        return Ok(());
+    };
+    if outside_agent(&sys, target, agents, pane_roots, me.as_ref()).is_none() {
+        return Err("that process is not a Claude or Codex session of yours running outside Maiker".into());
+    }
+    #[cfg(unix)]
+    let asked = process.kill_with(sysinfo::Signal::Term).unwrap_or(false);
+    #[cfg(not(unix))]
+    let asked = false;
+    if asked && gone_within(target, started, STOP_WAIT) {
+        return Ok(());
+    }
+    if !process.kill() && still_running(target, started) {
+        return Err("it could not be stopped; close it where it runs, then bring it in".into());
+    }
+    if gone_within(target, started, STOP_WAIT) {
+        Ok(())
+    } else {
+        Err("it is still running; close it where it runs, then bring it in".into())
+    }
+}
+
+#[cfg(test)]
+mod elsewhere_tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| (*w).to_owned()).collect()
+    }
+
+    #[test]
+    fn reads_the_conversation_a_command_line_resumes() {
+        assert_eq!(resumed_in("claude", &args(&["claude", "--model", "opus", "--resume", "abc-1"])), Some("abc-1".into()));
+        assert_eq!(resumed_in("claude", &args(&["claude", "-r", "abc-2"])), Some("abc-2".into()));
+        assert_eq!(resumed_in("claude", &args(&["claude", "--resume=abc-3"])), Some("abc-3".into()));
+        assert_eq!(resumed_in("claude", &args(&["claude", "--resume"])), None);
+        assert_eq!(resumed_in("codex", &args(&["codex", "resume", "t-9"])), Some("t-9".into()));
+        assert_eq!(resumed_in("codex", &args(&["codex", "resume", "--last"])), None);
+        assert_eq!(resumed_in("claude", &args(&["claude"])), None);
+    }
+
+    #[test]
+    fn passes_over_a_one_off_run() {
+        assert!(one_off("claude", &args(&["claude", "-p", "hi"])));
+        assert!(one_off("codex", &args(&["codex", "exec", "hi"])));
+        assert!(!one_off("claude", &args(&["claude", "--resume", "abc"])));
+    }
+
+    #[test]
+    fn stopping_a_process_that_already_ended_is_done() {
+        // No process has that id and started at 1, so there is nothing left to stop.
+        assert_eq!(stop_elsewhere(&[], &[], u32::MAX - 1, 1), Ok(()));
+    }
+}

@@ -247,6 +247,11 @@ pub enum Ev {
         tag: u64,
         report: crate::protocol::GitHubReport,
     },
+    /// A session outside the panes was stopped, or could not be, off the loop.
+    StoppedElsewhere {
+        client: ClientId,
+        result: Result<(), String>,
+    },
     /// A GitHub list `gh` was asked for off the loop, as the reply to send.
     Answered {
         client: ClientId,
@@ -983,6 +988,10 @@ impl Daemon {
                 anyhow::bail!("reopening a closed session is yours to do, not a pane's")
             }
             Command::ReopenClosedSession { .. } | Command::ReadyClosedFolder { .. } => self.may(client, Grant::Start, None),
+            Command::StopElsewhere { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("stopping a session outside Maiker is yours to do, not a pane's")
+            }
+            Command::StopElsewhere { .. } => self.may(client, Grant::Start, None),
             Command::SaveWorkspace { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("saving a project's open sessions is yours to do, not a pane's")
             }
@@ -2302,6 +2311,10 @@ impl Daemon {
                 report,
             } => self.send(client, ServerMsg::Reply(Reply::GitHubAccounts { tag, report })),
             Ev::Answered { client, reply } => self.send(client, ServerMsg::Reply(reply)),
+            Ev::StoppedElsewhere { client, result } => match result {
+                Ok(()) => self.send(client, ServerMsg::Reply(Reply::Ok)),
+                Err(why) => self.send(client, ServerMsg::Error(why)),
+            },
             Ev::SavedConversationsReady { client, tag, found } => {
                 self.send(client, ServerMsg::Reply(Reply::SavedConversations { tag, found }));
             }
@@ -2958,9 +2971,12 @@ impl Daemon {
                         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
                         let stores = transcripts::saved::Stores::of_this_user(home.as_deref());
                         let held = self.held_agent_sessions();
+                        let agents = self.agents.clone();
+                        let pane_roots = self.pane_roots();
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let chats = transcripts::saved::importable(&stores, &held);
+                            let running = scan::agents_elsewhere(&agents, &pane_roots);
+                            let chats = transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held);
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
                         });
                         return;
