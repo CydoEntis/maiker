@@ -334,8 +334,9 @@ The desktop window has no foot of its own. Its parts are in
 - **Title bar** (`AppTitleBar`): the search bar that opens the command palette (`setPaletteOpen`), centred on the
   window so it stays put when the sidebar folds, showing the palette's key from `BINDINGS`; **one** side-panel button
   (`SidePanelButton`, `toggleInspect`, `aria-pressed` while the panel shows) and the window buttons; no per-surface button.
-  The bar sits above every scrim and keeps the pointer while a modal is open, so the window can always be moved and
-  closed; its search bar is disabled behind a modal. Everything that is not a button stays a drag area
+  The bar keeps the pointer while a modal is open, and Resume sessions' scrim starts under it, so a window waiting for
+  that answer can still be moved and closed; its search bar is disabled behind a modal. The bar sets no layer of its
+  own, so menus and tips draw over it. Everything that is not a button stays a drag area
   (`data-tauri-drag-region`) on every platform.
 - **Side panel surfaces** (`features/inspect/`): the tab model is pure (`panelTabs.ts`). A new surface is registered,
   never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The strip

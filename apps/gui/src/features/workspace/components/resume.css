@@ -2,7 +2,8 @@
 .mx-resume { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 70; width: 560px; max-width: calc(100% - 64px); max-height: calc(100% - 64px); display: flex; flex-direction: column; overflow: hidden; background: var(--t1); border: 1px solid var(--line2); border-radius: var(--r-dialog); box-shadow: 0 8px 24px rgba(0, 0, 0, calc(.22 * var(--shk))); color: var(--fg); font-family: var(--ui); }
 .mx-app .mx-resume.mx-resume { background: var(--t1); }
 /* Only enough to set the window apart: what is behind it stays readable. */
-.mx-resume-scrim { position: fixed; inset: 0; z-index: 69; background: rgba(0, 0, 0, calc(.35 * var(--shk))); }
+/* It starts under the title bar (36px, frame.css): the window waits for an answer, and must stay movable meanwhile. */
+.mx-resume-scrim { position: fixed; inset: 36px 0 0; z-index: 69; background: rgba(0, 0, 0, calc(.35 * var(--shk))); }
 .mx-resume ul { list-style: none; margin: 0; padding: 0; }
 .mx-resume-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line2); }
 .mx-resume-title { margin: 0; font-size: 15px; font-weight: 600; }
