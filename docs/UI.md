@@ -170,9 +170,12 @@ dialog says sessions are safe, with **Start service**, **Not now** and **Copy de
 versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes by itself after a restart.
 
 **Paused sessions.** An agent a restart stopped is listed with `TermInfo.interrupted`. One window (`ResumeDialog.tsx`)
-asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not picked closes, and
-**Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. The window has
-no cross, and Esc or a click outside does nothing: nothing is left paused. Until it is answered (it waits behind
+asks which to bring back, whatever closed the app, by machine (a header that sticks and folds, with Reconnect for one
+that is down) and by project (a row that folds, its box in the project's colour), each session with its agent, branch,
+age and last prompt (`SessionPicker.tsx`, shared with Bring in sessions); **Always resume after a restart** skips it.
+What is not picked closes, and **Start fresh** closes every one; the service keeps each closed one in Recent sessions,
+where it reopens. The window has no cross: Enter resumes, Esc is Start fresh, a click outside does nothing, so nothing
+is left paused. Until it is answered (it waits behind
 another dialog or while the service is away) a paused row wears a pause mark, its pane is dimmed and takes no keys
 (`takesKeys`), so nothing typed lands in front of the resume command.
 

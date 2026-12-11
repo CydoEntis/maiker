@@ -3,10 +3,12 @@ import type { ImportableChat } from '@/api/daemon'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { RestartServiceButton } from '@/features/updates/RestartServiceButton'
 import { baseName, shortPath } from '../model/folderPick'
+import { LOCAL_HEAD, machineTitle } from '../model/machines'
 import { importKey, maybeOpenElsewhere, savedName, tickedAtFirst, type ImportRead } from '../model/importSessions'
 import { ageOf } from '../model/newChatHost'
 import { agentLabel } from '../model/session'
-import { PickGroups, type PickGroup, type PickRow } from './SessionPicker'
+import { PickMachines, type PickGroup, type PickMachine, type PickRow } from './SessionPicker'
+import { projectColor } from '../model/sidebar'
 import { windowRoot } from './windowRoot'
 import './resume.css'
 
@@ -26,21 +28,26 @@ type Props = {
 
 const sessionsWord = (count: number): string => `${String(count)} session${count === 1 ? '' : 's'}`
 
-/** By folder, the folder used last first; each keeps the newest-first order the service gave. */
-function grouped(list: readonly ImportableChat[], now: number, home: string): PickGroup[] {
-  const groups = new Map<string, { key: string; name: string; path: string; rows: PickRow[] }>()
+/** This computer, then its folders, the folder used last first; each keeps the newest-first order the service gave. */
+function grouped(list: readonly ImportableChat[], now: number, home: string): PickMachine[] {
+  const groups = new Map<string, PickGroup & { rows: PickRow[] }>()
   for (const chat of list) {
-    const group = groups.get(chat.folder) ?? { key: chat.folder, name: baseName(chat.folder), path: shortPath(chat.folder, home), rows: [] }
+    const name = baseName(chat.folder)
+    const group = groups.get(chat.folder) ?? { key: chat.folder, name, colour: projectColor(name), path: shortPath(chat.folder, home), rows: [] }
+    const title = savedName(chat.saved)
     group.rows.push({
       key: importKey(chat),
-      name: savedName(chat.saved),
+      name: title,
       agent: agentLabel(chat.agent),
-      detail: ageOf(chat.saved.last_active, now),
+      branch: null,
+      age: ageOf(chat.saved.last_active, now),
+      // The first thing typed, under a name its agent gave it; a session with no name is called by it already.
+      lastPrompt: title === chat.saved.first_message ? '' : chat.saved.first_message,
       note: maybeOpenElsewhere(chat, now) ? 'May be open elsewhere: close it there first' : undefined,
     })
     groups.set(chat.folder, group)
   }
-  return [...groups.values()]
+  return [{ key: LOCAL_HEAD.key, name: machineTitle(LOCAL_HEAD), head: LOCAL_HEAD, groups: [...groups.values()] }]
 }
 
 function statusWords(read: ImportRead): string {
@@ -87,6 +94,11 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
           onKeyDown={(event) => {
             // Radix closes on Escape; this keeps the key from reaching the app's own handlers.
             if (event.key === 'Escape') event.stopPropagation()
+            // Enter brings the picked ones in from anywhere but a control that takes it itself.
+            if (event.key === 'Enter' && chosen.length > 0 && !locked && !(event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement)) {
+              event.preventDefault()
+              onImport(chosen)
+            }
           }}
         >
           <header className="mx-resume-head">
@@ -102,16 +114,17 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
             ? (
                 <>
                   <p className="mx-resume-lead">Claude and Codex sessions on this computer that Maiker is not running, started in any tool or terminal. Each one you tick opens here as a terminal in its folder, picking up where it left off.</p>
-                  <PickGroups groups={grouped(list, now, home)} ticked={(key) => ticked.has(key)} set={set} />
+                  <PickMachines machines={grouped(list, now, home)} ticked={(key) => ticked.has(key)} set={set} />
                 </>
               )
             : <p className="mx-resume-lead" role="status">{statusWords(read)}{read.kind === 'older' && <> <RestartServiceButton /></>}</p>}
           <footer className="mx-resume-foot">
-            <span className="mx-resume-spacer" />
+            <span className="mx-resume-always" />
             <button type="button" className="mx-resume-later" onClick={onCancel}>{list.length > 0 ? 'Not now' : 'Close'}</button>
             {list.length > 0 && (
               <button ref={go} type="button" className="mx-resume-go" disabled={chosen.length === 0 || locked} onClick={() => { onImport(chosen) }}>
                 {`Bring in ${sessionsWord(chosen.length)}`}
+                <kbd className="mx-resume-key" aria-hidden="true">Enter</kbd>
               </button>
             )}
           </footer>

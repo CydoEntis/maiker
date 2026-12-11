@@ -165,7 +165,7 @@ export function WorkspaceDialogs() {
                 onCancel={() => { setRenamingMachine(null) }}
               />
             )}
-            {cutOffOpen && !preferences.autoResume && <ResumeDialog sessions={cutOff} home={home} onResume={resumeAfterRestart} onCloseAll={closeAllCutOff} />}
+            {cutOffOpen && !preferences.autoResume && <ResumeDialog sessions={cutOff} home={home} machines={sidebarMachineHeads} onResume={resumeAfterRestart} onCloseAll={closeAllCutOff} onReconnect={retryNamed} />}
             {importOpen && <ImportSessions home={home} locked={starting} onImport={importSessions} onCancel={() => { setImportOpen(false) }} />}
             {recentOpen && <RecentSessionsDialog home={home} onPick={reopenSession} onStart={startNewChat} onReopened={() => { setRecentOpen(false) }} onCancel={() => { setRecentOpen(false) }} />}
             {renameId !== null && sessionMap.get(renameId) && (

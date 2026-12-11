@@ -1,0 +1,48 @@
+/* A picking window's list (SessionPicker.tsx): machine, project and session read apart. A machine is a header that sticks
+   while its projects scroll; a project a 40px row with no ground; a session hangs off a guide in its project's colour
+   (`--project`, set on the group), under the centre of the project's box. Machines and projects are a hairline apart. */
+.mx-pick-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; }
+.mx-pick-machine + .mx-pick-machine { border-top: 1px solid var(--line2); margin-top: 6px; padding-top: 6px; }
+.mx-pick-machine-head { position: sticky; top: 0; z-index: 1; width: 100%; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px; border-radius: var(--r-control); background: var(--t1); color: var(--fg); font-size: 13px; font-weight: 600; text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.mx-pick-machine-head:hover { background: color-mix(in srgb, var(--t1) 94%, rgb(var(--ink))); }
+.mx-pick-machine-icon { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-control); background: rgba(var(--ink), .07); color: var(--fg2); --mdot-ring: var(--t1); }
+.mx-pick-machine-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-pick-count { flex: none; font: 400 11.5px var(--ui); font-variant-numeric: tabular-nums; color: var(--muted); }
+.mx-pick-caret { flex: none; display: inline-flex; color: var(--dim); transition: transform var(--t-base) var(--ease); }
+.mx-pick-caret.is-shut { transform: rotate(-90deg); }
+.mx-pick-offline { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; padding: 8px 8px 8px 12px; border-radius: var(--r-panel); background: rgba(var(--ink), .05); font-size: 12.5px; color: var(--muted); }
+.mx-pick-offline > span { flex: 1; }
+
+.mx-pick-group + .mx-pick-group { border-top: 1px solid var(--line); }
+.mx-pick-project { display: flex; align-items: center; gap: 10px; height: 40px; padding-left: 8px; }
+.mx-pick-project-fold { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; padding-right: 8px; border-radius: var(--r-control); text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.mx-pick-project-fold:hover { background: rgba(var(--ink), .035); }
+.mx-pick-folder { flex: none; display: inline-flex; color: var(--project); }
+.mx-pick-project-name { flex: none; font-size: 14px; font-weight: 600; color: var(--fg); }
+.mx-pick-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px var(--mono); color: var(--muted); }
+
+/* The sessions hang off a line under the centre of the project's 16px box (8px in, then half the box). */
+.mx-pick-guide { list-style: none; margin: 0 0 8px 16px; padding: 0 0 0 9px; border-left: 1px solid color-mix(in srgb, var(--project) 50%, transparent); }
+.mx-pick-row { display: flex; align-items: flex-start; gap: 12px; padding: 8px 10px; border-radius: var(--r-control); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.mx-pick-row:hover { background: rgba(var(--ink), .045); }
+.mx-pick-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mx-pick-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mx-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--fg); }
+.mx-pick-row[data-off="true"] .mx-pick-name { color: var(--muted); }
+.mx-pick-agent { flex: none; height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-badge); background: rgba(var(--ink), .07); font-size: 11px; color: var(--fg2); }
+.mx-pick-branch { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11.5px var(--mono); color: var(--muted); }
+.mx-pick-age { flex: none; margin-left: auto; font: 400 11.5px var(--mono); color: var(--dim); }
+.mx-pick-note { font-size: 11.5px; color: var(--needs); }
+.mx-pick-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--mono); color: var(--muted); }
+
+/* The box: the project's colour when on, a tint of it with a dash when part of its rows are, a plain well when off; the
+   tick pops in. */
+@keyframes mxPickTick { from { transform: rotate(45deg) scale(.4); opacity: 0; } to { transform: rotate(45deg); opacity: 1; } }
+.mx-app .mx-pick-box { appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 0; border-radius: var(--r-badge); background: rgba(var(--ink), .12); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.mx-app .mx-pick-box:checked { background: var(--project, var(--fg)); }
+.mx-app .mx-pick-box:indeterminate { background: color-mix(in srgb, var(--project, var(--fg)) 28%, transparent); }
+.mx-app .mx-pick-box:checked::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid color-mix(in srgb, var(--project, var(--fg)) 22%, black); border-width: 0 2px 2px 0; transform: rotate(45deg); animation: mxPickTick .16s cubic-bezier(.3, 1.4, .5, 1); }
+.mx-app .mx-pick-box:indeterminate::after { content: ''; width: 8px; height: 2px; background: color-mix(in srgb, var(--project, var(--fg)) 60%, white); }
+.mx-pick-row .mx-pick-box { margin-top: 2px; }
+:root[data-reduced-motion="true"] .mx-pick-box::after, .mx-app[data-motion="reduced"] .mx-pick-box::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-pick-box::after { animation: none; } }

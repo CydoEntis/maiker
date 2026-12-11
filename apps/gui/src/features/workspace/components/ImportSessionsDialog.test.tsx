@@ -26,7 +26,7 @@ describe('Bring in sessions', () => {
   it('lists the sessions by project with the recent ones ticked, and brings in the ticked ones', async () => {
     const onImport = show()
 
-    const app = screen.getByRole('region', { name: 'app' })
+    const app = screen.getByRole('group', { name: 'app' })
     expect(within(app).getByRole('checkbox', { name: /Fix the login/ })).toBeChecked()
     expect(within(app).getByRole('checkbox', { name: /Port the parser/ })).not.toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Bring in 1 session' }))
@@ -36,7 +36,7 @@ describe('Bring in sessions', () => {
   it('leaves a session used a moment ago unticked and says to close it where it is open', async () => {
     const onImport = show()
 
-    const api = screen.getByRole('region', { name: 'api' })
+    const api = screen.getByRole('group', { name: 'api' })
     expect(within(api).getByRole('checkbox', { name: /Add the endpoint/ })).not.toBeChecked()
     expect(within(api).getByText('May be open elsewhere: close it there first')).toBeInTheDocument()
     await userEvent.click(within(api).getByRole('checkbox', { name: /Add the endpoint/ }))
@@ -47,12 +47,12 @@ describe('Bring in sessions', () => {
   it('shows the name its agent gave a session, its agent and how long ago it was used', () => {
     render(<div className="mx-app"><ImportSessionsDialog read={{ kind: 'listed', list: [NAMED, LOGIN] }} now={NOW} home="" locked={false} onImport={() => undefined} onCancel={() => undefined} /></div>)
 
-    const web = screen.getByRole('region', { name: 'web' })
+    const web = screen.getByRole('group', { name: 'web' })
     expect(within(web).getByText('Checkout redesign')).toBeInTheDocument()
     expect(within(web).queryByText('help me with this')).toBeNull()
     expect(within(web).getByText('3d')).toBeInTheDocument()
     expect(within(web).getByText('Claude')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'app' })).getByText('Fix the login')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'app' })).getByText('Fix the login')).toBeInTheDocument()
   })
 
   it('says why there is nothing to pick while it looks, when nothing is left, and for an older service', () => {
