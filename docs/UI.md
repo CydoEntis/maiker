@@ -700,7 +700,7 @@ There is none ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 A file opens in the **file pane** (`DocPane.tsx`, `DocumentView.tsx`), one viewer for every way in, all through
 `openDocument` (`useDocuments.ts`). The pane is drawn as a sheet inside the floating side panel (`sheetInPanel`,
 `WorkspaceSidePanel.tsx`), or over the terminals while the panel is pinned or away (`sheetOf`, `WorkspaceMain.tsx`),
-never as a column beside them, so opening a file resizes no terminal; a click on the dimmed terminals or Esc closes it
+never as a column beside them, so opening a file resizes no terminal; a click on the dimmed window or Esc closes it
 the way its × does. It is never a card among the panes and wears no focus ring.
 
 - **Modes** (`documentEdit.ts`): `modesOffered` decides which of Preview, Changes, File and Edit apply, and a mode that
@@ -713,4 +713,4 @@ the way its × does. It is never a card among the panes and wears no focus ring.
   **Keep editing** focused. Not covered yet: quitting the app or closing its window.
 - Task lists are read-only checkboxes (`role="checkbox"`, `aria-readonly`), the same size ticked or not.
 - Other machines edit Markdown through their own daemon (ADR 0014). On this computer the daemon refuses links, `.git`,
-  new files and anything over 256 KiB.
+  new files and anything over 2 MiB.

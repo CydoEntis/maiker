@@ -198,7 +198,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 - **The look.** Flat and rounded: panes are cards with a gap between them, lifted from the window background by tone.
   **Shadows only on what floats** (menus, popovers, toasts, dialogs). **Colour only where it means something**: status,
   focus, a destructive action. Icons are monochrome, and every icon button is **26px with a 14px glyph**. **Selection
-  looks the same everywhere**, the sidebar's selected-row fill: no check marks and no accent outline for "selected".
+  looks the same everywhere**, the sidebar's selected-row fill: no check marks and no outline for "selected". A segmented control has no outline either: a thumb, told from its tray by tone,
+  slides to the picked choice.
 - **Confirm only what is destructive or surprising.** One confirm dialog, used for: close a session, close a terminal
   or split, switch the view, discard changes, remove a project, pull when the branch has diverged, stop a session running
   elsewhere to bring it in. Each has **Don't ask
@@ -377,9 +378,9 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
   less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
-  on its own (`sheetOf`). While the panel floats or a sheet is open, the terminals dim under a veil and keep their size; a
-  click on them or Esc (wherever the keys are, a terminal behind included) puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
-  width to hold it, and another file only takes its place. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
+  on its own (`sheetOf`). While the panel floats or a sheet is open, the whole window around them dims under a veil and the terminals keep their size; a
+  click on the veil or Esc (wherever the keys are, a terminal behind included) puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
+  width to hold it, and another file only takes its place. Full screen, it covers the whole window under the title bar, the list kept at its side. **Files** is a tree from the project's top: its
   name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
   the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file
   carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a

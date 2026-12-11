@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { revealInExplorer } from '@/api/reveal'
 import { modeAskedBy } from '@/features/documents/documentEdit'
 import { isMarkdownPath } from '@/features/documents/documentPaths'
@@ -38,6 +39,8 @@ function useChangedCount(term: number | null, machine: number): number {
 
 /** How long the panel takes to slide out (`--panel-out`); it stays drawn until then. */
 const PANEL_EXIT_MS = 220
+/** How long a closed file takes to slide out of the panel (`--t-slow`). */
+const SHEET_EXIT_MS = 260
 
 /**
  * The side panel for the focused session: Files and Changes. It floats over the panes' edge (or, pinned, takes a column),
@@ -45,7 +48,17 @@ const PANEL_EXIT_MS = 220
  */
 export function WorkspaceSidePanel() {
   const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout, modalOpen } = useWorkspace()
-  const presence = usePresence(inspectOpen, PANEL_EXIT_MS, useReducedMotion())
+  const reducedMotion = useReducedMotion()
+  const presence = usePresence(inspectOpen, PANEL_EXIT_MS, reducedMotion)
+  const floating = panelPlacement(narrow, preferences.panelPinned) === 'floating'
+  // The file open in front, drawn inside the panel while it floats (WorkspaceMain draws it over the terminals otherwise).
+  const { sheet, sheetMax } = arrangement === undefined ? { sheet: undefined, sheetMax: false } : sheetOf(arrangement)
+  const held = sheet !== undefined && arrangement !== undefined && sheetInPanel({ open: inspectOpen, focusMode, session: true, refused: false, narrow, pinned: preferences.panelPinned }) ? { pane: sheet, shown: arrangement, max: sheetMax } : null
+  // A closed file stays drawn while it slides out, so the list beside it never moves.
+  const [last, setLast] = useState(held)
+  if (held !== null && (last?.pane !== held.pane || last.shown !== held.shown || last.max !== held.max)) setLast(held)
+  const sheetPresence = usePresence(held !== null, SHEET_EXIT_MS, reducedMotion)
+  const drawnSheet = held ?? (sheetPresence.leaving && floating && last?.pane.sessionId === focusedSession?.id ? last : null)
   const discardFile = useDiscardFile()
   // Files reads this computer's checkouts, so nothing is read ahead for a session of another machine.
   usePreloadFiles(focusedSession?.machineName === null ? inspectTerm : null, loadTopFolder)
@@ -55,10 +68,6 @@ export function WorkspaceSidePanel() {
   const panel = panelOf(session.id)
   const terminals = agentTerminals.get(session.id) ?? []
   const nameOf = (tab: PanelTab) => (tab.kind === 'terminal' ? terminalName(terminals, tab.id) : SURFACES[tab.kind].label)
-  const floating = panelPlacement(narrow, preferences.panelPinned) === 'floating'
-  // The file open in front, drawn inside the panel while it floats (WorkspaceMain draws it over the terminals otherwise).
-  const { sheet, sheetMax } = arrangement === undefined ? { sheet: undefined, sheetMax: false } : sheetOf(arrangement)
-  const held = sheet !== undefined && arrangement !== undefined && sheetInPanel({ open: inspectOpen, focusMode, session: true, refused: false, narrow, pinned: preferences.panelPinned }) ? { pane: sheet, shown: arrangement } : null
   const closeSheet = () => { if (sheet !== undefined) closePaneById(sheet.id) }
   const open = (kind: SurfaceKind) => {
     if (SURFACES[kind].many) addAgentTerminal(session.id)
@@ -126,7 +135,7 @@ export function WorkspaceSidePanel() {
       active={panel.active}
       offered={OFFERED}
       counts={{ changes: changedCount }}
-      {...(held !== null ? { sheet: { node: <DocPane shown={held.shown} pane={held.pane} kept={false} expand={{ on: sheetMax, toggle: () => { setLayout((current) => toggleMaximize(current, held.pane.id)) } }} />, max: sheetMax, onClose: closeSheet } } : {})}
+      {...(drawnSheet !== null ? { sheet: { node: <DocPane shown={drawnSheet.shown} pane={drawnSheet.pane} kept={false} expand={{ on: drawnSheet.max, toggle: () => { setLayout((current) => toggleMaximize(current, drawnSheet.pane.id)) } }} />, max: drawnSheet.max, leaving: held === null, onClose: closeSheet } } : {})}
       nameOf={nameOf}
       menuRoot={root}
       leaving={presence.leaving}

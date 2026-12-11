@@ -140,6 +140,9 @@ describe('the side panel', () => {
     expect(onCloseSheet).toHaveBeenCalledTimes(1)
     expect(onClosePanel).not.toHaveBeenCalled()
 
+    // Closed, the file stays drawn while it slides out, and takes no more input.
+    rerender(inWindow(<SidePanel {...props} floating sheet={{ ...sheet, leaving: true }}>{() => <p>List</p>}</SidePanel>))
+    expect(screen.getByText('The file').closest('.mx-inspect-sheet')).toHaveAttribute('inert')
     // Pinned, the panel is a column of its own, and the sheet floats over the terminals instead.
     rerender(inWindow(<SidePanel {...props} floating={false} sheet={sheet}>{() => <p>List</p>}</SidePanel>))
     expect(within(panel).queryByText('The file')).toBeNull()

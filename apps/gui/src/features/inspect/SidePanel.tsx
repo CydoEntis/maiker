@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { IconButton } from '@/components/ui/icon-button'
 import { useLatest } from '@/lib/useLatest'
+import { usePresence } from '@/lib/usePresence'
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { MenuPopup, type MenuEntry } from '@/features/workspace/components/MenuPopup'
@@ -13,6 +14,10 @@ const KEY_STEP_PX = 24
 /** The widest a file's sheet grows beside the list, and the strip of terminal it always leaves showing as the way back. */
 const SHEET_MAX_PX = 880
 const TERMINAL_STRIP_PX = 72
+// The gap the panel keeps from the window is the same on both sides.
+const BOTH_EDGES = 2
+/** How long a file takes to slide into the panel (`mx-sheet-in`). */
+const SHEET_SLIDE_MS = 260
 // A new key since a file opens in its own pane and the panel holds lists only; the key before it is read until a width
 // is chosen again, to carry over one that still fits.
 const WIDTH_KEY = 'maiker.inspect.width.v5'
@@ -57,7 +62,7 @@ type Props = {
    * A file's sheet, drawn as the left part of the panel itself while it floats: the file and the list read as one
    * surface. `max` widens it over everything but the list; `onClose` puts it away (Esc in it, or Esc in the list first).
    */
-  sheet?: { node: ReactNode; max: boolean; onClose: () => void } | undefined
+  sheet?: { node: ReactNode; max: boolean; /** Closed and sliding out: still drawn, no longer in use. */ leaving?: boolean; onClose: () => void } | undefined
   /** What a tab is called: a surface's own name, or which terminal it is. */
   nameOf: (tab: PanelTab) => string
   /** Where the menus mount, so they read the theme's colours. */
@@ -135,12 +140,13 @@ function SurfacePicker({ offered, onOpen }: { offered: readonly SurfaceKind[]; o
 }
 
 /**
- * The room a file's sheet has beside the list: from the main card's far edge to the list, less the strip of terminal it
- * always leaves (or all of it, maximised), and at most `SHEET_MAX_PX`. Measured, since the panel lies over the window
- * and the sidebar's width, side and drawer all move where the terminals start. Null while there is no sheet.
+ * The width of a file's sheet beside the list. Normally from the main card's far edge to the list, less the strip of
+ * terminal it always leaves, and at most `SHEET_MAX_PX`; full screen (`max`), the whole window, the sidebar included.
+ * Measured, since the panel lies over the window and the sidebar's width, side and drawer all move where the terminals
+ * start. Null while there is no sheet.
  */
 function useSheetWidth(aside: RefObject<HTMLElement | null>, on: boolean, list: number, max: boolean): number | null {
-  const [room, setRoom] = useState<number | null>(null)
+  const [room, setRoom] = useState<{ card: number; window: number } | null>(null)
   useEffect(() => {
     const node = aside.current
     const app = node?.closest<HTMLElement>('.mx-app')
@@ -149,19 +155,23 @@ function useSheetWidth(aside: RefObject<HTMLElement | null>, on: boolean, list: 
     const measure = () => {
       const panel = node.getBoundingClientRect()
       const card = main.getBoundingClientRect()
+      const frame = app.getBoundingClientRect()
       // The panel is held to the window's edge on its own side, so that edge stays put whatever width it is given.
       const onRight = app.getAttribute('data-side') !== 'right'
-      setRoom(Math.max(0, onRight ? panel.right - card.left : card.right - panel.left))
+      const edge = onRight ? frame.right - panel.right : panel.left - frame.left
+      setRoom({ card: Math.max(0, onRight ? panel.right - card.left : card.right - panel.left), window: Math.max(0, frame.width - BOTH_EDGES * Math.max(0, edge)) })
     }
     measure()
     const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     watch?.observe(main)
     window.addEventListener('resize', measure)
-    return () => { watch?.disconnect(); window.removeEventListener('resize', measure) }
-  }, [aside, on])
+    // A panel still sliding in measures from where it is passing, so it measures again once it has arrived.
+    node.addEventListener('animationend', measure)
+    return () => { watch?.disconnect(); window.removeEventListener('resize', measure); node.removeEventListener('animationend', measure) }
+    // `max` measures again at the press, when the panel is sure to have finished sliding in.
+  }, [aside, on, max])
   if (!on || room === null) return null
-  const beside = room - list
-  return Math.max(0, max ? beside : Math.min(SHEET_MAX_PX, beside - TERMINAL_STRIP_PX))
+  return Math.max(0, max ? room.window - list : Math.min(SHEET_MAX_PX, room.card - list - TERMINAL_STRIP_PX))
 }
 
 /**
@@ -203,8 +213,12 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
   }
 
   const aside = useRef<HTMLElement>(null)
-  const joined = floating && sheet !== undefined
-  const sheetWidth = useSheetWidth(aside, joined, width, sheet?.max === true)
+  const held = floating && sheet !== undefined
+  const joined = held && sheet.leaving !== true
+  const sheetWidth = useSheetWidth(aside, held, width, sheet?.max === true)
+  // True for as long as the file takes to slide in, from the moment it is opened.
+  const entering = usePresence(!joined, SHEET_SLIDE_MS, false).leaving
+  const [arrived, setArrived] = useState(false)
   // With no tab open the panel's first screen offers the surfaces.
   const shown = tabs.find((tab) => tab.id === active)
   const shells = tabs.filter((tab) => tab.kind === 'terminal')
@@ -217,7 +231,7 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
   ]
   // Esc from outside the panel (the terminal behind it keeps the keys after a click on the title bar's button): taken
   // before the terminal sees it. Inside, the panel's own handler below has it, after a field (the filter) has had its say.
-  const putAway = useLatest(() => { if (sheet !== undefined && floating) sheet.onClose(); else onClosePanel() })
+  const putAway = useLatest(() => { if (joined) sheet.onClose(); else onClosePanel() })
   useEffect(() => {
     if (!escapeFromAnywhere || leaving) return undefined
     const onKey = (event: KeyboardEvent) => {
@@ -232,7 +246,7 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
     return () => { window.removeEventListener('keydown', onKey, true) }
   }, [escapeFromAnywhere, leaving, putAway])
   // The sheet is drawn once its room is measured, so it never shows squeezed for a frame.
-  const drawn = joined && sheetWidth !== null
+  const drawn = held && sheetWidth !== null
   const style: CSSProperties = drawn
     ? { width: `${String(width + sheetWidth)}px`, '--list-w': `${String(width)}px` } as CSSProperties
     : { width: `min(${String(width)}px, var(--inspect-max))` }
@@ -240,7 +254,8 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
   return (
     <aside
       ref={aside}
-      className={`mx-inspect${leaving ? ' is-leaving' : ''}${floating ? ' is-floating' : ''}${drawn ? ' has-sheet' : ''}`}
+      className={`mx-inspect${leaving ? ' is-leaving' : ''}${floating ? ' is-floating' : ''}${drawn ? ' has-sheet' : ''}${arrived ? ' is-arrived' : ''}${joined && !entering ? ' is-resting' : ''}`}
+      onAnimationEnd={(event) => { if (event.target === event.currentTarget && !leaving) setArrived(true) }}
       style={style}
       aria-label="Side panel"
       inert={leaving}
@@ -252,7 +267,7 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
         else onClosePanel()
       }}
     >
-      {drawn && <div className="mx-inspect-sheet">{sheet.node}</div>}
+      {drawn && <div className="mx-inspect-sheet" inert={!joined} data-sliding={!joined || entering ? '' : undefined}>{sheet.node}</div>}
       <div className="mx-inspect-col">
         <div className="mx-inspect-grip" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" title="Drag to resize" tabIndex={0} onPointerDown={startDrag} onKeyDown={nudge} onDoubleClick={() => { save(null) }} />
         <header className="mx-inspect-head">

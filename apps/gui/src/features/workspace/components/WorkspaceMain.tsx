@@ -99,11 +99,11 @@ export function WorkspaceMain() {
                     ))}
                     {/* While the side panel floats over them, or a file's sheet does, the terminals dim under a veil so what
                         lies over them reads; a click on it puts the sheet away first, then the panel. */}
-                    {!kept && (sheet !== undefined || inPanel) && (
-                      <div
-                        className="mx-sheet-veil"
-                        aria-hidden="true"
-                        onPointerDown={() => {
+                    {!kept && (
+                      <SheetVeil
+                        on={sheet !== undefined || inPanel}
+                        reduced={reduced}
+                        onDismiss={() => {
                           if (sheet !== undefined) closePaneById(sheet.id)
                           else { setInspectOpen(false); setTurnDiff(null) }
                         }}
@@ -133,4 +133,14 @@ export function WorkspaceMain() {
               </div>
             </div>
   )
+}
+
+/** How long the veil takes to fade away (`--panel-out`). */
+const VEIL_EXIT_MS = 220
+
+/** The dimming behind the side panel or a file's sheet. It fades out as they leave, taking no more clicks. */
+function SheetVeil({ on, reduced, onDismiss }: { on: boolean; reduced: boolean; onDismiss: () => void }) {
+  const { shown, leaving } = usePresence(on, VEIL_EXIT_MS, reduced)
+  if (!shown) return null
+  return <div className={`mx-sheet-veil${leaving ? ' is-leaving' : ''}`} aria-hidden="true" onPointerDown={leaving ? undefined : onDismiss} />
 }

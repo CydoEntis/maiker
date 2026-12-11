@@ -1,7 +1,7 @@
 /* The side panel: a card of the window frame beside the main one, the frame's gap from it, which narrows the chat to
    make room. No scrim: the chat stays usable beside it. It slides in from the window's edge and out again. Its fill
    and edge are the panel role (material.css). It holds tabs of surfaces: Files, Changes and the session's terminals. */
-.mx-inspect { --inspect-max: 58%; position: relative; flex: 0 1 auto; min-width: 300px; margin: 0 0 0 var(--frame-gap); display: flex; flex-direction: column; border-radius: var(--r-panel); overflow: visible; animation: mx-inspect-in var(--panel-in); }
+.mx-inspect { --inspect-max: 58%; position: relative; z-index: 30; flex: 0 1 auto; min-width: 300px; margin: 0 0 0 var(--frame-gap); display: flex; flex-direction: column; border-radius: var(--r-panel); overflow: visible; animation: mx-inspect-in var(--panel-in); }
 .mx-app[data-side="right"] .mx-inspect { margin: 0 var(--frame-gap) 0 0; animation-name: mx-inspect-in-left; }
 .mx-inspect.is-leaving { animation: mx-inspect-out var(--panel-out) forwards; pointer-events: none; }
 .mx-app[data-side="right"] .mx-inspect.is-leaving { animation-name: mx-inspect-out-left; }
@@ -26,20 +26,37 @@
 .mx-inspect-col { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .mx-app .mx-inspect.has-sheet { flex-direction: row; max-width: none; }
 .mx-app[data-side="right"] .mx-inspect.has-sheet { flex-direction: row-reverse; }
-.mx-inspect.has-sheet .mx-inspect-col { flex: none; width: var(--list-w); border-left: 1px solid var(--line); }
-.mx-app[data-side="right"] .mx-inspect.has-sheet .mx-inspect-col { border-left: 0; border-right: 1px solid var(--line); }
-.mx-inspect-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-panel) 0 0 var(--r-panel); animation: mxSheetFade .24s var(--ease); }
-/* A file slides the panel open to hold it: the panel eases its width, and the file fades in as it does. Another file
-   only takes its place. */
-@keyframes mxSheetFade { from { opacity: 0; } }
-.mx-app .mx-inspect.is-floating { transition: width var(--t-slow) var(--ease); }
-.mx-app .mx-inspect[data-dragging] { transition: none; }
-:root[data-reduced-motion="true"] .mx-inspect.is-floating, .mx-app[data-motion="reduced"] .mx-inspect.is-floating { transition: none; }
-@media (prefers-reduced-motion: reduce) { .mx-app .mx-inspect.is-floating { transition: none; } }
+/* The list is exactly as wide as it is alone (`--list-w` less the panel's two 1px edges), and the hairline is the
+   sheet's, so a file closing never nudges it. */
+.mx-inspect.has-sheet .mx-inspect-col { flex: none; width: calc(var(--list-w) - 2px); }
+.mx-inspect-sheet { position: relative; }
+.mx-inspect-sheet::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; background: var(--line); }
+.mx-app[data-side="right"] .mx-inspect-sheet::after { right: auto; left: 0; }
+.mx-inspect-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-panel) 0 0 var(--r-panel); }
+/* A file slides out from beside the list as one layer: only its transform animates, so its text is never laid out
+   again on the way (animating the panel's width did that every frame, and stuttered). The panel takes its full width at
+   once and paints nothing itself; the list and the file each carry the ground. Only full screen and back, with the file
+   at rest, eases the width. */
+.mx-app .mx-inspect.is-floating.is-resting { transition: width var(--t-slow) cubic-bezier(.4, 0, .2, 1); }
+.mx-app .mx-inspect.is-floating.has-sheet.has-sheet { background: transparent; border-color: transparent; box-shadow: none; }
+.mx-app .mx-inspect.is-floating.has-sheet .mx-inspect-col { background: var(--t1); border-radius: 0 var(--r-panel) var(--r-panel) 0; box-shadow: var(--float-sh); }
+.mx-app[data-side="right"] .mx-inspect.is-floating.has-sheet .mx-inspect-col { border-radius: var(--r-panel) 0 0 var(--r-panel); }
+.mx-inspect-sheet > .mx-pane { background: var(--t1); }
+.mx-inspect-sheet[data-sliding] > .mx-pane { animation: mx-sheet-in .26s cubic-bezier(.32, .72, 0, 1) both; }
+.mx-inspect-sheet[data-sliding][inert] > .mx-pane { animation-name: mx-sheet-out; }
+.mx-app[data-side="right"] .mx-inspect-sheet[data-sliding] > .mx-pane { animation-name: mx-sheet-in-left; }
+.mx-app[data-side="right"] .mx-inspect-sheet[data-sliding][inert] > .mx-pane { animation-name: mx-sheet-out-left; }
+/* The whole panel closing takes the file with it, as it is. */
+.mx-app .mx-inspect.is-leaving .mx-inspect-sheet > .mx-pane { animation: none; }
+@keyframes mx-sheet-in { from { transform: translateX(100%); } }
+@keyframes mx-sheet-out { to { transform: translateX(100%); } }
+@keyframes mx-sheet-in-left { from { transform: translateX(-100%); } }
+@keyframes mx-sheet-out-left { to { transform: translateX(-100%); } }
+:root[data-reduced-motion="true"] .mx-inspect.is-floating, .mx-app[data-motion="reduced"] .mx-inspect.is-floating.is-resting { transition: none; }
+:root[data-reduced-motion="true"] .mx-inspect-sheet > .mx-pane, .mx-app[data-motion="reduced"] .mx-inspect-sheet[data-sliding] > .mx-pane { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-app .mx-inspect.is-floating.is-resting { transition: none; } .mx-app .mx-inspect-sheet[data-sliding] > .mx-pane { animation: none; } }
 .mx-app[data-side="right"] .mx-inspect-sheet { border-radius: 0 var(--r-panel) var(--r-panel) 0; }
 .mx-inspect-sheet > .mx-pane { flex: 1; min-height: 0; border: 0; }
-:root[data-reduced-motion="true"] .mx-inspect-sheet, .mx-app[data-motion="reduced"] .mx-inspect-sheet { animation: none; }
-@media (prefers-reduced-motion: reduce) { .mx-inspect-sheet { animation: none; } }
 .mx-inspect-grip { position: absolute; top: 0; bottom: 0; left: -6px; width: 8px; cursor: col-resize; z-index: 2; }
 .mx-app[data-side="right"] .mx-inspect-grip { left: auto; right: -6px; }
 .mx-inspect-grip::after { content: ""; position: absolute; top: 8px; bottom: 8px; left: 3px; width: 2px; border-radius: var(--r-badge); background: transparent; transition: background var(--t-fast) var(--ease); }
@@ -65,6 +82,19 @@
 .mx-sp-term > :first-child { flex: 1; min-width: 0; min-height: 0; }
 .mx-sp-term .terminal-view { display: flex; flex-direction: column; height: 100%; gap: 0; padding: 0; }
 .mx-sp-term .terminal-screen, .mx-sp-term .terminal-screen:focus-within { flex: 1; min-height: 0; margin: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+/* Floating, it opens the way it closes: in from the window's edge, already at its size. Once in (`is-arrived`) it does
+   not play again, say when it is pinned and floated once more. */
+.mx-app .mx-inspect.is-floating { animation: mx-inspect-arrive .32s cubic-bezier(.32, .72, 0, 1); }
+.mx-app[data-side="right"] .mx-inspect.is-floating { animation-name: mx-inspect-arrive-left; }
+.mx-app .mx-inspect.is-arrived:not(.is-leaving) { animation: none; }
+@keyframes mx-inspect-arrive { from { transform: translateX(calc(100% + 16px)); } }
+@keyframes mx-inspect-arrive-left { from { transform: translateX(calc(-100% - 16px)); } }
+/* Floating, it takes no room from the panes, so it closes by sliding off the window's edge at the size it has: shrinking
+   it as well would squeeze what is inside on the way out. */
+.mx-app .mx-inspect.is-floating.is-leaving { animation: mx-inspect-away var(--panel-out) forwards; }
+.mx-app[data-side="right"] .mx-inspect.is-floating.is-leaving { animation-name: mx-inspect-away-left; }
+@keyframes mx-inspect-away { to { transform: translateX(calc(100% + 16px)); } }
+@keyframes mx-inspect-away-left { to { transform: translateX(calc(-100% - 16px)); } }
 /* The design's drawer motion: it grows from nothing as it slides, so the chat beside it narrows with it instead of jumping. */
 @keyframes mx-inspect-in { from { opacity: 0; transform: translateX(28px); width: 0; min-width: 0; margin-left: 0; } }
 @keyframes mx-inspect-in-left { from { opacity: 0; transform: translateX(-28px); width: 0; min-width: 0; margin-right: 0; } }
@@ -235,6 +265,8 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-src { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 10px 0; overflow: auto; background: transparent; font: 400 12.5px/1.75 var(--mono); tab-size: 4; color: var(--fg2); }
 .mx-src:focus-visible { outline: none; box-shadow: var(--focus-edge); }
 .mx-src-line { display: block; min-inline-size: max-content; padding-right: 14px; white-space: pre; }
+/* A file may be tens of thousands of lines: one scrolled out of sight is not laid out or painted. */
+.mx-src:not(.is-diff, .is-split) .mx-src-line { content-visibility: auto; contain-intrinsic-block-size: auto 1.75em; }
 .mx-src-no { display: inline-block; width: 46px; padding-right: 14px; text-align: right; font-style: normal; color: var(--dim); user-select: none; }
 .mx-src-no::before { content: attr(data-no); }
 /* Wrapped (Settings › Wrap long lines, or a file header's wrap button): a long line breaks onto the next, hanging under

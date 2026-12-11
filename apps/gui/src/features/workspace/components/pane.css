@@ -19,13 +19,23 @@
    by the panel), and always leaves a strip of terminal showing as the way back; maximised it covers all but the panel.
    The terminals behind it dim and keep their size. */
 @keyframes mxSheetIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-.mx-sheet { position: absolute; top: 0; bottom: 0; right: var(--sheet-right, 0px); z-index: 6; width: min(880px, calc(100% - var(--sheet-right, 0px) - 72px)); display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--t1); box-shadow: var(--float-sh); animation: mxSheetIn .24s var(--ease); }
-.mx-sheet.is-max { width: calc(100% - var(--sheet-right, 0px)); }
+.mx-sheet { position: absolute; top: 0; bottom: 0; right: var(--sheet-right, 0px); z-index: 26; width: min(880px, calc(100% - var(--sheet-right, 0px) - 72px)); display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--t1); box-shadow: var(--float-sh); animation: mxSheetIn .24s var(--ease); }
+/* Full screen: the whole window under the title bar. */
+.mx-sheet.is-max { position: fixed; inset: 36px 0 0; width: auto; z-index: 33; border-radius: 0; }
 .mx-sheet > .mx-pane { flex: 1; min-height: 0; }
 @keyframes mxVeilIn { from { opacity: 0; } }
-.mx-sheet-veil { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .6); animation: mxVeilIn .2s var(--ease); }
-:root[data-reduced-motion="true"] .mx-sheet-veil, .mx-app[data-motion="reduced"] .mx-sheet-veil { animation: none; }
-@media (prefers-reduced-motion: reduce) { .mx-sheet-veil { animation: none; } }
+/* Fixed, so it covers the sidebar too. It starts under the title bar (36px, frame.css), which is dimmed by a layer that
+   takes no pointer, so the window can still be moved and closed. The sheet and the side panel sit above it. */
+.mx-sheet-veil { position: fixed; inset: 36px 0 0; z-index: 25; background: rgba(0, 0, 0, .6); animation: mxVeilIn .2s var(--ease); }
+@keyframes mxVeilOut { to { opacity: 0; } }
+.mx-app .mx-sheet-veil.is-leaving { pointer-events: none; animation: mxVeilOut var(--panel-out) forwards; }
+.mx-app:has(.mx-sheet-veil.is-leaving) .title-bar::after { animation: mxVeilOut var(--panel-out) forwards; }
+/* The sidebar and the focused pane's ring have layers of their own above the veil; while it shows they go under it. */
+.mx-app:has(.mx-sheet-veil) .mx-sidebar { z-index: 0; }
+.mx-app:has(.mx-sheet-veil) .mx-pane-cell { isolation: isolate; }
+.mx-app:has(.mx-sheet-veil) .title-bar::after { content: ''; position: absolute; inset: 0; z-index: 25; pointer-events: none; background: rgba(0, 0, 0, .6); animation: mxVeilIn .2s var(--ease); }
+:root[data-reduced-motion="true"] .mx-sheet-veil, .mx-app[data-motion="reduced"] .mx-sheet-veil, :root[data-reduced-motion="true"] .title-bar::after, .mx-app[data-motion="reduced"] .title-bar::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-sheet-veil, .mx-app .title-bar::after { animation: none; } }
 :root[data-reduced-motion="true"] .mx-sheet, .mx-app[data-motion="reduced"] .mx-sheet { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mx-sheet { animation: none; } }
 .mx-panes.is-kept { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
