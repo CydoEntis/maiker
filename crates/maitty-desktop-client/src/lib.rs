@@ -1,5 +1,4 @@
 use maitty_shared::conversation::ConversationId;
-use maitty_shared::conversation::{ApprovalPolicy, LaunchSettings, Provider, Sandbox, StartTarget};
 mod host_env;
 mod ipc;
 mod service_repair;
@@ -21,7 +20,7 @@ use std::time::Duration;
 /// The most one keystroke message may carry.
 pub const MAX_TERMINAL_INPUT_BYTES: usize = 16 * 1024;
 /// The longest message the daemon is asked to hold for a starting agent.
-pub const MAX_HELD_MESSAGE_BYTES: usize = 256 * 1024;
+const MAX_HELD_MESSAGE_BYTES: usize = 256 * 1024;
 const APP_COMMAND: &str = env!("APP_COMMAND");
 const APP_NAME: &str = env!("APP_NAME");
 
@@ -481,47 +480,8 @@ fn validate_restart_confirmation(daemon_protocol: u32, expected_protocol: u32) -
     Ok(())
 }
 
-pub async fn read_conversation(
-    id: u64,
-    cursor: Option<Value>,
-    limit: usize,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let cursor = cursor
-        .map(serde_json::from_value)
-        .transpose()
-        .context("invalid conversation history cursor")?;
-    let reply = request(
-        ClientMsg::Query(Query::ConversationRead {
-            id: maitty_shared::conversation::ConversationId(id),
-            cursor,
-            limit,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::ConversationRead(history) => Ok(serde_json::to_value(history)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation history). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// The longest helper id the window may ask about; the daemon checks it again.
-const HELPER_ID_MAX: usize = 128;
 
-/// What one of a pane's helpers did, from its own record (ADR 0010), as JSON for the window.
-pub async fn read_helper(term: u32, helper: String, daemon: impl Into<Daemon>) -> Result<Value> {
-    if helper.is_empty()
-        || helper.len() > HELPER_ID_MAX
-        || !helper.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        bail!("invalid helper id");
-    }
-    match request(ClientMsg::Query(Query::HelperRead { term, helper }), daemon).await? {
-        Reply::HelperRead(record) => Ok(serde_json::to_value(record)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (helper). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// The Claude Code and Codex agent files of a pane's project and its user's home, read-only (ADR
 /// 0010), as JSON for the window.
@@ -532,66 +492,8 @@ pub async fn read_specialists(term: u32, daemon: impl Into<Daemon>) -> Result<Va
     }
 }
 
-pub async fn conversation_diff(
-    id: u64,
-    generation: u64,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Query(Query::ConversationDiff {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::ConversationDiff(diff) => Ok(serde_json::to_value(diff)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation diff). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn conversation_files(
-    id: u64,
-    generation: u64,
-    path: Option<String>,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Query(Query::ConversationFiles {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            path,
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::ConversationFiles(entries) => Ok(serde_json::to_value(entries)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (project file listing). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn conversation_file(
-    id: u64,
-    generation: u64,
-    path: String,
-    daemon_executable: PathBuf,
-) -> Result<String> {
-    let reply = request(
-        ClientMsg::Query(Query::ConversationFileRead {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            path,
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::ConversationFile(content) => Ok(content),
-        _ => bail!("The Maiker service gave an answer this app does not understand (project file). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 pub async fn terminal_replay(
     id: u64,
@@ -725,7 +627,7 @@ pub async fn handoff_brief(
 }
 
 /// The visible screen of a terminal session, by its pane number.
-pub async fn pane_terminal_screen(term: u32, daemon_executable: PathBuf) -> Result<String> {
+async fn pane_terminal_screen(term: u32, daemon_executable: PathBuf) -> Result<String> {
     let reply = request(
         ClientMsg::Query(Query::TerminalScreen { term }),
         daemon_executable,
@@ -766,38 +668,9 @@ pub async fn pane_terminal_resize(
     }
 }
 
-/// A live stream of the terminal panes this app owns: each pane's replay, then its output as
-/// it happens. Pushed by the daemon, so the window never polls (ADR 0004).
-pub struct TerminalStream {
-    reader: ipc::Reader,
-}
 
-impl TerminalStream {
-    /// The next message, or `None` when the daemon closed the connection.
-    pub async fn next(&mut self) -> Result<Option<maitty_shared::protocol::ServerMsg>> {
-        ipc::receive_pushed(&mut self.reader).await
-    }
-}
 
-/// The other half of the stream's connection: what the user types goes back over it.
-pub struct TerminalInput {
-    writer: ipc::Writer,
-}
 
-impl TerminalInput {
-    pub async fn send(&mut self, term: u32, data: Vec<u8>) -> Result<()> {
-        anyhow::ensure!(
-            !data.is_empty() && data.len() <= MAX_TERMINAL_INPUT_BYTES,
-            "Terminal input must contain between 1 and {MAX_TERMINAL_INPUT_BYTES} bytes"
-        );
-        ipc::send_message(&mut self.writer, &PaneCommand::Input(data).message(term)).await
-    }
-
-    /// Ask for the pane's replay on this stream, in order with its output.
-    pub async fn want_replay(&mut self, term: u32) -> Result<()> {
-        ipc::send_message(&mut self.writer, &PaneCommand::WantReplay.message(term)).await
-    }
-}
 
 /// This computer's daemon as a live line for the panes this app owns (replays, then output),
 /// started when none answers. The caller reads and writes it.
@@ -807,14 +680,6 @@ pub async fn open_terminal_line(daemon_executable: PathBuf) -> Result<(ipc::Read
         .context("Could not reach the Maiker service")
 }
 
-pub async fn open_terminal_stream(
-    daemon_executable: PathBuf,
-) -> Result<(TerminalStream, TerminalInput)> {
-    let (reader, writer) = ipc::open_stream_for_user(&daemon_executable)
-        .await
-        .context("Could not reach the Maiker service")?;
-    Ok((TerminalStream { reader }, TerminalInput { writer }))
-}
 
 /// Start a plain shell in a folder. The user types what they want to run in it.
 pub async fn start_shell_session(cwd: PathBuf, daemon_executable: PathBuf) -> Result<Value> {
@@ -859,40 +724,13 @@ pub async fn start_command_session(
     }
 }
 
-/// Start an agent in a terminal session (a pane the daemon owns) in a project folder.
-pub async fn start_terminal_session(
-    cwd: PathBuf,
-    provider: Provider,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let cwd = cwd
-        .canonicalize()
-        .context("The project folder is not there. It may have been moved or deleted")?;
-    if !cwd.is_dir() {
-        bail!("The project path is a file, not a folder.");
-    }
-    let program = provider.agent_name();
-    let reply = request(
-        ClientMsg::Command(Command::NewWorkspace {
-            cwd: Some(cwd),
-            name: None,
-            cmd: Some(program.into()),
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (terminal session). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// The agents a window may start by name, and the program each one runs.
 const STARTABLE_AGENTS: [&str; 3] = ["claude", "codex", "gemini"];
 
 /// The command line for an agent and its launch flags. Only a known agent runs, and a flag is one plain word
 /// (letters, digits and `. _ : = @ / + -`), so nothing the window sends can add a second command.
-pub fn agent_command(agent: &str, flags: &[String]) -> Result<String> {
+fn agent_command(agent: &str, flags: &[String]) -> Result<String> {
     if !STARTABLE_AGENTS.contains(&agent) {
         bail!("{agent} cannot be started from here");
     }
@@ -956,29 +794,8 @@ pub async fn start_github_sign_in(home: PathBuf, daemon_executable: PathBuf) -> 
     }
 }
 
-/// The command that keeps an agent warm in a folder: the same line `start_agent_session` sends, so the session started
-/// next with the same agent, flags and folder is the one already running.
-pub fn prewarm_message(cwd: PathBuf, agent: &str, flags: &[String]) -> Result<ClientMsg> {
-    let cmd = agent_command(agent, flags)?;
-    let cwd = cwd.canonicalize().context("The start folder is not there. It may have been moved or deleted")?;
-    if !cwd.is_dir() {
-        bail!("The start folder is a file, not a folder. Pick a folder to start in.");
-    }
-    Ok(ClientMsg::Command(Command::Prewarm { cwd, cmd }))
-}
 
-/// Start an agent ahead of its first message, hidden until its session is started. False when the daemon running is
-/// from before this and was not asked.
-pub async fn prewarm_agent_session(cwd: PathBuf, agent: String, flags: Vec<String>) -> Result<Value> {
-    let asked = ask_if_known(prewarm_message(cwd, &agent, &flags)?).await?;
-    Ok(Value::Bool(asked))
-}
 
-/// Stop the agent kept warm, if no session took it.
-pub async fn drop_prewarmed_agent() -> Result<Value> {
-    ask_if_known(ClientMsg::Command(Command::DropPrewarm)).await?;
-    Ok(Value::Null)
-}
 
 /// Whether a daemon at `daemon_version` reads `message`. An older one passes over what it cannot read and never answers.
 fn daemon_reads(message: &ClientMsg, daemon_version: u32) -> bool {
@@ -1046,7 +863,7 @@ fn refuse_unless_daemon_reads(message: &ClientMsg, daemon_version: u32) -> Resul
 }
 
 /// What may be held for a starting agent: some words, and not more than the daemon is asked to keep.
-pub fn held_message(text: String) -> Result<PaneCommand> {
+fn held_message(text: String) -> Result<PaneCommand> {
     if text.trim().is_empty() {
         bail!("there is no message to hold");
     }
@@ -1402,125 +1219,10 @@ pub async fn usage_report(
     }
 }
 
-/// Put a pane's checkout back as it was in one of the daemon's snapshots. Returns how many
-/// files changed.
-pub async fn restore_snapshot(
-    term: u32,
-    commit: String,
-    daemon_executable: PathBuf,
-) -> Result<u64> {
-    let reply = request(
-        ClientMsg::Command(Command::RestoreSnapshot {
-            term,
-            tag: 0,
-            commit,
-        }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::Repo {
-            reply: maitty_shared::repo::RepoReply::Restored(changed),
-            ..
-        } => Ok(changed as u64),
-        _ => bail!("The Maiker service gave an answer this app does not understand (restore). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// How many files restoring one of the checkout's snapshots would change now. A daemon from before the question
-/// would never answer it, so it is not asked.
-pub async fn restore_count(term: u32, commit: String) -> Result<u64> {
-    let message = ClientMsg::Query(Query::Repo {
-        term,
-        tag: 0,
-        request: maitty_shared::repo::RepoRequest::RestoreCount { commit },
-    });
-    answered_within(REQUEST_TIMEOUT, async {
-        let (mut connection, version) = ipc::open_for_user_knowing_version()
-            .await
-            .context("Could not reach the Maiker service")?;
-        if !daemon_reads(&message, version) {
-            bail!(
-                "the Maiker service running is older than this app and cannot count a restore yet: restart it (Settings › Daemon), then try again"
-            );
-        }
-        match ask(&mut connection, &message).await? {
-            Reply::Repo {
-                reply: maitty_shared::repo::RepoReply::RestoreCount(changed),
-                ..
-            } => Ok(changed as u64),
-            _ => bail!("The Maiker service gave an answer this app does not understand (restore count). Restart the service in Settings, or update the app so both are the same version."),
-        }
-    })
-    .await
-}
 
-/// Replace the text of one existing file of the checkout `term` is in (the daemon checks the path and refuses
-/// anything but a plain file of the checkout).
-pub async fn write_project_file(
-    term: u32,
-    path: String,
-    contents: String,
-) -> Result<Value> {
-    let message = ClientMsg::Command(Command::WriteFile {
-        term,
-        tag: 0,
-        path,
-        contents,
-    });
-    answered_within(Duration::from_secs(30), async {
-        let (mut connection, version) = ipc::open_for_user_knowing_version()
-            .await
-            .context("Could not reach the Maiker service")?;
-        if !daemon_reads(&message, version) {
-            bail!(
-                "the Maiker service running is older than this app and cannot save a file yet: restart it (Settings › Daemon), then try again"
-            );
-        }
-        match ask(&mut connection, &message).await? {
-            Reply::Repo {
-                reply: maitty_shared::repo::RepoReply::Written,
-                ..
-            } => Ok(Value::Null),
-            _ => bail!("The Maiker service gave an answer this app does not understand (save). Restart the service in Settings, or update the app so both are the same version."),
-        }
-    })
-    .await
-}
 
-/// Save an editor's text over an existing file of the checkout `term` is in, when the file is still
-/// the `version` the editor read (`None`: overwrite). The answer is `{"Saved": {"version"}}` or
-/// `"ChangedOnDisk"`, as the daemon gave it; this computer's daemon from before saving is refused in words (a
-/// machine's is never older than this app: the window turns that away when it connects).
-pub async fn save_project_file(term: u32, path: String, contents: String, version: Option<String>, daemon: impl Into<Daemon>) -> Result<Value> {
-    let message = ClientMsg::Command(Command::SaveFile {
-        term,
-        tag: 0,
-        path,
-        contents,
-        version,
-    });
-    let reply = match daemon.into() {
-        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
-        daemon => request(message, daemon).await?,
-    };
-    match reply {
-        Reply::Repo {
-            reply: reply @ (maitty_shared::repo::RepoReply::Saved { .. } | maitty_shared::repo::RepoReply::ChangedOnDisk),
-            ..
-        } => Ok(serde_json::to_value(reply)?),
-        _ => bail!("daemon returned an unexpected save reply"),
-    }
-}
 
-/// End a terminal session: its process stops, as when it is closed in the terminal app.
-pub async fn close_terminal_session(term: u32, daemon_executable: PathBuf) -> Result<Value> {
-    let reply = request(PaneCommand::Close.message(term), daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (close). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// End a terminal session with an undo window: the daemon hides it at once and closes it after
 /// the window unless `undo_close_terminal_session` comes first.
@@ -1532,66 +1234,10 @@ pub async fn close_session_with_undo(term: u32, daemon_executable: PathBuf) -> R
     }
 }
 
-/// Bring back a session `close_session_with_undo` hid, while the undo window is open.
-pub async fn undo_close_terminal_session(term: u32, daemon_executable: PathBuf) -> Result<Value> {
-    let reply = request(PaneCommand::UndoClose.message(term), daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (undo). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Pin a pane to the top of its project, or let it go back to its place.
-pub async fn pin_terminal_session(
-    term: u32,
-    pinned: bool,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(PaneCommand::Pin(pinned).message(term), daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (pin). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Put a pane away from the project lists without stopping it, or bring it back.
-pub async fn archive_terminal_session(
-    term: u32,
-    archived: bool,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(
-        PaneCommand::Archive(archived).message(term),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (archive). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Snooze a pane until a time (unix seconds), or wake it with `None`. The daemon refuses a pane that needs you.
-pub async fn snooze_terminal_session(
-    term: u32,
-    until: Option<u64>,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(PaneCommand::Snooze(until).message(term), daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (snooze). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Restart an agent in place, keeping its name, so it loads hooks it missed.
-pub async fn reload_terminal_session(term: u32, daemon_executable: PathBuf) -> Result<Value> {
-    let reply = request(PaneCommand::Reload.message(term), daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (reload). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// The user looked at a pane: the daemon turns a finished agent's done into idle.
 /// The words the window uses for each answer to a helper request.
@@ -1617,29 +1263,7 @@ pub async fn answer_helpers(
     }
 }
 
-/// The open pull requests of the repository `folder` is in, from the daemon of the machine the folder is on, where
-/// `gh` and its sign-in are; `fresh` asks past the list that daemon keeps for a minute. This computer's daemon may
-/// be older than the question and is then refused in words; another machine's is on this version or not used.
-/// The daemon gives `gh` less time than a request has, so the usual limit is enough.
-pub async fn pull_requests(
-    folder: String,
-    fresh: bool,
-    daemon: impl Into<Daemon>,
-) -> Result<maitty_shared::protocol::GitHubAnswer<maitty_shared::protocol::ProjectPulls>> {
-    let message = pull_requests_message(folder, fresh);
-    let reply = match daemon.into() {
-        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
-        remote => request(message, remote).await?,
-    };
-    match reply {
-        Reply::PullRequests { answer, .. } => Ok(answer),
-        _ => bail!("The Maiker service gave an answer this app does not understand (pull requests). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-fn pull_requests_message(folder: String, fresh: bool) -> ClientMsg {
-    ClientMsg::Query(Query::PullRequests { folder, fresh, tag: 0 })
-}
 
 /// How long a report waits for a daemon's log: an older daemon never answers.
 const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
@@ -1669,32 +1293,8 @@ pub async fn answer_chat_helpers(
     }
 }
 
-/// What the person chose for a repo-supplied check command: `once`, `always` or `never`.
-pub fn approval_choice(word: &str) -> Result<maitty_shared::protocol::ApprovalChoice> {
-    use maitty_shared::protocol::ApprovalChoice;
-    match word {
-        "once" => Ok(ApprovalChoice::Once),
-        "always" => Ok(ApprovalChoice::Always),
-        "never" => Ok(ApprovalChoice::Never),
-        _ => bail!("unknown answer to a check approval"),
-    }
-}
 
-/// Ask this computer's daemon to do something to a pane's checks (see `PaneCommand`).
-pub async fn check_command(term: u32, command: PaneCommand, daemon_executable: PathBuf) -> Result<Value> {
-    match request(command.message(term), daemon_executable).await? {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (check). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// The tail of a pane's last output for check `name` (None: the headline one).
-pub async fn check_output(term: u32, name: Option<String>, daemon_executable: PathBuf) -> Result<Value> {
-    match request(ClientMsg::Query(Query::CheckOutput { term, name }), daemon_executable).await? {
-        Reply::Text(output) => Ok(Value::String(output)),
-        _ => bail!("The Maiker service gave an answer this app does not understand (check output). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// The person's answer to an agent's request for a secret (`value`: the secret, or None to decline). The value
 /// goes into the message as `SecretText`, which prints as `<hidden>`, and is not kept or logged here.
@@ -1717,145 +1317,11 @@ pub async fn mark_terminal_seen(term: u32, daemon_executable: PathBuf) -> Result
     }
 }
 
-pub async fn send_conversation(
-    id: u64,
-    generation: u64,
-    operation: u64,
-    text: String,
-    choice: Option<maitty_shared::conversation::TurnChoice>,
-    send_anyway: bool,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationSend {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            operation,
-            text,
-            choice: choice.filter(|picked| !picked.is_empty()),
-            send_anyway,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::ConversationSent(receipt) => Ok(serde_json::to_value(receipt)?),
-        // The conversation was busy: the daemon holds the message and sends it when the turn ends.
-        Reply::ConversationQueued(queued) => Ok(serde_json::to_value(queued)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation send). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn dequeue_conversation(
-    id: u64,
-    generation: u64,
-    operation: u64,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationDequeue {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            operation,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (queued message removal). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Sends a message waiting in a chat's queue now, instead of when the turn ends. The daemon answers `Ok` only once the
-/// message was taken (steered into the turn, or the turn stopped for it) and an error with the reason when it was
-/// refused, so the message is still queued then. A local daemon built before the command is told so in words, since
-/// it would never answer; another machine's is asked as it is and answers or times out.
-pub async fn send_conversation_now(
-    id: u64,
-    generation: u64,
-    operation: u64,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let message = ClientMsg::Command(Command::ConversationSendNow {
-        id: maitty_shared::conversation::ConversationId(id),
-        generation,
-        operation,
-    });
-    let reply = match daemon.into() {
-        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
-        Daemon::Remote(remote) => remote.request(message, REQUEST_TIMEOUT).await?,
-    };
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (send now). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn approve_conversation(
-    id: u64,
-    generation: u64,
-    request_id: maitty_shared::conversation::ProviderRequestId,
-    decision: maitty_shared::conversation::ApprovalDecision,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationApprove {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            request_id,
-            decision,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation approval). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn answer_user_input(
-    id: u64,
-    generation: u64,
-    request_id: maitty_shared::conversation::ProviderRequestId,
-    answers: std::collections::BTreeMap<String, Vec<String>>,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationAnswerInput {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            request_id,
-            answers,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation input). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn cancel_conversation(
-    id: u64,
-    generation: u64,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationCancel {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (turn cancellation). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 pub async fn rename_conversation(
     id: u64,
@@ -1876,16 +1342,6 @@ pub async fn rename_conversation(
     }
 }
 
-/// A chat opened on a saved session was last used at `at` (unix seconds): its row's age counts from then. This
-/// computer's daemon from before the command is not asked (it would never answer) and the age counts from the start.
-pub async fn conversation_active_at(id: u64, at: u64) -> Result<Value> {
-    let message = ClientMsg::Command(Command::ConversationActiveAt {
-        id: maitty_shared::conversation::ConversationId(id),
-        at,
-    });
-    ask_if_known(message).await?;
-    Ok(Value::Null)
-}
 
 /// The window shows a finished chat, so its done becomes idle. This computer's daemon from before the command is
 /// not asked (it would never answer) and the chat keeps its done; another machine's is on this version.
@@ -1905,78 +1361,9 @@ pub async fn mark_conversation_seen(id: u64, daemon: impl Into<Daemon>) -> Resul
     Ok(Value::Null)
 }
 
-/// A person changes a running chat's permissions (ADR 0005); its agent works with them from the next message.
-/// This computer's daemon from before the command is told so in words; another machine's is on this version.
-pub async fn set_conversation_permissions(
-    id: u64,
-    generation: u64,
-    permissions: Permissions,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let (sandbox, approval_policy) = permissions.launch_policy();
-    let message = ClientMsg::Command(Command::ConversationSetPermissions {
-        id: maitty_shared::conversation::ConversationId(id),
-        generation,
-        permissions: maitty_shared::conversation::Permissions { approval_policy, sandbox },
-    });
-    let reply = match daemon.into() {
-        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
-        remote => request(message, remote).await?,
-    };
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (permissions). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-pub async fn archive_conversation(
-    id: u64,
-    archived: bool,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationArchive {
-            id: maitty_shared::conversation::ConversationId(id),
-            archived,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (close). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Take a chat up again on its own provider session: its agent starts afresh at a new generation,
-/// and the daemon reads its past back before answering. What a chat the daemon refused to
-/// continue (after a service restart) offers.
-pub async fn resume_conversation(id: u64, generation: u64, daemon: impl Into<Daemon>) -> Result<Value> {
-    let target = StartTarget::Conversation { id: maitty_shared::conversation::ConversationId(id), generation };
-    start_conversation(target, None, daemon).await
-}
 
-/// Approve a command request of a chat and have the daemon remember it for the chat's project.
-pub async fn allow_conversation_always(
-    id: u64,
-    generation: u64,
-    request_id: maitty_shared::conversation::ProviderRequestId,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationAllowAlways {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-            request_id,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (remembered approval). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// Close a chat with an undo window: the daemon hides it at once and ends it when the window passes.
 pub async fn close_conversation_with_undo(id: u64, generation: u64, daemon: impl Into<Daemon>) -> Result<Value> {
@@ -1994,99 +1381,11 @@ pub async fn close_conversation_with_undo(id: u64, generation: u64, daemon: impl
     }
 }
 
-/// Bring back a chat closed with `close_conversation_with_undo` while its window is open.
-pub async fn undo_close_conversation(id: u64, daemon: impl Into<Daemon>) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationUndoClose {
-            id: maitty_shared::conversation::ConversationId(id),
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (undo). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// The commands approved "always in this project" for chats.
-pub async fn allowed_commands(daemon_executable: PathBuf) -> Result<Value> {
-    let reply = request(ClientMsg::Query(Query::AllowedCommands), daemon_executable).await?;
-    match reply {
-        Reply::AllowedCommands(commands) => Ok(serde_json::to_value(commands)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (approved commands). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// The conversations `agent` saved for `folder` on this computer, newest first, as the daemon's
-/// `SavedConversations`. Null when the daemon running is older than the question: it would never answer.
-pub async fn saved_conversations(agent: String, folder: String) -> Result<Value> {
-    let message = ClientMsg::Query(Query::SavedConversations { agent, folder, tag: 0 });
-    answered_within(REQUEST_TIMEOUT, async {
-        let (mut connection, version) = ipc::open_for_user_knowing_version()
-            .await
-            .context("Could not reach the Maiker service")?;
-        if !daemon_reads(&message, version) {
-            return Ok(Value::Null);
-        }
-        match ask(&mut connection, &message).await? {
-            Reply::SavedConversations { found, .. } => Ok(serde_json::to_value(found)?),
-            _ => bail!("The Maiker service gave an answer this app does not understand (saved conversations). Restart the service in Settings, or update the app so both are the same version."),
-        }
-    })
-    .await
-}
 
-/// The chats Claude and Codex saved in any folder on this computer that the daemon does not run yet,
-/// newest first, as the daemon's `ImportableChat` list. Null when the daemon running is older than the
-/// question: it would never answer.
-pub async fn importable_chats() -> Result<Value> {
-    let message = ClientMsg::Query(Query::ImportableChats { tag: 0 });
-    answered_within(REQUEST_TIMEOUT, async {
-        let (mut connection, version) = ipc::open_for_user_knowing_version()
-            .await
-            .context("Could not reach the Maiker service")?;
-        if !daemon_reads(&message, version) {
-            return Ok(Value::Null);
-        }
-        match ask(&mut connection, &message).await? {
-            Reply::ImportableChats { chats, .. } => Ok(serde_json::to_value(chats)?),
-            _ => bail!("The Maiker service gave an answer this app does not understand (chats to import). Restart the service in Settings, or update the app so both are the same version."),
-        }
-    })
-    .await
-}
 
-/// How long a side answer may take: the daemon's own limit, with a margin for the connection.
-const SIDE_ANSWER_TIMEOUT: Duration = Duration::from_secs(100);
 
-/// Claude Code's answer beside conversation `id`, from the daemon of the machine the chat is on, as its `SideAnswer`,
-/// without adding to the conversation. Refused in words when this computer's daemon is older than the question.
-pub async fn side_answer(id: u64, side: maitty_shared::protocol::SideAsk, daemon: impl Into<Daemon>) -> Result<Value> {
-    let message = ClientMsg::Query(Query::SideAnswer {
-        id: maitty_shared::conversation::ConversationId(id),
-        ask: side,
-        tag: 0,
-    });
-    let reply = match daemon.into() {
-        // This computer's daemon may be older than the app; another machine's is on this version or not used (`dial`).
-        Daemon::Local(_) => {
-            answered_within(SIDE_ANSWER_TIMEOUT, async {
-                let (mut connection, version) = ipc::open_for_user_knowing_version()
-                    .await
-                    .context("Could not reach the Maiker service")?;
-                refuse_unless_daemon_reads(&message, version)?;
-                ask(&mut connection, &message).await
-            })
-            .await?
-        }
-        remote => request_within(message, remote, SIDE_ANSWER_TIMEOUT).await?,
-    };
-    match reply {
-        Reply::SideAnswer { answer, .. } => Ok(serde_json::to_value(answer)?),
-        _ => bail!("The Maiker service gave an answer this app does not understand (side answer). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// The agent sessions this computer's daemon recorded as closed, newest first, each with `folder_present`: whether its
 /// folder is still there, looked at off the async workers. Null when the daemon running is older than the question.
@@ -2138,16 +1437,7 @@ pub async fn ready_closed_folder(agent: String, session: String) -> Result<Value
     .await
 }
 
-/// Have this computer's daemon keep `sessions` as the set open in `project`, replacing what it kept. False when the
-/// daemon running is from before this and was not asked, so the caller carries on without a saved set.
-pub async fn save_workspace(project: PathBuf, sessions: Vec<maitty_shared::protocol::ClosedSession>) -> Result<Value> {
-    let asked = ask_if_known(save_workspace_message(project, sessions)).await?;
-    Ok(Value::Bool(asked))
-}
 
-fn save_workspace_message(project: PathBuf, sessions: Vec<maitty_shared::protocol::ClosedSession>) -> ClientMsg {
-    ClientMsg::Command(Command::SaveWorkspace { project, sessions })
-}
 
 /// The sessions this computer's daemon kept open in `project`, each with `folder_present` as `closed_sessions` gives it,
 /// so the window knows which to start in place and which the daemon has to make again. Null when the daemon running is
@@ -2200,42 +1490,7 @@ async fn with_folder_presence(
     Ok(Value::Array(rows))
 }
 
-/// Take back a command approved "always in this project".
-pub async fn forget_allowed_command(
-    project: PathBuf,
-    command_sha256: String,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ForgetAllowedCommand { project, command_sha256 }),
-        daemon_executable,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (forget). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Stop a chat conversation's agent. Its record and history stay.
-pub async fn end_conversation(
-    id: u64,
-    generation: u64,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    let reply = request(
-        ClientMsg::Command(Command::ConversationEnd {
-            id: maitty_shared::conversation::ConversationId(id),
-            generation,
-        }),
-        daemon,
-    )
-    .await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (end conversation). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
 /// What a new conversation may do. The provider enforces it; Maiker only picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2256,362 +1511,26 @@ impl Permissions {
         }
     }
 
-    fn launch_policy(self) -> (Sandbox, ApprovalPolicy) {
-        match self {
-            Self::ReadOnly => (Sandbox::ReadOnly, ApprovalPolicy::OnRequest),
-            Self::WorkspaceWrite => (Sandbox::WorkspaceWrite, ApprovalPolicy::OnRequest),
-            Self::FullAccess => (Sandbox::FullAccess, ApprovalPolicy::Never),
-        }
-    }
 }
 
-/// Start a chat session: a structured conversation the daemon owns (ADR 0003), with the posture the
-/// person picked for it (ADR 0020: the New session draft starts chats, and carries its mode). With a
-/// `branch` the daemon makes a worktree for it from the project at `cwd` and starts there.
-pub async fn start_chat_session(
-    cwd: PathBuf,
-    provider: Provider,
-    branch: Option<String>,
-    permissions: Permissions,
-    daemon: impl Into<Daemon>,
-) -> Result<Value> {
-    match daemon.into() {
-        Daemon::Local(daemon_executable) => create_conversation(cwd, provider, permissions, branch, daemon_executable).await,
-        // Another machine's worktree is made before the start (`Command::BranchWorktree`), so a start there names its folder alone.
-        remote @ Daemon::Remote(_) if branch.is_none() => start_conversation(remote_agent_target(cwd, provider, permissions)?, None, remote).await,
-        Daemon::Remote(_) => bail!("A chat on another machine starts in a folder that is already there; make its worktree first"),
-    }
-}
 
-/// The start of a Claude Code or Codex chat on another machine. This computer cannot know where
-/// that machine keeps the agent or its settings, so the start names neither: its daemon finds both.
-fn remote_agent_target(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<StartTarget> {
-    if !matches!(provider, Provider::Claude | Provider::Codex) {
-        bail!("Only Claude Code and Codex start a chat by their provider");
-    }
-    let (sandbox, approval_policy) = permissions.launch_policy();
-    Ok(StartTarget::Agent { provider, cwd: remote_folder(cwd)?, sandbox, approval_policy })
-}
 
-/// A folder on another machine, which this computer cannot look at: one plain absolute POSIX path
-/// (a Windows remote is out, ADR 0007). That machine's daemon checks that it is there.
-fn remote_folder(cwd: PathBuf) -> Result<PathBuf> {
-    let plain = cwd.to_str().is_some_and(|text| {
-        text.starts_with('/') && text.len() <= REMOTE_FOLDER_MAX && !text.chars().any(char::is_control)
-    });
-    if !plain {
-        bail!("The folder on the other machine must be a plain absolute path");
-    }
-    Ok(cwd)
-}
 
-/// Longest folder sent to another machine, in bytes.
-const REMOTE_FOLDER_MAX: usize = 4096;
 
-pub async fn create_conversation(
-    cwd: PathBuf,
-    provider: Provider,
-    permissions: Permissions,
-    branch: Option<String>,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let target = match chat_program(provider) {
-        Err(error) if matches!(provider, Provider::Claude | Provider::Codex) => {
-            // An app opened from the desktop may lack the PATH a login shell has; the service asked one.
-            tracing::info!("the service looks for the agent this app did not find: {error:#}");
-            let (sandbox, approval_policy) = permissions.launch_policy();
-            StartTarget::Agent { provider, cwd: project_folder(cwd)?, sandbox, approval_policy }
-        }
-        _ => StartTarget::Create(chat_launch_settings(cwd, provider, permissions)?),
-    };
-    start_conversation(target, branch, daemon_executable).await
-}
 
-/// Open a saved Claude Code or Codex conversation as a chat session the daemon owns: the agent's own
-/// session `session` in `cwd`, continued where it stopped, with its earlier messages as the history.
-pub async fn resume_chat_session(
-    cwd: PathBuf,
-    provider: Provider,
-    session: String,
-    permissions: Permissions,
-    daemon_executable: PathBuf,
-) -> Result<Value> {
-    let target = saved_session_target(chat_launch_settings(cwd, provider, permissions)?, session)?;
-    start_conversation(target, None, daemon_executable).await
-}
 
-/// The start that opens the agent's saved session `session`. The name comes from the window, so it
-/// is checked here: it becomes part of a file name and of the agent's command line.
-fn saved_session_target(settings: LaunchSettings, session: String) -> Result<StartTarget> {
-    check_saved_session_name(&session)?;
-    Ok(StartTarget::Session { settings, thread_id: session })
-}
 
-/// A saved conversation's name as the window gives it: a letter or digit, then letters, digits,
-/// `-` and `_`, at most `MAX_SAVED_SESSION_NAME`.
-fn check_saved_session_name(session: &str) -> Result<()> {
-    let mut letters = session.chars();
-    let named = letters.next().is_some_and(|first| first.is_ascii_alphanumeric())
-        && session.len() <= MAX_SAVED_SESSION_NAME
-        && letters.all(|letter| letter.is_ascii_alphanumeric() || letter == '-' || letter == '_');
-    if !named {
-        bail!("{session:?} is not a saved conversation's name");
-    }
-    Ok(())
-}
 
-/// The longest name an agent gives a saved session, as the daemon's saved list allows.
-const MAX_SAVED_SESSION_NAME: usize = 128;
 
-/// The folder a chat starts in, as it is on disk.
-fn project_folder(cwd: PathBuf) -> Result<PathBuf> {
-    let cwd = cwd
-        .canonicalize()
-        .context("The project folder is not there. It may have been moved or deleted")?;
-    if !cwd.is_dir() {
-        bail!("The project path is a file, not a folder.");
-    }
-    Ok(cwd)
-}
 
-/// The program that runs `provider`'s chats on this computer.
-fn chat_program(provider: Provider) -> Result<PathBuf> {
-    match provider {
-        Provider::Codex => codex_app_server_executable(),
-        Provider::Claude => claude_executable(),
-        // Gemini runs in a terminal and its chat is read from the transcript; it has no structured runtime.
-        Provider::Gemini => bail!("Gemini has no structured chat; start it in a terminal"),
-        // The daemon picks an ACP agent's program from its own config; this start names a program itself.
-        Provider::Acp => bail!("An agent run over ACP cannot be started from here yet"),
-    }
-}
 
-fn chat_launch_settings(cwd: PathBuf, provider: Provider, permissions: Permissions) -> Result<LaunchSettings> {
-    let cwd = project_folder(cwd)?;
-    let executable = chat_program(provider)?;
-    let config_root = match provider {
-        Provider::Claude => claude_config_dir()?,
-        _ => codex_config_dir(),
-    };
-    let (sandbox, approval_policy) = permissions.launch_policy();
-    Ok(LaunchSettings {
-        agent: None,
-        provider,
-        executable,
-        config_root,
-        cwd,
-        model: None,
-        model_provider: None,
-        approval_policy,
-        sandbox,
-    })
-}
 
-async fn start_conversation(target: StartTarget, branch: Option<String>, daemon: impl Into<Daemon>) -> Result<Value> {
-    let reply = request(ClientMsg::Command(Command::ConversationStart { target, branch }), daemon).await?;
-    match reply {
-        Reply::ConversationStarted { id, generation } => {
-            Ok(json!({"id": id, "generation": generation}))
-        }
-        _ => bail!("The Maiker service gave an answer this app does not understand (conversation start). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// How long copying a conversation may take: the daemon's own limit, with a margin for the start after it.
-const FORK_TIMEOUT: Duration = Duration::from_secs(80);
 
-/// Start a chat on a copy of Claude conversation `id` that ends before the message `said`. Refused in words
-/// when this computer's daemon is older than the command.
-pub async fn fork_conversation(id: u64, said: String, same_after: u32, title: String, permissions: Permissions, daemon: impl Into<Daemon>) -> Result<Value> {
-    let (sandbox, approval_policy) = permissions.launch_policy();
-    let message = ClientMsg::Command(Command::ConversationFork {
-        id: maitty_shared::conversation::ConversationId(id),
-        said,
-        same_after,
-        title,
-        permissions: maitty_shared::conversation::Permissions { approval_policy, sandbox },
-    });
-    let reply = match daemon.into() {
-        // This computer's daemon may be older than the app; another machine's is on this version or not used (`dial`).
-        Daemon::Local(_) => {
-            answered_within(FORK_TIMEOUT, async {
-                let (mut connection, version) = ipc::open_for_user_knowing_version()
-                    .await
-                    .context("Could not reach the Maiker service")?;
-                refuse_unless_daemon_reads(&message, version)?;
-                ask(&mut connection, &message).await
-            })
-            .await?
-        }
-        remote => request_within(message, remote, FORK_TIMEOUT).await?,
-    };
-    match reply {
-        Reply::ConversationStarted { id, generation } => Ok(json!({"id": id, "generation": generation})),
-        _ => bail!("The Maiker service gave an answer this app does not understand (fork). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
 
-/// Start a chat with `agent` over ACP in `cwd`, or, with `session`, open the agent's own saved
-/// conversation by its id (this computer only, where it was saved). Only the agent's name is sent:
-/// the daemon picks its program from its own config, so this app never names a program to run. A
-/// daemon older than loading one is refused in words, and so is an agent that cannot load one (the
-/// daemon's answer).
-pub async fn start_acp_chat(cwd: PathBuf, agent: String, session: Option<String>, daemon: impl Into<Daemon>) -> Result<Value> {
-    let daemon = daemon.into();
-    if let Some(session) = session {
-        if !matches!(daemon, Daemon::Local(_)) {
-            bail!("A saved conversation is resumed on the computer that saved it");
-        }
-        let target = acp_session_target(cwd, agent, session)?;
-        let message = ClientMsg::Command(Command::ConversationStart { target, branch: None });
-        return match ask_running_daemon_if_it_reads(&message).await? {
-            Reply::ConversationStarted { id, generation } => Ok(json!({"id": id, "generation": generation})),
-            _ => bail!("The Maiker service gave an answer this app does not understand (conversation start). Restart the service in Settings, or update the app so both are the same version."),
-        };
-    }
-    let target = match &daemon {
-        Daemon::Local(_) => acp_start_target(cwd, agent)?,
-        Daemon::Remote(_) => remote_acp_target(cwd, agent)?,
-    };
-    start_conversation(target, None, daemon).await
-}
 
-/// `acp_start_target` for another machine, whose folders this computer cannot look at.
-fn remote_acp_target(cwd: PathBuf, agent: String) -> Result<StartTarget> {
-    if !maitty_shared::conversation::acp_agent_name(&agent) {
-        bail!("{agent:?} is not an agent's name");
-    }
-    Ok(StartTarget::Acp { agent, cwd: remote_folder(cwd)? })
-}
 
-fn acp_start_target(cwd: PathBuf, agent: String) -> Result<StartTarget> {
-    if !maitty_shared::conversation::acp_agent_name(&agent) {
-        bail!("{agent:?} is not an agent's name");
-    }
-    let cwd = cwd
-        .canonicalize()
-        .context("The project folder is not there. It may have been moved or deleted")?;
-    if !cwd.is_dir() {
-        bail!("The project path is a file, not a folder.");
-    }
-    Ok(StartTarget::Acp { agent, cwd })
-}
 
-/// `acp_start_target` for the agent's saved conversation `session`, whose id is checked as any
-/// saved conversation's is.
-fn acp_session_target(cwd: PathBuf, agent: String, session: String) -> Result<StartTarget> {
-    check_saved_session_name(&session)?;
-    let StartTarget::Acp { agent, cwd } = acp_start_target(cwd, agent)? else {
-        bail!("An ACP start was not made");
-    };
-    Ok(StartTarget::AcpSession { agent, cwd, session })
-}
-
-#[cfg(test)]
-mod remote_start_tests {
-    use super::{ApprovalPolicy, Permissions, Provider, Sandbox, StartTarget, remote_acp_target, remote_agent_target};
-
-    #[test]
-    fn a_chat_on_another_machine_names_the_provider_folder_and_posture_and_no_program() {
-        let target = remote_agent_target("/home/dev/app".into(), Provider::Claude, Permissions::parse("full-access").unwrap()).unwrap();
-
-        assert_eq!(target, StartTarget::Agent {
-            provider: Provider::Claude,
-            cwd: "/home/dev/app".into(),
-            sandbox: Sandbox::FullAccess,
-            approval_policy: ApprovalPolicy::Never,
-        });
-    }
-
-    #[test]
-    fn a_folder_that_is_not_a_plain_absolute_path_and_an_agent_with_no_provider_start_are_refused() {
-        let asks = || Permissions::parse("workspace-write").unwrap();
-
-        assert!(remote_agent_target("app".into(), Provider::Codex, asks()).unwrap_err().to_string().contains("plain absolute path"));
-        assert!(remote_agent_target("/home/dev/a\nb".into(), Provider::Codex, asks()).unwrap_err().to_string().contains("plain absolute path"));
-        assert!(remote_agent_target("/home/dev/app".into(), Provider::Gemini, asks()).unwrap_err().to_string().contains("Only Claude Code and Codex"));
-        assert!(remote_acp_target("C:\\app".into(), "opencode".into()).unwrap_err().to_string().contains("plain absolute path"));
-        assert!(remote_acp_target("/home/dev/app".into(), "Not A Name".into()).unwrap_err().to_string().contains("not an agent's name"));
-    }
-
-    #[test]
-    fn an_acp_chat_on_another_machine_names_the_agent_and_the_folder_as_given() {
-        let target = remote_acp_target("/no/such/folder/here".into(), "opencode".into()).unwrap();
-
-        assert_eq!(target, StartTarget::Acp { agent: "opencode".into(), cwd: "/no/such/folder/here".into() });
-    }
-}
-
-#[cfg(test)]
-mod acp_start_tests {
-    use super::{StartTarget, acp_session_target, acp_start_target};
-
-    #[test]
-    fn a_saved_acp_conversation_names_the_agent_the_folder_and_a_plain_id() {
-        let folder = std::env::temp_dir().canonicalize().unwrap();
-
-        let target = acp_session_target(folder.clone(), "opencode".into(), "ses_1-a".into()).unwrap();
-
-        assert_eq!(target, StartTarget::AcpSession { agent: "opencode".into(), cwd: folder.clone(), session: "ses_1-a".into() });
-        for id in ["", "-flag", "a b", "a;b"] {
-            assert!(acp_session_target(folder.clone(), "opencode".into(), id.into()).is_err(), "{id:?}");
-        }
-        assert!(acp_session_target(folder, "Not A Name".into(), "ses_1".into()).is_err());
-    }
-
-    #[test]
-    fn an_acp_start_names_the_agent_and_a_folder_that_is_there() {
-        let folder = std::env::temp_dir().canonicalize().unwrap();
-
-        let target = acp_start_target(folder.clone(), "claude".into()).unwrap();
-
-        assert_eq!(target, StartTarget::Acp { agent: "claude".into(), cwd: folder });
-    }
-
-    #[test]
-    fn an_acp_start_refuses_a_name_that_is_no_agents_a_missing_folder_and_a_file() {
-        let file = std::env::current_exe().unwrap();
-
-        assert!(acp_start_target(std::env::temp_dir(), "Not A Name".into()).unwrap_err().to_string().contains("not an agent's name"));
-        assert!(acp_start_target("/no/such/folder/anywhere".into(), "claude".into()).unwrap_err().to_string().contains("not there"));
-        assert!(acp_start_target(file, "claude".into()).unwrap_err().to_string().contains("a file"));
-    }
-}
-
-#[cfg(test)]
-mod saved_session_tests {
-    use super::{ApprovalPolicy, LaunchSettings, Provider, Sandbox, StartTarget, saved_session_target};
-
-    fn settings() -> LaunchSettings {
-        LaunchSettings {
-            agent: None,
-            provider: Provider::Claude,
-            executable: "/bin/claude".into(),
-            config_root: "/home/someone/.claude".into(),
-            cwd: "/code".into(),
-            model: None,
-            model_provider: None,
-            approval_policy: ApprovalPolicy::OnRequest,
-            sandbox: Sandbox::WorkspaceWrite,
-        }
-    }
-
-    #[test]
-    fn a_saved_session_is_opened_by_its_own_name_with_the_settings_asked_for() {
-        let target = saved_session_target(settings(), "0b5c-9a_1".into()).unwrap();
-
-        assert_eq!(target, StartTarget::Session { settings: settings(), thread_id: "0b5c-9a_1".into() });
-    }
-
-    #[test]
-    fn a_name_no_agent_gives_a_session_is_refused_before_it_reaches_the_service() {
-        for name in ["", "-leading", "../escape", "two words", "a;b", &"a".repeat(129)] {
-            let refused = saved_session_target(settings(), name.to_owned()).unwrap_err().to_string();
-
-            assert!(refused.contains("not a saved conversation's name"), "{name:?}: {refused}");
-        }
-    }
-}
 
 /// The folders a program of this computer is searched in: PATH as the system has it now, then where
 /// installers put programs.
@@ -2643,15 +1562,6 @@ fn windows_claude_from(path: &std::ffi::OsStr) -> Option<PathBuf> {
     }
 }
 
-fn claude_config_dir() -> Result<PathBuf> {
-    if let Some(config_root) = std::env::var_os("CLAUDE_CONFIG_DIR") {
-        return Ok(PathBuf::from(config_root));
-    }
-    let home = directories::BaseDirs::new()
-        .map(|dirs| dirs.home_dir().to_path_buf())
-        .context("resolving the user home directory")?;
-    Ok(home.join(".claude"))
-}
 
 pub fn codex_app_server_executable() -> Result<PathBuf> {
     #[cfg(windows)]
@@ -2674,15 +1584,6 @@ fn windows_codex_app_server_executable() -> Result<PathBuf> {
     })
 }
 
-fn codex_config_dir() -> PathBuf {
-    std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            directories::BaseDirs::new()
-                .map(|dirs| dirs.home_dir().join(".codex"))
-                .unwrap_or_default()
-        })
-}
 
 fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
     let extensions: &[&str] = if cfg!(windows) { &["exe"] } else { &[""] };
@@ -2730,7 +1631,7 @@ const MAX_IDLE_CONNECTIONS: usize = 4;
 const MAX_IDLE_REMOTE_CONNECTIONS: usize = 2;
 
 /// One line to a daemon: what it reads, what it writes.
-pub type Connection = (ipc::Reader, ipc::Writer);
+type Connection = (ipc::Reader, ipc::Writer);
 /// Kept lines, the one used last at the end.
 type IdleConnections = std::sync::Mutex<Vec<Kept>>;
 
@@ -3539,22 +2440,6 @@ mod agent_command_tests {
         }
     }
 
-    #[test]
-    fn keeping_an_agent_warm_asks_for_the_same_line_a_start_sends_and_refuses_what_a_start_refuses() {
-        use super::{ClientMsg, Command, prewarm_message};
-        let here = std::env::temp_dir();
-        let flags = words(&["--model", "opus"]);
-        match prewarm_message(here.clone(), "claude", &flags).unwrap() {
-            ClientMsg::Command(Command::Prewarm { cwd, cmd }) => {
-                assert_eq!(cmd, agent_command("claude", &flags).unwrap());
-                assert_eq!(cwd, here.canonicalize().unwrap());
-            }
-            other => panic!("{other:?}"),
-        }
-        assert!(prewarm_message(here.clone(), "rm", &[]).is_err());
-        assert!(prewarm_message(here.clone(), "claude", &words(&["a;b"])).is_err());
-        assert!(prewarm_message(here.join("no-such-folder-here"), "claude", &[]).is_err());
-    }
 
     #[test]
     fn a_discard_is_refused_in_words_for_a_daemon_from_before_it_and_never_asked_twice() {
@@ -3569,18 +2454,6 @@ mod agent_command_tests {
         assert!(refuse_unless_daemon_reads(&discard, PROTOCOL_VERSION).is_ok());
     }
 
-    #[test]
-    fn a_service_from_before_pull_request_lists_is_refused_in_words_and_never_asked() {
-        use super::{daemon_reads, pull_requests_message, refuse_unless_daemon_reads};
-        use maitty_shared::protocol::{COMPATIBLE_SINCE, PROTOCOL_VERSION, PULL_REQUESTS_SINCE};
-        let message = pull_requests_message("~/code/app".into(), false);
-        assert!(daemon_reads(&message, PROTOCOL_VERSION));
-        assert!(refuse_unless_daemon_reads(&message, PULL_REQUESTS_SINCE).is_ok());
-        for older in COMPATIBLE_SINCE..PULL_REQUESTS_SINCE {
-            let refused = refuse_unless_daemon_reads(&message, older).unwrap_err();
-            assert!(format!("{refused:#}").contains("older than this app"), "{refused:#}");
-        }
-    }
 
     #[test]
     fn a_clean_up_answers_by_folder_or_null_from_a_service_that_does_not_say() {
@@ -3597,21 +2470,6 @@ mod agent_command_tests {
         assert!(tidied_json(Reply::Text("?".into())).is_err());
     }
 
-    #[test]
-    fn the_open_set_is_never_sent_to_a_service_from_before_it() {
-        use super::{ClientMsg, Query, daemon_reads, refuse_unless_daemon_reads, safe_to_ask_twice, save_workspace_message};
-        use maitty_shared::protocol::{COMPATIBLE_SINCE, PROTOCOL_VERSION, WORKSPACE_SINCE};
-        let ask = Query::Workspace { project: "/code/app".into() };
-        assert!(safe_to_ask_twice(&ask));
-        for message in [ClientMsg::Query(ask), save_workspace_message("/code/app".into(), Vec::new())] {
-            assert!(!daemon_reads(&message, WORKSPACE_SINCE - 1));
-            assert!(!daemon_reads(&message, COMPATIBLE_SINCE));
-            let refused = refuse_unless_daemon_reads(&message, WORKSPACE_SINCE - 1).unwrap_err();
-            assert!(refused.to_string().contains("older than this app"), "{refused:#}");
-            assert!(daemon_reads(&message, WORKSPACE_SINCE));
-            assert!(daemon_reads(&message, PROTOCOL_VERSION));
-        }
-    }
 
     #[test]
     fn a_folder_is_made_ready_only_by_a_service_that_reads_it_and_an_older_one_reopens_instead() {
@@ -3825,187 +2683,6 @@ mod pane_command_tests {
                 "{shown}"
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod chat_posture_tests {
-    use super::Permissions;
-    use maitty_shared::conversation::{ApprovalPolicy, Sandbox};
-
-    #[test]
-    fn a_chat_session_asks_unless_full_access_is_picked() {
-        let policy = |picked: &str| Permissions::parse(picked).unwrap().launch_policy();
-
-        assert_eq!(policy("read-only"), (Sandbox::ReadOnly, ApprovalPolicy::OnRequest));
-        assert_eq!(policy("workspace-write"), (Sandbox::WorkspaceWrite, ApprovalPolicy::OnRequest));
-        assert_eq!(policy("full-access"), (Sandbox::FullAccess, ApprovalPolicy::Never));
-    }
-
-    #[test]
-    fn a_posture_this_app_does_not_know_is_refused() {
-        assert!(Permissions::parse("anything").is_err());
-    }
-}
-
-/// The workspace-palette indexes a fleet may be coloured with, in the order the window shows
-/// them: teal, violet, blue, green, pink, orange. They are positions in the default
-/// `ui.workspace_colors`, whose meaning saved colours keep; amber (4) and red are left out so a
-/// fleet never looks like a status.
-pub const FLEET_COLORS: [u8; 6] = [3, 0, 1, 7, 2, 5];
-
-/// What the window may ask a machine's daemon to do with a fleet (a workspace) or with a session
-/// moving between fleets. Like `PaneCommand`, one place makes each message for this computer and
-/// for another machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FleetCommand {
-    /// A named fleet with one shell; its colour is the first of `FLEET_COLORS` not in use.
-    Create { name: String },
-    Rename { fleet: u32, name: String },
-    /// `color` is a palette index from `FLEET_COLORS`.
-    Recolor { fleet: u32, color: u8 },
-    /// Move a session to another fleet on the same machine.
-    MoveSession { term: u32, fleet: u32 },
-    /// A new shell in the fleet, in `folder` or, when that is left out, the fleet's own folder.
-    StartShell { fleet: u32, folder: Option<String> },
-}
-
-impl FleetCommand {
-    /// The message that asks the daemon, or why the window's request is refused.
-    pub fn message(self) -> Result<ClientMsg, String> {
-        let command = match self {
-            FleetCommand::Create { name } => Command::NewFleet {
-                name: fleet_name(&name)?,
-                cwd: None,
-                colors: FLEET_COLORS.to_vec(),
-            },
-            FleetCommand::Rename { fleet, name } => Command::RenameWorkspace {
-                ws: fleet,
-                name: fleet_name(&name)?,
-            },
-            FleetCommand::Recolor { fleet, color } => {
-                if !FLEET_COLORS.contains(&color) {
-                    return Err("That is not one of the fleet colours".to_string());
-                }
-                Command::SetWorkspaceColor { ws: fleet, color }
-            }
-            FleetCommand::MoveSession { term, fleet } => Command::MovePane {
-                term,
-                to: Some(fleet),
-                name: None,
-            },
-            FleetCommand::StartShell { fleet, folder } => Command::NewShip {
-                ws: fleet,
-                cwd: folder
-                    .map(|f| f.trim().to_string())
-                    .filter(|f| !f.is_empty())
-                    .map(PathBuf::from),
-                cmd: None,
-            },
-        };
-        Ok(ClientMsg::Command(command))
-    }
-}
-
-/// The most bytes a fleet name may have; the daemon holds the same limit.
-const MOST_FLEET_NAME_BYTES: usize = 80;
-
-/// A fleet name as the daemon will take it: trimmed, not empty, short, no control characters.
-fn fleet_name(name: &str) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() || name.len() > MOST_FLEET_NAME_BYTES || name.chars().any(char::is_control)
-    {
-        return Err("Give the fleet a short name".to_string());
-    }
-    Ok(name.to_string())
-}
-
-/// Ask this computer's daemon to do `command` to a fleet.
-pub async fn fleet_command(command: FleetCommand, daemon_executable: PathBuf) -> Result<Value> {
-    let message = command.message().map_err(anyhow::Error::msg)?;
-    let reply = request(message, daemon_executable).await?;
-    match reply {
-        Reply::Ok => Ok(Value::Null),
-        _ => bail!("The Maiker service gave an answer this app does not understand (fleet). Restart the service in Settings, or update the app so both are the same version."),
-    }
-}
-
-#[cfg(test)]
-mod fleet_tests {
-    use super::{FLEET_COLORS, FleetCommand};
-    use maitty_shared::protocol::{ClientMsg, Command};
-
-    fn command(of: FleetCommand) -> Command {
-        match of.message().unwrap() {
-            ClientMsg::Command(command) => command,
-            other => panic!("not a command: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_fleet_is_created_with_a_trimmed_name_and_only_the_fleet_colours() {
-        let Command::NewFleet { name, colors, .. } = command(FleetCommand::Create {
-            name: " api ".into(),
-        }) else {
-            panic!("expected NewFleet")
-        };
-        assert_eq!(name, "api");
-        assert_eq!(colors, FLEET_COLORS);
-        assert!(!colors.contains(&4), "amber is not a fleet colour");
-    }
-
-    #[test]
-    fn a_nameless_or_oversized_fleet_name_is_refused() {
-        for name in ["", "   ", "a\nb", &"x".repeat(81)] {
-            assert!(
-                FleetCommand::Create { name: name.into() }.message().is_err(),
-                "{name:?}"
-            );
-            assert!(
-                FleetCommand::Rename {
-                    fleet: 1,
-                    name: name.into()
-                }
-                .message()
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn only_a_fleet_colour_can_be_set() {
-        for color in FLEET_COLORS {
-            assert!(FleetCommand::Recolor { fleet: 1, color }.message().is_ok());
-        }
-        for color in [4, 6, 8, 255] {
-            assert!(FleetCommand::Recolor { fleet: 1, color }.message().is_err());
-        }
-    }
-
-    #[test]
-    fn moving_and_starting_name_the_fleet_and_a_blank_folder_means_the_fleets_own() {
-        assert!(matches!(
-            command(FleetCommand::MoveSession { term: 4, fleet: 2 }),
-            Command::MovePane {
-                term: 4,
-                to: Some(2),
-                name: None
-            }
-        ));
-        let Command::NewShip { ws, cwd, cmd } = command(FleetCommand::StartShell {
-            fleet: 2,
-            folder: Some("  ".into()),
-        }) else {
-            panic!("expected NewShip")
-        };
-        assert_eq!((ws, cwd, cmd), (2, None, None));
-        let Command::NewShip { cwd, .. } = command(FleetCommand::StartShell {
-            fleet: 2,
-            folder: Some("/srv/app".into()),
-        }) else {
-            panic!("expected NewShip")
-        };
-        assert_eq!(cwd, Some("/srv/app".into()));
     }
 }
 

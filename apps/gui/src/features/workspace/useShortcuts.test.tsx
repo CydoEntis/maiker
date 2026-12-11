@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEY_CAPTURE_ATTRIBUTE, type KeyOverrides } from './model/shortcuts'
 import { useShortcutKeys } from './useShortcuts'
 
-function listen(keyOverrides: KeyOverrides = {}, open: { shortcutsOpen?: boolean; paletteOpen?: boolean; dialogOpen?: boolean; onNewChatPage?: boolean } = {}) {
+function listen(keyOverrides: KeyOverrides = {}, open: { shortcutsOpen?: boolean; paletteOpen?: boolean; dialogOpen?: boolean } = {}) {
   const runShortcut = vi.fn()
   renderHook(() => {
     useShortcutKeys({
       runShortcut,
       dialogOpen: open.dialogOpen ?? false,
-      onNewChatPage: open.onNewChatPage ?? false,
       overlayOpen: open.paletteOpen ?? false,
       paletteOpen: open.paletteOpen ?? false,
       focusMode: false,
@@ -18,7 +17,6 @@ function listen(keyOverrides: KeyOverrides = {}, open: { shortcutsOpen?: boolean
       shortcutsOpen: open.shortcutsOpen ?? false,
       setPaletteOpen: vi.fn(),
       setSettingsSection: vi.fn(),
-      setNewChatOpen: vi.fn(),
       setDrawerOpen: vi.fn(),
       setFocusMode: vi.fn(),
       platform: 'windows',
@@ -113,19 +111,5 @@ describe('the window\'s keys under something open', () => {
     expect(runShortcut).not.toHaveBeenCalled()
     pressIn('input', { key: 'P', ctrlKey: true, shiftKey: true })
     expect(runShortcut).toHaveBeenCalledExactlyOnceWith('palette')
-  })
-
-  it('answers none under a dialog, and on the New session draft only the keys that go somewhere else', () => {
-    const under = listen({}, { dialogOpen: true })
-    pressIn('input', { key: 'ArrowDown', altKey: true })
-    pressIn('input', { key: 'B', ctrlKey: true, shiftKey: true })
-    expect(under).not.toHaveBeenCalled()
-    document.body.replaceChildren()
-
-    const draft = listen({}, { dialogOpen: true, onNewChatPage: true })
-    pressIn('textarea', { key: 'B', ctrlKey: true, shiftKey: true })
-    expect(draft).not.toHaveBeenCalled()
-    pressIn('textarea', { key: 'ArrowDown', altKey: true })
-    expect(draft).toHaveBeenCalledExactlyOnceWith('session-next', undefined)
   })
 })

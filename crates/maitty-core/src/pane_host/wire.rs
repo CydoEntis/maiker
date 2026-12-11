@@ -10,8 +10,19 @@ use std::io::{Read, Write};
 /// Bumped with each addition, so either side can tell what the other knows.
 pub const HOST_VERSION: u32 = 2;
 
-/// The largest frame either side reads: a pane's whole kept output is the biggest one.
-pub const MAX_FRAME: usize = 64 * 1024 * 1024;
+/// The largest frame either side reads. The answer to `List` is the biggest one, and a host from
+/// an older release sends every pane's whole kept output in it.
+pub const MAX_FRAME: usize = 512 * 1024 * 1024;
+
+/// How much kept output one answer to `List` carries, shared between the panes. Under the 64 MiB
+/// that older daemons read, with room left for everything else in the frame.
+pub const LIST_OUTPUT_BUDGET: usize = 48 * 1024 * 1024;
+
+/// The last of `kept` that fits in one pane's share when `panes` of them are listed.
+pub fn listed_output(kept: &std::collections::VecDeque<u8>, panes: usize) -> Vec<u8> {
+    let share = LIST_OUTPUT_BUDGET / panes.max(1);
+    kept.iter().skip(kept.len().saturating_sub(share)).copied().collect()
+}
 
 /// A pane, as the daemon numbers it.
 pub type PaneId = u32;
@@ -179,6 +190,14 @@ pub fn read_frame<T: serde::de::DeserializeOwned>(input: &mut impl Read) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_full_panes_still_list_in_a_frame_an_older_daemon_reads() {
+        let kept: std::collections::VecDeque<u8> = std::iter::repeat_n(b'x', 2 * 1024 * 1024).collect();
+        let listed: usize = (0..100).map(|_| listed_output(&kept, 100).len()).sum();
+        assert!(listed <= LIST_OUTPUT_BUDGET);
+        assert_eq!(listed_output(&kept, 1).len(), kept.len());
+    }
 
     #[test]
     fn frames_round_trip_and_a_closed_line_is_none() {

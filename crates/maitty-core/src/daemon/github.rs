@@ -1,7 +1,7 @@
 //! What this machine's GitHub command line (`gh`) says, for a client that wants to show it: who is
 //! signed in (`Query::GitHubAccounts`), the repositories that account can clone
-//! (`Query::GitHubRepos`) and whose they can be (`Query::GitHubOwners`). A project's open pull
-//! requests are in `pr_list`. Only names are read. No
+//! (`Query::GitHubRepos`) and whose they can be (`Query::GitHubOwners`).
+//! Only names are read. No
 //! token is asked for, kept or sent: signing in and the credentials stay `gh`'s own.
 
 use crate::proc::{Ran, RunError, run_within};

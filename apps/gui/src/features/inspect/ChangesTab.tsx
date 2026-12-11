@@ -155,7 +155,7 @@ export function ChangesTab({ term, machine = LOCAL_MACHINE, branch, files: fileA
       ) : (
         <div className="mx-changes-none">
           <strong>{shown === 'turn' ? 'This turn left the files as they were' : 'No changes yet'}</strong>
-          <span>Files the agent edits show up here. Pick one to read its diff beside the chat.</span>
+          <span>Files the agent edits show up here. Pick one to read its diff beside the terminal.</span>
         </div>
       )}
       {menu.popup}

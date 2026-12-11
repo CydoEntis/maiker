@@ -138,9 +138,6 @@ are thin wrappers that send the same commands.
 What each message does is documented on its type in `protocol.rs`. The rules below are the ones
 that span several messages or that a client must follow.
 
-- `StartTarget::Agent` is how a window starts a chat on another machine: that daemon finds the
-  agent's program and settings folder itself (ADR 0007). A start on this computer names both
-  (`StartTarget::Create`).
 - `ApprovalRequest.choice_labels` holds a provider's own names for `choices`, in the same order.
   They pair only while the two lists are the same length.
 - A request that changes something and is not safe to ask twice (`DiscardFile`, `FolderGit`,
@@ -172,10 +169,6 @@ JavaScript number carries it exactly, and is reused only for the same text resen
 
 **Prewarm.** `Command::Prewarm` runs a hidden spare agent (`daemon/warm.rs`). Only an app window
 may ask, never a pane or a structured runtime.
-
-**A chat's folder.** A request about a checkout names a pane. A chat has none, so
-`protocol::chat_folder` writes the chat's id as one, and the daemon (`Daemon::folder_for`) answers
-about the folder the chat works in, for a person's client only. Read since `CHAT_FOLDER_SINCE`.
 
 **Worktrees from a window.** `Command::BranchWorktree` makes a worktree for a window with no pane
 to ask from. The daemon checks `branch` as the branch agent does; `project` must be a git
@@ -361,14 +354,7 @@ and is never quiet. When a slot frees, the oldest waiting helper of that starter
 command with a control character other than line breaks is never held: past the limit it is
 refused. At most `MOST_WAITING` wait per starter. When the starter is gone, its waiting helpers
 are cancelled. The hold is saved (`SavedPane.waiting`) and cleared the moment it starts, so it
-never starts twice. A chat started as a helper is not held.
-
-**A chat's helpers** ([ADR 0016](adr/0016-a-chat-asks-before-it-starts-helpers.md), proposed). A
-start from a chat's current runtime (`Hello.structured`) is that chat's helper start, under the
-same rules. Only `NewWorkspace` and `NewWorktree` with a command are let through, with the `start`
-grant. The ask is held on `ConversationSummary.helper_ask`, whose `status` reads Blocked while it
-is not empty; only a person answers (`AnswerChatHelpers`). `TermInfo.started_by_chat` is never set
-together with `started_by`. A runtime that is no longer current starts nothing.
+never starts twice.
 
 **Pull requests.** The daemon polls `gh` off the event loop for each pane's branch, or the URL set
 by `Command::LinkPr`. A pane may only link its own PR. With `[sessions] pr_wake`, a failed check,
@@ -494,332 +480,11 @@ wording for both text surfaces. A pane with no check has no `check` key in `ls -
 
 ## Project-specific: structured display history foundation
 
-`daemon/conversation/history.rs` owns a display projection, separate from native
-executable context. Stable identities are conversation + exact native turn/item
-IDs; turn status has a separate row (empty item ID reserved internally).
-Lifecycle events upsert the existing row in place. Codex deltas have no sequence
-or offset, so equal chunks are appended within one connection; completed native
-items win over replayed deltas. Reconnect drops uncertain drafts before ordered
-authoritative hydration. Unknown items/events make completeness explicit.
-
-Every entry is passed through `redact_entry` (`redact.rs`) before it is stored, so a history page
-never carries a token-shaped string (shown as `[redacted]`) or the text of a secret file (`[content
-of a secret file omitted]`, with `omitted_bytes` in the input). Clients show them as hidden, not as
-errors. See [SECURITY](SECURITY.md#conversation-history-and-secrets).
-
-Internal reads accept a conversation/revision/position cursor, at most 128 entries
-and 256 KiB of serialized JSON including the page envelope. One entry larger than that is a page of
-its own (cut above `MAX_ENTRY_BYTES`, 8 MiB, with a line that says so), so it never keeps the rest
-from being read. A message is at most `CHAT_MESSAGE_MAX_BYTES` (1 MiB). Content/order changes
-invalidate cursors. `next = None` means cached
-exhaustion only. Completeness is independently Unknown, Loading, Complete or
-Incomplete(reason). Ordinary snapshots contain summaries only; explicit
-`ConversationRead` replies carry bounded history pages.
-
-**Following a long history.** Entries are added at the end and changed in place, never moved or
-removed until the history is rebuilt. A page's `resume` is a `delta` cursor (`epoch`, `revision`)
-that returns only entries changed after it; a delta read pages against the revision its first page
-began at, so a change between pages is returned again rather than missed. A cursor from another
-epoch, from the future or from another generation is not an error: the page starts over and sets
-`reset`, and the client discards what it held. A plain paging cursor goes stale on any change.
-
-**An unusable cache.** A history cache the daemon can tell is unusable never stops it starting:
-`Cache::load_or_rebuild` moves it aside to `<id>.bad-<n>` and reads the history again from the
-agent. The `.bad-<n>` files may be the only copy and are kept for a person to recover. Nothing is
-deleted before a move succeeds. An error that is not the cache's content (a failed move, a full disk, a denied
-file) is logged and leaves that run without a cache: the daemon starts, and nothing is overwritten. Only the conversation id and a category are logged, never the error text.
-
-Daemon notifications reach
-attached projections only after current generation/connection acceptance, and
-client disconnect drops that attachment's memory. Production admission pages
-`thread/turns/list` ascending with `itemsView: full`, checks every continuation
-cursor and refuses a partial or unreadable history before enabling writes. An item or message part
-this build has no row for is kept as a plain step named by its type, never its payload, and locks
-nothing ([ADR 0005](adr/0005-provider-adapters-and-permissions.md)). Hydration
-is capped at 100,000 entries and 32 MiB. Cached completeness is never fresh native
-completeness.
-
-`Cache::load` describes only its committed historical revision. Attachment
-`hydrate_cached` demotes it to disconnected/incomplete; only `hydrate_native`
-after authoritative reconciliation may establish current completeness. Structured
-admission must use this boundary when a provider continued during an attachment
-gap; cached exhaustion/Complete never proves fresh native completeness.
-
-Native hydration preserves running item prefixes as connection drafts: following
-deltas append to them, and durable snapshots omit them with incomplete status.
-Empty deltas do not mutate the projection. Attachment hydration advances beyond
-both imported and existing revisions; cache commits reject older or equal
-revisions so competing attachment snapshots cannot replace an equal revision.
-
-The cache accepts one daemon-owned authoritative projection/writer per
-conversation. Attachment read views are not independent cache writers. A
-`commit` result of `false` explicitly rejects a stale/equal revision or obsolete
-policy epoch; it is not a save acknowledgement. The caller must retain dirty
-state and refresh/reconcile before retrying. The daemon retains dirty revisions
-until a matching commit succeeds, with at most one cache write in flight per
-conversation. Reload fences the policy synchronously; deletion runs in the shared
-background storage lock. Attachments never submit independent cache revisions.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: structured conversation IPC
 
-See [stack/claude-code-cli.md](stack/claude-code-cli.md) for the Claude CLI
-process boundary and event/approval handling rules.
-
-Between the daemon and a provider the flow is the provider contract
-([ADR 0018](adr/0018-one-provider-contract-with-no-io.md)): a client's command becomes a typed
-`runtime::Rpc`, the provider's adapter turns it into its own wire form, and what the provider
-reports comes back as typed `ProviderEvent`s that one place in the daemon turns into status and
-history. No provider frame is forwarded to a client, and a client names a provider only by the
-`Provider` in a summary.
-
-**An agent in a pane has a read-only conversation** ([ADR 0003](adr/0003-status-and-conversation-trust.md)).
-For an owned desktop pane whose hook-verified agent is Claude, Codex or Gemini and whose hook gave
-a session id, the snapshot's `conversations` holds a `ConversationSummary` with `execution:
-Native` and `native_term`, served by `Query::ConversationRead`. It is in memory only, and its
-`generation` rises when the pane's session id changes. Every write on it fails as "read-only"
-(`Rename` and `Archive` as for an unknown id). A client the pane does not belong to (ADR 0004)
-gets "No such conversation". The history is the provider's own transcript projected through the
-same entries (`conversation/follow_transcript.rs`); nothing read from the file sets any status.
-Gemini has no structured runtime: starting one is refused.
-
-In a transcript, `<system-reminder>`, `<local-command-caveat>` and `isMeta` lines are never shown,
-and a thinking block's `signature` and Codex's `content` and `encrypted_content` are never read.
-Reasoning has its own budget (`follow::MAX_REASONING_BYTES`) apart from the entry cap, and a
-history is not marked incomplete for a thought that did not fit.
-
-`ConversationSend` carries an optional `choice` (`TurnChoice { model, effort }`, `#[serde(default)]`, no
-protocol bump; a send from before it decodes as no choice). The daemon validates it (a plain model name that
-cannot read as an option, an effort in `low | medium | high | xhigh | max`) and keeps it with a queued
-message. For Claude the choice becomes `--model` and `--effort` on the chat's `claude` process: the process
-that ran the last turn takes the message only when its arguments match exactly, and a message with another
-choice gets a new one (see [PERFORMANCE](PERFORMANCE.md#a-claude-chats-next-message-2026-11-18-one-process-per-chat-since-2026-11-27)); for Codex it rides on `turn/start` as `model` and `effort`, which Codex applies
-to that turn and the ones after. The choice never touches the permission arguments or the thread's sandbox
-(ADR 0005). The window sends the picked values with each message, so the daemon stores nothing.
-
-**The send queue.** A `ConversationSend` for a conversation that is mid-turn (or has messages
-waiting, or a send in flight) is held and answered `Reply::ConversationQueued`. The daemon
-delivers the oldest once the turn has ended with no unanswered request, no cancel in flight and no
-uncertain earlier send, through the same receipt and durable-barrier path as a direct send. The
-queue is in order (an operation number must exceed the last one held), bounded, in memory only,
-and dropped when a person ends the chat. A message whose agent stopped, or that waited from before
-a new generation, is kept and read as `QueuedMessage.held`: the daemon never delivers it, it holds
-nothing back, and a person takes it out (`ConversationDequeue`) and sends it as a new message.
-`ConversationDequeue` is human-only with the write grant and names the chat's current generation.
-
-**A Claude process that ends while starting** is started once more for the same message, which had
-not left. One too slow to start, or that answers wrongly, is not.
-
-**Send now.** `ConversationSendNow` (human clients only, write grant) refuses a stale generation,
-a number that is not waiting, and a conversation with an unanswered approval or question, with a
-reason, never ignored. A Codex runtime whose schema declares `turn/steer` gets the message steered
-into the acknowledged active turn; it stays queued until Codex answers, and an error leaves it
-waiting without marking the conversation blocked. Otherwise the turn is interrupted as
-`ConversationCancel` does and the message moves to the front; that interrupt is not a person's
-cancel, so a refusal leaves the status untouched. Each conversation remembers its last
-`RECENT_OPERATIONS` acknowledged operations per generation, so a steered message is never sent
-again as a turn; a retry answers `ConversationSent` or `Ok`. A runtime that dies mid-steer can
-deliver the message twice (at-least-once).
-
-**Starting a chat.** `ConversationStart.branch` is accepted only with `StartTarget::Create`; the
-folder must be a git repository the app shows (`conversation/branch_start.rs`), and the worktree
-is made as `BranchWorktree` makes one. `start_chat_session` is local-only and asks for workspace
-write with approval on request, or with `full_access` for `Sandbox::FullAccess` with
-`ApprovalPolicy::Never` (ADR 0005). `StartTarget::Acp` names an `[[agents]]` entry of the
-daemon's config, never a program (ADR 0019). `StartTarget::AcpSession` is refused, and no chat
-kept, unless the agent advertised `loadSession`.
-
-**Chat controls.** `ConversationSetPermissions` needs the admin grant; full access goes only with
-`Never`, and the pair rides on the next `Rpc::Send`. `ConversationMarkSeen` turns only done to
-idle. A title is cleaned by `clean_title` (80 characters; empty clears it). Name and archived flag
-belong to the conversation, so every client reads the same ones; archiving is not stopping.
-Clients keep no copy of either in browser or file storage. A session is a chat or a terminal
-session from the moment it starts.
-
-**Waking and reconnecting.** After a daemon restart a chat is asleep until a client's first
-`ConversationRead`, which is answered at once and then starts it. A chat cut mid-turn is not
-started by a read: `ConversationSummary.interrupted` lists it until a person resumes it.
-`KillServer` saves the sessions, then ends every agent on purpose; that ending is told to no
-client as a failure. Agents do not outlive the daemon. A chat whose saved history cannot be read
-back is not left half-alive: the daemon drops its agent, marks it stopped and keeps the real
-reason as its error. A failed wake is retried once (`wake_retried`); after that only a person's
-Reconnect (`StartTarget::Conversation`) does, which is refused while a start or history read is
-under way and for a healthy runtime.
-
-**Shared settings.** `Command::SetSetting` (human clients only) edits `config.toml` in place and
-reloads; keys and limits are in [ENVIRONMENT](ENVIRONMENT.md#project-specific-settings-both-apps-share).
-A value of the wrong kind or out of range answers `ServerMsg::Error` before the file is opened. A
-client sends a newer key only to a daemon that reads it.
-
-**Panes.** `SnoozePane` is a person's only; the daemon owns the snooze and ends it at once through
-`Daemon::needs_you`. Snoozing never changes the status (ADR 0003). A pane saved mid-turn or asking
-comes back as a plain shell with `interrupted` set; the daemon never resumes it.
-`Snapshot.daemon_id` is kept across restarts, and a window refuses a machine whose id changed
-(SECURITY).
-
-**Repository requests.** `Query::Repo` is read-only, human clients only, with the pane's read
-grant. Every path is rooted at the top of the pane's repository; symbolic links, paths that climb
-out and a revision starting with `-` are refused, and git runs on a blocking thread.
-`Command::RestoreSnapshot` is the one request that changes the repository, and `WriteFile` /
-`SaveFile` the only ones that change a file: human only. `SaveFile` checks `version` again just
-before the rename; a write that fails is an error, never a quiet success. Line endings are the
-window's business. `FindFiles` never joins its query to a folder. For another machine's pane each
-answer is vetted to the kind asked (`remote_repo::vet_repo_reply`); an empty `version` in a vetted
-`FileStamped` means the text was cleaned and must not be saved.
-
-**Git and GitHub.** git runs off the event loop with `GIT_TERMINAL_PROMPT=0` and a time limit, and
-`gh` never asks a question. Nothing merges, rebases, forces or amends. Commit paths are checked
-and read literally (`--literal-pathspecs`). No token is read. A pull request's address and a
-repository's `clone_url` are always rebuilt from checked parts, never copied from what was printed
-or sent. Git identities are changed only through `git config`, never as text. **The daemon decides
-a pull request's `needs_you`** (`daemon/pr_list.rs`): a client shows and counts it, never works it
-out. Clone, sign-in and folder-git rules are in SECURITY.
-
-**Other questions.** Paths a client names are absolute or start with `~` (at most 4,096 bytes).
-An id from an agent's store is plain (a letter or digit first, never read as a flag). A closed
-session's folder, branch and repository come from the daemon's record, never the client. An
-extension add runs only with the one-time token its `PreviewAdd` gave, and a change names only an
-item the daemon lists. An agent program missing from the daemon's login PATH is an error, never an
-empty list. A usage figure no provider reported is `null`, never zero (ADR 0009).
-
-**Terminal access.** The `Terminal*` messages resolve nothing but the pane number they are given;
-the `ConversationTerminal*` ones need the exact conversation generation and resolve the pane
-inside the daemon. Input is human-only, needs write (and respond while the pane is blocked), and is
-at most 16 KiB per message; sizes are 2x2 to 500x300; queries need read.
-
-**Grants.** Start needs the start grant, send and cancel the write grant, approval answers the
-respond grant and read the read grant. Conversation IDs grant no pane self-exemption.
-Programmatic prompts use the same invisible-character refusal as ordinary send.
-Pane-originated starts also use existing helper consent and concurrency limits.
-Pending structured launches and live structured helpers count alongside native
-helpers; the verified initiating pane remains attached to the runtime's state.
-
-Daemon-owned structured processes receive a separate generation/connection-bound
-identity through four reserved environment variables and `Hello.structured`.
-The runtime mints its own secret; it never copies a pane token. Partial/malformed
-environment claims and rejected/stale handshakes cannot become human callers.
-Every incoming request rechecks the live owner and configured MCP grants;
-structured callers have no pane self exemption or human-only approval authority.
-Granted list/read/send workflows remain available under their respective grants.
-A structured runtime may start helpers only, under the conversation's own helper
-consent (*A chat's helpers*, above); every other descendant is refused. Ordinary
-native helper behavior is unchanged.
-
-Before creating/resuming a thread, the actor reads effective provider config for
-the selected cwd on its own initialized connection. Supported shell policy retains
-the four identity variables; unsupported custom filtering/set/profile policies
-fail before thread creation. Runtime-only, value-free config overrides preserve
-existing stdio MCP inherited-variable lists and append the identity variable
-names. Explicit conflicting MCP environment values are refused. No authentication
-secret is inserted into provider config, persisted thread settings or metadata.
-MCP references revalidate authenticated read access before filesystem listing.
-
-Start targets are Create with explicit launch settings, Session with an exact
-Codex `Thread.id`, or Conversation with a Maiker ID and expected generation.
-Paths are resolved in background before admission. Explicit resume never uses
-latest, a picker, a fork, alternate history or a missing-thread fallback. Native
-profile-v2 remains unsupported. Effective cwd/model/provider/approval reviewer
-and sandbox are validated against the requested posture before identity commits.
-The exact native binding commits before start acknowledgement or turn submission.
-
-Send carries conversation ID, generation, a nonzero increasing operation ID and
-text. One current receipt and content digest are retained per conversation;
-prompt text stays in memory. Persist `SubmissionUncertain` before the RPC and
-persist the acknowledged native turn ID before replying. Same-operation retries
-return a durable receipt without sending again. Changed/reused/older IDs, stale
-generations and busy/blocked runtimes fail. EOF, partial writes, timeout, crash or
-failed acknowledgement persistence leave delivery uncertain and prohibit automatic
-resend. Request correlation IDs do not establish provider idempotency.
-Explicit reads expose an uncertain receipt while acknowledgement persistence is
-pending; the staged in-memory native acknowledgement is not a durable receipt.
-
-A send whose agent failed before any of the message was written leaves no receipt: nothing is in
-doubt, so the same operation may be sent again. An uncertain receipt holds the conversation until a
-person sends past it (`ConversationSend.send_anyway`, the desktop app's **Send anyway**); the daemon's
-own sends and agents' are refused whatever they set, and Maiker never sets it by itself.
-
-A receipt left uncertain by an earlier runtime of a Claude chat is settled when the next runtime is
-up (`settle_earlier_delivery`): that process is gone, so the session's transcript is final, and
-whether it holds the message (by the digest of its text) or not, the receipt is dropped and nothing is
-in doubt. Nothing is sent again by this; a window that failed to send still has the text. A transcript
-that cannot be read, or whose last 8 MiB do not decide it, leaves the receipt as it was, and another
-provider's is never settled this way.
-
-A message the daemon was handing over when it turned out it never left goes back to the front of the
-queue under its own number, when the daemon took it from there, or when the agent opened a turn of its
-own in the same moment (answered `ConversationQueued`). Ending, closing or reconnecting a chat never
-waits for an answer its agent owes; only a save or a check the daemon itself is doing holds it.
-
-A failure the daemon reports about a conversation names its cause: what the agent last wrote on its
-error output when it exited, and a short code (`(E-7F3A)`, `daemon/failure.rs`) that is on the same
-line of the log. Every refused request is logged, without the request's text.
-`Query::ServiceLog` answers a human client with the end of the daemon's log, for a problem report
-about a chat on another machine.
-
-Command execution, file-change, permission and user-input requests retain the exact provider
-request ID, method, generation and connection. File-change approval is enabled only after the
-matching patch notification arrives, so the GUI can show the requested files and diff before a
-decision. A human with the respond grant may answer only the currently pending request with
-`accept`, `acceptForSession`, `decline` or `cancel`. The request ID is removed only after its
-response is queued on the owning runtime; stale generations, duplicate answers, and structured
-runtime callers are refused. Only the command, requested write root, permission profile and reason
-needed for a decision are exposed to the client; invisible Unicode characters are displayed as
-`\\u{...}` escapes. Raw provider params are not retained in conversation history or the metadata
-ledger. User-input answers must cover each displayed question, use offered choices or an explicit
-free-form option, and contain no hidden Unicode. Secret answers are forwarded only in the live
-provider response and are not stored in conversation history or metadata. Permission requests
-show the exact requested profile and allow only that profile for the current turn; declining
-returns an empty profile. Session-wide grants are not offered. Other provider request kinds
-remain visibly blocked and unanswered, until the turn ends; one its adapter already answered
-"not offered" (`ProviderEvent::RequestRefused`) blocks nothing.
-
-The **active turn** (`State.active_turn`) is the one the owning runtime reported started and not
-ended, whether a message or the agent itself opened it; before such a report it is the turn that
-acknowledged the last message. A request that names another turn is declined, and the chat goes on:
-the exception is a turn of a Codex helper this conversation's own runtime named, shown as that
-helper's. A request leaves the conversation when it is answered, when the provider takes it back
-(`ProviderEvent::RequestWithdrawn`, Codex `serverRequest/resolved`) and when its turn ends. An answer
-that comes too late is dropped, never an error that ends the chat.
-
-Turn cancellation names only the active turn ID and exact native thread; uncertain
-submissions cannot be canceled by guessing. A refusal of it locks nothing. The interrupt response means the request was
-accepted, not that the turn stopped; the GUI waits for the matching `turn/completed` event. Only
-human clients can cancel. A completed native turn enters the existing checkpoint
-resolver/approval/worker path once; generation/run fences reject obsolete results. Provider
-completion cannot turn a failed or pending checkpoint into a pass.
-
-`ConversationDiff` accepts only a conversation ID and generation. The daemon
-resolves its checkout from the stored conversation binding, requires the read
-grant, and runs Git on a blocking worker. It includes tracked and non-ignored
-untracked changes, returns at most 100 files and 2 MiB of patch text, and marks
-the result truncated when large or symlinked untracked files or excess diff data
-are omitted. `ConversationFiles` and `ConversationFileRead` use the same exact
-conversation binding and read grant. Paths are relative to its checkout; parent
-traversal and symbolic links are refused. Listings are bounded to 500 entries,
-and previews are UTF-8 files no larger than 256 KiB. Filesystem work runs on a
-blocking worker, and results from obsolete generations are discarded.
-
-Snapshot conversation summaries expose stable ID/generation, provider, cwd,
-worktree, recovery/status/checkpoint context and the optional real native pane.
-They carry no transcripts, launch environment, configuration roots or credentials.
-`ConversationSummary.helpers` and `capabilities` are display only, never status; a client with
-no `capabilities` falls back to what it knows of the agent (`agentAbilities.ts`).
-Explicit read replies carry the same checkpoint-gated status and checkpoint
-summaries. A chat whose checks still run reads as working, never done and never
-blocked; a failed check or one awaiting approval reads as blocked. Provider error notifications and failed/interrupted native turns stay
-blocked with an explicit error reason; they cannot report successful completion.
-That reason belongs to the turn (`turn_error`): sending the next message, or the
-next turn starting or completing without a reason of its own, clears it. A problem
-that outlives turns (a history that is incomplete or holds an event that could not be read, an
-unanswered provider request) is kept apart (`error`), so a turn neither clears nor
-hides it; while both are set, a read reports that one.
-Failures answer the owning pending request and notify attached observers, without
-injecting unrelated errors into other one-shot clients.
-
-Revision advances use checked arithmetic before changing content, order or
-completeness. Exhaustion returns typed `RevisionExhausted`, preserves the prior
-view/cursor revision and surfaces at the daemon boundary. Cache loading/preparing
-rejects an exhausted manifest/projection revision; imported attachment revisions
-are checked before replacing the existing view. Revisions never wrap or saturate.
+Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)). The messages stay in the protocol so older peers can be read; the daemon answers them with an error, and a snapshot carries no conversations.
 
 ## Project-specific: connections to other machines
 
@@ -934,7 +599,6 @@ focus never takes the keys.
 | `NewWorkspace` from a split menu | `term.machine` of the pane split |
 | `NewTab` (`SpawnTab`) | `target_machine()` with that machine's active workspace |
 | `RenameTab`, `CloseWorkspace` | `focus_machine()` (the ids came from its active workspace) |
-| `ConversationRename`, `ConversationArchive` | `conversation_machine(id)`: the selected session's machine if it lists the chat, else the first machine that does |
 | `NewWorktree`, `BranchWorktree`, `RemoveWorktree`, `TidyWorktrees`, `CloseWorktree`, `AgentWorktree`, `ReopenClosedSession` | this computer; refused for another machine's project or pane |
 | `ForgetCheckApproval`, `ReloadConfig`, `KillServer`, first-state `SelectWorkspace` / `NewWorkspace` | this computer (no owning machine) |
 

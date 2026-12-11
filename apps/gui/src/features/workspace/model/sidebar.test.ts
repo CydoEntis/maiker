@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
 import { toSessionView, type SessionView } from './session'
-import { byLatestChange, byUrgency, isFreshSession, leftOutOfChatView, projectColor, placeLine, rowTitle } from './sidebar'
+import { byUrgency, isFreshSession, projectColor, placeLine, rowTitle } from './sidebar'
 
 vi.mock('@/api/daemon', () => ({ terminalOf: (id: string) => Number(id.slice(1)) }))
 
@@ -37,11 +37,17 @@ describe('a row', () => {
     expect(placeLine({ ...plain, branch: null })).toBe('maiker')
   })
 
-  it('names a session by its name, else by the folder it was made in, a program included', () => {
+  it('names a session by its name, else a shell by the folder it was made in, a program included', () => {
     expect(rowTitle(session(1, { named: true, title: 'Growth' }))).toBe('Growth')
     expect(rowTitle(session(2, { cwd: '/home/me/dev', folder: '/home/me/dev' }))).toBe('dev')
-    expect(rowTitle(session(3, { agent: 'codex', status: 'working' }))).toBe('app3')
+    expect(rowTitle(session(3, { agent: 'codex', status: 'working' }))).toBe('New session')
     expect(rowTitle(session(4, { cwd: '/home/me/dev', folder: '/home/me/dev', process: 'node-mainthread' }))).toBe('dev')
+  })
+
+  it('titles an agent by the first thing it was asked, cut short, and never by its repository', () => {
+    const asked = { agent: 'claude', agentTitle: 'Wire up the machine select in the sidebar footer', summary: 'now the tests' }
+    expect(rowTitle(session(1, asked))).toBe('Wire up the machine select in the…')
+    expect(rowTitle(session(2, { agent: 'claude', status: 'working', linked: true, checkout: '/home/me/.maiker/worktrees/app/warm-finch' }))).toBe('warm-finch')
   })
 
   it('names an agent that has been asked something by that, and one that has done nothing "New session"', () => {
@@ -56,32 +62,6 @@ describe('a row', () => {
 
   it('gives a project the same one of five colours every time', () => {
     expect(projectColor('maiker')).toBe(projectColor('maiker'))
-    expect(projectColor('maiker')).toMatch(/^var\(--proj-[1-5]\)$/)
-  })
-})
-
-describe('the Chat view', () => {
-  const details = { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null } }
-
-  it('leaves out a plain shell and lists an agent', () => {
-    expect(leftOutOfChatView(session(1))).toBe(true)
-    expect(leftOutOfChatView(session(2, { agent: 'claude' }))).toBe(false)
-  })
-
-  it('lists a helper even while it reads as a shell', () => {
-    expect(leftOutOfChatView(session(1, { details: { ...details, startedBy: '7' } }))).toBe(false)
-  })
-})
-
-describe('sorting a heading’s rows', () => {
-  const at = (pane: number, name: string, since: number | null) => session(pane, { agent: 'claude', named: true, title: name, ...(since === null ? {} : { details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null }, since } }) })
-  const rows = () => [at(1, 'Mid', 100), at(2, 'Zed', 300), at(3, 'Amy', 200)]
-
-  it('puts the session whose state changed last first', () => {
-    expect(byLatestChange(rows()).map((item) => item.id)).toEqual(['t2', 't3', 't1'])
-  })
-
-  it('puts a session that never reported a change after the others, newest first', () => {
-    expect(byLatestChange([at(1, 'A', null), at(2, 'B', 50), at(3, 'C', null)]).map((item) => item.id)).toEqual(['t2', 't3', 't1'])
+    expect(projectColor('maiker')).toMatch(/^var\(--proj-([1-9]|10)\)$/)
   })
 })

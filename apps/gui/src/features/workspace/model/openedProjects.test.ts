@@ -182,20 +182,6 @@ describe('sessions in the start folder', () => {
     ])
   })
 
-  it('stay under No project once they move into a folder no one opened, by id', () => {
-    const moved = sessionsOf([{ id: 1, cwd: '/code/shop', root: '/code/shop' }])
-
-    const grouping = groupByProject(moved, [], HOME, new Set(['t1']))
-
-    expect(grouping.opened).toEqual([])
-    expect(loose(grouping)[0]?.sessions.map((session) => session.id)).toEqual(['t1'])
-    // On another machine whose home is not known it stays under that machine's No project too.
-    const there = sessionsOf([{ id: 2, cwd: '/srv/api', root: '/srv/api' }], { id: 1, name: 'box' })
-    expect(groupByProject(there, [], HOME, new Set(['box/t2'])).opened).toEqual([])
-    // A folder opened since holds it as any other session.
-    expect(shape(groupByProject(moved, [here('/code/shop')], HOME, new Set(['t1'])))).toEqual({ here: { '/code/shop': ['t1'] } })
-  })
-
   it('open a project as before while the start folder is not known', () => {
     expect(groupByProject(sessionsOf([{ id: 1, cwd: HOME }]), []).opened).toEqual([here(HOME)])
   })

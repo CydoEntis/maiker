@@ -6,7 +6,6 @@ import { sendNativeNotice } from '@/features/notifications/native'
 import { sessionNoticeFor } from '@/features/notifications/noticeForSession'
 import { dismissSessionNotice, showSessionNotice } from '@/features/notifications/notify'
 import { noticeForAttention, noticesFor, type Notice } from '@/features/notifications/transitions'
-import { isChatSession } from './model/chatSession'
 import type { RemoteMachine } from './model/machines'
 import type { SessionView } from './model/session'
 
@@ -64,8 +63,7 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
       if (target !== undefined && target.status === 'needs' && saidByOwnToast(target)) return
       const card = target && sessionNoticeFor(target, projectOf.get(target.id), {
         open: () => { showSessionById(notice.sessionId) },
-        // A chat session's approval is answered in its chat, by the request's id, never by typing a letter.
-        allow: !isChatSession(target.conversation) ? () => { answerSession(notice.sessionId, 'y') } : null,
+        allow: () => { answerSession(notice.sessionId, 'y') },
       })
       if (card) showSessionNotice(notice.sessionId, card)
       return
@@ -74,10 +72,10 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
     sendNativeNotice(notice.title, notice.body).catch((error: unknown) => { console.warn('Could not show a system notification', error) })
   }, [sessionMap, projectOf, showSessionById, online, answerSession, saidByOwnToast])
 
-  // A session that just started needing you, finished or failed, and that you are not looking at. A chat session's
-  // alert is raised here. A terminal session's sound and system notice come from the daemon (below), which decides
-  // them once per event; but it tells only one window, and only sometimes, so the window also raises the card
-  // itself for a session it can see change. The card is keyed by its session, so the two never stack.
+  // A session that just started needing you, finished or failed, and that you are not looking at. Its sound and
+  // system notice come from the daemon (below), which decides them once per event; but it tells only one window,
+  // and only sometimes, so the window also raises the card itself for a session it can see change. The card is
+  // keyed by its session, so the two never stack.
   useEffect(() => {
     const previousStatuses = lastStatuses.current
     // What another machine's agents do raises no system notice unless its entry says notices = true.
@@ -90,13 +88,11 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
     for (const item of sessions) if (item.status !== 'needs' && previousStatuses?.get(item.id) === 'needs') dismissSessionNotice(item.id)
     for (const notice of notices) {
       const target = mine.find((item) => item.id === notice.sessionId)
-      // Away from the window, a terminal session's system notice is the daemon's; raising it here too would say it twice.
-      if (target !== undefined && !isChatSession(target.conversation) && !document.hasFocus()) continue
+      // Away from the window, the system notice is the daemon's; raising it here too would say it twice.
+      if (target !== undefined && !document.hasFocus()) continue
       raiseNotice(notice)
-      // The daemon rings only for a terminal session; a chat session that needs you or finished rings here, the same tone.
-      if (notificationSound && target !== undefined && isChatSession(target.conversation)) playNotificationSound()
     }
-  }, [sessions, online, focusedId, notifyNeedsYou, notifyFinished, notificationSound, machines, raiseNotice])
+  }, [sessions, online, focusedId, notifyNeedsYou, notifyFinished, machines, raiseNotice])
 
   // A terminal session the daemon says needs you, or finished. Kept in a ref so the one listener below always
   // reads the latest sessions and settings.
@@ -104,7 +100,7 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
   useEffect(() => {
     onAttention.current = (attention) => {
       const target = sessions.find((item) => item.machine === attention.machine && item.pane === attention.term)
-      if (!target || isChatSession(target.conversation)) return
+      if (!target) return
       if (target.machine !== LOCAL_MACHINE && machines.get(target.machine)?.state.notices !== true) return
       if (document.hasFocus() && target.id === focusedId) return
       // More is queued for it: the turn ended, the session did not finish, so it neither rings nor says so.

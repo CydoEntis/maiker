@@ -740,14 +740,14 @@ impl Default for Updates {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Permissions {
-    /// Per agent, whether the app starts it with its `bypass_flag`. An agent not named here does, so a
-    /// file that names only some keeps the others on (and the settings rows still show them).
+    /// Per agent, whether the app starts it with its `bypass_flag`. Off for an agent not named here;
+    /// every agent with a flag is still listed, so the settings rows show them.
     #[serde(deserialize_with = "bypass_with_defaults")]
     pub bypass: BTreeMap<String, bool>,
 }
 
 fn bypass_defaults() -> BTreeMap<String, bool> {
-    bypass_agents().map(|agent| (agent.to_string(), true)).collect()
+    bypass_agents().map(|agent| (agent.to_string(), false)).collect()
 }
 
 fn bypass_with_defaults<'de, D: serde::Deserializer<'de>>(
@@ -767,9 +767,9 @@ impl Default for Permissions {
 }
 
 impl Permissions {
-    /// Whether the app starts `agent` with its flag: on unless switched off.
+    /// Whether the app starts `agent` with its flag: only when switched on.
     pub fn bypasses(&self, agent: &str) -> bool {
-        self.bypass.get(agent).copied().unwrap_or(true)
+        self.bypass.get(agent).copied().unwrap_or(false)
     }
 }
 

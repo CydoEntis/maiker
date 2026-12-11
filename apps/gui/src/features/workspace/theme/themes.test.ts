@@ -6,7 +6,7 @@ import { findTheme, MIN_TEXT_CONTRAST, onDanger, terminalMinimumContrast, themeS
 
 const PALETTES = new Map(themeManifest.themes.flatMap((theme) => ('palette' in theme ? [[theme.name, theme.palette] as const] : [])))
 /** The design's ten themes (handoff section 2), by the side each is drawn on. */
-const DESIGN_THEMES = { dark: ['Maiker Dark', 'Graphite', 'Midnight', 'Ember', 'Forest'], light: ['Maiker Light', 'Paper', 'Mist', 'Sage', 'Rose'] }
+const DESIGN_THEMES = { dark: ['Maiker Dark'], light: ['Maiker Light'] }
 const ROLE_NAMES = ['--t0', '--t1', '--t2', '--t3', '--float-bg', '--well', '--fg', '--fg2', '--muted', '--dim', '--needs', '--working', '--ok', '--danger', '--sy-kw', '--sy-str', '--sy-fn', '--sy-num', '--sy-ty', '--sy-com', '--sy-prop']
 
 describe('themes', () => {
@@ -31,7 +31,7 @@ describe('themes', () => {
     }
   })
 
-  it("ships the design's ten themes beside the others, each on its own side", () => {
+  it("ships the design's two themes beside the others, each on its own side", () => {
     for (const name of DESIGN_THEMES.dark) expect(THEMES.find((theme) => theme.name === name)?.light, name).toBe(false)
     for (const name of DESIGN_THEMES.light) expect(THEMES.find((theme) => theme.name === name)?.light, name).toBe(true)
     expect(new Set(THEMES.map((theme) => theme.name)).size).toBe(THEMES.length)
@@ -100,12 +100,6 @@ const ANSI_TEXT_COLOURS = [
 type ShortRole = 'dim' | 'needs' | 'working' | 'ok' | 'danger'
 const DESIGN_SHORTFALLS: Record<string, Partial<Record<ShortRole, number>>> = {
   'Maiker Light': { dim: 3.3, needs: 3.5, working: 3.6, ok: 3.9, danger: 4.2 },
-  Paper: { dim: 2.9, needs: 3.2, working: 3.3, ok: 3.6, danger: 3.8 },
-  Mist: { dim: 2.9, needs: 3.5, working: 3.6, ok: 3.8, danger: 4.1 },
-  Sage: { dim: 2.9, needs: 3.4, working: 3.5, ok: 3.8, danger: 4.0 },
-  Rose: { dim: 3.0, needs: 3.4, working: 3.5, ok: 3.8, danger: 4.0 },
-  Graphite: { dim: 4.4 },
-  Midnight: { dim: 4.3 },
 }
 
 /** The ratio a colour of this theme must reach as text: 4.5:1, or its recorded shortfall when it is one of the design's roles above. */
@@ -181,12 +175,6 @@ describe('contrast audit', () => {
     }
   })
 
-  it('darkens a pastel light hue without leaving its family (Solarized Light cyan stays teal)', () => {
-    const { tokens } = findTheme('Solarized Light')
-    const { r, g, b } = parseColor(tokens.accent)
-    expect(g).toBeGreaterThan(r)
-    expect(b).toBeGreaterThan(r)
-  })
 
   it('asks xterm to lift the colours a program picks itself on light themes only', () => {
     expect(terminalMinimumContrast(findTheme('Maiker Day'))).toBe(MIN_TEXT_CONTRAST)

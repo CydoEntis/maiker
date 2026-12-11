@@ -25,7 +25,6 @@ export type ProjectGrouping = {
   readonly opened: readonly OpenedProject[]
 }
 
-const NONE_KEPT: ReadonlySet<string> = new Set()
 
 export type CloseRefusal = { readonly code: 'sessions-running'; readonly running: readonly SessionView[] }
 
@@ -123,31 +122,29 @@ export function looseFolderOf(folders: LooseFolders, machineName: string | null)
 }
 
 /**
- * Whether a session that fits no opened project is one with no project: in its machine's loose folder (`looseFolderOf`),
- * the folder that usually holds every repository, so opening it as a project would gather them all in one; or one that
- * started there (`keptLoose`) and has moved since, since a folder becomes a project only when the person opens it.
+ * Whether a session that fits no opened project is one with no project: in its machine's loose folder
+ * (`looseFolderOf`), which usually holds every repository. It is judged by where the session is now, so a terminal that
+ * changes into another folder moves under that project.
  */
-function isLoose(session: SessionView, place: OpenedProject, looseFolder: string, keptLoose: ReadonlySet<string>): boolean {
+function isLoose(session: SessionView, place: OpenedProject, looseFolder: string): boolean {
   if (looseFolder === '') return false
-  return keptLoose.has(session.id) || samePath(place.folder, looseFolder) || samePath(session.cwd, looseFolder)
+  return samePath(place.folder, looseFolder) || samePath(session.cwd, looseFolder)
 }
 
 /**
- * Every session under exactly one project of its machine, adding a project for a session that fits none. Sessions are
- * placed in creation order, so the first session in a new folder decides what is opened for it, whatever order the list
- * came in; each project's sessions are in creation order too. A project with no session stays listed. A session in its
- * machine's loose folder (`looseFolder`: a string is this computer's alone), or one listed loose before that has moved
- * since (`keptLoose`, by id), that no opened project holds opens nothing: it is listed in its machine's one `loose` group,
- * after that machine's projects, which is there only while it has sessions.
+ * Every session under exactly one project of its machine, adding a project for a session that fits none. Sessions are placed in creation order, so the first session in a new folder decides what is opened for it,
+ * whatever order the list came in; each project's sessions are in creation order too. A project with no session stays
+ * listed. A session with no project (`isLoose`) is listed in its machine's one `loose` group, after that machine's
+ * projects, which is there only while it has sessions.
  */
-export function groupByProject(sessions: readonly SessionView[], saved: readonly OpenedProject[], looseFolder: string | LooseFolders = '', keptLoose: ReadonlySet<string> = NONE_KEPT): ProjectGrouping {
+export function groupByProject(sessions: readonly SessionView[], saved: readonly OpenedProject[], looseFolder: string | LooseFolders = ''): ProjectGrouping {
   const folders: LooseFolders = typeof looseFolder === 'string' ? { local: looseFolder } : looseFolder
   let opened = saved
   const placed = new Map<OpenedProject, SessionView[]>()
   const loose = new Map<string | null, SessionView[]>()
   for (const session of inCreationOrder(sessions)) {
     const place = placeOf(session, opened)
-    if (!opened.includes(place) && isLoose(session, place, looseFolderOf(folders, session.machineName), keptLoose)) {
+    if (!opened.includes(place) && isLoose(session, place, looseFolderOf(folders, session.machineName))) {
       const key = session.machineName?.toLowerCase() ?? null
       loose.set(key, [...(loose.get(key) ?? []), session])
       continue

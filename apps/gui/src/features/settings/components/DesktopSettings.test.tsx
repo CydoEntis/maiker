@@ -6,7 +6,7 @@ import type { SettingsPreferences } from '../preferences'
 import { bindingFor, reservedReason } from '@/features/workspace/model/shortcuts'
 import { DesktopSettings, type DesktopSettingsSection, type MachinesInfo } from './DesktopSettings'
 
-const PREFS: SettingsPreferences = { exportFolder: '', confirmSkipped: [], spinner: 'braille', restoreLayout: true, statusBar: true, reduceMotion: false, compactSidebar: false, notifyNeedsYou: true, notifyFinished: true, notificationSound: false, terminalFontSize: 13, terminalFontFamily: '', terminalFontWeight: 400, terminalFontWeightBold: 700, startFolder: '', themeMode: 'dark', darkTheme: 'Maiker Dark', lightTheme: 'Maiker Day', cursorStyle: 'block', scrollback: 10000, scrollSpeed: 1, terminalLineHeight: 1.2, sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: false, restartServiceWhenIdle: false, openUpdateWindow: true, monthlyBudget: null, openSessionsIn: 'terminal', defaultAgent: 'claude', hideSuccessfulTools: false, colourFileNames: true, bypassOff: [], updateMachines: true, cursorBlink: false, chatWidth: 'auto', chatTextSize: 100, chatFont: 'inter', interfaceSize: 110, keyOverrides: {} }
+const PREFS: SettingsPreferences = { exportFolder: '', confirmSkipped: [], spinner: 'braille', restoreLayout: true, statusBar: true, reduceMotion: false, compactSidebar: false, notifyNeedsYou: true, notifyFinished: true, notificationSound: false, terminalFontSize: 13, terminalFontFamily: '', terminalFontWeight: 400, terminalFontWeightBold: 700, startFolder: '', themeMode: 'dark', darkTheme: 'Maiker Dark', lightTheme: 'Maiker Day', cursorStyle: 'block', scrollback: 10000, scrollSpeed: 1, terminalLineHeight: 1.2, sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: false, restartServiceWhenIdle: false, openUpdateWindow: true, monthlyBudget: null, defaultAgent: 'claude', paneColourBy: 'machine', paneTint: false, projectIconStyle: 'letters', projectIconTint: 'colour', autoResume: false, colourFileNames: true, bypassOff: [], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {} }
 
 const accounts = vi.hoisted(() => ({
   loadAgentAuth: vi.fn<(agent: string) => Promise<{ installed: boolean; signedIn: boolean | null; account: string; plan: string }>>(),
@@ -48,7 +48,7 @@ describe('the agents page', () => {
       ? { installed: true, signedIn: true, account: 'me@example.com', plan: 'max' }
       : { installed: true, signedIn: false, account: '', plan: '' }))
     accounts.signOutAgent.mockReset().mockResolvedValue(undefined)
-    renderSettings('chat')
+    renderSettings('agents')
 
     expect(await screen.findByText('Signed in as me@example.com · max')).toBeInTheDocument()
     expect(screen.getByText('Installed, not signed in')).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('the agents page', () => {
       ? { installed: false, signedIn: null, account: '', plan: '' }
       : { installed: true, signedIn: false, account: '', plan: '' }))
     signIn.agentSignIn.mockReset().mockResolvedValue({ kind: 'waiting', link: 'https://auth.example/device', code: 'AB12-CD34' })
-    renderSettings('chat')
+    renderSettings('agents')
 
     expect(await screen.findByText('Not installed on this computer.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sign in to Claude' })).not.toBeInTheDocument()
@@ -88,7 +88,7 @@ describe('the agents page', () => {
     const onSignInAgent = vi.fn()
     accounts.loadAgentAuth.mockReset().mockResolvedValue({ installed: true, signedIn: false, account: '', plan: '' })
     signIn.agentSignIn.mockReset().mockResolvedValue({ kind: 'failed', failure: 'timed-out' })
-    renderSettings('chat', { onSignInAgent })
+    renderSettings('agents', { onSignInAgent })
 
     await user.click(await screen.findByRole('button', { name: 'Sign in to Codex' }))
     expect(await screen.findByText('Nobody finished the Codex sign-in in time.')).toBeInTheDocument()
@@ -99,7 +99,7 @@ describe('the agents page', () => {
 
   it('says when an agent could not be asked', async () => {
     accounts.loadAgentAuth.mockReset().mockRejectedValue(new Error('The agent did not answer in time'))
-    renderSettings('chat')
+    renderSettings('agents')
 
     expect((await screen.findAllByText('Could not check. The agent did not answer in time.')).length).toBe(2)
   })
@@ -107,12 +107,11 @@ describe('the agents page', () => {
 
 describe('desktop settings', () => {
   it.each<[DesktopSettingsSection, string, boolean, Partial<SettingsPreferences>]>([
-    ['general', 'Status bar', true, { statusBar: false }],
-    ['general', 'Update remote machines too', true, { updateMachines: false }],
-    ['general', 'Open the update window', true, { openUpdateWindow: false }],
-    ['general', 'Restart the service when idle', false, { restartServiceWhenIdle: true, restartWhenIdle: false }],
-    ['permissions', 'Bypass Permissions for Codex', true, { bypassOff: ['codex'] }],
-    ['chat', 'Hide successful tool calls', false, { hideSuccessfulTools: true }],
+    ['appearance', 'Usage limits', true, { statusBar: false }],
+    ['updates', 'Update remote machines too', true, { updateMachines: false }],
+    ['updates', 'Open the update window', true, { openUpdateWindow: false }],
+    ['updates', 'Restart the service when idle', false, { restartServiceWhenIdle: true, restartWhenIdle: false }],
+    ['agents', 'Bypass Permissions for Codex', true, { bypassOff: ['codex'] }],
     ['notifications', 'Notify when a session finishes', true, { notifyFinished: false }],
     ['notifications', 'Notify when a session needs you', true, { notifyNeedsYou: false }],
   ])('on %s, the %s switch shows the saved value and saves a flip', async (section, name, checked, patch) => {
@@ -127,14 +126,12 @@ describe('desktop settings', () => {
   })
 
   it.each<[DesktopSettingsSection, string, string, Partial<SettingsPreferences>]>([
-    ['chat', 'Default agent', 'Codex', { defaultAgent: 'codex' }],
     ['terminal', 'Terminal text size', '15', { terminalFontSize: 15 }],
     ['terminal', 'Cursor', 'Underline', { cursorStyle: 'underline' }],
     ['terminal', 'Lines kept per pane', '100k', { scrollback: 100000 }],
     ['appearance', 'Appearance', 'Light', { themeMode: 'light' }],
     ['appearance', 'Interface size', '125%', { interfaceSize: 125 }],
-    ['appearance', 'Chat text size', '90%', { chatTextSize: 90 }],
-    ['appearance', 'Chat font', 'Serif', { chatFont: 'serif' }],
+    ['appearance', 'Colour panes by', 'Project', { paneColourBy: 'project' }],
   ])('on %s, choosing %s: %s saves it and says so', async (section, group, choice, patch) => {
     const user = userEvent.setup()
     const { onChange } = renderSettings(section)
@@ -157,32 +154,6 @@ describe('desktop settings', () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...PREFS, terminalFontWeightBold: 800 })
     await user.click(screen.getByRole('button', { name: 'Hide' }))
     expect(screen.queryByRole('radiogroup', { name: 'Terminal text weight' })).toBeNull()
-  })
-
-  it('asks once before the view changes, changes nothing on Cancel, and saves the view with the answer', async () => {
-    const user = userEvent.setup()
-    const { onChange } = renderSettings('general')
-    const chat = within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Chat' })
-
-    await user.click(chat)
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
-    expect(onChange).not.toHaveBeenCalled()
-
-    await user.click(chat)
-    const question = await screen.findByRole('alertdialog')
-    await user.click(within(question).getByRole('checkbox', { name: 'Don’t ask again' }))
-    await user.click(within(question).getByRole('button', { name: 'Switch to Chat' }))
-    expect(onChange).toHaveBeenCalledTimes(1)
-    expect(onChange).toHaveBeenCalledWith({ ...PREFS, openSessionsIn: 'chat', confirmSkipped: ['switch-view'] })
-  })
-
-  it('changes the view without asking once Don\'t ask again was ticked', async () => {
-    const user = userEvent.setup()
-    const preferences: SettingsPreferences = { ...PREFS, confirmSkipped: ['switch-view'] }
-    const { onChange } = renderSettings('general', { preferences })
-    await user.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Chat' }))
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(onChange).toHaveBeenCalledWith({ ...preferences, openSessionsIn: 'chat' })
   })
 
   it('saves exports to Downloads until a folder is picked with the system picker', async () => {
@@ -228,17 +199,24 @@ describe('desktop settings', () => {
     expect(onTestNotice).toHaveBeenCalledTimes(1)
   })
 
-  it('downloads an available update and turns installing when idle on', async () => {
+  it('downloads an available update from the box in the nav', async () => {
     const user = userEvent.setup()
     const updates = { summary: 'Maiker 0.61.0 is available.', status: 'available' as const, version: '0.61.0', onCheck: vi.fn(), onDownload: vi.fn(), onRestart: vi.fn() }
-    const { onChange } = renderSettings('general', { updates })
+    renderSettings('general', { updates })
 
-    const box = screen.getByRole('group', { name: 'Updates' })
-    await user.click(within(box).getByRole('button', { name: 'Update' }))
+    await user.click(within(screen.getByRole('group', { name: 'Updates' })).getByRole('button', { name: 'Update' }))
+
     expect(updates.onDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns installing updates when idle on from Updates & help', async () => {
+    const user = userEvent.setup()
+    const { onChange } = renderSettings('updates')
+
     expect(screen.getByRole('switch', { name: 'Download updates automatically' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Install updates when idle' })).not.toBeChecked()
     await user.click(screen.getByRole('switch', { name: 'Install updates when idle' }))
+
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ restartWhenIdle: true }))
   })
 
@@ -347,7 +325,7 @@ describe('desktop settings', () => {
 
   it('asks again about everything Don\'t ask again was ticked on', async () => {
     const user = userEvent.setup()
-    const preferences: SettingsPreferences = { ...PREFS, confirmSkipped: ['close-session', 'switch-view'] }
+    const preferences: SettingsPreferences = { ...PREFS, confirmSkipped: ['close-session', 'close-terminal'] }
     const { onChange } = renderSettings('general', { preferences })
     await user.click(screen.getByRole('button', { name: 'Ask again' }))
     expect(onChange).toHaveBeenCalledWith({ ...preferences, confirmSkipped: [] })
@@ -380,16 +358,16 @@ describe('the nav', () => {
     expect(onSection).toHaveBeenCalledWith('machines')
   })
 
-  it('opens Updates & repair, where the app, the service and the machines are listed', async () => {
+  it('opens Updates & help, where the app, the service and the machines are listed', async () => {
     const user = userEvent.setup()
     const { onSection } = renderSettings('general')
-    await user.click(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Updates & repair' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('button', { name: 'Updates & help' }))
     expect(onSection).toHaveBeenCalledWith('updates')
   })
 
-  it('draws the Updates & repair page with a card for each thing that updates', () => {
+  it('draws the Updates & help page with a card for each thing that updates', () => {
     renderSettings('updates')
-    expect(screen.getByRole('heading', { name: 'Updates & repair' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Updates & help' })).toBeInTheDocument()
     for (const title of ['Check', 'Maiker app', 'Maiker service', 'Remote machines']) expect(screen.getByRole('region', { name: title })).toBeInTheDocument()
   })
 
@@ -410,7 +388,7 @@ describe('the nav', () => {
 })
 
 describe('searching settings', () => {
-  // A search draws every page, Permissions with its accounts among them.
+  // A search draws every page, Agents with its accounts among them.
   beforeEach(() => {
     accounts.loadAgentAuth.mockReset().mockResolvedValue({ installed: false, signedIn: null, account: '', plan: '' })
   })

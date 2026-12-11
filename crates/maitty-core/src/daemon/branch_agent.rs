@@ -14,6 +14,48 @@ fn same_project(dir: &std::path::Path, known: &std::path::Path) -> bool {
 }
 
 impl Daemon {
+    /// A worktree asked for by folder and branch (`Command::BranchWorktree`) is made: the repo's
+    /// setup runs in it first, so the agent the window starts there finds it ready, then the
+    /// checkout is listed with the ones the app made and its folder is the reply.
+    pub(in crate::daemon) fn branch_worktree_made(
+        &mut self,
+        client: ClientId,
+        set_up: bool,
+        result: Result<(PathBuf, String), String>,
+    ) {
+        if !set_up
+            && let Ok((path, _)) = &result
+            && let Some(job) = self.creation_hook(path)
+        {
+            let tx = self.tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = tx.blocking_send(Ev::HookRan(job()));
+                let _ = tx.blocking_send(Ev::BranchWorktreeMade {
+                    client,
+                    set_up: true,
+                    result,
+                });
+            });
+            return;
+        }
+        self.pending_ops -= 1;
+        match result.map_err(anyhow::Error::msg).and_then(|(path, _)| {
+            let folder = clean_path(path.canonicalize()?);
+            self.made_worktrees.push(path);
+            Ok(folder)
+        }) {
+            Ok(folder) => {
+                self.poll_git_soon();
+                self.send(
+                    client,
+                    ServerMsg::Reply(Reply::Text(folder.to_string_lossy().into_owned())),
+                );
+            }
+            Err(error) => self.send(client, ServerMsg::Error(format!("{error:#}"))),
+        }
+        self.dirty = true;
+    }
+
     /// Whether `dir` is a project the app already shows: a folder or repository some workspace or
     /// pane is in. A client cannot ask for a branch in a repository the daemon has never been
     /// shown, so this cannot be used to make worktrees (and run hooks) anywhere on disk.
@@ -28,7 +70,7 @@ impl Daemon {
     /// client is not a person.
     pub(super) fn may_name_checkout(&self, client: ClientId, dir: &std::path::Path) -> bool {
         let person = self.clients.get(&client).is_some_and(|c| {
-            c.from.is_none() && c.structured.is_none() && !c.rejected
+            c.from.is_none() && !c.rejected
         });
         person || self.is_known_project(dir)
     }
@@ -174,7 +216,9 @@ mod tests {
 
     #[test]
     fn the_start_line_quotes_the_prompt_and_refuses_an_unknown_agent() {
-        let cfg = Config::default();
+        let mut cfg = Config::default();
+        cfg.permissions.bypass.insert("claude".into(), true);
+        cfg.permissions.bypass.insert("codex".into(), true);
         let line = start_line(&cfg, Some("claude"), Some("it's $(rm -rf ~) `x` \"y\"")).unwrap();
         assert!(line.starts_with("claude "), "{line}");
         // Quoted as one argument for the configured shell, so nothing in it is interpreted.

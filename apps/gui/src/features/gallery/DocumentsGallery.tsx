@@ -1,6 +1,5 @@
 import { type ReactNode } from 'react'
-import '@/features/chat/chat.css'
-import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
+import '@/features/agents/agents.css'
 import { DocumentView } from '@/features/documents/DocumentView'
 import type { DocumentIO } from '@/features/documents/useDocument'
 import type { FileMode } from '@/features/documents/documentEdit'
@@ -47,7 +46,6 @@ cargo install --path apps/tui
 See [the setup guide](docs/setup.md) or [the site](https://example.com).
 `
 
-/** A disk whose saves are refused as changed when \`conflict\`, so the notice can be seen without a second writer. */
 const TOTAL = `import { Coupon } from './types';
 
 export function cartTotal(items: Item[], coupon?: Coupon) {
@@ -69,11 +67,8 @@ const TOTAL_CHANGE: FileChange = {
 `,
 }
 
-function pretendDisk(text: string, conflict: boolean): DocumentIO {
-  return {
-    read: () => Promise.resolve({ text, version: 'v1' }),
-    save: () => Promise.resolve(conflict ? { kind: 'changed' } : { kind: 'saved', version: 'v2' }),
-  }
+function pretendDisk(text: string): DocumentIO {
+  return { read: () => Promise.resolve(text) }
 }
 
 const NOTHING = () => undefined
@@ -87,13 +82,13 @@ function Frame({ width, label, children }: { width: number; label: string; child
   )
 }
 
-function Doc({ mode, conflict = false }: { mode: FileMode; conflict?: boolean }) {
-  return <DocumentView term={1} machine={0} path="README.md" root="/gallery" project="maiker" ask={{ mode, key: 0 }} io={pretendDisk(README, conflict)} onOpenPath={NOTHING} onClose={NOTHING} />
+function Doc({ mode }: { mode: FileMode }) {
+  return <DocumentView term={1} machine={0} path="README.md" root="/gallery" project="maiker" ask={{ mode, key: 0 }} io={pretendDisk(README)} onOpenPath={NOTHING} onClose={NOTHING} />
 }
 
 /** A changed code file, as the Changes surface and the Files surface open it. */
 function Code({ mode }: { mode: FileMode }) {
-  return <DocumentView term={1} machine={0} path="src/cart/total.ts" root="/gallery" project="chameleon" ask={{ mode, key: 0 }} change={TOTAL_CHANGE} changeLine="fix/cart-total · +1 −1 against the last commit" io={pretendDisk(TOTAL, false)} onOpenPath={NOTHING} onClose={NOTHING} />
+  return <DocumentView term={1} machine={0} path="src/cart/total.ts" root="/gallery" project="chameleon" ask={{ mode, key: 0 }} change={TOTAL_CHANGE} changeLine="fix/cart-total · +1 −1 against the last commit" io={pretendDisk(TOTAL)} onOpenPath={NOTHING} onClose={NOTHING} />
 }
 
 /** The split: the chat's column and a document pane beside it, as the layout draws two panes. */
@@ -112,15 +107,11 @@ function Beside({ width }: { width: number }) {
 export function DocumentsGallery() {
   return (
     <div className="flex flex-wrap items-start gap-6">
-      <DraftGuardHost />
       <Frame width={780} label="Preview, 780px"><Doc mode="preview" /></Frame>
       <Frame width={360} label="Preview, 360px"><Doc mode="preview" /></Frame>
       <Frame width={780} label="File"><Doc mode="file" /></Frame>
       <Frame width={780} label="Changes"><Code mode="changes" /></Frame>
       <Frame width={780} label="A changed file, as text"><Code mode="file" /></Frame>
-      <Frame width={780} label="Edit with the page beside it"><Doc mode="edit" /></Frame>
-      <Frame width={360} label="Edit, narrow"><Doc mode="edit" /></Frame>
-      <Frame width={780} label="Edit, changed on disk (press Save)"><Doc mode="edit" conflict /></Frame>
       <Beside width={1000} />
       <Beside width={360} />
     </div>

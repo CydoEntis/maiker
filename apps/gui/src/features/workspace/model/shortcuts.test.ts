@@ -24,22 +24,16 @@ function pressText(text: string, platform: Platform): Key {
 
 /** One row per action with a key: what the keycap says on macOS and on Windows and Linux. */
 const TABLE: readonly [ShortcutAction, string, string][] = [
-  ['open-folder', '⌘O', 'Ctrl+Shift+O'],
   ['palette', '⌘K', 'Ctrl+Shift+P'],
   ['session-next', '⌘⌥↓', 'Alt+↓'],
   ['session-previous', '⌘⌥↑', 'Alt+↑'],
   ['go-to-session', '⌘1…9', 'Alt+1…9'],
   ['jump-needs', '⌘J', 'Ctrl+Shift+J'],
-  ['focus-chat', '⌘L', 'Ctrl+Shift+L'],
   ['focus-sidebar', '⌘⇧S', 'Ctrl+Shift+S'],
   ['find', '⌘F', 'Ctrl+Shift+F'],
-  ['new-session', '⌘T', 'Ctrl+Shift+T'],
   ['new-worktree', '⌘⇧N', 'Ctrl+Shift+N'],
-  ['new-terminal', '⌘⇧T', 'Ctrl+Shift+`'],
+  ['new-terminal', '⌘T', 'Ctrl+Shift+T'],
   ['close', '⌘W', 'Ctrl+Shift+W'],
-  ['switch-view', '⌘⇧Y', 'Ctrl+Shift+Y'],
-  ['model-picker', '⌘⇧A', 'Ctrl+Shift+A'],
-  ['mode-picker', '⌘⇧K', 'Ctrl+Shift+K'],
   ['inspect', '⌘B', 'Ctrl+Shift+B'],
   ['toggle-sidebar', '⌘\\', 'Ctrl+Shift+\\'],
   ['terminal', '⌃`', 'Ctrl+`'],
@@ -172,7 +166,7 @@ describe('matching a key press', () => {
   })
 
   it('needs the modifiers exactly', () => {
-    expect(matchShortcut(press('T', { ctrlKey: true, shiftKey: true }), 'linux')).toEqual({ action: 'new-session' })
+    expect(matchShortcut(press('T', { ctrlKey: true, shiftKey: true }), 'linux')).toEqual({ action: 'new-terminal' })
     expect(matchShortcut(press('T', { ctrlKey: true, shiftKey: true, altKey: true }), 'linux')).toBeNull()
     expect(matchShortcut(press('t', { shiftKey: true }), 'linux')).toBeNull()
     expect(matchShortcut(press('F6', { ctrlKey: true }), 'linux')).toBeNull()

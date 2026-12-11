@@ -54,7 +54,7 @@ impl Stopped {
                 format!("It exited{code}. Your messages and changes are safe. Restart to carry on from the last message.")
             }
             Cause::Silent { .. } => format!(
-                "Maiker has kept trying for {}. The chat is paused there and nothing is lost. Check that {} is on and online, then try again.",
+                "Maiker has kept trying for {}. The session is paused there and nothing is lost. Check that {} is on and online, then try again.",
                 super::side::span(down_for.as_secs()),
                 self.machine
             ),
@@ -140,7 +140,7 @@ impl App {
         let ask = ClientMsg::Query(Query::ClosedSessions);
         if term.machine != MachineId::LOCAL || ask.introduced_in() > self.local_protocol {
             self.set_stopped_ui(term, |ui| ui.restarting = None);
-            return self.notify("Restart this chat from the machine it runs on: its closed sessions list has it.".into(), true);
+            return self.notify("Restart this session from the machine it runs on: its closed sessions list has it.".into(), true);
         }
         self.screen.restart_asked = Some(term);
         self.send(MachineId::LOCAL, ask);

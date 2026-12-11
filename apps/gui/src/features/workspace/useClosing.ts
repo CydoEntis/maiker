@@ -7,8 +7,6 @@ import { closeSession } from '@/api/daemon'
 import { confirmAsk, type ConfirmAsk } from '@/features/confirm/confirm'
 import type { Confirm } from '@/features/confirm/useConfirm'
 import { useLatest } from '@/lib/useLatest'
-import { guardDrafts, inPane, ofSessions } from '@/features/documents/draftGuard'
-import { isChatSession } from './model/chatSession'
 import { type Layout, removePane, removeSessions } from './model/layout'
 import { agentLabel, displayName, type SessionView } from './model/session'
 import { isShell, keepsRunningUnseen, rowTitle, sessionWords } from './model/sidebar'
@@ -23,7 +21,7 @@ const PANE_CLOSE_SETTLE_MS = 1500
 const folderOf = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
 /** A shell with no chat of its own: closing it is closing a terminal, not a session. */
-const isPlainShell = (session: SessionView): boolean => isShell(session) && !isChatSession(session.conversation)
+const isPlainShell = (session: SessionView): boolean => isShell(session)
 
 /** What to ask before `closing` (sessions that have not ended, at least one) close. */
 export function closeAsk(closing: readonly SessionView[]): ConfirmAsk {
@@ -63,7 +61,7 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
   // Ending a session takes a moment, and the layout may change meanwhile (a split, a resize, another close):
   // the pane is taken out of the layout as it is when the daemon answers, not as it was when the close began.
   const layoutNow = useLatest(() => layout)
-  const endSessionsNow = useCallback((ids: string[]) => {
+  const endSessions = useCallback((ids: string[]) => {
     // An agent's own terminals go with it. Left running they were listed as sessions of their own under Terminals,
     // so stopping an agent looked as if it had turned into a terminal.
     const gone = new Set(ids.flatMap((id) => [id, ...(agentTerminals.get(id) ?? [])]))
@@ -94,22 +92,22 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
       .catch((error: unknown) => { toast.failed('Could not end the session', error) })
   }, [sessions, setLayout, layoutNow, queryClient, agentTerminals])
 
-  // A session's documents go with it: a draft in one is asked about first, whoever started the close.
-  const endSessions = useCallback((ids: string[]) => {
-    const withTerminals = new Set(ids.flatMap((id) => [id, ...(agentTerminals.get(id) ?? [])]))
-    guardDrafts(ofSessions(withTerminals), () => { endSessionsNow(ids) })
-  }, [agentTerminals, endSessionsNow])
+  /** The agents running in a session's own splits: closing the session ends them too. */
+  const agentsInside = useCallback((id: string): SessionView[] => (agentTerminals.get(id) ?? []).flatMap((inside) => {
+    const session = sessions.find((candidate) => candidate.id === inside)
+    return session !== undefined && !session.ended && session.conversation.agent ? [session] : []
+  }), [agentTerminals, sessions])
 
   /** Runs `close` now when every session in `ids` has already ended, so nothing would stop. Otherwise asks first. */
   const askToClose = useCallback((ids: string[], close: () => void) => {
-    const live = ids.flatMap((id) => paneSessions.get(id) ?? []).filter((session) => !session.ended)
+    const live = [...ids.flatMap((id) => paneSessions.get(id) ?? []).filter((session) => !session.ended), ...ids.flatMap(agentsInside)]
     if (live.length === 0) close()
     else confirm(closeAsk(live), close)
-  }, [paneSessions, confirm])
+  }, [paneSessions, confirm, agentsInside])
 
   /**
    * Ends the sessions in `ids` chosen from a list (a project's Workspace panel): one question naming the running ones
-   * (`closeNamedAsk`), then `endSessions`, so drafts are asked about and each close keeps the service's undo. Ended ones
+   * (`closeNamedAsk`), then `endSessions`, so each close keeps the service's undo. Ended ones
    * close without asking.
    */
   const closeSessions = useCallback((ids: readonly string[]) => {
@@ -147,19 +145,18 @@ export function useClosing({ setLayout, queryClient, layout, sessions, flash, pa
     if (!tab || !pane) return
     // A document pane shows a file beside its session: closing it takes the pane out and nothing else.
     if (pane.doc) {
-      guardDrafts(inPane(paneId), () => { movePanes(() => { setLayout((current) => removePane(current, paneId)) }) })
+      movePanes(() => { setLayout((current) => removePane(current, paneId)) })
       return
     }
     const session = paneSessions.get(pane.sessionId)
     // One pane of several, with an agent or a running program in it: only the pane goes. The session keeps
     // running and stays in the sidebar, where a click shows it again. Ending it is the sidebar's Stop.
-    if (tab.panes.length > 1 && session !== undefined && keepsRunningUnseen(session)) {
+    if (tab.panes.length > 1 && session !== undefined && (keepsRunningUnseen(session) || agentsInside(session.id).length > 0)) {
       movePanes(() => { setLayout((current) => removePane(current, paneId)) })
       flash(`Pane closed · ${displayName(session)} keeps running`)
       return
     }
-    // Ending the session takes its documents with it: ask about their drafts before the pane starts to shrink.
-    askToClose([pane.sessionId], () => { guardDrafts(ofSessions(new Set([pane.sessionId])), () => { closePaneNow(paneId) }) })
-  }, [layout, paneSessions, setLayout, flash, askToClose, closePaneNow])
+    askToClose([pane.sessionId], () => { closePaneNow(paneId) })
+  }, [layout, paneSessions, setLayout, flash, askToClose, closePaneNow, agentsInside])
   return { askToClose, closeSessions, endSessions, closePaneById, closingPanes }
 }

@@ -61,7 +61,6 @@ function SessionFile({ term, session, pane, doc }: { term: number; session: Sess
         sent: sent.get(path) ?? [],
         onSent: (comment) => { setSent((current) => new Map(current).set(path, [...(current.get(path) ?? []), comment])) },
       }}
-      owner={{ paneId: pane.id, sessionId: pane.sessionId }}
       onOpenPath={(next) => { openDocument(pane.sessionId, next) }}
       onClose={() => { closePaneById(pane.id) }}
     />

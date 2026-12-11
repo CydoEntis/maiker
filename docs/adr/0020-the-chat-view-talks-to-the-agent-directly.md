@@ -1,6 +1,6 @@
 # 0020. The chat view talks to the agent directly, never through a terminal
 
-- **Status:** Accepted
+- **Status:** Superseded by 0023
 - **Date:** 2026-11-21
 
 ## Context

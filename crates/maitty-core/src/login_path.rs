@@ -503,23 +503,6 @@ mod unix_tests {
         }
     }
 
-    #[test]
-    fn a_bash_login_profile_that_prints_text_adds_a_path_with_spaces_the_executable_lookup_finds() {
-        let Some(bash) = shell_on_path("bash") else {
-            return;
-        };
-        let home = Home::new();
-        let dir = home.tool_dir();
-        home.write(".bash_profile", &profile_adding(&dir));
-        let path = resolve_in(&home, Some(&bash), "/usr/bin", TIMEOUT);
-        assert_profile_dir_leads(path.clone(), &dir);
-        let expected = std::fs::canonicalize(dir.join("tool")).unwrap();
-        let without =
-            crate::proc::resolve_executable_in(Path::new("tool"), Some(OsStr::new("/usr/bin")));
-        assert_ne!(without.ok(), Some(expected.clone()));
-        let found = crate::proc::resolve_executable_in(Path::new("tool"), path.as_deref()).unwrap();
-        assert_eq!(found, expected);
-    }
 
     #[test]
     fn a_hanging_rc_file_times_out_and_the_current_path_stands() {

@@ -103,12 +103,8 @@
 .mx-app .mx-picker-menu,
 .mx-app .mx-tip,
 .mx-app .mx-hover-card,
-.mx-app .mx-waiting,
 .mx-app .mx-focus-pill,
-.mx-app .mx-select-bar,
 .mx-app .mx-aside,
-.mx-app .mx-slash,
-.mx-app .mx-dock-list,
 .mx-app .mx-changes-menu,
 .mx-app .mx-keys-dialog,
 .mx-pop {
@@ -156,14 +152,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .mx-app :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] { animation: none; } }
 .mx-app[data-motion="reduced"] :is(.mx-pop, .mx-picker-menu, [role="menu"], [role="listbox"])[data-side] { animation: none; }
-/* The chat box (the chat's and the new-session draft's, one component) is a field: the field tone (`--c-field-bg`, a step
-   lighter than the pane; the theme's `--t3` equals the pane in most themes) inside a hairline of the ink, so it reads as the
-   place to type on any pane. */
-.mx-app .mx-box {
-  background: var(--c-field-bg);
-  border: 1px solid rgba(var(--ink), .11);
-  box-shadow: none;
-}
 
 /* ---- field focus ----
    The one rule for every text field: the whole 1px edge turns `--field-focus`, nothing else moves. A field with a real border
@@ -185,18 +173,9 @@
   --c-field-bg: color-mix(in srgb, var(--float-bg) 94%, rgb(var(--ink))); --c-field-sh: inset 0 0 0 1px var(--line2);
   --c-track-bg: var(--c-field-bg); --c-track-sh: inset 0 0 0 1px var(--line2);
 }
-/* A native select draws the app's chevron instead of the system's, and its open list the raised float, so it reads as
-   one of the app's dropdowns on every system. */
-.mx-app select.mx-scard-input {
-  appearance: none; padding-right: 28px; cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
-  background-size: 5px 5px; background-repeat: no-repeat;
-}
+
 .mx-app select option { background-color: var(--float-raised); color: var(--fg); }
 .mx-app .mx-settings-nav { background: var(--t1); }
 .mx-app .mx-settings-header { background: transparent; border-bottom-color: transparent; }
 .mx-app .mx-settings .mx-segmented { border-color: var(--line2); background: var(--c-track-bg); }
 
-/* The New session draft sits over the panes, so it stays opaque. */
-.mx-app .mx-newchat { background: var(--main, var(--popover)); }

@@ -11,7 +11,6 @@ import type { SessionView } from './model/session'
 import { readSessionSplits, type SavedSplits, writeSessionSplits } from './model/splitStorage'
 import { AGENT_LEAF, closeLeaf, focusLeaf, leavesOf, type ListedPane, liveSplits, MAX_SESSION_PANES, provenShells, type SessionSplits, setRatio, type SplitDir, splitLeaf, stepFocus, UNSPLIT } from './model/splitTree'
 
-export const SPLIT_IN_CHAT_VIEW = 'Split makes a terminal, which belongs to the Terminal view. In the Chat view, open a terminal in the side panel instead.'
 const SESSION_FULL = 'Six panes is the most one session can hold'
 const NOTHING_TO_SPLIT = 'A split belongs to a session’s terminal. Click one first.'
 
@@ -47,7 +46,7 @@ export function useSplitStore(sessionMap: ReadonlyMap<string, SessionView>) {
   if (named.length > 0) setFresh(new Set([...fresh].filter((id) => !named.includes(id))))
   const paneOf = useCallback((id: string): ListedPane | undefined => {
     const session = sessionMap.get(id)
-    return session === undefined ? undefined : { name: session.name, agent: Boolean(session.conversation.agent) }
+    return session === undefined ? undefined : { name: session.name }
   }, [sessionMap])
   const provenOf = useCallback((splits: SessionSplits) => provenShells(splits, paneOf, fresh), [paneOf, fresh])
   const splitOwned = useMemo<AgentTerminals>(() => new Map([...savedSplits]
@@ -68,7 +67,7 @@ function edgeLeaf(splits: SessionSplits, step: 1 | -1): string {
  * folder and named with a mark of its own. The tree records where each one sits and that mark; a shell is the
  * session's (out of the sidebar, ended with it) only while the daemon lists it under that mark.
  */
-export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, provenOf, nameShell, sessionMap, layout, setLayout, shownAsTerminal, online, listed, runStart, closeAgentTerminals, endSessions }: {
+export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, provenOf, nameShell, sessionMap, layout, setLayout, online, listed, runStart, closeAgentTerminals, endSessions }: {
   savedSplits: SavedSplits
   setSavedSplits: Dispatch<SetStateAction<SavedSplits>>
   setFresh: Dispatch<SetStateAction<ReadonlySet<string>>>
@@ -79,8 +78,6 @@ export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, proven
   sessionMap: ReadonlyMap<string, SessionView>
   layout: Layout
   setLayout: Dispatch<SetStateAction<Layout>>
-  /** The session's pane shows its terminal: a chat has no splits. */
-  shownAsTerminal: (session: SessionView) => boolean
   online: boolean
   /** The session list is the daemon's, read just now: only then does a session missing from it say anything. */
   listed: boolean
@@ -91,9 +88,9 @@ export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, proven
 }) {
   const splitsOf = useCallback((session: SessionView): SessionSplits => {
     const saved = savedSplits.get(session.id)
-    if (saved === undefined || !shownAsTerminal(session)) return UNSPLIT
+    if (saved === undefined) return UNSPLIT
     return liveSplits(saved, provenOf(saved))
-  }, [savedSplits, provenOf, shownAsTerminal])
+  }, [savedSplits, provenOf])
 
   /** How many panes the slot draws: a session's tree, or one for a file pane. */
   const paneCountOf = useCallback((pane: PaneSlot): number => {
@@ -119,13 +116,12 @@ export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, proven
   }, [provenOf, setSavedSplits])
 
   const splitRefusalOf = useCallback((session: SessionView): string | null => {
-    if (!shownAsTerminal(session)) return SPLIT_IN_CHAT_VIEW
     if (session.ended) return 'This session has ended'
     if (!online) return 'The Maiker service is not reachable'
     const remote = remoteStartRefusal(session.machine !== LOCAL_MACHINE, session.machineName, 'Splitting this pane')
     if (remote !== null) return remote
     return leavesOf(splitsOf(session).tree).length >= MAX_SESSION_PANES ? SESSION_FULL : null
-  }, [shownAsTerminal, online, splitsOf])
+  }, [online, splitsOf])
 
   /** Halves a pane of the session in the slot `slotId` (the focused one when null): `leaf`, else the pane with the focus. */
   const split = useCallback((slotId: string | null, direction: SplitDir, leaf?: string) => {
@@ -195,7 +191,8 @@ export function useSessionSplits({ savedSplits, setSavedSplits, setFresh, proven
     if (!listed) return
     const gone = [...savedSplits].filter(([owner]) => !sessionMap.has(owner))
     if (gone.length === 0) return
-    const orphans = gone.filter(([owner]) => daemonSaidEnded(owner)).flatMap(([, splits]) => [...provenOf(splits)]).filter((id) => !wasClosed(id))
+    // A split with an agent in it is never ended without being asked about: it becomes a session of its own.
+    const orphans = gone.filter(([owner]) => daemonSaidEnded(owner)).flatMap(([, splits]) => [...provenOf(splits)]).filter((id) => !wasClosed(id) && !sessionMap.get(id)?.conversation.agent)
     if (orphans.length > 0) endSessions(orphans)
     setSavedSplits((current) => new Map([...current].filter(([owner]) => !gone.some(([left]) => left === owner))))
   }, [listed, savedSplits, sessionMap, provenOf, endSessions, setSavedSplits])

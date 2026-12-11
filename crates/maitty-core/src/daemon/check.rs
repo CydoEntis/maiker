@@ -444,10 +444,6 @@ impl Checks {
         self.any(&[CheckState::Checking, CheckState::Pending])
     }
 
-    /// A checkpoint failed or waits for your approval: only you can move it on.
-    pub fn waits_on_person(&self) -> bool {
-        self.any(&[CheckState::Failed, CheckState::NeedsApproval])
-    }
 
     /// The work is not known to be good: a checkpoint is running, waiting, failed or waiting
     /// for your approval.
@@ -629,10 +625,6 @@ impl RunPlan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CheckOwner {
     Pane(TermId),
-    Conversation {
-        id: crate::conversation::ConversationId,
-        generation: u64,
-    },
 }
 
 pub(super) struct RunRequest {
@@ -660,10 +652,6 @@ pub(super) fn spawn_run(request: RunRequest, tx: tokio::sync::mpsc::Sender<Ev>) 
         only,
     } = request;
     tokio::task::spawn_blocking(move || {
-        let project = match owner {
-            CheckOwner::Pane(_) => project,
-            CheckOwner::Conversation { .. } => super::git::status(&dir).map_or(project, |g| g.root),
-        };
         let resolved: Vec<_> = resolver(&user, &project, &dir, &approvals)
             .into_iter()
             .filter(|r| only.as_deref().is_none_or(|n| r.def.name() == n))
@@ -681,13 +669,6 @@ pub(super) fn spawn_run(request: RunRequest, tx: tokio::sync::mpsc::Sender<Ev>) 
                 resolved,
                 tree,
             },
-            CheckOwner::Conversation { id, generation } => Ev::ConversationChecksResolved {
-                id,
-                generation,
-                run,
-                resolved,
-                tree,
-            },
         };
         if tx.blocking_send(event).is_err() {
             return;
@@ -698,13 +679,6 @@ pub(super) fn spawn_run(request: RunRequest, tx: tokio::sync::mpsc::Sender<Ev>) 
             let event = match owner {
                 CheckOwner::Pane(term) => Ev::CheckRan {
                     term,
-                    run,
-                    name,
-                    result,
-                },
-                CheckOwner::Conversation { id, generation } => Ev::ConversationCheckRan {
-                    id,
-                    generation,
                     run,
                     name,
                     result,

@@ -332,25 +332,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_panes_once_grant_does_not_cover_a_conversation_with_the_same_number() {
-        let mut approvals = Approvals::default();
-        approvals.grant_once(3, "verify", "echo checkpoint");
-        let conversation = super::super::check::CheckOwner::Conversation {
-            id: crate::conversation::ConversationId(3),
-            generation: 1,
-        };
-        assert!(
-            !approvals
-                .for_owner(conversation)
-                .granted_once("verify", "echo checkpoint")
-        );
-        assert!(
-            approvals
-                .for_run(3)
-                .granted_once("verify", "echo checkpoint")
-        );
-    }
 
     #[test]
     fn always_holds_only_for_the_exact_command_it_was_given_to() {

@@ -3,9 +3,8 @@
 use super::*;
 use crate::brand::APP_COMMAND;
 
-/// How long `kill-server` waits for the providers' process trees to be stopped before the daemon
-/// exits anyway. A Claude provider is given its own two seconds to leave on a closed stdin.
-const PROVIDER_STOP_WAIT: Duration = Duration::from_secs(5);
+/// The answer to a client that still asks about chat sessions, which this version does not run.
+pub(super) const CHATS_GONE: &str = "Chat sessions were removed. Start a terminal and run the agent in it.";
 
 /// The longest name a fleet may have, in bytes.
 const MOST_FLEET_NAME_BYTES: usize = 80;
@@ -14,121 +13,31 @@ impl Daemon {
     /// Apply a command. `Ok(false)` means the reply is sent later (background git work).
     pub(super) fn command(&mut self, client: ClientId, cmd: Command) -> Result<bool> {
         match cmd {
-            Command::ConversationStart { target, branch } => {
-                match branch {
-                    Some(branch) => self.conversation_start_on_branch(client, target, branch)?,
-                    None => self.conversation_start(client, target)?,
-                }
-                return Ok(false);
-            }
-            Command::ConversationFork { id, said, same_after, title, permissions } => {
-                self.conversation_fork(client, id, permissions, conversation::fork::ForkAsk { said, same_after, title })?;
-                return Ok(false);
-            }
-            Command::ConversationSend {
-                id,
-                generation,
-                operation,
-                text,
-                choice,
-                send_anyway,
-            } => {
-                self.conversation_send(client, id, generation, operation, text, conversation::commands::SendChoice { turn: choice.unwrap_or_default(), send_anyway })?;
-                return Ok(false);
-            }
-            Command::ConversationApprove {
-                id,
-                generation,
-                request_id,
-                decision,
-            } => {
-                self.conversation_approve(client, id, generation, request_id, decision)?;
-                return Ok(false);
-            }
-            Command::ConversationAnswerInput {
-                id,
-                generation,
-                request_id,
-                answers,
-            } => {
-                self.conversation_answer_input(client, id, generation, request_id, answers)?;
-                return Ok(false);
-            }
-            Command::ConversationCancel { id, generation } => {
-                self.conversation_cancel(client, id, generation)?;
-                return Ok(false);
-            }
-            Command::ConversationDequeue {
-                id,
-                generation,
-                operation,
-            } => {
-                self.conversation_dequeue(client, id, generation, operation)?;
-                return Ok(false);
-            }
-            Command::ConversationSendNow {
-                id,
-                generation,
-                operation,
-            } => {
-                self.conversation_send_now(client, id, generation, operation)?;
-                return Ok(false);
-            }
-            Command::ForgetAllowedCommand { project, command_sha256 } => {
-                self.chat_allowed.forget(&project, &command_sha256);
-                let file = self.chat_allowed_file.clone();
-                tokio::task::spawn_blocking(move || {
-                    if let Err(e) = conversation::allowed::forget(&file, &project, &command_sha256) {
-                        tracing::warn!("forgetting an approved command: {e:#}");
-                    }
-                });
-            }
-            Command::ConversationClose { id, generation } => {
-                self.conversation_close(client, id, generation)?;
-                return Ok(false);
-            }
-            Command::ConversationUndoClose { id } => {
-                self.conversation_undo_close(client, id)?;
-                return Ok(false);
-            }
-            Command::ConversationAllowAlways {
-                id,
-                generation,
-                request_id,
-            } => {
-                self.conversation_allow_always(client, id, generation, request_id)?;
-                return Ok(false);
-            }
-            Command::ConversationEnd { id, generation } => {
-                self.conversation_end(client, id, generation)?;
-                return Ok(false);
-            }
+            Command::AnswerChatHelpers { .. }
+            | Command::ConversationActiveAt { .. }
+            | Command::ConversationAllowAlways { .. }
+            | Command::ConversationAnswerInput { .. }
+            | Command::ConversationApprove { .. }
+            | Command::ConversationArchive { .. }
+            | Command::ConversationCancel { .. }
+            | Command::ConversationClose { .. }
+            | Command::ConversationDequeue { .. }
+            | Command::ConversationEnd { .. }
+            | Command::ConversationFork { .. }
+            | Command::ConversationMarkSeen { .. }
+            | Command::ConversationRename { .. }
+            | Command::ConversationSend { .. }
+            | Command::ConversationSendNow { .. }
+            | Command::ConversationSetPermissions { .. }
+            | Command::ConversationStart { .. }
+            | Command::ConversationTerminalInput { .. }
+            | Command::ConversationTerminalResize { .. }
+            | Command::ConversationUndoClose { .. }
+            | Command::ForgetAllowedCommand { .. } => anyhow::bail!(CHATS_GONE),
             Command::TerminalInput { term, data } => self.pane_input(client, term, data)?,
             Command::TerminalResize { term, cols, rows } => {
                 self.pane_resize(client, term, cols, rows)?
             }
-            Command::ConversationRename { id, title } => self.conversation_rename(id, &title)?,
-            Command::ConversationMarkSeen { id } => self.conversation_mark_seen(id),
-            Command::ConversationActiveAt { id, at } => self.conversation_active_at(id, at),
-            Command::ConversationSetPermissions {
-                id,
-                generation,
-                permissions,
-            } => self.conversation_set_permissions(id, generation, permissions)?,
-            Command::ConversationArchive { id, archived } => {
-                self.conversation_archive(id, archived)?
-            }
-            Command::ConversationTerminalInput {
-                id,
-                generation,
-                data,
-            } => self.conversation_terminal_input(client, id, generation, data)?,
-            Command::ConversationTerminalResize {
-                id,
-                generation,
-                cols,
-                rows,
-            } => self.conversation_terminal_resize(client, id, generation, cols, rows)?,
             Command::NewWorkspace { cwd, name, cmd } => {
                 let cwd = named_folder(cwd)?.unwrap_or_else(home);
                 let (cols, rows) = self.guess_size();
@@ -849,26 +758,14 @@ impl Daemon {
             Command::RestoreSnapshot { term, tag, commit } => {
                 let dir = self.folder_of(term)?;
                 // Its agent would keep writing into files being rolled back, even after you confirmed.
-                // A chat's own agent is one of the `working` below.
                 anyhow::ensure!(
                     self.terms.get(&term).is_none_or(|pane| pane.status != Status::Working),
                     "Its agent is working; wait for it to finish before restoring"
                 );
-                // A chat's agent works through its conversation, which its terminal's status does not show.
-                let working: Vec<_> = self
-                    .conversations
-                    .iter()
-                    .filter(|c| {
-                        self.conversation_states
-                            .get(&c.id)
-                            .is_some_and(|state| state.status == Status::Working)
-                    })
-                    .map(|c| c.binding.worktree.clone().unwrap_or_else(|| c.binding.cwd.clone()))
-                    .collect();
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
                     let result =
-                        repo::restore(&dir, &commit, &working).map_err(|e| format!("{e:#}"));
+                        repo::restore(&dir, &commit, &[]).map_err(|e| format!("{e:#}"));
                     let _ = tx.blocking_send(Ev::RepoReady {
                         client,
                         tag,
@@ -1157,9 +1054,6 @@ impl Daemon {
             Command::AnswerHelpers { term, choice } => {
                 self.answer_helpers(helpers::Starter::Pane(term), choice)?
             }
-            Command::AnswerChatHelpers { conversation, choice } => {
-                self.answer_helpers(helpers::Starter::Chat(conversation), choice)?
-            }
             Command::RequestSecret {
                 term,
                 label,
@@ -1206,7 +1100,6 @@ impl Daemon {
                         ServerMsg::SettingsChanged(after),
                     );
                 }
-                self.configure_conversation_cache()?;
                 self.drop_saved_outputs();
                 self.agents = self.cfg.agent_defs();
                 let mut s = self.scan.lock().unwrap();
@@ -1239,9 +1132,6 @@ impl Daemon {
                 if forget && let Some(link) = &self.pane_host {
                     link.send(crate::pane_host::ToHost::Shutdown);
                 }
-                // The process ends below without dropping the daemon, so a provider's process
-                // tree is stopped here, on purpose, and waited for.
-                let providers = self.stop_conversations();
                 if let Some((_, path, _)) = self.spare.take() {
                     // Shutting down, so there's nothing else to serve: let the spare's agent
                     // release its folder, then remove it before the process ends.
@@ -1255,15 +1145,6 @@ impl Daemon {
                         && let Err(error) = save.await
                     {
                         tracing::error!(%error,"final session persistence task failed");
-                    }
-                    let gone_by = tokio::time::Instant::now() + PROVIDER_STOP_WAIT;
-                    while providers.iter().any(|p| !p.is_finished())
-                        && tokio::time::Instant::now() < gone_by
-                    {
-                        tokio::time::sleep(Duration::from_millis(25)).await;
-                    }
-                    if providers.iter().any(|p| !p.is_finished()) {
-                        tracing::warn!("a provider process tree was still stopping when the daemon exited");
                     }
                     tokio::time::sleep(Duration::from_millis(150)).await;
                     // Removed while this still answers, so a server started next can't

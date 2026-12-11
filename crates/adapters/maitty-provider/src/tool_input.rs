@@ -15,21 +15,6 @@ const STRING_BUDGETS: [usize; 4] = [16 * 1024, 4 * 1024, 1024, 256];
 const MAX_DEPTH: usize = 6;
 const MAX_ITEMS: usize = 128;
 const TRUNCATED: &str = "\n[truncated]";
-/// Largest diff text sent with one approval, so one huge write cannot bloat a pending request.
-const MAX_PREVIEW_BYTES: usize = 32 * 1024;
-const MAX_SUMMARY_CHARS: usize = 300;
-/// Input fields that name what a tool acts on, most telling first.
-const SUMMARY_FIELDS: [&str; 9] = [
-    "file_path",
-    "notebook_path",
-    "path",
-    "url",
-    "pattern",
-    "query",
-    "command",
-    "description",
-    "prompt",
-];
 
 /// `text` without escape sequences or control characters (a line break and a tab stay) and with
 /// each invisible character spelled out, so what is shown is what is there. The joiner that makes
@@ -138,77 +123,10 @@ pub fn bound_input(input: &Value) -> Option<Value> {
     })
 }
 
-/// One line saying what an approval is about: the field that names the target, cleaned and cut.
-pub fn input_summary(input: &Value) -> String {
-    let named = SUMMARY_FIELDS
-        .iter()
-        .find_map(|field| input.get(field).and_then(Value::as_str));
-    let text = named.map_or_else(|| input.to_string(), str::to_owned);
-    let line = clean_text(&text)
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    line.chars().take(MAX_SUMMARY_CHARS).collect()
-}
 
-/// The label shown for an approval: a Bash command as written, any other tool as
-/// "Name: what it acts on".
-pub fn approval_command(tool_name: &str, input: &Value) -> String {
-    match input.get("command").and_then(Value::as_str) {
-        Some(command) => command.to_owned(),
-        None => format!("{}: {}", clean_text(tool_name), input_summary(input)),
-    }
-}
 
-fn prefixed(prefix: char, text: &str) -> String {
-    text.lines()
-        .map(|line| format!("{prefix}{line}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
 
-fn replacement(old: &str, new: &str) -> String {
-    [prefixed('-', old), prefixed('+', new)]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
 
-/// The file changes a Claude edit tool is asking to make, in the shape of an approval's
-/// `changes` (path, kind, diff). `None` for any other tool, or an input of an unexpected shape.
-pub fn file_change_previews(tool_name: &str, input: &Value) -> Option<Vec<Value>> {
-    let path = clean_text(input.get("file_path")?.as_str()?);
-    let text =
-        |value: &Value, field: &str| value.get(field).and_then(Value::as_str).map(str::to_owned);
-    let (kind, diff) = match tool_name {
-        "Edit" => (
-            "update",
-            replacement(&text(input, "old_string")?, &text(input, "new_string")?),
-        ),
-        "MultiEdit" => {
-            let edits = input.get("edits")?.as_array()?;
-            let parts = edits
-                .iter()
-                .map(|edit| {
-                    Some(replacement(
-                        &text(edit, "old_string")?,
-                        &text(edit, "new_string")?,
-                    ))
-                })
-                .collect::<Option<Vec<_>>>()?;
-            ("update", parts.join("\n"))
-        }
-        "Write" => ("write", prefixed('+', &text(input, "content")?)),
-        _ => return None,
-    };
-    Some(vec![serde_json::json!({
-        "path": path,
-        "kind": kind,
-        "diff": cut(&clean_text(&diff), MAX_PREVIEW_BYTES),
-    })])
-}
 
 /// A command is shown whole in the chat view, so the label keeps far more than a title would.
 const TOOL_LABEL_CHARS: usize = 2048;

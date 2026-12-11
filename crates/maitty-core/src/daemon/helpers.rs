@@ -224,27 +224,18 @@ impl Daemon {
         })
     }
 
-    /// The project a chat works in: its repo's main checkout, else its folder.
-    fn chat_helper_project(&self, id: ConversationId) -> Option<PathBuf> {
-        let record = self.conversations.iter().find(|c| c.id == id)?;
-        let folder = record.working_folder();
-        Some(self.chat_heads.of(folder).map_or_else(|| folder.to_path_buf(), |h| h.main_root))
-    }
 
     fn starter_project(&self, by: Starter) -> Option<PathBuf> {
         match by {
             Starter::Pane(term) => self.helper_project(term),
-            Starter::Chat(id) => self.chat_helper_project(id),
+            Starter::Chat(_) => None,
         }
     }
 
     fn helper_state_mut(&mut self, by: Starter) -> Option<&mut HelperState> {
         match by {
             Starter::Pane(term) => self.terms.get_mut(&term).map(|t| &mut t.helpers),
-            Starter::Chat(id) => self
-                .conversation_states
-                .get_mut(&id)
-                .map(|state| &mut state.helper_consent),
+            Starter::Chat(_) => None,
         }
     }
 

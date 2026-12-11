@@ -10,7 +10,7 @@ import { StatusIcon } from '@/components/ui/status-icon'
 
 /** The palette's groups (layout 2h), in the order they are listed; a theme is something to do, so it sits with the actions. */
 const GROUPS: ReadonlyArray<{ id: string; name: string; kinds: readonly PaletteItem['kind'][] }> = [
-  { id: 'chats', name: 'Chats', kinds: ['Session'] },
+  { id: 'chats', name: 'Sessions', kinds: ['Session'] },
   { id: 'actions', name: 'Actions', kinds: ['Action', 'Theme'] },
   { id: 'projects', name: 'Projects', kinds: ['Project'] },
   { id: 'in-sessions', name: 'In sessions', kinds: ['Output'] },
@@ -82,7 +82,7 @@ export function CommandPalette({ items, outputItem, onClose }: Props) {
             aria-controls="mx-palette-list"
             {...(shown.length > 0 ? { 'aria-activedescendant': optionId(active) } : {})}
             aria-label="Search the palette"
-            placeholder="Search chats, projects and actions…"
+            placeholder="Search sessions, projects and actions…"
             value={query}
             spellCheck={false}
             onChange={(event) => { setQuery(event.target.value); setSelected(0) }}

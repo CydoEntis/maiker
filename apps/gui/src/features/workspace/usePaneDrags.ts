@@ -2,12 +2,13 @@ import { type Dispatch, type SetStateAction, useEffect, useState } from 'react'
 import { parseLeafKey, registerDragHandlers } from './components/dragSession'
 import { movePanes } from './components/paneTransition'
 import { dropSession, type Layout, swapSessions } from './model/layout'
-import { swapLeaves } from './model/splitTree'
+import { type DropZone, moveLeaf } from './model/splitTree'
 import type { SavedSplits } from './model/splitStorage'
 
 /**
  * Dragging a pane onto another swaps them; dragging a session from the sidebar puts it in the pane. A pane of a split
- * session dropped on another pane of the same session trades places with it inside the session.
+ * session dropped on another pane of the same session moves inside the session: to the side of the edge it is let go on,
+ * or, in the middle, into the other's place.
  */
 export function usePaneDrags({ setLayout, setSavedSplits }: {
   setLayout: Dispatch<SetStateAction<Layout>>
@@ -17,13 +18,14 @@ export function usePaneDrags({ setLayout, setSavedSplits }: {
   const [dropId, setDropId] = useState<string | null>(null)
   const [dragLeaf, setDragLeaf] = useState<string | null>(null)
   const [dropLeaf, setDropLeaf] = useState<string | null>(null)
+  const [dropZone, setDropZone] = useState<DropZone>('middle')
   useEffect(() => registerDragHandlers({
     start: (source) => {
       if (source.kind === 'pane') setDragId(source.id)
       setDragLeaf(source.leaf ?? null)
     },
-    over: (paneId, leaf) => { setDropId(paneId); setDropLeaf(leaf) },
-    drop: (source, paneId, leaf) => {
+    over: (paneId, leaf, zone) => { setDropId(paneId); setDropLeaf(leaf); setDropZone(zone) },
+    drop: (source, paneId, leaf, zone) => {
       if (!paneId) return
       const from = source.leaf === undefined ? null : parseLeafKey(source.leaf)
       const to = leaf === null ? null : parseLeafKey(leaf)
@@ -33,7 +35,7 @@ export function usePaneDrags({ setLayout, setSavedSplits }: {
           setSavedSplits((current) => {
             const stored = current.get(from.owner)
             if (stored === undefined) return current
-            const next = swapLeaves(stored, from.leaf, to.leaf)
+            const next = moveLeaf(stored, from.leaf, to.leaf, zone)
             return next === stored ? current : new Map(current).set(from.owner, next)
           })
         })
@@ -53,5 +55,5 @@ export function usePaneDrags({ setLayout, setSavedSplits }: {
       window.removeEventListener('drop', clear)
     }
   }, [])
-  return { dropId, dragId, dropLeaf, dragLeaf }
+  return { dropId, dragId, dropLeaf, dragLeaf, dropZone }
 }

@@ -28,8 +28,8 @@ export type SessionSplits = { tree: SplitTree; focus: string; numbers: Readonly<
 /** A session with no splits: its agent's pane alone. */
 export const UNSPLIT: SessionSplits = { tree: AGENT_LEAF, focus: AGENT_LEAF, numbers: {}, marks: {} }
 
-/** What the daemon's list says of a pane, as far as telling a split goes: the name it carries, and whether an agent runs in it. */
-export type ListedPane = { name: string | null; agent: boolean }
+/** What the daemon's list says of a pane, as far as telling a split goes: the name it carries. */
+export type ListedPane = { name: string | null }
 
 /** Where a pane sits in its session's room, as shares of it (0 to 1). */
 export type PaneRect = { id: string; x: number; y: number; w: number; h: number }
@@ -94,14 +94,14 @@ export function closeLeaf(splits: SessionSplits, id: string): SessionSplits {
 
 /**
  * The shells of the tree that are proven to be this session's splits. A listed pane is one only when it carries the
- * split's own mark as its name, or is a shell this window started in this run (`fresh`) that has no name yet; and never
- * when the daemon says an agent runs in it. Anything else at that number is somebody else's pane: after a daemon
+ * split's own mark as its name, or is a shell this window started in this run (`fresh`) that has no name yet. An agent
+ * started in a split leaves it a split. Anything else at that number is somebody else's pane: after a daemon
  * restart the numbers start again, and a stale record must neither hide such a pane nor end it.
  */
 export function provenShells(splits: SessionSplits, paneOf: (id: string) => ListedPane | undefined, fresh: ReadonlySet<string>): Set<string> {
   return new Set(leavesOf(splits.tree).filter((id) => {
     const pane = id === AGENT_LEAF ? undefined : paneOf(id)
-    if (pane === undefined || pane.agent) return false
+    if (pane === undefined) return false
     const mark = splits.marks[id]
     return (mark !== undefined && pane.name === mark) || (pane.name === null && fresh.has(id))
   }))
@@ -201,4 +201,20 @@ export function swapLeaves(splits: SessionSplits, a: string, b: string): Session
     return tree === b ? a : tree
   }
   return { ...splits, tree: swap(splits.tree), focus: a }
+}
+
+/** Where on a pane a dragged one is let go: an edge puts it on that side of the pane, the middle trades their places. */
+export type DropZone = 'left' | 'right' | 'top' | 'bottom' | 'middle'
+
+/**
+ * The pane `id` dropped on the pane `target`. In the middle they swap. On an edge `id` leaves its place, `target` is
+ * halved, and `id` takes the half on that side. The focus follows `id`. Unchanged unless both are panes of the tree.
+ */
+export function moveLeaf(splits: SessionSplits, id: string, target: string, zone: DropZone): SessionSplits {
+  if (zone === 'middle') return swapLeaves(splits, id, target)
+  const leaves = leavesOf(splits.tree)
+  if (id === target || !leaves.includes(id) || !leaves.includes(target)) return splits
+  const first = zone === 'left' || zone === 'top'
+  const branch: SplitBranch = { dir: zone === 'left' || zone === 'right' ? 'right' : 'down', a: first ? id : target, b: first ? target : id, ratio: HALF }
+  return { ...splits, tree: replaceLeaf(dropLeaf(splits.tree, id).tree, target, branch), focus: id }
 }

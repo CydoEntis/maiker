@@ -21,8 +21,8 @@ describe('the remembered "Don\'t ask again"', () => {
   })
 
   it('keeps one entry for a kind skipped twice', () => {
-    const once = withSkipped([], 'switch-view')
-    expect(withSkipped(once, 'switch-view')).toBe(once)
+    const once = withSkipped([], 'close-terminal')
+    expect(withSkipped(once, 'close-terminal')).toBe(once)
   })
 
   it('reads a saved list, dropping what is not a kind, and reads anything else as nothing saved', () => {
@@ -34,7 +34,7 @@ describe('the remembered "Don\'t ask again"', () => {
 
 describe('what closing a project asks', () => {
   it('names the sessions that stop with it, counts past three, and says the folder stays', () => {
-    expect(confirmAsk('close-project', { name: 'shop', running: [] })).toMatchObject({ title: 'Close shop?', body: 'It leaves the sidebar.', confirmLabel: 'Close project', danger: true })
+    expect(confirmAsk('close-project', { name: 'shop', running: [] })).toMatchObject({ title: 'Close shop?', body: 'It leaves the sidebar.', confirmLabel: 'Close', danger: true })
     expect(confirmAsk('close-project', { name: 'shop', running: ['Fix tests'] }).body).toBe('Fix tests stops, and the project leaves the sidebar.')
     expect(confirmAsk('close-project', { name: 'shop', running: ['A', 'B'] }).body).toBe('A and B stop, and the project leaves the sidebar.')
     expect(confirmAsk('close-project', { name: 'shop', running: ['A', 'B', 'C', 'D', 'E'] }).body).toBe('A, B, C and 2 more stop, and the project leaves the sidebar.')
@@ -42,7 +42,7 @@ describe('what closing a project asks', () => {
   })
 
   it('names the sessions a Workspace panel closes the same way, as sessions closing', () => {
-    expect(confirmAsk('close-session', { names: ['A', 'B'] })).toMatchObject({ title: 'Close 2 sessions?', body: 'A and B stop, and they leave the sidebar.', confirmLabel: 'Close sessions', danger: true })
+    expect(confirmAsk('close-session', { names: ['A', 'B'] })).toMatchObject({ title: 'Close 2 sessions?', body: 'A and B stop, and they leave the sidebar.', confirmLabel: 'Close', danger: true })
     expect(confirmAsk('close-session', { names: ['A', 'B', 'C', 'D', 'E'] }).body).toBe('A, B, C and 2 more stop, and they leave the sidebar.')
   })
 })

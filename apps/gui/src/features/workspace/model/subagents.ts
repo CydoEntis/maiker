@@ -82,30 +82,3 @@ export function runningSubagents(subagents: readonly SubagentView[]): SubagentVi
 }
 
 const MS_PER_SECOND = 1000
-const SECONDS_PER_MINUTE = 60
-const SECONDS_PER_HOUR = 3600
-/** Minutes after the hours are always two digits: `1h 05m`. */
-const MINUTE_DIGITS = 2
-
-/** `4m 23s`, `48s`, `1h 05m`: how a running time reads beside a name. */
-export function durationWords(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds))
-  if (whole < SECONDS_PER_MINUTE) return `${String(whole)}s`
-  if (whole < SECONDS_PER_HOUR) return `${String(Math.floor(whole / SECONDS_PER_MINUTE))}m ${String(whole % SECONDS_PER_MINUTE)}s`
-  const minutes = Math.floor((whole % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE)
-  return `${String(Math.floor(whole / SECONDS_PER_HOUR))}h ${String(minutes).padStart(MINUTE_DIGITS, '0')}m`
-}
-
-/**
- * What the subagent bar says after its name: how long it has run while it works, how long it took
- * once it is done, or its state in words. A time the runtime never reported is left out, not guessed.
- */
-export function subagentWord(subagent: SubagentView, nowSeconds: number): string {
-  if (subagent.status === 'needs') return 'needs you'
-  if (subagent.status === 'stopped') return 'stopped'
-  if (subagent.status === 'unknown') return 'not known'
-  if (subagent.startedAt === null) return subagent.status === 'done' ? 'done' : 'working'
-  const end = subagent.status === 'done' ? subagent.updatedAt : nowSeconds
-  const took = durationWords(end - subagent.startedAt)
-  return subagent.status === 'done' ? `done in ${took}` : took
-}

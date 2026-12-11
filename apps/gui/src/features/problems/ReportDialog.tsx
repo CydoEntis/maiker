@@ -11,7 +11,7 @@ export function ReportDialog() {
       <DialogContent className="sm:max-w-[560px]">
         <DialogHeader>
           <DialogTitle>Report problem</DialogTitle>
-          <DialogDescription>Nothing is sent. Your chats, files and passwords are left out; look it over, then copy or save it to send yourself.</DialogDescription>
+          <DialogDescription>Nothing is sent. Your sessions, files and passwords are left out; look it over, then copy or save it to send yourself.</DialogDescription>
         </DialogHeader>
         <ReportContents key={problem.id} problem={problem} onClose={closeReport} />
       </DialogContent>

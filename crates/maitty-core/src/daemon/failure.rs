@@ -12,30 +12,10 @@ const REPEAT: Duration = Duration::from_secs(60);
 /// How many different refusals are remembered for that.
 const REMEMBERED: usize = 32;
 
-/// `error` with a code after it, and the same line in the log. One that has a code keeps it.
-pub(super) fn coded(error: &str) -> String {
-    if error.contains(CODE_START) {
-        return error.to_owned();
-    }
-    let coded = format!("{error} {CODE_START}{:04X})", number());
-    tracing::warn!("{}", masked(&coded));
-    coded
-}
 
-/// Any number will do: it only has to be unlikely to come twice in one log. With no randomness to
-/// be had, the clock is used.
-fn number() -> u16 {
-    let mut bytes = [0; 2];
-    if getrandom::fill(&mut bytes).is_ok() {
-        return u16::from_ne_bytes(bytes);
-    }
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.subsec_micros() as u16)
-}
 
 fn masked(text: &str) -> String {
-    super::conversation::mask_secrets(text)
+    super::transcripts::mask_secrets(text)
 }
 
 /// The refusals logged lately.
@@ -80,16 +60,9 @@ pub(super) fn log_end(file: &std::path::Path, limit: u64) -> std::io::Result<Str
 
 #[cfg(test)]
 mod tests {
-    use super::{REMEMBERED, REPEAT, Refusals, coded};
+    use super::{REMEMBERED, REPEAT, Refusals};
     use std::time::Instant;
 
-    #[test]
-    fn a_failure_gets_one_code_and_keeps_it() {
-        let first = coded("Claude stopped");
-        let code = first.strip_prefix("Claude stopped (E-").and_then(|rest| rest.strip_suffix(')')).unwrap();
-        assert!(code.len() == 4 && code.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
-        assert_eq!(coded(&first), first);
-    }
 
     #[test]
     fn the_same_refusal_is_news_once_a_minute_and_many_different_ones_stay_bounded() {

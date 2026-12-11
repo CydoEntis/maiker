@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard } from './hoverCard'
+import { HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
 import { LOCAL_HEAD, type MachineHead } from './machines'
 import { toSessionView } from './session'
 
@@ -120,5 +120,14 @@ describe('what the hover card says', () => {
   it('writes how long ago the session last changed', () => {
     expect(lastActiveWords(20_000)).toBe('Last active just now')
     expect(lastActiveWords(3 * 60_000)).toBe('Last active 3m ago')
+  })
+})
+
+describe('why a status says what it does', () => {
+  it("says whether the agent reported it or it was read from the screen", () => {
+    expect(whyWords('hook: Stop', 'Claude Code')).toBe('Why: Claude Code reported “Stop”')
+    expect(whyWords('screen: idle prompt', 'Codex')).toBe('Why: read from its screen, idle prompt')
+    expect(whyWords('process: an agent started', 'Codex')).toBe('Why: an agent started')
+    expect(whyWords('you answered it', 'Codex')).toBe('Why: you answered it')
   })
 })

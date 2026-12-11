@@ -32,31 +32,48 @@
 /* While a pane is dragged it dims, and the pane under the pointer says what letting go does. */
 .mx-pane.is-dragging { opacity: .6; }
 .mx-pane-drop { position: absolute; inset: 6px; z-index: 29; display: flex; align-items: center; justify-content: center; border-radius: var(--r-panel); border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px; font-weight: 600; color: var(--accent-text); pointer-events: none; animation: v7scrim .12s ease-out; }
+/* The preview of a split covers the half the dragged pane would take; a swap covers the whole pane. */
+.mx-pane-drop.is-left { right: 50%; }
+.mx-pane-drop.is-right { left: 50%; }
+.mx-pane-drop.is-top { bottom: 50%; }
+.mx-pane-drop.is-bottom { top: 50%; }
+.mx-dragging, .mx-dragging * { user-select: none; cursor: grabbing; }
 
 /* A pane's header, one thin line, all Maiker draws of a terminal pane: the machine tag (remote only), then
    `project / session name`, and the close button at the right. */
 .mx-pane-head { position: relative; flex: none; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; cursor: default; container: pane-head / inline-size; }
 .mx-pane-head.is-draggable { cursor: grab; }
+/* The grip that says a header can be dragged: two rows of dots in its middle, there while the pointer is on the pane. */
+.mx-pane-head.is-draggable::before { content: ''; position: absolute; left: 50%; top: 50%; width: 20px; height: 8px; transform: translate(-50%, -50%); background: radial-gradient(circle, currentColor 1.2px, transparent 1.7px) 0 0 / 5px 4px; color: var(--muted); opacity: 0; pointer-events: none; transition: opacity var(--t-fast) var(--ease); }
+.mx-pane:hover .mx-pane-head.is-draggable::before { opacity: .6; }
+.mx-pane .mx-pane-head.is-draggable:hover::before { opacity: 1; }
 /* The name takes the room and the buttons sit 10px apart. A terminal pane adds the shield, the context bar and the two
    split buttons before the close; a chat pane has only the close (its shield and context are in its chat box). There is
    no rule under it: the header and the body are one card. A narrow pane gives up the project, then the shield and the
    meter; the name and the buttons stay. */
-.mx-pane-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; font-size: 13px; }
+.mx-pane-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font-size: 13px; }
 .mx-pane-project { flex: none; color: var(--muted); }
 .mx-pane-slash { flex: none; color: var(--dim); }
+.mx-pane-title .mx-app-icon { flex: none; }
+/* In a header the mark says what the pane is at a glance, so it is full strength: a shell's is not dimmed here. */
+.mx-app .mx-pane-title .mx-app-icon.is-shell { color: var(--fg); font-size: 12px; font-weight: 700; }
+.mx-app .mx-pane-head [data-slot="icon-button"]:enabled { color: var(--fg2); }
+.mx-app .mx-pane-head [data-slot="icon-button"]:hover:enabled { color: var(--fg); }
+/* Which split of the session a pane is: its number on a colour of its own, so two of them are told apart at a glance. */
+.mx-pane-split { --split: #7aa2f7; flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-badge); font: 700 11px var(--mono); color: var(--split); background: color-mix(in srgb, var(--split) 18%, transparent); }
+.mx-pane-split[data-tone="1"] { --split: #bb9af7; }
+.mx-pane-split[data-tone="2"] { --split: #73c991; }
+.mx-pane-split[data-tone="3"] { --split: #e5b567; }
+.mx-pane-split[data-tone="4"] { --split: #f07f9e; }
 .mx-pane-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-weight: 500; }
-.mx-pane-shield { flex: none; display: inline-flex; color: var(--dim); }
-.mx-pane-shield.is-bypass { color: var(--needs); }
 @container pane-head (max-width: 420px) { .mx-pane-project, .mx-pane-slash { display: none; } }
-@container pane-head (max-width: 300px) { .mx-pane-shield, .mx-pane-head .mx-context-meter { display: none; } }
+@container pane-head (max-width: 300px) { .mx-pane-head .mx-context-meter { display: none; } }
 /* Where the Show sidebar button sits; the button itself is the shared icon button. */
 .mx-pane-show-sidebar { margin-left: -4px; }
 /* The machine a remote session runs on: a small chip on the selected ground, in the mono face. */
 /* The remote machine: its mark and name in the machine's colour on a tint of it, as its tag in the sidebar. */
-.mx-pane-head .mx-pane-machine { flex: none; height: auto; gap: 4px; padding: 1px 6px; border-radius: var(--r-badge); font: 500 11.5px var(--mono); color: var(--machine, var(--fg)); background: color-mix(in srgb, var(--machine, var(--fg)) 14%, transparent); box-shadow: none; }
-.mx-crumb { flex: 0 2 auto; min-width: 0; height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; margin-left: -4px; border-radius: var(--r-control); white-space: nowrap; outline: none; color: var(--branch); }
-.mx-crumb:not(.is-static):hover, .mx-crumb[data-state="open"] { background: var(--m-hover); color: var(--fg); }
-.mx-crumb > svg:last-child { flex: none; color: var(--dim); }
+.mx-pane-head .mx-pane-machine { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 400 11.5px var(--mono); color: var(--fg2); white-space: nowrap; }
+.mx-pane-machine-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--machine, var(--ok)); }
 
 .mx-tdock-docks { margin: 0 2px; }
 

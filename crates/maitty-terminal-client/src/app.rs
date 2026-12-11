@@ -1,6 +1,6 @@
 use crate::brand::APP_COMMAND;
 use crate::cli::target::{Choice, PaneAddress, Target, TargetError};
-use crate::{alert, cli, client, config, ipc, protocol, restart, reveal, sync};
+use crate::{alert, cli, client, config, ipc, protocol, restart, reveal};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use maitty_machines::RestartWhen;
@@ -27,11 +27,6 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Start, submit to, or read a daemon-owned structured Codex conversation.
-    Conversation {
-        #[command(subcommand)]
-        cmd: cli::conversation::Cmd,
-    },
     /// Run one command with a secret the user gave this pane.
     Secret {
         #[command(subcommand)]
@@ -182,11 +177,6 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ConfigCmd,
     },
-    /// The agents that run as a chat over ACP: list them, install one from the ACP registry, remove one.
-    Agents {
-        #[command(subcommand)]
-        cmd: cli::agents::Cmd,
-    },
     /// Create a git worktree for a branch and open it as a workspace.
     Worktree {
         /// Branch for the worktree (with --move, optional: named for you).
@@ -318,12 +308,6 @@ enum Cmd {
     /// Run as an MCP server (stdio) so agents can see and steer the others.
     /// `integrate mcp` registers it with Claude Code, Codex, Qwen Code and Gemini CLI.
     Mcp,
-    /// Share your config between machines through a private GitHub repo:
-    /// `sync setup [repo]`, `sync` (pull + push now), `sync off`.
-    Sync {
-        action: Option<String>,
-        name: Option<String>,
-    },
 }
 
 impl Cmd {
@@ -396,25 +380,6 @@ enum MachineCmd {
         /// Wait for Enter before exiting: the window runs this in a popup that closes when it ends.
         #[arg(long, hide = true)]
         hold: bool,
-    },
-    /// Pull one file from a machine to this computer, up to 1 GB. It is saved in the folder
-    /// (the current one by default) under a name made here from the remote path, and never
-    /// overwrites a file. Prints where it landed.
-    Get {
-        /// The machine's name in config.
-        name: String,
-        /// The file's path on the machine; `~/` is its home folder.
-        path: String,
-        /// The folder to save it in (created if missing).
-        folder: Option<PathBuf>,
-    },
-    /// Send one file (up to 100 MB) or one folder (up to 1 GB) to a machine. It is kept in the
-    /// machine's private cache folder; prints where it is there.
-    Put {
-        /// The machine's name in config.
-        name: String,
-        /// The file or folder on this computer.
-        path: PathBuf,
     },
     /// Say how many sessions are open on a machine and how many are mid-turn. It changes
     /// nothing. A machine running an older version cannot say.
@@ -519,28 +484,6 @@ fn machine_update(name: &str, flags: cli::machine_update::Flags, hold: bool) -> 
     }
 }
 
-/// `machine get`: the saved file's path is the one line on stdout; a mistake in how it was asked
-/// is a usage error, a pull that did not work exits 1 with why.
-fn machine_get(name: &str, path: &str, folder: Option<&std::path::Path>) -> anyhow::Result<()> {
-    use cli::machine_update::Failure;
-    match cli::machine_get::run(name, path, folder, &machines_config()) {
-        Ok(()) => Ok(()),
-        Err(Failure::Usage(message)) => usage_error(message),
-        Err(Failure::Failed(message)) => Err(anyhow::anyhow!(message)),
-    }
-}
-
-/// `machine put`: where it landed on the machine is the one line on stdout; a mistake in how it
-/// was asked is a usage error, a send that did not work exits 1 with why.
-fn machine_put(name: &str, path: &std::path::Path) -> anyhow::Result<()> {
-    use cli::machine_update::Failure;
-    match cli::machine_put::run(name, path, &machines_config()) {
-        Ok(()) => Ok(()),
-        Err(Failure::Usage(message)) => usage_error(message),
-        Err(Failure::Failed(message)) => Err(anyhow::anyhow!(message)),
-    }
-}
-
 /// `machine activity`: the answer is one line on stdout; a mistake in how it was asked is a
 /// usage error, an unreachable machine exits 1.
 fn machine_activity(name: &str) -> anyhow::Result<()> {
@@ -598,7 +541,6 @@ pub(crate) fn run() {
                 cli::refresh_claude_hooks();
             }
         }),
-        Some(Cmd::Conversation { cmd }) => cli::conversation::run(cmd),
         Some(Cmd::Secret {
             cmd:
                 SecretCmd::Run {
@@ -679,7 +621,6 @@ pub(crate) fn run() {
             Ok(())
         }
         Some(Cmd::Integrate { agent, uninstall }) => cli::integrate(agent.as_deref(), uninstall),
-        Some(Cmd::Agents { cmd }) => cli::agents::run(cmd),
         Some(Cmd::Config { cmd }) => match cmd {
             ConfigCmd::Path => {
                 println!("{}", config::config_path().display());
@@ -747,12 +688,6 @@ pub(crate) fn run() {
             hold,
         ),
         Some(Cmd::Machine {
-            cmd: MachineCmd::Get { name, path, folder },
-        }) => machine_get(&name, &path, folder.as_deref()),
-        Some(Cmd::Machine {
-            cmd: MachineCmd::Put { name, path },
-        }) => machine_put(&name, &path),
-        Some(Cmd::Machine {
             cmd: MachineCmd::Activity { name },
         }) => machine_activity(&name),
         Some(Cmd::Activity) => cli::activity(),
@@ -770,7 +705,6 @@ pub(crate) fn run() {
             done => done,
         },
         Some(Cmd::DebugColors { pane }) => cli::debug_colors(pane),
-        Some(Cmd::Sync { action, name }) => sync::command(action.as_deref(), name.as_deref()),
         Some(Cmd::TestAlert) => {
             let (cfg, _) = config::Config::load_or_default();
             println!(concat!(

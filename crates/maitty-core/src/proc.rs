@@ -1,8 +1,7 @@
 //! Running other programs: without a console window flashing up on Windows, with their
 //! output or their error as text, and command lines through the user's shell.
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// A system tool by its usual Windows home (System32 has curl and a tar that reads zips),
@@ -44,59 +43,8 @@ pub fn on_path(tool: &str) -> bool {
     })
 }
 
-pub(crate) fn resolve_executable_path(path: &Path) -> anyhow::Result<PathBuf> {
-    resolve_executable_in(path, crate::login_path::effective_path().as_deref())
-}
 
-/// `path` made absolute; a bare name is first searched for on `search`, so a program only a
-/// login profile put on PATH is found.
-pub(crate) fn resolve_executable_in(
-    path: &Path,
-    search: Option<&OsStr>,
-) -> anyhow::Result<PathBuf> {
-    #[cfg(unix)]
-    {
-        if let Some(found) = bare_name(path)
-            .zip(search)
-            .and_then(|(name, search)| crate::shim::find_on_path(name, search, Path::new(""), &[]))
-        {
-            return Ok(std::fs::canonicalize(found)?);
-        }
-        let file_name = path
-            .file_name()
-            .ok_or_else(|| anyhow::anyhow!("Executable path has no file name"))?;
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        Ok(std::fs::canonicalize(parent)?.join(file_name))
-    }
-    #[cfg(windows)]
-    {
-        // A batch file runs through cmd, which cannot start one by a `\\?\` path, so what is found
-        // keeps the plain path it was found by.
-        let found = bare_name(path).zip(search).and_then(|(name, search)| {
-            let names: Vec<String> = if path.extension().is_some() {
-                vec![name.to_owned()]
-            } else {
-                ["exe", "cmd", "bat"].iter().map(|extension| format!("{name}.{extension}")).collect()
-            };
-            maitty_host_programs::find(&names.iter().map(String::as_str).collect::<Vec<_>>(), search)
-        });
-        match found {
-            Some(found) => Ok(found),
-            None => Ok(path.canonicalize()?),
-        }
-    }
-}
 
-fn bare_name(path: &Path) -> Option<&str> {
-    let mut parts = path.components();
-    match (parts.next(), parts.next()) {
-        (Some(std::path::Component::Normal(name)), None) => name.to_str(),
-        _ => None,
-    }
-}
 
 /// Don't open a console window for this program (Windows; nothing elsewhere).
 pub fn quiet(cmd: &mut Command) -> &mut Command {

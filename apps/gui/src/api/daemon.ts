@@ -100,6 +100,8 @@ const TerminalSessionSchema = z.object({
   agent: z.string().nullable(),
   process: z.string().default(''),
   summary: z.string().default(''),
+  // The name given in the agent, else the first prompt it was sent (`TermInfo.name`).
+  name: z.string().default(''),
   status: StatusSchema,
   cwd: z.string(),
   root: z.string().nullable().default(null),
@@ -200,42 +202,8 @@ const DaemonSnapshotSchema = z.object({
   // Why each pane this update dropped left (`Snapshot.removed`), by pane number. Every reason, `Unknown` and one
   // newer than this build included, is the daemon saying the pane left; empty when it did not say.
   removed: z.record(z.string(), z.string()).default({}).catch({}),
-})
-
-const HistoryCursorSchema = z.object({
-  generation: z.number().int().nonnegative(),
-  conversation: z.number().int().nonnegative(),
-  revision: z.number().int().nonnegative(),
-  next_position: z.number().int().nonnegative(),
-  // Absent from a daemon that predates them. A cursor goes back to the daemon as it came, so these are kept.
-  epoch: z.number().int().nonnegative().optional(),
-  delta: z.boolean().optional(),
-  snapshot: z.number().int().nonnegative().optional(),
-})
-const HistoryCompletenessSchema = z.union([
-  z.enum(['Unknown', 'Loading', 'Complete']),
-  z.object({ Incomplete: z.enum(['Disconnected', 'UnsupportedItem', 'InvalidEvent', 'MissingPages', 'RevisionExhausted']) }),
-])
-const ConversationReceiptSchema = z.object({
-  conversation: z.number().int().nonnegative(),
-  generation: z.number().int().nonnegative(),
-  operation: z.number().int().nonnegative(),
-  delivery: z.union([
-    z.literal('SubmissionUncertain'),
-    z.object({ Acknowledged: z.object({ turn_id: z.string() }) }),
-  ]),
-})
-// The daemon held the message because a turn was running.
-const QueuedReceiptSchema = z.object({
-  conversation: z.number().int().nonnegative(),
-  generation: z.number().int().nonnegative(),
-  operation: z.number().int().nonnegative(),
-})
-// `held`: its agent stopped, so the daemon never sends it by itself; absent from an older daemon.
-const QueuedMessageSchema = z.object({ operation: z.number().int().nonnegative(), text: z.string(), held: z.boolean().default(false) })
-const CreatedConversationSchema = z.object({
-  id: z.number().int().nonnegative(),
-  generation: z.number().int().nonnegative(),
+  // When the daemon rebuilt sessions from what was saved (`Snapshot.restored_at`), unix seconds.
+  restored_at: z.number().nullable().default(null).catch(null),
 })
 const DaemonRestartStatusSchema = z.object({
   daemonProtocol: z.number().int().positive(),
@@ -256,13 +224,6 @@ const DaemonUpdateStatusSchema = z.object({
 
 type ConversationSummary = z.infer<typeof ConversationSummarySchema>
 type WorkspaceSummary = z.infer<typeof WorkspaceSummarySchema>
-
-export type ConversationReceipt = {
-  conversation: number
-  generation: number
-  operation: number
-  delivery: 'SubmissionUncertain' | { Acknowledged: { turn_id: string } }
-}
 
 export function isDesktop(): boolean {
   return isTauri()
@@ -358,7 +319,6 @@ async function invokeParsed<T>(command: string, schema: z.ZodType<T>, args?: Rec
 }
 
 const NullSchema = z.null()
-const ReadPageLimit = 128
 
 export async function loadConversations(): Promise<Conversation[]> {
   if (!isDesktop()) return previewConversations
@@ -534,72 +494,6 @@ function isTerminalSession(term: TerminalSession): boolean {
   return term.conversation_id === null && !term.popup
 }
 
-// The chat view's read of a conversation: entries and approvals stay raw (`unknown`) because the chat
-// projection validates each one itself, so a single entry this app cannot read never hides the rest.
-const ChatPageSchema = z.object({
-  conversation: z.number().int().nonnegative(),
-  generation: z.number().int().nonnegative(),
-  status: StatusSchema,
-  receipt: ConversationReceiptSchema.nullable(),
-  error: z.string().nullable(),
-  // The latest turn failed because nobody is signed in to the agent; absent from an older daemon, which does not say.
-  signed_out: z.boolean().default(false),
-  cancelling: z.boolean(),
-  history: z.object({
-    entries: z.array(z.unknown()),
-    next: HistoryCursorSchema.nullable(),
-    completeness: HistoryCompletenessSchema,
-    resume: HistoryCursorSchema.nullable().optional(),
-    reset: z.boolean().optional(),
-  }),
-  approvals: z.array(z.unknown()),
-  // Approvals a person already answered; the chat projection validates each one. Absent from an older daemon.
-  answered_approvals: z.array(z.unknown()).default([]),
-  queued: z.array(QueuedMessageSchema).default([]),
-  // How the agent is set up, from its own file (Claude: permission mode and model); absent from an older daemon.
-  meta: z.object({ mode: z.string().nullable().default(null), model: z.string().nullable().default(null) }).nullable().default(null),
-})
-export type HistoryCursor = z.infer<typeof HistoryCursorSchema>
-export type ChatPage = z.infer<typeof ChatPageSchema>
-
-/**
- * One page of a conversation's history from `cursor` (null: the start), with the approvals waiting
- * and the conversation's status. A cursor goes stale when the history changes; the caller then
- * reads again from the start.
- */
-export async function readConversationPage(id: number, cursor: HistoryCursor | null): Promise<ChatPage> {
-  if (!isDesktop()) throw new Error('Chat needs the desktop app')
-  if (!Number.isSafeInteger(id) || id < 0) throw new Error('Conversation id is invalid')
-  // `id` is a conversation key: another machine's chat is asked of that machine, under its own number.
-  const { id: own } = splitConversationKey(id)
-  const page = await invokeParsed('read_conversation', ChatPageSchema, { id: own, cursor, limit: ReadPageLimit, ...machineArgOfKey(id) })
-  if (page.conversation !== own) throw new Error('Daemon returned a different conversation')
-  return page
-}
-
-// A helper's own record (ADR 0010). Entries stay raw: the chat projection validates each one.
-const HelperRecordSchema = z.object({
-  term: z.number().int().nonnegative(),
-  helper: z.string(),
-  entries: z.array(z.unknown()),
-  start_missing: z.boolean(),
-})
-export type HelperRecord = z.infer<typeof HelperRecordSchema>
-
-/** The longest helper id a pane's agent gives; the host and the daemon check it again. */
-const HELPER_ID_MAX = 128
-const HELPER_ID = /^[A-Za-z0-9_-]+$/
-
-/** What one of this computer's panes' helpers did, from its own record. */
-export async function readHelper(term: number, helper: string): Promise<HelperRecord> {
-  if (!isDesktop()) throw new Error("A helper's work needs the desktop app")
-  if (!Number.isSafeInteger(term) || term < 0) throw new Error('Pane id is invalid')
-  if (helper.length > HELPER_ID_MAX || !HELPER_ID.test(helper)) throw new Error('Helper id is invalid')
-  const record = await invokeParsed('read_helper', HelperRecordSchema, { term, helper })
-  if (record.term !== term || record.helper !== helper) throw new Error('Daemon returned a different helper')
-  return record
-}
-
 // A pane's specialist agent files (ADR 0010), read-only.
 const SpecialistFileSchema = z.object({
   tool: z.enum(['claude', 'codex', 'unknown']),
@@ -704,106 +598,6 @@ export async function resizeTerminal(conversation: Pick<Conversation, 'id'> & { 
   })
 }
 
-export type QueuedReceipt = z.infer<typeof QueuedReceiptSchema>
-
-/** The model and reasoning effort picked in the composer, sent with a message. Only what was picked is present. */
-export type MessageChoice = { readonly model?: string; readonly effort?: string; /** The person sends it although a message before it may have arrived. */ readonly sendAnyway?: boolean }
-
-/**
- * Sends a message. A conversation that is mid-turn does not refuse it: the daemon holds it and sends it
- * when the turn ends, in order, even if this window closes, and answers with a `QueuedReceipt`.
- */
-export async function submitMessage(conversation: Pick<Conversation, 'id' | 'generation'>, operation: number, text: string, choice?: MessageChoice): Promise<ConversationReceipt | QueuedReceipt> {
-  // What was picked rides together, so the host command stays within the argument limit; nothing picked sends none.
-  const picked = {
-    ...(choice?.model === undefined ? {} : { model: choice.model }),
-    ...(choice?.effort === undefined ? {} : { effort: choice.effort }),
-    ...(choice?.sendAnyway === true ? { sendAnyway: true } : {}),
-  }
-  return invokeParsed('send_conversation', z.union([ConversationReceiptSchema, QueuedReceiptSchema]), {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    operation,
-    text,
-    ...(Object.keys(picked).length === 0 ? {} : { choice: picked }),
-  })
-}
-
-/** Takes a message back out of the daemon's queue before it is sent; it fails when it was already sent. */
-export async function dequeueMessage(conversation: Pick<Conversation, 'id' | 'generation'>, operation: number): Promise<void> {
-  await invokeParsed('dequeue_conversation', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    operation,
-  })
-}
-
-/**
- * Sends a message waiting in the daemon's queue now, without waiting for the turn to end. The daemon answers only once the
- * message was taken; a refusal rejects with its reason and the message stays queued.
- */
-export async function sendQueuedMessageNow(conversation: Pick<Conversation, 'id' | 'generation'>, operation: number): Promise<void> {
-  await invokeParsed('send_conversation_now', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    operation,
-  })
-}
-
-export async function approveRequest(conversation: Pick<Conversation, 'id' | 'generation'>, requestId: number | string, decision: 'Accept' | 'AcceptForSession' | 'Decline' | 'Cancel'): Promise<void> {
-  await invokeParsed('approve_conversation', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    requestId,
-    decision,
-  })
-}
-
-const AllowedCommandsSchema = z.array(z.object({ project: z.string(), command: z.string(), command_sha256: z.string(), at: z.number().int().nonnegative() }))
-export type AllowedCommand = z.infer<typeof AllowedCommandsSchema>[number]
-
-/** The commands approved "always in this project" for chats, as the background service holds them now. */
-export async function loadAllowedCommands(): Promise<AllowedCommand[]> {
-  return invokeParsed('allowed_commands', AllowedCommandsSchema)
-}
-
-/** Takes one approved command back; the service stops approving it at once. */
-export async function forgetAllowedCommand(item: Pick<AllowedCommand, 'project' | 'command_sha256'>): Promise<void> {
-  await invokeParsed('forget_allowed_command', NullSchema, { project: item.project, commandSha256: item.command_sha256 })
-}
-
-/** Approves a command request and has the daemon remember it for the conversation's project: the same command is then allowed without asking. */
-export async function allowAlways(conversation: Pick<Conversation, 'id' | 'generation'>, requestId: number | string): Promise<void> {
-  await invokeParsed('allow_conversation_always', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    requestId,
-  })
-}
-
-export async function answerUserInput(conversation: Pick<Conversation, 'id' | 'generation'>, requestId: number | string, answers: Record<string, string[]>): Promise<void> {
-  await invokeParsed('answer_conversation_input', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-    requestId,
-    answers,
-  })
-}
-
-export async function cancelTurn(conversation: Pick<Conversation, 'id' | 'generation'>): Promise<void> {
-  await invokeParsed('cancel_conversation', NullSchema, {
-    ...chatArgs(conversation.id),
-    generation: conversation.generation,
-  })
-}
-
-/** Restart an agent in place, keeping its name, so it loads hooks it missed. */
-export async function reloadAgentOnDaemon(conversation: Pick<Conversation, 'id'>): Promise<void> {
-  if (!isDesktop()) return
-  const pane = addressOf(conversation.id)
-  if (pane !== null) await invokeParsed('reload_terminal_session', NullSchema, { term: pane.term, ...machineArgs(pane) })
-}
-
 /**
  * Ends a session. The daemon hides it at once and stops its program a few seconds later (its own undo window, which
  * the terminal app offers; this window asks before closing instead).
@@ -850,19 +644,6 @@ export async function sendWhenAgentReady(sessionId: string, text: string, operat
   await invokeParsed('send_when_agent_ready', NullSchema, { term: pane.term, text, operation, ...machineArgs(pane) })
 }
 
-/** Changes a running chat's permissions on the daemon that runs it (ADR 0005); its agent works with them from the next message. */
-export async function setChatPermissions(conversation: Pick<Conversation, 'id' | 'generation'>, permissions: SessionPermissions): Promise<void> {
-  await invokeParsed('set_conversation_permissions', NullSchema, { ...chatArgs(conversation.id), generation: conversation.generation, permissions })
-}
-
-/**
- * Takes a chat up again on its own agent session: its agent starts afresh and the service reads its past back first.
- * What a chat the service could not continue (after a restart) offers. Resolves to the chat's new generation.
- */
-export async function resumeChat(conversation: Pick<Conversation, 'id' | 'generation'>): Promise<{ id: number; generation: number }> {
-  return invokeParsed('resume_conversation', CreatedConversationSchema, { ...chatArgs(conversation.id), generation: conversation.generation })
-}
-
 export async function renameConversationOnDaemon(conversation: Pick<Conversation, 'id'>, title: string): Promise<void> {
   const pane = addressOf(conversation.id)
   if (pane !== null) {
@@ -872,82 +653,11 @@ export async function renameConversationOnDaemon(conversation: Pick<Conversation
   await invokeParsed('rename_conversation', NullSchema, { ...chatArgs(conversation.id), title })
 }
 
-/**
- * Tells the daemon a chat opened on a saved session was last used at `at` (unix seconds): its row's age counts from then,
- * not from the import. A daemon from before the command is not asked, so the age counts from the start.
- */
-export async function conversationActiveAt(conversation: string, at: number): Promise<void> {
-  await invokeParsed('conversation_active_at', NullSchema, { id: chatArgs(conversation).id, at })
-}
-
-export type SessionPermissions = 'read-only' | 'workspace-write' | 'full-access'
-
-/**
- * Starts a chat session: a Claude or Codex conversation the daemon owns, in `folder` or, with a
- * `branch`, in a new checkout of the project at `folder` (ADR 0003). `permissions` is what it may do:
- * unless one is picked it asks before a tool use the provider does not allow by itself; `full-access`
- * is the provider's own skip-permissions mode (no sandbox, no prompts; ADR 0005).
- */
-export async function startChatSession(folder: string, agent: 'claude' | 'codex', branch: string | null = null, permissions: SessionPermissions = 'workspace-write', machine: number = LOCAL_MACHINE): Promise<{ id: number; generation: number }> {
-  return invokeParsed('start_chat_session', CreatedConversationSchema, {
-    cwd: folder,
-    provider: agent === 'claude' ? 'Claude' : 'Codex',
-    branch,
-    permissions,
-    // On another machine its own daemon finds the agent's program and settings folder; this computer names neither.
-    ...(machine === LOCAL_MACHINE ? {} : { machine }),
-  })
-}
-
-/**
- * Opens a saved Claude Code or Codex conversation of this computer as a chat session: the agent's own session
- * `session` in `folder`, continued where it stopped, with its earlier messages as the chat's history (ADR 0020).
- */
-export async function resumeChatSession(folder: string, agent: 'claude' | 'codex', session: string, permissions: SessionPermissions = 'workspace-write'): Promise<{ id: number; generation: number }> {
-  return invokeParsed('resume_chat_session', CreatedConversationSchema, {
-    cwd: folder,
-    provider: agent === 'claude' ? 'Claude' : 'Codex',
-    session,
-    permissions,
-  })
-}
-
-/** A message the person sent, as a fork names it: its words, and how many of their later messages say exactly the same. */
-export type ForkPoint = { readonly text: string; readonly sameAfter: number }
-
-/**
- * Starts a chat on a copy of a Claude conversation that ends before the message `at`; the conversation itself is not
- * changed. `permissions` is for one that has none of its own (an agent in a terminal).
- */
-export async function forkConversation(conversation: number, at: ForkPoint, title: string, permissions: SessionPermissions): Promise<{ id: number; generation: number }> {
-  const { id } = splitConversationKey(conversation)
-  return invokeParsed('fork_conversation', CreatedConversationSchema, { id, ...machineArgOfKey(conversation), said: at.text, sameAfter: at.sameAfter, title, permissions })
-}
-
-/**
- * Starts a chat with `agent` over ACP in `folder`, on this computer (ADR 0020). Only the agent's name is sent: the
- * daemon picks the program from its own config, and the agent's own settings decide its model and what it may do.
- */
-export async function startAcpChat(folder: string, agent: string, machine: number = LOCAL_MACHINE, session: string | null = null): Promise<{ id: number; generation: number }> {
-  // `session` opens the agent's own saved conversation by its id (`session/load`), on this computer only; an agent that
-  // cannot load one, or a service older than this, refuses the start.
-  return invokeParsed('start_acp_chat', CreatedConversationSchema, { cwd: folder, agent, ...(machine === LOCAL_MACHINE ? {} : { machine }), ...(session === null ? {} : { session }) })
-}
-
 /** Connects an agent's status hooks (`maiker integrate <agent>`), so its chat sees when it works, needs you or is done. */
 export async function connectAgent(agent: 'claude' | 'codex' | 'gemini', configDir?: string): Promise<void> {
   // `configDir` is the folder of one pane's agent: without it the app's own environment decides which folder is repaired.
   await invokeParsed('connect_agent', NullSchema, { agent, configDir: configDir ?? null })
 }
-
-const AgentModelsSchema = z.array(z.object({ id: z.string(), label: z.string(), blurb: z.string(), isDefault: z.boolean().optional(), efforts: z.array(z.string()).nullish(), more: z.boolean().optional() }))
-
-/** The models an agent offers on this computer; empty when it has no list to read. */
-export async function loadAgentModels(agent: 'claude' | 'codex'): Promise<z.infer<typeof AgentModelsSchema>> {
-  return invokeParsed('agent_models', AgentModelsSchema, { agent })
-}
-
-export { loadAgentCommands } from './agentCommands'
 
 const AgentAuthSchema = z.object({ installed: z.boolean(), signedIn: z.boolean().nullable(), account: z.string(), plan: z.string() })
 export type AgentAuth = z.infer<typeof AgentAuthSchema>
@@ -979,78 +689,6 @@ export type FolderBranches = NonNullable<z.infer<typeof FolderBranchesSchema>>
 /** A folder's branches (newest commit first) and worktrees; null when the folder is not in a git repository. */
 export async function folderBranches(folder: string): Promise<FolderBranches | null> {
   return invokeParsed('git_branches', FolderBranchesSchema, { folder })
-}
-
-const SyncStateSchema = z.object({
-  branch: z.string().nullable(),
-  upstream: z.string().nullable(),
-  behind: z.number().int().nonnegative(),
-  ahead: z.number().int().nonnegative(),
-  dirty: z.boolean(),
-  fetched: z.boolean(),
-}).nullable()
-export type FolderSync = NonNullable<z.infer<typeof SyncStateSchema>>
-
-/** How a folder's checkout stands against its upstream, after asking the remote when `fetch` is set; null when it is not in a repository. */
-export async function folderSyncState(folder: string, fetch: boolean): Promise<FolderSync | null> {
-  return invokeParsed('git_sync_state', SyncStateSchema, { folder, fetch })
-}
-
-/** Fast-forwards a folder's checkout to its upstream (`pull --ff-only`); it refuses over uncommitted changes. */
-export async function pullFolder(folder: string): Promise<void> {
-  await invokeParsed('git_pull', NullSchema, { folder })
-}
-
-// `title` is the name the agent gave the chat; a service from before 126 sends none.
-const SavedConversationSchema = z.object({ id: z.string(), first_message: z.string(), title: z.string().nullish(), last_active: z.number().int().nonnegative() })
-export type SavedConversation = z.infer<typeof SavedConversationSchema>
-const SavedConversationsSchema = z.union([z.null(), z.literal('NotSupported'), z.object({ Listed: z.array(SavedConversationSchema) })])
-
-/**
- * The conversations an agent saved for a folder on this computer, newest first; empty for an agent the daemon reads
- * none of. Null when the service running is older than the question.
- */
-export async function savedConversations(agent: 'claude' | 'codex', folder: string): Promise<SavedConversation[] | null> {
-  const found = await invokeParsed('saved_conversations', SavedConversationsSchema, { agent, folder })
-  if (found === null) return null
-  return found === 'NotSupported' ? [] : found.Listed
-}
-
-const ImportableChatSchema = z.object({ agent: z.enum(['claude', 'codex']), folder: z.string(), saved: SavedConversationSchema })
-export type ImportableChat = z.infer<typeof ImportableChatSchema>
-
-/**
- * The chats Claude and Codex saved in any folder on this computer that Maiker does not run yet, newest first. Null when
- * the service running is older than the question.
- */
-export async function importableChats(): Promise<ImportableChat[] | null> {
-  return invokeParsed('importable_chats', z.union([z.null(), z.array(ImportableChatSchema)]))
-}
-
-/** The commands Claude Code answers beside a conversation, with nothing after the name: each only reports. */
-export const SIDE_COMMANDS = ['context', 'usage', 'skill-doctor', 'goal', 'advisor', 'config', 'mcp'] as const
-export type SideCommand = (typeof SIDE_COMMANDS)[number]
-/** What a side answer asks: a question answered from the conversation (`/btw`), or one of `SIDE_COMMANDS`. */
-export type SideAsk = { readonly question: string } | { readonly command: SideCommand }
-export type SideReply = { readonly ok: true; readonly text: string } | { readonly ok: false; readonly reason: string }
-
-const SideAnswerSchema = z.union([
-  z.object({ Answered: z.object({ text: z.string() }) }),
-  z.literal('NotSupported'),
-  z.object({ Failed: z.object({ reason: z.string() }) }),
-])
-
-/**
- * Claude Code's answer beside a chat's conversation, which it never adds to: the daemon resumes a copy of the session
- * that is not saved. The chat's own machine answers, where its daemon holds the session.
- */
-export async function sideAnswer(conversation: number, ask: SideAsk): Promise<SideReply> {
-  if (!isDesktop()) throw new Error('Side answers need the desktop app')
-  const { id } = splitConversationKey(conversation)
-  const wire = 'question' in ask ? { Question: ask.question } : { Command: ask.command }
-  const answer = await invokeParsed('side_answer', SideAnswerSchema, { id, ...machineArgOfKey(conversation), ask: wire })
-  if (answer === 'NotSupported') return { ok: false, reason: 'Only Claude answers beside a conversation.' }
-  return 'Answered' in answer ? { ok: true, text: answer.Answered.text } : { ok: false, reason: answer.Failed.reason }
 }
 
 const ClosedSessionSchema = z.object({
@@ -1092,26 +730,6 @@ export async function readyClosedFolder(agent: string, session: string): Promise
   return invokeParsed('ready_closed_folder', z.string().nullable(), { agent, session })
 }
 
-/** A session as a project's saved open set keeps it: a closed session's record, with no word on its folder. */
-export type SavedSession = Omit<ClosedSession, 'folder_present'>
-
-/**
- * Has this computer's service keep `sessions` as the set open in `project` (an absolute folder), replacing the one it
- * kept; an empty set forgets the project. False when the service running is older than this and was not asked.
- */
-export async function saveWorkspace(project: string, sessions: readonly SavedSession[]): Promise<boolean> {
-  return invokeParsed('save_workspace', z.boolean(), { project, sessions })
-}
-
-/**
- * The sessions this computer's service kept as open in `project` when it was last parked or closed, in the order saved,
- * each saying whether its folder is still there as a closed session does. `project` is the opened project's folder as
- * the window spells it, since the service matches it exactly. Null when the service running is older than the question.
- */
-export async function savedWorkspace(project: string): Promise<ClosedSession[] | null> {
-  return invokeParsed('saved_workspace', z.array(ClosedSessionSchema).nullable(), { project })
-}
-
 /**
  * The person's answer to an agent's request for a secret: the value, or null to decline. Only this computer's
  * daemon is asked. The value is not logged or kept anywhere on the way.
@@ -1148,11 +766,6 @@ export async function addWorktree(folder: string, branch: string, machine: numbe
   return invokeParsed('add_branch_worktree', z.string(), { folder, branch, ...(machine === LOCAL_MACHINE ? {} : { machine }), ...(base === undefined ? {} : { base }) })
 }
 
-/** Opens an agent's official setup page in the browser. */
-export async function openAgentDocs(agent: string): Promise<void> {
-  await invokeParsed('open_agent_docs', NullSchema, { agent })
-}
-
 /** Starts a plain shell in a folder; the user types what to run. */
 export async function startShellSession(folder: string): Promise<void> {
   await invokeParsed('start_shell_session', NullSchema, { cwd: folder })
@@ -1161,19 +774,6 @@ export async function startShellSession(folder: string): Promise<void> {
 /** Starts an agent as the first command of a new terminal session; its flags are separate words. */
 export async function startAgentSession(folder: string, agent: 'claude' | 'codex' | 'gemini', flags: readonly string[]): Promise<void> {
   await invokeParsed('start_agent_session', NullSchema, { cwd: folder, agent, flags })
-}
-
-/**
- * Starts an agent ahead of its first message, hidden. A session started next with the same folder, agent and flags is that
- * agent, already running. False when the daemon running is from before this and was not asked.
- */
-export async function prewarmAgentSession(folder: string, agent: 'claude' | 'codex' | 'gemini', flags: readonly string[]): Promise<boolean> {
-  return invokeParsed('prewarm_agent_session', z.boolean(), { cwd: folder, agent, flags })
-}
-
-/** Stops the agent `prewarmAgentSession` started, if no session took it. */
-export async function dropPrewarmedAgent(): Promise<void> {
-  await invokeParsed('drop_prewarmed_agent', NullSchema, {})
 }
 
 function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSummary[], machine?: SnapshotMachine, chat?: Conversation['chat'], limits: readonly z.infer<typeof PlanLimitSchema>[] = [], secrets: readonly z.infer<typeof SecretAskSchema>[] = [], startedByChat: string | null = null): Conversation {
@@ -1222,6 +822,7 @@ function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSumm
     agent: term.agent,
     process: term.process,
     summary: term.summary,
+    agentTitle: term.name,
     details: {
       asking: term.asking,
       ask: term.ask,
@@ -1350,9 +951,6 @@ export const CHECKED_SHAPES = {
   Snapshot: DaemonSnapshotSchema,
   TermInfo: TerminalSessionSchema,
   ConversationSummary: ConversationSummarySchema,
-  ReadResult: ChatPageSchema,
-  Receipt: ConversationReceiptSchema,
-  QueuedReceipt: QueuedReceiptSchema,
   // The window's host adds whether the folder is still there.
   ClosedSession: ClosedSessionSchema.omit({ folder_present: true }),
 } as const

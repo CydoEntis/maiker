@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { readLooseSessions, writeLooseSessions } from '@/data/looseSessions'
 import { readOpenedProjects, writeOpenedProjects } from '@/data/openedProjects'
-import { closeProject, groupByProject, openProject, sameProject, type CloseResult, type MachineProjects, type OpenedProject } from './model/openedProjects'
-import { looseSessionIds } from './model/looseSessions'
+import { closeProject, groupByProject, openProject, sessionsPlacedIn, sameProject, type CloseResult, type MachineProjects, type OpenedProject } from './model/openedProjects'
 import type { SessionView } from './model/session'
-import { useWorkspace } from './workspaceContext'
 
 /** The window's opened projects: the saved list, each machine's projects with their sessions, and the one to show. */
 export type OpenedProjects = {
@@ -41,27 +38,24 @@ export type OpenedProjects = {
  * The window's one opened-projects state: `useWorkspaceState` owns it, everything else reads it with `useOpenedProjects`.
  * A session whose project is not open opens it, and that is saved too, so a project a session started in is kept after
  * the session ends; one in this computer's start folder (`looseFolder`), or in another machine's home folder
- * (`homes`, by the machine's name in lower case), opens none and is listed under No project, and stays there if it moves.
+ * (`homes`, by the machine's name in lower case), opens none and is listed under No project, and one that changes folder moves with it.
  * While the start folder is not known yet (null: the home folder has not been read), or the home folder of a machine
  * with a session (`homesKnown` false), nothing a session needs is saved, so a session there is never kept as a project
- * for the moment before it is. A session that left the list is forgotten as loose only once the list was read (`listed`).
+ * for the moment before it is.
  */
-export function useOpenedProjectsState(sessions: readonly SessionView[], looseFolder: string | null, homes: ReadonlyMap<string, string> = NO_HOMES, homesKnown = true, listed = true): OpenedProjects {
+export function useOpenedProjectsState(sessions: readonly SessionView[], looseFolder: string | null, homes: ReadonlyMap<string, string> = NO_HOMES, homesKnown = true): OpenedProjects {
   const [stored] = useState<readonly OpenedProject[]>(readOpenedProjects)
   const [saved, setSaved] = useState(stored)
   const [selected, setSelected] = useState<OpenedProject | null>(null)
   const [asked, setAsked] = useState(0)
-  const [keptLoose, setKeptLoose] = useState(readLooseSessions)
-  const grouping = useMemo(() => groupByProject(sessions, saved, { local: looseFolder ?? '', homes }, keptLoose), [sessions, saved, looseFolder, homes, keptLoose])
+  const grouping = useMemo(() => groupByProject(sessions, saved, { local: looseFolder ?? '', homes }), [sessions, saved, looseFolder, homes])
   const known = looseFolder !== null && homesKnown
-  // `groupByProject` gives back the same list when no session needed a project, so this settles after one adjustment.
-  if (known && grouping.opened !== saved) setSaved(grouping.opened)
-  // The sessions under No project now, kept while they are listed: the same set when nothing changed, so this settles.
-  const loose = known ? looseSessionIds(grouping.machines, listed ? sessions : null, keptLoose) : keptLoose
-  if (loose !== keptLoose) setKeptLoose(loose)
+  // Only a git repository is kept once its sessions leave it: any other folder a terminal passes through is listed
+  // while one is in it. `kept` holds all of `saved`, so this settles after one adjustment.
+  const kept = grouping.opened.filter((project) => saved.includes(project) || sessionsPlacedIn(project, sessions, grouping.opened).some((session) => session.repoRoot !== null))
+  if (known && kept.length !== saved.length) setSaved(kept)
   // Not the list as it was read: a record this version could not read stays untouched until something is opened.
   useEffect(() => { if (saved !== stored) writeOpenedProjects(saved) }, [saved, stored])
-  useEffect(() => { writeLooseSessions(keptLoose) }, [keptLoose])
   const { opened, machines } = grouping
   const open = useCallback((project: OpenedProject) => {
     const entry = openProject(opened, project).project
@@ -93,8 +87,3 @@ export function useOpenedProjectsState(sessions: readonly SessionView[], looseFo
 }
 
 const NO_HOMES: ReadonlyMap<string, string> = new Map()
-
-/** The opened projects, from any part of the window. */
-export function useOpenedProjects(): OpenedProjects {
-  return useWorkspace().openedProjects
-}

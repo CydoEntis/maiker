@@ -1,0 +1,10 @@
+
+
+/* The row the pointer is on, the row the arrows are on (`data-lit`, driven from the search field) and a focused row look the same. */
+/* The picked row is left out: it keeps the shared selection fill under the pointer, so hovering it never reads as unpicking it. */
+:is(.mx-mp-row, .mx-mp-level):not(:disabled, [aria-checked="true"]):is(:hover, :focus-visible, [data-lit]) { background: var(--float-hover); color: var(--fg); }
+
+:is(.mx-mp-row, .mx-mp-level):disabled { cursor: default; }
+
+:is(.mx-mp-row, .mx-mp-level) small { flex: none; font-size: 11px; font-weight: 400; color: var(--dim); }
+

@@ -153,3 +153,69 @@ fn a_server_started_from_inside_a_kept_pane_takes_up_the_panes() {
     assert_eq!(before, after, "the same shell answered; the screen:\n{screen}");
     assert!(!screen.contains("restarted here"), "the pane was not started again; the screen:\n{screen}");
 }
+
+/// Enough to catch one lost among others, and few enough for a loaded CI machine.
+const MANY: usize = 8;
+
+/// `MANY` sessions, each in a folder of its own, with the shell process each one runs.
+fn many_panes(sandbox: &Sandbox) -> Vec<(String, std::path::PathBuf, String)> {
+    (0..MANY)
+        .map(|n| {
+            let folder = sandbox.dir.join(format!("project-{n}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            let before = panes(sandbox);
+            maiker(sandbox, &["new", &folder.display().to_string()]);
+            let started = Instant::now();
+            let pane = loop {
+                if let Some(pane) = panes(sandbox).into_iter().find(|pane| !before.contains(pane)) {
+                    break pane;
+                }
+                assert!(started.elapsed() < WITHIN, "no pane appeared");
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            let pid = ask_pid(sandbox, &pane, &print_pid("before-"), "before-");
+            (pane, folder, pid)
+        })
+        .collect()
+}
+
+#[test]
+fn every_session_is_the_same_process_after_the_server_restarts() {
+    let (mut sandbox, _end_host) = keep_running();
+    let sessions = many_panes(&sandbox);
+
+    maiker(&sandbox, &["kill-server"]);
+    sandbox.start_daemon();
+
+    assert_eq!(panes(&sandbox).len(), MANY, "every session is listed again");
+    for (pane, folder, before) in sessions {
+        let after = ask_pid(&sandbox, &pane, &print_pid("after-"), "after-");
+        assert_eq!(before, after, "pane {pane} in {} is the same shell", folder.display());
+    }
+}
+
+#[test]
+fn every_session_comes_back_in_its_folder_when_processes_are_not_kept() {
+    let mut sandbox = Sandbox::new();
+    sandbox.start_daemon();
+    let sessions = many_panes(&sandbox);
+
+    maiker(&sandbox, &["kill-server"]);
+    sandbox.start_daemon();
+
+    let started = Instant::now();
+    let listed = loop {
+        let mut command = sandbox.maiker();
+        command.args(["ls", "--json"]);
+        let listed = maitty_test_support::text(&run(command).stdout);
+        if panes(&sandbox).len() == MANY {
+            break listed;
+        }
+        assert!(started.elapsed() < WITHIN, "not every session came back:\n{listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    for (_, folder, _) in sessions {
+        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(listed.contains(&name), "{name} is missing:\n{listed}");
+    }
+}

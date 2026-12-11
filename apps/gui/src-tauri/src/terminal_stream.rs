@@ -24,8 +24,6 @@ use maitty_machines::machine_config::Grant;
 use maitty_machines::machine_ids::MachineIds;
 use maitty_machines::{MachineDef, MachineId, Outgoing};
 use maitty_shared::agent_commands::AgentCommand;
-use maitty_shared::conversation::Provider;
-use maitty_shared::extensions::{ExtError, ExtReply, ExtRequest};
 use maitty_shared::protocol::{COMPATIBLE_SINCE, ClientMsg, Command, FolderListing, GitHubAnswer, GitHubRepoList, GitHubReport, Query, SignInAgent, SignInFailure, SignInRequest, SignInState, Snapshot, Status, TermId};
 use maitty_shared::settings_view::{Appearance, NewSessionView, SettingKey, SettingValue, SharedSettings, SidebarSide};
 use serde::Serialize;
@@ -71,12 +69,8 @@ const GITHUB_OWNERS_EVENT: &str = "github-owners";
 const MOST_GITHUB_WORD_BYTES: usize = 256;
 /// The slash commands and skills an agent takes on a machine: `{machine, tag, answer}`, `answer` `{Ok}` or `{Err}`.
 const AGENT_COMMANDS_EVENT: &str = "agent-commands";
-/// Longer than any folder a daemon takes.
-const MOST_AGENT_FOLDER_BYTES: usize = 4096;
 /// Where an agent's sign-in stands on this computer: `{machine, tag, agent, state, link, code, failure}`.
 const AGENT_SIGN_IN_EVENT: &str = "agent-sign-in";
-/// What a request about the extensions (skills, plugins, MCP servers, marketplaces) did: `{machine, tag, answer}`.
-const EXTENSIONS_EVENT: &str = "extensions";
 /// A machine's home folder, as its daemon reads it.
 const REMOTE_HOME: &str = "~";
 /// Longest repository address the daemon accepts.
@@ -267,16 +261,6 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_chat_reply)
     }
 
-    /// Where a side question (`/btw`) about a chat goes: `daemon`, taking only a side answer from
-    /// another machine.
-    pub fn side_daemon(
-        &self,
-        machine: Option<u16>,
-        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
-    ) -> Result<maitty_desktop_client::Daemon, String> {
-        self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_side_answer)
-    }
-
     /// Where a problem report asks for a machine's service log: `daemon`, taking only a log from it.
     pub fn log_daemon(
         &self,
@@ -284,16 +268,6 @@ impl Wire {
         local: impl FnOnce() -> Result<std::path::PathBuf, String>,
     ) -> Result<maitty_desktop_client::Daemon, String> {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_service_log)
-    }
-
-    /// Where the start of a chat goes: `daemon`, taking only the new conversation's number and
-    /// generation from another machine.
-    pub fn start_daemon(
-        &self,
-        machine: Option<u16>,
-        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
-    ) -> Result<maitty_desktop_client::Daemon, String> {
-        self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_chat_start)
     }
 
     /// Where a request for a branch's worktree goes: `daemon`, taking only the new folder, one
@@ -334,20 +308,6 @@ impl Wire {
         self.daemon_vetting(machine, local, move |reply| maitty_machines::remote_repo::vet_repo_reply(&asked, reply))
     }
 
-    /// Where saving a markdown document goes: this computer's daemon, or another machine's, which
-    /// answers with the new version or that the file changed, and nothing else. Any other kind of
-    /// file on another machine is refused here in the window's words for a feature that needs the files.
-    pub fn save_daemon(
-        &self,
-        machine: Option<u16>,
-        path: &str,
-        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
-    ) -> Result<maitty_desktop_client::Daemon, String> {
-        if routing::is_remote(machine) && !maitty_machines::remote_repo::may_save(path) {
-            self.require_local(machine, "Editing a file other than a markdown document")?;
-        }
-        self.daemon_vetting(machine, local, maitty_machines::remote_repo::vet_save_reply)
-    }
 
     /// Where `request` for a pane's checkout on another machine is asked: that machine's daemon,
     /// whose answer is one cleaned line of the kind `request` has. This computer runs its own git
@@ -387,16 +347,6 @@ impl Wire {
         local: impl FnOnce() -> Result<std::path::PathBuf, String>,
     ) -> Result<maitty_desktop_client::Daemon, String> {
         self.daemon_vetting(machine, local, maitty_machines::remote_policy::vet_rule_reply)
-    }
-
-    /// Where a question about a project's pull requests goes: `daemon`, taking only a cleaned list of
-    /// pull requests from another machine.
-    pub fn pull_requests_daemon(
-        &self,
-        machine: Option<u16>,
-        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
-    ) -> Result<maitty_desktop_client::Daemon, String> {
-        self.daemon_vetting(machine, local, maitty_machines::remote_policy::vet_pull_requests_reply)
     }
 
     /// `daemon`, with `vet` deciding what another machine's daemon may answer.
@@ -598,26 +548,6 @@ impl Wire {
         self.send(machine_of(machine), ClientMsg::Query(Query::GitHubRepos { owner, search, tag }))
     }
 
-    /// Ask a machine's daemon for the slash commands and skills `agent` takes in `folder` there. The daemon
-    /// decides what folder it will start in; only what could not be a request is refused here. The answer
-    /// comes back as an `agent-commands` event carrying `tag`.
-    pub fn agent_commands(&self, machine: u16, agent: &str, folder: &str, tag: u64) -> Result<(), String> {
-        let agent = match agent {
-            "claude" => Provider::Claude,
-            "codex" => Provider::Codex,
-            _ => return Err("That agent has no list of commands to ask for".to_string()),
-        };
-        if folder.len() > MOST_AGENT_FOLDER_BYTES || folder.chars().any(char::is_control) {
-            return Err("That folder cannot be sent".to_string());
-        }
-        self.send(machine_of(Some(machine)), ClientMsg::Query(Query::AgentCommands { agent, folder: folder.to_owned(), tag }))
-    }
-
-    /// Ask this computer's daemon to list, add, switch or remove an extension. The daemon checks the request, and an add
-    /// runs only with the token its preview gave. The answer comes back as an `extensions` event carrying `tag`.
-    pub fn extensions(&self, request: ExtRequest, tag: u64) -> Result<(), String> {
-        self.send(MachineId::LOCAL, ClientMsg::Query(Query::Extensions { request, tag }))
-    }
 
     /// Ask a machine's daemon (this computer's when none is named) whose repositories it can list.
     /// The answer comes back as a `github-owners` event carrying `tag`.
@@ -726,13 +656,6 @@ pub fn create_folder(
     wire.create_folder(machine, &parent, &name, tag)
 }
 
-/// Asks this computer's daemon about the extensions of Claude Code and Codex. The answer arrives as an `extensions`
-/// event with the same `tag`.
-#[tauri::command]
-pub fn extensions(wire: tauri::State<'_, Wire>, request: ExtRequest, tag: u64) -> Result<(), String> {
-    wire.extensions(request, tag)
-}
-
 /// Asks another machine for its whole list; it arrives as `machine-sessions-changed`.
 #[tauri::command]
 pub fn ask_machine_list(wire: tauri::State<'_, Wire>, machine: u16) -> Result<(), String> {
@@ -800,13 +723,6 @@ pub fn github_owners(wire: tauri::State<'_, Wire>, machine: Option<u16>, tag: u6
     wire.github_owners(machine, tag)
 }
 
-/// Asks another machine for the slash commands and skills an agent takes in a folder there. The
-/// answer arrives as an `agent-commands` event with the same `tag`; a machine that is offline is
-/// an error here, never an answer from this computer (this computer's own list is `agent_commands`).
-#[tauri::command]
-pub fn agent_commands_on(wire: tauri::State<'_, Wire>, machine: u16, agent: String, folder: String, tag: u64) -> Result<(), String> {
-    wire.agent_commands(machine, &agent, &folder, tag)
-}
 
 /// Asks the daemon for the shared settings; the answer arrives as a `shared-settings` event.
 #[tauri::command]
@@ -1085,12 +1001,6 @@ pub enum Reaction {
         tag: u64,
         answer: Result<Vec<AgentCommand>, String>,
     },
-    /// What a request about extensions did, for the window that asked.
-    Extensions {
-        machine: MachineId,
-        tag: u64,
-        answer: Result<ExtReply, ExtError>,
-    },
     /// A machine's whole snapshot, or none when this computer's line ended.
     Sessions {
         machine: MachineId,
@@ -1193,7 +1103,6 @@ fn reactions(handle: &HubHandle, outs: Vec<Out>) -> Vec<Reaction> {
             Out::GitHubRepos { machine, tag, answer } => Some(Reaction::GitHubRepos { machine, tag, answer }),
             Out::GitHubOwners { machine, tag, answer } => Some(Reaction::GitHubOwners { machine, tag, answer }),
             Out::AgentCommands { machine, tag, answer } => Some(Reaction::AgentCommands { machine, tag, answer }),
-            Out::Extensions { machine, tag, answer } => Some(Reaction::Extensions { machine, tag, answer }),
             Out::Sessions { machine, snapshot } => Some(Reaction::Sessions { machine, snapshot }),
             Out::WantReplay { machine, term } => {
                 let _ = handle.send(Outgoing {
@@ -1484,9 +1393,6 @@ fn perform(app: &AppHandle, reactions: Vec<Reaction>) {
             }
             Reaction::AgentCommands { machine, tag, answer } => {
                 let _ = app.emit(AGENT_COMMANDS_EVENT, TaggedAnswer { machine: machine.0, tag, answer });
-            }
-            Reaction::Extensions { machine, tag, answer } => {
-                let _ = app.emit(EXTENSIONS_EVENT, TaggedAnswer { machine: machine.0, tag, answer });
             }
             Reaction::Removed { machine, lines } => {
                 maitty_desktop_client::forget_remote(lines);

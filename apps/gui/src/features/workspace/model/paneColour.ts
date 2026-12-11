@@ -1,0 +1,28 @@
+import { colourChoice, machineColourKey, projectColourKey } from '@/data/colourChoices'
+import type { SessionView } from './session'
+import { machineColor, projectColor, projectOf } from './sidebar'
+
+/** What a pane's colour tells apart: nothing, its project, or the machine it runs on. */
+export const PANE_COLOUR_CHOICES = ['off', 'project', 'machine'] as const
+export type PaneColourBy = (typeof PANE_COLOUR_CHOICES)[number]
+
+/**
+ * The colour a session's panes are edged and tinted in, the same one its project badge or machine tag has in the
+ * sidebar; null for a plain pane. By machine, this computer stays plain, so only what runs elsewhere stands out.
+ */
+export function paneColour(session: SessionView, by: PaneColourBy): string | null {
+  if (by === 'project') {
+    const project = projectOf(session)
+    return colourChoice(projectColourKey(project)) === 'none' ? null : projectColor(project)
+  }
+  if (by === 'machine' && session.machineName !== null) {
+    return colourChoice(machineColourKey(session.machineName)) === 'none' ? null : machineColor(session.machineName)
+  }
+  return null
+}
+
+/** The class and style a pane takes for its colour. */
+export function paneColourProps(colour: string | null, tinted: boolean): { className: string; style: Record<string, string> | undefined } {
+  if (colour === null) return { className: '', style: undefined }
+  return { className: ` is-coloured${tinted ? ' is-tinted' : ''}`, style: { '--pane-colour': colour } }
+}

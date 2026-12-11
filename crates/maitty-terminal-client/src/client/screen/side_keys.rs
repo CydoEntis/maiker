@@ -103,7 +103,7 @@ mod tests {
                 KeyModifiers::SHIFT,
                 |m| {
                     matches!(m, Mode::ScreenMenu(s)
-                        if s.items.iter().any(|(l, _)| l == "Rename…") && s.items.iter().any(|(l, _)| l == "Close chat"))
+                        if s.items.iter().any(|(l, _)| l == "Rename…") && s.items.iter().any(|(l, _)| l == "Close session"))
                 },
                 "shift+F10: the row's chat menu",
             ),

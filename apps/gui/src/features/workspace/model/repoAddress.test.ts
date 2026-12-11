@@ -1,53 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { carriesCredentials, cloneTargetOf, explainCloneFailure, parseRepoAddress } from './repoAddress'
+import { carriesCredentials, explainCloneFailure } from './repoAddress'
 
 describe('reading a pasted repository address', () => {
-  it.each([
-    ['https://github.com/octo/widgets', 'https://github.com/octo/widgets.git'],
-    ['https://github.com/octo/widgets.git', 'https://github.com/octo/widgets.git'],
-    ['https://github.com/octo/widgets/tree/main/src?tab=readme#top', 'https://github.com/octo/widgets.git'],
-    ['github.com/octo/widgets', 'https://github.com/octo/widgets.git'],
-    ['git@github.com:octo/widgets.git', 'git@github.com:octo/widgets.git'],
-    ['octo/widgets', 'https://github.com/octo/widgets.git'],
-  ])('reads %s and builds the address again from the two names', (pasted, address) => {
-    const repo = parseRepoAddress(pasted)
-    expect(repo).toMatchObject({ owner: 'octo', name: 'widgets', address })
-  })
-
-  it('marks a plain owner/name as bare, so a project search is not taken for a clone', () => {
-    expect(parseRepoAddress('octo/widgets')?.bare).toBe(true)
-    expect(parseRepoAddress('https://github.com/octo/widgets')?.bare).toBe(false)
-  })
-
-  it.each([
-    'https://gitlab.com/octo/widgets',
-    'file:///etc/passwd',
-    'ext::sh -c id',
-    '--upload-pack=evil/x',
-    'octo/-flag',
-    'octo/..',
-    '../widgets',
-    'a/b/c',
-    'https://github.com/octo',
-    'https://me:token@github.com/octo/widgets',
-    '/home/me/widgets',
-    '',
-  ])('does not read %s as a GitHub repository', (pasted) => {
-    expect(parseRepoAddress(pasted)).toBeNull()
-  })
 
   it('tells an address with a user name or token in it from one without', () => {
     expect(carriesCredentials('https://me:ghp_x@github.com/o/r.git')).toBe(true)
     expect(carriesCredentials('https://token@github.com/o/r.git')).toBe(true)
     expect(carriesCredentials('https://github.com/o/r.git')).toBe(false)
     expect(carriesCredentials('git@github.com:o/r.git')).toBe(false)
-  })
-})
-
-describe('where a clone goes', () => {
-  it('names the folder it would make, whatever the separator on the end', () => {
-    expect(cloneTargetOf('~/Projects', 'widgets')).toBe('~/Projects/widgets')
-    expect(cloneTargetOf('C:\\code\\', 'widgets')).toBe('C:\\code/widgets')
   })
 })
 

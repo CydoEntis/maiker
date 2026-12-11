@@ -15,7 +15,7 @@ export type MachineActions = {
   onUpdate: (name: string, action: UpdateAction) => void
   onSettings: () => void
   /** Shows Open a project on the machine's own folders; absent while nothing can be opened. */
-  onOpenProject?: ((machine: number) => void) | undefined
+  onNewTerminalOn?: ((machine: number) => void) | undefined
 }
 
 /**
@@ -26,7 +26,7 @@ export type MachineActions = {
  */
 export function machineMenuEntries(head: MachineHead, name: string, actions: MachineActions): MenuEntry[] {
   const update = head.updateAction
-  const { onOpenProject } = actions
+  const { onNewTerminalOn } = actions
   const command = head.fixCommand
   const fixes: MenuEntry[] = !head.down
     ? []
@@ -39,7 +39,7 @@ export function machineMenuEntries(head: MachineHead, name: string, actions: Mac
         ]
   return [
     ...(head.down ? [{ heading: downSentence(head) }, ...fixes, 'separator' as const] : []),
-    ...(head.down || onOpenProject === undefined ? [] : [{ label: 'Open a project on this machine…', run: () => { onOpenProject(head.machine) } }, 'separator' as const]),
+    ...(head.down || onNewTerminalOn === undefined ? [] : [{ label: 'New terminal on this machine', run: () => { onNewTerminalOn(head.machine) } }, 'separator' as const]),
     { label: 'Rename…', run: () => { actions.onRename(name) } },
     { label: 'Machine settings…', run: actions.onSettings },
   ]

@@ -1,4 +1,5 @@
-import { extensionProjects } from '@/features/extensions/projects'
+import { LOCAL_MACHINE } from '@/api/machines'
+import { addWorktree } from '@/api/daemon'
 import { listenMachineUpdateProgress, listSshHosts, machineActivity } from '@/api/machines'
 import { DesktopSettings, type MachinesInfo } from '@/features/settings/components/DesktopSettings'
 import { CommandPalette } from './CommandPalette'
@@ -7,32 +8,22 @@ import { ShortcutOverlay } from '@/features/shortcuts/ShortcutOverlay'
 import { Onboarding } from '@/features/welcome/Onboarding'
 import { markWelcomed } from '@/features/welcome/welcomed'
 import { offerCoachMark } from '@/features/welcome/coachMarkState'
-import { activeThemeName } from '../theme/themes'
 import { UpdatedNotice } from '@/features/updates/UpdatedNotice'
 import { UpdateWindow } from '@/features/updates/UpdateWindow'
 import { skipUpdate } from '@/features/updates/updateMemory'
-import { indexRemoteFiles, listRemoteFolder } from '@/api/fileGets'
 import { updaterSummary } from '@/features/updates/useUpdater'
 import { ServiceBehindNotice } from '@/features/updates/ServiceBehindNotice'
 import { useServiceFinishing } from '@/features/updates/serviceUpdateStatus'
 import { abilitiesOf } from '../model/agentAbilities'
 import { moveRefusal } from '../model/moveToWorktree'
 import { NewWorktreeDialog } from '@/features/worktrees/NewWorktreeDialog'
-import { GetFileDialog } from './GetFileDialog'
 import { SpecialistsDialog } from './SpecialistsDialog'
 import { MachineUpdateDialog } from './MachineUpdateDialog'
-import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
 import { ConfirmHost } from '@/features/confirm/ConfirmDialog'
 import { RenameDialog, RenameMachineDialog } from './RenameDialog'
 import { RecentSessionsDialog } from './RecentSessionsDialog'
-import { ResumeSavedDialog } from './ResumeSavedDialog'
-import { ImportChats } from './ImportChats'
-import { WorkspacePanel } from './WorkspacePanel'
-import { sessionsOfProject } from '../model/workspacePanel'
-import { CutOffDialog } from './CutOffDialog'
-import { machineProjects } from '../model/newSession'
+import { ResumeDialog } from './ResumeDialog'
 import { resolveStartFolder } from '../model/startFolder'
-import { LOCAL_MACHINE } from '@/api/machines'
 import { withNickname, writeMachineNicknames } from '@/data/machineNicknames'
 import type { SessionView } from '../model/session'
 import { sessionTask } from '../model/worktreeName'
@@ -50,7 +41,7 @@ import { projectOf as projectNameOf, rowTitle } from '../model/sidebar'
 
 /** What opens over or beside the panes: Inspect, the palette, Settings and each dialog. */
 export function WorkspaceDialogs() {
-  const { updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, getFileId, setGetFileId, getFile, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, savedOpen, setSavedOpen, resumeSaved, importOpen, setImportOpen, importChats, workspaceFor, setWorkspaceFor, openSaved, opening, startNewChat, closeSessions, canStart, focusedSession, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, setNewChatSeed, setNewChatMachine, setNewChatOpen, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, continueCutOff, notNowCutOff } = useWorkspace()
+  const { worktreeIn, setWorktreeIn, newTerminal, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, startNewChat, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, resumeAfterRestart, notNowCutOff } = useWorkspace()
   // The session whose request is open, while it still asks: an answer from anywhere closes the dialog with it.
   const asker = openAsk === null ? undefined : paneSessions.get(openAsk.sessionId)
   const askedSecret = openAsk?.kind === 'secret' ? asker?.secretAsk.find((ask) => ask.id === openAsk.askId) : undefined
@@ -73,15 +64,14 @@ export function WorkspaceDialogs() {
                 home={home}
                 startFolder={preferences.startFolder}
                 onChooseFolder={chooseStartFolder}
-                theme={activeThemeName(preferences, systemDark)}
-                onPreviewTheme={setPreviewTheme}
-                // Nothing is open yet on a first run, so the view is set without the switch's confirm (Settings › Appearance).
-                // It ends ready to use, on the empty state's No project in the start folder: no project is asked for first.
-                onFinish={(settings) => {
+                look={preferences}
+                systemDark={systemDark}
+                onFinish={(settings, openIn) => {
                   setPreferences((current) => ({ ...current, ...settings }))
                   endWelcome()
+                  // The folder is passed along: the setting just saved is not read back yet.
+                  if (openIn !== null) newTerminal(LOCAL_MACHINE, openIn || undefined)
                 }}
-                onSkip={endWelcome}
               />
             )}
             {paletteOpen && <CommandPalette items={paletteItems} outputItem={paletteOutputItem} onClose={() => { setPaletteOpen(false) }} />}
@@ -108,6 +98,19 @@ export function WorkspaceDialogs() {
             )}
             {openWorktree && <OpenWorktreeDialog {...openWorktree} />}
             {/* From a project heading: the session only lends its repository, so no name from its task and no move of its chat. */}
+            {worktreeIn !== null && (
+              <NewWorktreeDialog
+                repoName={worktreeIn.name}
+                machine={worktreeIn.machine}
+                folder={worktreeIn.folder}
+                onCreate={async (branch, base) => {
+                  const folder = await addWorktree(worktreeIn.folder, branch, worktreeIn.machine, base ?? undefined)
+                  setWorktreeIn(null)
+                  newTerminal(worktreeIn.machine, folder)
+                }}
+                onCancel={() => { setWorktreeIn(null) }}
+              />
+            )}
             {projectWorktreeFrom && (
               <NewWorktreeDialog
                 term={projectWorktreeFrom.pane}
@@ -117,21 +120,6 @@ export function WorkspaceDialogs() {
                 {...(projectWorktreeFrom.branch === null ? {} : { fromBranch: projectWorktreeFrom.branch })}
                 onCreate={async (branch, base) => { await createWorktree(projectWorktreeFrom, branch, base); setProjectWorktreeFrom(null) }}
                 onCancel={() => { setProjectWorktreeFrom(null) }}
-              />
-            )}
-            {getFileId !== null && sessionMap.get(getFileId)?.machineName != null && (
-              <GetFileDialog
-                session={sessionMap.get(getFileId) as SessionView}
-                browse={{
-                  list: (path) => listRemoteFolder(sessionMap.get(getFileId)?.machineName ?? '', path),
-                  index: (folder) => indexRemoteFiles(sessionMap.get(getFileId)?.machineName ?? '', folder),
-                }}
-                onGet={(path) => {
-                  const target = sessionMap.get(getFileId)
-                  setGetFileId(null)
-                  if (target?.machineName != null) getFile(target.machineName, path)
-                }}
-                onCancel={() => { setGetFileId(null) }}
               />
             )}
             {specialistsId !== null && sessionMap.get(specialistsId) !== undefined && (
@@ -162,7 +150,6 @@ export function WorkspaceDialogs() {
             {asker !== undefined && askedSecret !== undefined && (
               <SecretDialog key={askedSecret.id} asker={{ name: rowTitle(asker), project: projectNameOf(asker) }} ask={askedSecret} machine={asker.machine} online={online} onDone={() => { setOpenAsk(null) }} />
             )}
-            <DraftGuardHost />
             <ConfirmHost pending={pendingConfirm} />
             {renamingMachine !== null && (
               <RenameMachineDialog
@@ -177,13 +164,7 @@ export function WorkspaceDialogs() {
                 onCancel={() => { setRenamingMachine(null) }}
               />
             )}
-            {savedOpen && (
-              <ResumeSavedDialog projects={machineProjects(sessions, LOCAL_MACHINE, focusedSession, resolveStartFolder(preferences.startFolder, home))} defaultAgent={preferences.defaultAgent === 'codex' ? 'codex' : 'claude'}
-                locked={!canStart} onPick={resumeSaved} onCancel={() => { setSavedOpen(false) }} />
-            )}
-            {importOpen && <ImportChats locked={!canStart} onImport={importChats} onCancel={() => { setImportOpen(false) }} />}
-            {cutOffOpen && <CutOffDialog sessions={cutOff} onContinue={continueCutOff} onNotNow={notNowCutOff} />}
-            {workspaceFor !== null && <WorkspacePanel target={workspaceFor} sessions={sessionsOfProject(openedProjects.machines, workspaceFor.project)} windowSessions={sessions} chatView={preferences.openSessionsIn === 'chat'} opening={opening || starting} onOpen={openSaved} onClose={closeSessions} onCancel={() => { setWorkspaceFor(null) }} />}
+            {cutOffOpen && !preferences.autoResume && <ResumeDialog sessions={cutOff} home={home} onResume={resumeAfterRestart} onNotNow={notNowCutOff} />}
             {recentOpen && <RecentSessionsDialog home={home} onPick={reopenSession} onStart={startNewChat} onReopened={() => { setRecentOpen(false) }} onCancel={() => { setRecentOpen(false) }} />}
             {renameId !== null && sessionMap.get(renameId) && (
               <RenameDialog session={sessionMap.get(renameId) as SessionView} onSave={(name) => { saveName(renameId, name) }} onCancel={() => { setRenameId(null) }} />
@@ -198,9 +179,7 @@ export function WorkspaceDialogs() {
                 opened={openedProjects.opened}
                 onTake={async ({ machine, folder }) => {
                   if (openProject.purpose === 'session') {
-                    setNewChatMachine(machine)
-                    setNewChatSeed({ folder, message: '' })
-                    setNewChatOpen(true)
+                    newTerminal(machine, folder)
                     return
                   }
                   const head = sidebarMachineHeads.find((candidate) => candidate.machine === machine)
@@ -229,7 +208,6 @@ export function WorkspaceDialogs() {
                 usage={usageInfo}
                 onSignInAgent={signInAgent}
                 github={{ onSignIn: signInGitHub, signInsEnded: gitHubSignInsEnded }}
-                extensionProjects={extensionProjects(sessions)}
                 onChooseFolder={chooseStartFolder}
                 onClose={() => { setPreviewTheme(null); setSettingsSection(null) }}
               />

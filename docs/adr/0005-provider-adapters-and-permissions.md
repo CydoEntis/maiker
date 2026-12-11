@@ -19,8 +19,8 @@ a pane (0003). Each provider speaks its own protocol.
 - Permission posture is the provider's. Maiker only chooses the setting, and never widens a
   session's permissions on its own: only a person does, in the app. **Bypass Permissions** (the provider's own skip-permissions
   mode: Claude `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox` or
-  `Sandbox::FullAccess` always paired with `ApprovalPolicy::Never`, Gemini `--yolo`) is **on by default
-  for every agent**, with one switch per agent to turn it off (`[permissions.bypass]` in `config.toml`,
+  `Sandbox::FullAccess` always paired with `ApprovalPolicy::Never`, Gemini `--yolo`) is **off by
+  default**, with one switch per agent to turn it on (`[permissions.bypass]` in `config.toml`,
   shared by both apps). It is chosen when a session starts: a chat still sends its choice
   explicitly and shows a visible tag, and a resumed session gets the flag again only when it started
   with it and its switch is still on.
@@ -34,8 +34,8 @@ a pane (0003). Each provider speaks its own protocol.
   run over ACP, and an agent in a terminal, keep their own settings; a terminal's mode is the
   agent's own key or command, typed as its user would. An
   agent with no known flag (or a custom flag that is not a plain option) starts as it always did.
-  The reason for the default: people run many agents at once and approving each step one by one was
-  the main thing that stopped them; the switch keeps a per-agent way back.
+  The reason for the default: an agent that changes files and runs commands without asking is a
+  choice the person makes, not one they discover afterwards.
 - The one exception is a person's own, explicit **Always in this project** on a command request in
   a chat. The daemon then keeps that project and the hash of that exact command in
   `chat-allowed-commands.json` in the app's data folder (never in the repo) and approves the same

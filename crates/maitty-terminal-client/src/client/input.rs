@@ -412,7 +412,6 @@ impl App {
             Mode::Branch(v) => self.on_branch_key(*v, &k),
             Mode::Usage => self.on_usage_key(&k),
             Mode::StatusLog { term, top } => self.on_status_log_key(term, top, &k),
-            Mode::Approved(v) => self.on_approved_key(*v, &k),
             Mode::MachineInfo(v) => self.on_machine_info_key(*v, &k),
             Mode::Helper(v) => self.on_helper_key(*v, &k),
             Mode::Clone(v) => self.on_clone_key(*v, &k),

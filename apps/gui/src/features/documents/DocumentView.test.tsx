@@ -41,74 +41,6 @@ describe('the document viewer', () => {
     expect(onOpenPath).toHaveBeenCalledTimes(1)
   })
 
-  it('edits, saves with the version it read, and writes the file\'s own CRLF endings', async () => {
-    const user = userEvent.setup()
-    const { io, disk } = fakeDisk('# A\r\nb\r\n')
-    open(io)
-    await screen.findByRole('heading', { name: 'A' })
-    await user.click(screen.getByRole('radio', { name: 'Edit' }))
-    const box = screen.getByRole('textbox', { name: 'Edit README.md' })
-    expect(box).toHaveValue('# A\nb\n')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    await user.type(box, 'c')
-    expect(screen.getByRole('img', { name: 'Unsaved changes' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => { expect(disk.text).toBe('# A\r\nb\r\nc') })
-    expect(io.save).toHaveBeenCalledWith(3, 0, 'README.md', '# A\r\nb\r\nc', 'v1')
-    expect(screen.queryByRole('img', { name: 'Unsaved changes' })).toBeNull()
-  })
-
-  it('saves with Ctrl+S', async () => {
-    const user = userEvent.setup()
-    const { io, disk } = fakeDisk('x\n')
-    open(io, { ask: { mode: 'edit', key: 0 } })
-    const box = await screen.findByRole('textbox', { name: 'Edit README.md' })
-    await user.type(box, 'y')
-    fireEvent.keyDown(box, { key: 's', ctrlKey: true })
-    await waitFor(() => { expect(disk.text).toBe('x\ny') })
-    expect(io.save).toHaveBeenCalledTimes(1)
-  })
-
-  it('refuses a save over a file an agent changed, and offers Reload or Overwrite, never a silent overwrite', async () => {
-    const user = userEvent.setup()
-    const { io, disk, agentEdits } = fakeDisk('mine\n')
-    open(io, { ask: { mode: 'edit', key: 0 } })
-    const box = await screen.findByRole('textbox', { name: 'Edit README.md' })
-    await user.type(box, '!')
-    agentEdits('the agent wrote this\n')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed on disk')
-    expect(disk.text).toBe('the agent wrote this\n')
-    await user.click(screen.getByRole('button', { name: 'Overwrite' }))
-    await waitFor(() => { expect(disk.text).toBe('mine\n!') })
-    expect(io.save).toHaveBeenLastCalledWith(3, 0, 'README.md', 'mine\n!', null)
-  })
-
-  it('reloads the file\'s new text from a conflict, dropping the draft', async () => {
-    const user = userEvent.setup()
-    const { io, agentEdits } = fakeDisk('mine\n')
-    open(io, { ask: { mode: 'edit', key: 0 } })
-    await user.type(await screen.findByRole('textbox', { name: 'Edit README.md' }), '!')
-    agentEdits('# From the agent\n')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    await user.click(await screen.findByRole('button', { name: 'Reload' }))
-    expect(await screen.findByRole('heading', { name: 'From the agent' })).toBeInTheDocument()
-  })
-
-  it('says a failed save inline with Retry, and keeps the draft', async () => {
-    const user = userEvent.setup()
-    const { io } = fakeDisk('a\n')
-    vi.mocked(io.save).mockRejectedValueOnce(new Error('Permission denied'))
-    open(io, { ask: { mode: 'edit', key: 0 } })
-    const box = await screen.findByRole('textbox', { name: 'Edit README.md' })
-    await user.type(box, 'b')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Permission denied')
-    expect(box).toHaveValue('a\nb')
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => { expect(io.save).toHaveBeenCalledTimes(2) })
-  })
-
   it('says a failed read inline with Retry, and reads again on it', async () => {
     const user = userEvent.setup()
     const { io } = fakeDisk('# Back\n')
@@ -119,49 +51,6 @@ describe('the document viewer', () => {
     expect(await screen.findByRole('heading', { name: 'Back' })).toBeInTheDocument()
   })
 
-  it('hands Close to its owner at once: the pane that closes it asks about the draft (draftGuard.test.tsx)', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const { io } = fakeDisk('a\n')
-    open(io, { ask: { mode: 'edit', key: 0 }, onClose })
-    await user.type(await screen.findByRole('textbox', { name: 'Edit README.md' }), 'b')
-    await user.click(screen.getByRole('button', { name: 'Close README.md' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('offers no Edit for a file the daemon cannot save with a version check, and says why', async () => {
-    const { io } = fakeDisk('a\n')
-    vi.mocked(io.read).mockResolvedValue({ text: 'a\n', version: null })
-    open(io)
-    await screen.findByRole('radio', { name: 'File' })
-    expect(screen.queryByRole('radio', { name: 'Edit' })).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('This computer’s service is older: restart it to edit.')
-  })
-
-  it('reads a document of another machine, saves it there with the version it read, and names an older service in its words', async () => {
-    const user = userEvent.setup()
-    const { io } = fakeDisk('a\n')
-    const { unmount } = open(io, { machine: 2, ask: { mode: 'edit', key: 0 } })
-    await user.type(await screen.findByRole('textbox', { name: 'Edit README.md' }), 'b')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(io.read).toHaveBeenCalledWith(3, 2, 'README.md')
-    expect(io.save).toHaveBeenCalledWith(3, 2, 'README.md', expect.stringContaining('b'), 'v1')
-    unmount()
-    vi.mocked(io.read).mockResolvedValue({ text: 'a\n', version: null })
-    open(io, { machine: 2 })
-    await screen.findByRole('radio', { name: 'File' })
-    expect(screen.getByRole('status')).toHaveTextContent('This machine’s service is older: restart it to edit.')
-  })
-
-  it('shows a document whose text had to be cleaned, but offers no Edit (saving it would change the file)', async () => {
-    const { io } = fakeDisk('a\n')
-    vi.mocked(io.read).mockResolvedValue({ text: 'a\n', version: '' })
-    open(io, { machine: 2 })
-    await screen.findByRole('radio', { name: 'File' })
-    expect(screen.queryByRole('radio', { name: 'Edit' })).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('read only here')
-  })
-
   it('takes a change made on disk by something else quietly when no draft is open', async () => {
     const { io, agentEdits } = fakeDisk('# Old\n')
     open(io)
@@ -169,18 +58,6 @@ describe('the document viewer', () => {
     agentEdits('# New\n')
     act(() => { window.dispatchEvent(new Event('focus')) })
     expect(await screen.findByRole('heading', { name: 'New' })).toBeInTheDocument()
-  })
-
-  it('tells a person who is editing that the file changed, without touching the draft', async () => {
-    const user = userEvent.setup()
-    const { io, agentEdits } = fakeDisk('a\n')
-    open(io, { ask: { mode: 'edit', key: 0 } })
-    const box = await screen.findByRole('textbox', { name: 'Edit README.md' })
-    await user.type(box, 'b')
-    agentEdits('agent\n')
-    act(() => { window.dispatchEvent(new Event('focus')) })
-    expect(await screen.findByRole('status')).toHaveTextContent('changed on disk')
-    expect(box).toHaveValue('a\nb')
   })
 })
 
@@ -192,11 +69,11 @@ describe('the file pane’s modes', () => {
     const { io } = fakeDisk('const a = 1\n')
     const { unmount } = open(io, { path: 'src/a.ts', ask: undefined })
     await screen.findByLabelText('Text of src/a.ts')
-    expect(modes()).toEqual(['File', 'Edit'])
+    expect(screen.queryByRole('radiogroup', { name: 'How to show this file' })).toBeNull()
     unmount()
     open(io, { path: 'src/a.ts', ask: undefined, change })
     await screen.findByLabelText('Text of src/a.ts')
-    expect(modes()).toEqual(['Changes', 'File', 'Edit'])
+    expect(modes()).toEqual(['Changes', 'File'])
     expect(screen.getByRole('radio', { name: 'File' })).toBeChecked()
   })
 
@@ -218,26 +95,6 @@ describe('the file pane’s modes', () => {
     await screen.findByLabelText('Text of src/a.ts')
     rerender(view(2, 'changes'))
     expect(await screen.findByLabelText('Diff')).toBeInTheDocument()
-  })
-
-  it('reads the file again when its changes are gone, and keeps a draft that is open then', async () => {
-    const user = userEvent.setup()
-    const { io, agentEdits } = fakeDisk('edited\n')
-    const view = (changed: boolean) => <DocumentView term={3} machine={0} path="src/a.ts" root="/project" onOpenPath={() => undefined} io={io} change={changed ? change : null} ask={{ mode: 'file', key: 1 }} />
-    const { rerender } = render(view(true))
-    expect(await screen.findByLabelText('Text of src/a.ts')).toHaveTextContent('edited')
-    // The changes were discarded: the disk holds the committed text again, and the diff has no entry for the file.
-    agentEdits('committed\n')
-    rerender(view(false))
-    await waitFor(() => { expect(screen.getByLabelText('Text of src/a.ts')).toHaveTextContent('committed') })
-
-    rerender(view(true))
-    await user.click(screen.getByRole('radio', { name: 'Edit' }))
-    const box = screen.getByRole('textbox', { name: 'Edit src/a.ts' })
-    await user.type(box, 'mine')
-    agentEdits('elsewhere\n')
-    rerender(view(false))
-    expect(box).toHaveValue('committed\nmine')
   })
 
   it('brings back the text of a deleted file once it is no longer deleted', async () => {

@@ -148,10 +148,6 @@
 /* Header starters are plain icons: no resting chrome, a quiet fill on hover. */
 .mx-chevron { flex: none; transition: transform var(--t-base) var(--ease); }
 
-/* A fixed width and layout containment keep the turning mark inside its own box, so the row around it
-   is not laid out again while it turns. */
-.mx-spin { display: inline-block; inline-size: 1ch; text-align: center; contain: layout style paint; will-change: transform; font-family: var(--mono); font-size: 12px; color: var(--accent-text); flex: none; }
-
 /* App icons and status badges */
 .mx-app-icon { display: flex; align-items: center; justify-content: center; flex: none; font-family: var(--mono); font-weight: 600; letter-spacing: -.04em; box-shadow: var(--c-tile-ring); transition: transform var(--t-base) var(--ease); }
 .mx-app-icon.is-dimmed { opacity: .5; }
@@ -160,10 +156,12 @@
 .mx-app-icon.size-24 { width: 24px; height: 24px; border-radius: var(--r-control); font-size: 11px; }
 .mx-app-icon.size-22 { width: 22px; height: 22px; border-radius: var(--r-control); font-size: 10px; }
 .mx-app-icon.size-14 { width: 14px; height: 14px; border-radius: var(--r-badge); font-size: 6.5px; }
+.mx-app-icon.size-16 { width: 16px; height: 16px; border-radius: var(--r-badge); font-size: 8px; }
+.mx-app-icon.size-32 { width: 32px; height: 32px; border-radius: var(--r-control); font-size: 13px; }
 .mx-app-icon.size-18 { width: 18px; height: 18px; border-radius: var(--r-badge); font-size: 8.5px; }
 .mx-app-icon.size-20 { width: 20px; height: 20px; border-radius: var(--r-control); font-size: 9px; }
 /* Claude's mark is a 16x10 pixel grid: drawn at exactly one screen pixel to a grid pixel, so its squares stay square. Fitting it to a 14px box scaled it by 0.875 and left uneven pixels. */
-.mx-app-icon.is-claude:is(.size-14, .size-18, .size-20) svg { width: 16px; height: 10px; flex: none; overflow: visible; }
+.mx-app-icon.is-claude:is(.size-14, .size-16, .size-18, .size-20) svg { width: 16px; height: 10px; flex: none; overflow: visible; }
 /* A mark is a flat glyph with no tile: each agent's own colour, the dim colour for a shell. The colour never changes with a hover or focus on the row around it. */
 .mx-app-icon { box-shadow: none; background: none; border-radius: 0; color: var(--mark, var(--fg2)); }
 .mx-app-icon.is-claude { --mark: var(--agent-claude); }
@@ -197,31 +195,14 @@
 .mx-es-logo { display: flex; margin-bottom: 18px; color: var(--fg); opacity: .16; }
 .mx-es h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -.01em; color: var(--fg); }
 .mx-es p { margin: 0; }
-.mx-es-where { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
-.mx-es-project { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 6px 0 5px; border-radius: var(--r-control); font-size: 13.5px; font-weight: 500; color: var(--fg); background: rgba(var(--ink), .06); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mx-es-project:hover, .mx-es-project[aria-expanded="true"] { background: rgba(var(--ink), .1); }
-.mx-es-project .mx-sb-badge { margin: 0; }
-.mx-es-chevron { flex: none; width: 13px; height: 13px; color: var(--dim); }
-.mx-es-agents { width: 100%; display: flex; flex-direction: column; gap: 4px; margin: 22px 0 16px; }
-.mx-es-agent { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; column-gap: 10px; height: 44px; padding: 0 10px 0 12px; border-radius: var(--r-panel); text-align: left; background: var(--m-card); box-shadow: inset 0 0 0 1px var(--m-card-line); }
-.mx-es-agent:not(:disabled):hover, .mx-es-agent:focus-visible { background: rgba(var(--ink), .06); box-shadow: inset 0 0 0 1px rgba(var(--ink), .1); }
-.mx-es-agent:disabled { opacity: .55; cursor: not-allowed; }
-.mx-es-agent .mx-app-icon { justify-self: center; }
-.mx-es-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; color: var(--fg); }
+
 .mx-es-key { min-width: 20px; height: 20px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; border-radius: var(--r-badge); font: 500 11px var(--ui); color: var(--fg2); background: rgba(var(--ink), .08); white-space: nowrap; }
-.mx-es-none { margin: 18px 0 12px; font-size: 12.5px; color: var(--muted); }
-.mx-es-agents + .mx-es-none { margin-top: 0; }
+
 .mx-es-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-.mx-es-where + .mx-es-links { margin-top: 18px; }
+
 .mx-es-links button { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: var(--r-control); font-size: 12.5px; color: var(--muted); }
 .mx-es-links button:hover { color: var(--fg); background: rgba(var(--ink), .05); }
 .mx-es .mx-es-fine { margin-top: 26px; font-size: 12px; color: var(--dim); }
-.mx-primary { height: 36px; padding: 0 16px; display: flex; align-items: center; gap: 10px; border-radius: var(--r-control); background: var(--accent); color: var(--on-accent); font-size: 13.5px; font-weight: 500; white-space: nowrap; }
-.mx-primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 90%, #fff); }
-.mx-primary:not(:disabled):active { background: color-mix(in srgb, var(--accent) 80%, var(--bg)); }
-.mx-primary:disabled { opacity: .55; }
-.mx-quiet { height: 36px; padding: 0 12px; display: flex; align-items: center; border-radius: var(--r-control); font-size: 13px; color: var(--muted); white-space: nowrap; }
-.mx-quiet:hover { background: var(--icon-button-fill); color: var(--fg); }
 
 /* xterm's own stylesheet paints the scroll viewport black. It is taller than the rows by the part of a
    row that does not fit, so on the opaque renderers that remainder showed as a black bar along the pane's bottom edge. */
@@ -267,7 +248,8 @@
 /* The look is the settings pages' own button (`.mx-scard-button`); only its width is the nav's. */
 .mx-settings-body { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .mx-settings-close { width: 30px; height: 30px; border-radius: var(--r-control); color: var(--muted); }
-.mx-settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px 28px; scroll-behavior: smooth; }
+/* The scrollbar's room is always kept: a page that grows as it loads would otherwise push everything sideways. */
+.mx-settings-scroll { flex: 1; min-height: 0; overflow-y: scroll; padding: 20px 28px 28px; scroll-behavior: smooth; }
 .mx-settings-saved { flex: none; display: inline-flex; align-items: center; gap: 5px; min-width: 52px; justify-content: flex-end; font-size: 12px; color: var(--ok); }
 .mx-settings-saved:not(:empty) { animation: v7scrim var(--t-fast) var(--ease); }
 .mx-settings-header { flex: none; min-height: 67px; display: flex; align-items: center; gap: 16px; padding: 16px 14px 12px 28px; border-bottom: 1px solid var(--line); background: var(--m-pane); }
@@ -384,7 +366,7 @@
 /* A terminal session's request, answered in a dialog outside its pane (`OutsideAskDialogs.tsx`) on the shared dialog float. */
 .mx-outside-ask-tasks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; font-size: 13px; color: var(--fg); }
 .mx-outside-ask-tasks li { padding: 6px 10px; border-radius: var(--r-control); background: var(--m-well); overflow-wrap: anywhere; }
-.mx-outside-ask .mx-rename-actions { flex-wrap: wrap; }
+
 .mx-text-button.is-danger { color: var(--danger); }
 /* A small dialog is the float of material.css with the dialog corner; it sets no fill, edge or shadow of its own. */
 .mx-rename { position: relative; width: 100%; max-width: 420px; padding: 20px; border-radius: var(--r-dialog); display: flex; flex-direction: column; gap: 10px; animation: mx-dialog-in .16s ease-out; }
@@ -396,35 +378,19 @@
 /* Every field: the field tone inside its hairline (`--c-field-*`); in a float that is the well. */
 .mx-rename input:not([data-bare]) { height: 38px; padding: 0 12px; border-radius: var(--r-control); background: var(--c-field-bg); box-shadow: var(--c-field-sh); border: 1px solid transparent; color: var(--fg); font-size: 14px; outline: none; }
 .mx-rename select { height: 38px; padding: 0 10px; border-radius: var(--r-control); background: var(--c-field-bg); box-shadow: var(--c-field-sh); border: 1px solid transparent; color: var(--fg); font-size: 14px; outline: none; }
-.mx-rename-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
 .mx-rename:focus-visible { outline: none; }
 .mx-rename.mx-getfile { max-width: 560px; }
-.mx-getfile-where { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
 .mx-clone-into { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mx-clone-into input { flex: 1; min-width: 0; }
 /* A folder rule's preview (GitRuleDialog): each git config file, then the lines that go in it. */
 .mx-git-rule-preview { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: var(--r-panel); background: var(--m-well); border: 1px solid var(--pane-line); }
 .mx-git-rule-preview span { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .mx-git-rule-preview pre { margin: 2px 0 0; font-family: var(--mono); font-size: 12px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mx-getfile-where code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: var(--mono, monospace); font-size: 12.5px; color: var(--muted); }
-.mx-getfile-list { display: flex; flex-direction: column; max-height: 260px; min-height: 96px; overflow-y: auto; border: 1px solid var(--pane-line); border-radius: var(--r-panel); background: var(--m-well); padding: 4px; }
-.mx-getfile-list p { margin: 8px; }
-/* flex: none, or a long list squeezes its rows (overflow: hidden lets them shrink) to slivers of text. */
-.mx-getfile-row { flex: none; display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg); font-family: var(--mono, monospace); font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mx-getfile-row.is-selected { background: var(--accent-soft); }
-.mx-getfile-row mark { background: transparent; color: var(--accent-text); font-weight: 700; text-decoration: underline; }
+
 /* After a restart, the sessions cut mid-reply: one ticked row each, in the same well as the file list. */
-.mx-cutoff-list { list-style: none; margin: 12px 0 0; display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; border: 1px solid var(--pane-line); border-radius: var(--r-panel); background: var(--m-well); padding: 4px; }
-.mx-cutoff-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: var(--r-control); cursor: pointer; }
-.mx-cutoff-row:hover { background: var(--accent-soft); }
-.mx-cutoff-row input { flex: none; margin: 0; accent-color: var(--accent); }
-.mx-cutoff-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-size: 13px; }
-.mx-cutoff-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-/* Bring in your chats (`ImportChatsDialog`): the cut-off rows, under one small heading per project. */
-.mx-cutoff-when { flex: none; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.mx-import-groups { display: flex; flex-direction: column; gap: 12px; max-height: 420px; overflow-y: auto; margin-top: 12px; }
-.mx-import-group .mx-cutoff-list { margin: 0; max-height: none; overflow: visible; }
-.mx-import-folder { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .mx-rename.mx-recent { max-width: 560px; }
 .mx-rename.mx-modal.mx-recent { width: 560px; }
 /* The worktree's branch mark on a small tile, as a file or an agent has one. */
@@ -435,55 +401,15 @@
 .mx-recent-row:focus-visible { box-shadow: var(--focus-edge); }
 .mx-recent-row[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .mx-recent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-/* A row of the Other agents list: text, then its own buttons; the row itself is not one. */
-/* Other agents (`AcpAgentsDialog`): a search, then Ready to use and Available to install as rows with the shared buttons. */
-.mx-rename.mx-modal.mx-acp { width: min(600px, calc(100vw - 32px)); max-height: min(680px, calc(100vh - 64px)); }
-.mx-acp-lead { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
-.mx-acp-search { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--r-control); background: var(--c-field-bg); box-shadow: var(--c-field-sh); color: var(--dim); }
-.mx-acp-search svg { flex: none; width: 15px; height: 15px; }
-.mx-acp-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; font-size: 13px; color: var(--fg); outline: none; }
-.mx-acp-note { margin: 0; padding: 18px 0; text-align: center; font-size: 12.5px; color: var(--dim); }
-.mx-acp-list { display: flex; flex-direction: column; gap: 14px; }
-.mx-acp-group { display: flex; flex-direction: column; gap: 2px; }
-.mx-acp-heading { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-.mx-acp-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px; border-radius: var(--r-control); transition: background-color var(--t-fast) var(--ease); }
-.mx-acp-row:hover { background: var(--m-hover); }
-.mx-acp-mark { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-control); background: var(--m-card); font-size: 13px; font-weight: 600; color: var(--fg2); }
-.mx-acp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.mx-acp-name { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--fg); }
-.mx-acp-version { font: 400 11.5px var(--mono); color: var(--dim); }
-.mx-acp-about { font-size: 12.5px; line-height: 1.45; color: var(--fg2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mx-acp-state { font-size: 11.5px; color: var(--muted); }
-.mx-acp-actions { flex: none; display: flex; align-items: center; gap: 6px; align-self: center; }
+
 .mx-recent-title, .mx-recent-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-recent-title { font-size: 13.5px; }
 .mx-recent-where { font-size: 12px; color: var(--muted); }
 .mx-recent-when { flex: none; font-size: 11.5px; color: var(--dim); }
-/* A project's Workspace panel (`WorkspacePanelDialog`): Recent sessions' rows, each with a tick, under section headings,
-   with Select all and Select none at the right above the first, since they cover every section. A running row's state
-   reads in the text colour, a closed one dim. */
-.mx-workspace-head { display: flex; align-items: center; gap: 4px; margin: 0 0 6px; }
-.mx-workspace-head .mx-import-folder { flex: 1; min-width: 0; margin: 0; }
-.mx-workspace-picks { display: flex; justify-content: flex-end; gap: 4px; margin: 0 0 -8px; }
-.mx-workspace-row input { flex: none; margin: 0; accent-color: var(--accent); }
-/* The Worktrees section: a branch mark where a session row has its agent's; the main checkout keeps the tick's room
-   empty so its text lines up with the rows that can be ticked. */
-.mx-workspace-mark { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-.mx-workspace-notick { flex: none; width: 13px; }
+
 .mx-recent-row.is-fixed { cursor: default; }
 .mx-recent-when.is-running { color: var(--fg2); }
-.mx-workspace-count { font-size: 12px; color: var(--muted); }
-/* Five buttons in a 560px panel: when they do not fit beside the count, the foot wraps and keeps them at the right. */
-.mx-workspace .mx-modal-foot { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-/* A worktree the daemon kept at the last removal says why under its standing; a failed removal's line is the same ink. */
-.mx-workspace-refused { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
-.mx-workspace-section:focus { outline: none; }
-/* Remove's question: each worktree by branch, folder and standing, and at its right what it loses or its own tick. */
-.mx-workspace-question { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg); outline: none; }
-.mx-workspace-removing { display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
-.mx-workspace-path { font-family: var(--mono); font-size: 11.5px; }
-.mx-workspace-lose { flex: none; max-width: 45%; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--danger); cursor: pointer; }
-.mx-workspace-lose input { flex: none; margin: 2px 0 0; accent-color: var(--danger); }
+
 .mx-text-button.is-primary { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 600; }
 .mx-text-button.is-primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent) 90%, white); color: var(--on-accent); }
 
@@ -539,19 +465,13 @@
 .mx-sidebar .mx-app-icon.size-26 { width: 26px; height: 26px; font-size: 11.5px; }
 .mx-sidebar .mx-app-icon.size-14 { width: 14px; height: 14px; font-size: 6.5px; }
 
-.mx-confirm-button.is-ghost { background: transparent; box-shadow: none; color: var(--muted); }
-.mx-confirm-button.is-ghost:hover { background: var(--icon-button-fill); color: var(--fg); }
-.mx-confirm-button.is-primary { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 600; }
-.mx-confirm-button.is-primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); }
-.mx-confirm-button:disabled { opacity: .5; }
 .mx-scard-button { height: 30px; padding: 0 12px; border-radius: var(--r-control); font-size: 12.5px; font-weight: 500; color: var(--fg2); background: transparent; box-shadow: none; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.mx-scard-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-control); font-size: 12.5px; color: var(--fg); background: var(--c-field-bg); box-shadow: var(--c-field-sh); }
-.mx-scard-input.is-invalid { box-shadow: inset 0 0 0 1px var(--danger-line); }
+
 .mx-scard-note { margin: 0; padding: 14px 0; border-top: 1px solid var(--s-rule, var(--line)); font-size: 12.5px; line-height: 1.55; color: var(--dim); text-wrap: pretty; }
 .mx-scard-button.is-danger { color: var(--danger); }
 /* A removing action keeps its colour under the pointer and gains the danger tint, never the plain grey of a ghost. */
-.mx-scard-button.is-danger:hover, .mx-icon-danger:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
-.mx-icon-danger { color: var(--muted); }
+.mx-scard-button.is-danger:hover { color: var(--danger); background: var(--danger-soft); }
+
 /* Under a machine's row on the GitHub page: its accounts, who commits, and its folder rules. */
 .mx-github-details { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 16px 14px; font-size: 12.5px; color: var(--fg2); }
 .mx-github-details .mx-menu-caps { padding: 6px 0 0; }
@@ -566,9 +486,10 @@
 .mx-scard-button.is-primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); color: var(--on-accent); }
 
 /* Hover tooltip for anything with a title. */
-.mx-tip { z-index: 90; max-width: 260px; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--r-panel); line-height: 1.4; color: var(--fg); pointer-events: none; animation: mx-tip-in .16s ease-out; }
-.mx-tip-line { display: flex; align-items: center; gap: 8px; }
-.mx-tip-name { font-size: 12px; font-weight: 500; }
+.mx-tip { z-index: 90; max-width: 360px; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--r-panel); line-height: 1.4; color: var(--fg); pointer-events: none; animation: mx-tip-in .16s ease-out; }
+.mx-tip-line { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+/* A folder path has no space to break at, so it breaks anywhere rather than run out of the tip. */
+.mx-tip-name { min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; }
 .mx-tip-keys { display: inline-flex; gap: 2px; }
 .mx-tip .mx-keycap { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-badge); border-bottom-width: 2px; font-size: 10.5px; }
 .mx-tip-hint { font-size: 11.5px; color: var(--fg2); }
@@ -576,12 +497,6 @@
 @keyframes mx-tip-in { from { opacity: 0; translate: var(--tip-dx, 0) var(--tip-dy, 0); } to { opacity: 1; translate: 0 0; } }
 :root[data-reduced-motion="true"] .mx-tip { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mx-tip { animation: none; } }
-
-/* Confirm before ending sessions. */
-.mx-confirm-button { height: 32px; padding: 0 14px; border-radius: var(--r-control); font-size: 13px; font-weight: 500; color: var(--fg2); background: transparent; box-shadow: none; cursor: pointer; }
-.mx-confirm-button:hover { background: var(--icon-button-fill); color: var(--fg); }
-.mx-confirm-button.is-danger { background: var(--danger); color: var(--on-danger); box-shadow: none; font-weight: 600; }
-.mx-confirm-button.is-danger:hover { background: color-mix(in srgb, var(--danger) 85%, #fff); }
 
 /* Finish: the surfaces' fills, lines and shadows are material.css. What is left here is the rest of Flat: no glow, no resting rings and smaller radii. Accent and warn rings (the
    focused pane, needs-you) and every status colour stay. */
@@ -606,7 +521,7 @@
 .mx-app {
   --rk: 1; --r14: 14px; --r16: 16px;
   /* Project squares in the sidebar: never amber or red, which only ever mean status. */
-  --proj-1: #2BB8A6; --proj-2: #4C8DF6; --proj-3: #E86FA8; --proj-4: #8B7CF6; --proj-5: #4CC38A; --pg: 12px; --ptop: 0px; --tbh: 56px; --tbp: 0 10px; --tbg: 6px; --tbb: 0;
+  --proj-1: #2BB8A6; --proj-2: #4C8DF6; --proj-3: #E86FA8; --proj-4: #8B7CF6; --proj-5: #4CC38A; --proj-6: #3CC4E8; --proj-7: #C76BE0; --proj-8: #A3C94A; --proj-9: #BF9A7A; --proj-10: #8DA2C0; --proj-red: #F0605D; --proj-orange: #F08A3C; --pg: 12px; --ptop: 0px; --tbh: 56px; --tbp: 0 10px; --tbg: 6px; --tbb: 0;
   --tabh: 36px; --tabbr: 0; --tick: transparent;
   /* The title bar: a dark veil over the ground on dark themes, the card colour on light ones. */
   --tbar: transparent; --tbar-b: 0;
@@ -616,7 +531,7 @@
   --sbm: 12px 0 12px 12px; --sbw: 1px; --tba: center; --tl: 4px; --edge: 8px; --tsh: 32px; --tsw: 26px; --ibh: 30px;
 }
 /* On a light ground the bright squares washed out (pale letters on a paler tint), so a light theme takes the same hues darker. */
-.mx-app[data-theme-kind="light"] { --proj-1: #0E7C6F; --proj-2: #2560C8; --proj-3: #B8327A; --proj-4: #5E4BC9; --proj-5: #1F8A55; }
+.mx-app[data-theme-kind="light"] { --proj-1: #0E7C6F; --proj-2: #2560C8; --proj-3: #B8327A; --proj-4: #5E4BC9; --proj-5: #1F8A55; --proj-6: #0B7595; --proj-7: #8E33A8; --proj-8: #5B7A0F; --proj-9: #8A5F3F; --proj-10: #4A6285; --proj-red: #C4302B; --proj-orange: #B4540A; }
 .mx-app[data-theme-kind="light"] { --sh: none; }
 
 .mx-app .title-bar { background: var(--tbar); border-bottom: var(--tbar-b); }
@@ -659,10 +574,6 @@
    a light theme as a dark grey. */
 
 .mx-font-tile { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-control); background: var(--c-track-bg); font-size: 13px; color: var(--fg); }
-/* A style's tile is a small window in its shape, in the theme in use. */
-
-/* A command approved for a project: the command in mono, its project and date under it. */
-.mx-approved-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px; color: var(--fg); }
 
 /* Specialist agents (read-only list of a project's agent files, ADR 0010). */
 .mx-specialists { max-width: 640px; max-height: min(80vh, 720px); }
@@ -764,9 +675,6 @@
 .mx-rm-nameinput { flex: 0 1 220px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-control); background: var(--c-field-bg); box-shadow: var(--c-field-sh); font-size: 13px; color: var(--fg); }
 .mx-rm-remove { height: 28px; padding: 0 12px; border-radius: var(--r-control); font-size: 12.5px; color: var(--danger); background: var(--danger-soft); box-shadow: inset 0 0 0 1px var(--danger-line); }
 
-
 /* Pull requests as a page in the main area (`PullRequestsPage`): the draft's frame, a centred 760px column that scrolls. */
-.mx-pulls-page { z-index: 21; }
-.mx-pulls-page-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 24px; }
-.mx-pulls-page-column { width: 100%; max-width: 760px; margin: 0 auto; }
-.mx-pulls-page:focus { outline: none; }
+/* A project icon style, drawn beside its name. */
+.mx-icon-choice { display: inline-flex; align-items: center; gap: 6px; }

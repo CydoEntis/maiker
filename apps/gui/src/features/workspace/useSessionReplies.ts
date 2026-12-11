@@ -2,23 +2,17 @@ import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { displayName, type SessionView } from './model/session'
 import { toast } from '@/lib/toast'
 import { sendTerminalInput } from '@/api/daemon'
-import { isChatSession } from './model/chatSession'
 import { abilitiesOf } from './model/agentAbilities'
-import { interruptedStart, namedForResume } from './model/recentSessions'
-import type { NewChatRequest } from './components/NewChatPage'
 
 /** Answering a session that asks, resuming one that was interrupted, and typing into a session. */
-export function useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores, startAsChat }: {
+export function useSessionReplies({ sessionMap, flash, showSessionById, setDismissedRestores }: {
   sessionMap: Map<string, SessionView>
   flash: (text: string) => void
   showSessionById: (sessionId: string) => void
   setDismissedRestores: Dispatch<SetStateAction<ReadonlySet<string>>>
-  /** Opens a conversation as a chat; null in the Terminal view, where an agent is resumed in its terminal. */
-  startAsChat: ((request: NewChatRequest) => Promise<void>) | null
 }) {
   const sendTo = useCallback((target: SessionView, data: string) => {
     // A chat session has no terminal to type into; its answers go through the chat, by request id.
-    if (isChatSession(target.conversation)) return Promise.reject(new Error('A chat session has no terminal. Use its chat.'))
     return sendTerminalInput({ id: target.id, generation: target.conversation.generation ?? 0 }, data)
   }, [])
 
@@ -36,7 +30,7 @@ export function useSessionReplies({ sessionMap, flash, showSessionById, setDismi
     const keys = abilities.sidebarAnswerKeys[answer]
     // A key with no verified meaning, or a prompt the daemon did not mark answerable, is left to the person.
     if (keys === undefined || (abilities.sidebarNeedsAnswerable && target.ask?.answerable !== true)) {
-      flash(`Answer ${displayName(target)} in its chat or terminal`)
+      flash(`Answer ${displayName(target)} in its terminal`)
       return
     }
     void sendTo(target, keys)
@@ -45,24 +39,16 @@ export function useSessionReplies({ sessionMap, flash, showSessionById, setDismi
   }, [sessionMap, sendTo, flash])
 
 
-  // In the Chat view its conversation opens as a chat; otherwise the resume command is typed into the session, as you
-  // would. Nothing resumes without this click.
-  const resumeInterrupted = useCallback((target: SessionView) => {
+  // The resume command is typed into the session, as you would. Nothing resumes without this click.
+  const resumeInterrupted = useCallback((target: SessionView, show = true) => {
     const command = target.interrupted?.resume
     if (!command) return
-    const chat = startAsChat === null ? null : interruptedStart(target)
-    if (startAsChat !== null && chat !== null) {
-      namedForResume(chat, target.name).then(startAsChat)
-        .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
-        .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
-      return
-    }
-    showSessionById(target.id)
+    if (show) showSessionById(target.id)
     void sendTo(target, `${command}
 `)
       .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
       .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
-  }, [sendTo, setDismissedRestores, showSessionById, startAsChat])
+  }, [sendTo, setDismissedRestores, showSessionById])
 
   return { answerSession, sendTo, resumeInterrupted }
 }

@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { FolderPlus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { markOf } from '@/lib/statusMark'
@@ -100,7 +100,7 @@ export function SidebarRail(props: SidebarProps) {
         ))}
       </div>
       <span className="mx-spacer" />
-      <IconButton label="Open a project" tip={tip('Open a project', 'open-folder')} disabled={!props.canStart} onClick={() => { props.onOpenProject(null) }}><FolderPlus strokeWidth={1.9} aria-hidden="true" /></IconButton>
+      <IconButton label="New terminal" tip={tip('New terminal', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       {props.update?.rail}
       <IconButton label="Settings" tip={tip('Settings', 'settings')} onClick={props.onOpenSettings}><Icon name="gear" /></IconButton>
       <RowHoverHost controller={hover} sessions={props.sessions} namesMachine={props.machines.some((head) => head.name !== null)} machines={props.machines} portalContainer={props.portalContainer} />

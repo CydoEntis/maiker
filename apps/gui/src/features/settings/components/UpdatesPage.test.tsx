@@ -49,7 +49,7 @@ describe('Updates & repair', () => {
   it('lists the app, the service and the machines, each with what it is and its version', async () => {
     renderPage({ machines: machines([head('devbox', 'update')]) })
     expect(screen.getByText(/The window you are using\. Version v0\.84\.0\./)).toBeTruthy()
-    expect(await screen.findByText(/Needs a restart to finish updating\..*Running v0\.83\.0, this app is v0\.84\.0\. 2 chats open\./)).toBeTruthy()
+    expect(await screen.findByText(/Needs a restart to finish updating\..*Running v0\.83\.0, this app is v0\.84\.0\. 2 sessions open\./)).toBeTruthy()
     expect(screen.getByText('devbox')).toBeTruthy()
     expect(screen.getByText('Needs an update. me@devbox')).toBeTruthy()
   })
@@ -70,7 +70,7 @@ describe('Updates & repair', () => {
   it('restarts a service that is behind only after saying what it will do', async () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'Restart now' }))
-    expect(await screen.findByText('Your 2 chats are saved.')).toBeTruthy()
+    expect(await screen.findByText('Your 2 sessions are saved.')).toBeTruthy()
     expect(daemon.repairLocalService).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Restart service' }))
     await waitFor(() => { expect(daemon.repairLocalService).toHaveBeenCalledExactlyOnceWith(false) })
@@ -91,7 +91,7 @@ describe('Updates & repair', () => {
     expect(screen.queryByRole('button', { name: 'Restart now' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Force update' }))
     expect(await screen.findByText('Force update the Maiker service?')).toBeTruthy()
-    expect(screen.getByText(/cannot confirm that this service's chats are saved/)).toBeTruthy()
+    expect(screen.getByText(/cannot confirm that this service's sessions are saved/)).toBeTruthy()
   })
 
   it('asks before updating a machine and updates all that are behind', async () => {

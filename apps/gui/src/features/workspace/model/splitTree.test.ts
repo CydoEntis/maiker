@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AGENT_LEAF, closeLeaf, focusLeaf, layoutOf, leavesOf, type ListedPane, liveSplits, MAX_SESSION_PANES, parseSplits, provenShells, type SessionSplits, setRatio, splitLeaf, stepFocus, swapLeaves, UNSPLIT } from './splitTree'
+import { AGENT_LEAF, closeLeaf, focusLeaf, layoutOf, leavesOf, type ListedPane, liveSplits, MAX_SESSION_PANES, parseSplits, provenShells, type SessionSplits, setRatio, splitLeaf, stepFocus, swapLeaves, UNSPLIT, moveLeaf } from './splitTree'
 
 const split = (splits: SessionSplits, leaf: string, dir: 'right' | 'down', id: string) => splitLeaf(splits, leaf, dir, id, `mark ${id}`)
 const rectOf = (splits: SessionSplits, id: string) => {
@@ -161,29 +161,46 @@ describe('which listed panes are a session’s splits', () => {
   const none = new Set<string>()
 
   it('takes a pane that carries the split’s own mark', () => {
-    const proven = provenShells(two, listed({ s1: { name: 'mark s1', agent: false }, s2: { name: 'mark s2', agent: false } }), none)
+    const proven = provenShells(two, listed({ s1: { name: 'mark s1' }, s2: { name: 'mark s2' } }), none)
     expect([...proven]).toEqual(['s1', 's2'])
   })
 
   it('takes none of the panes a restarted daemon lists at the same numbers', () => {
-    const proven = provenShells(two, listed({ s1: { name: null, agent: false }, s2: { name: 'Login fix', agent: false } }), none)
+    const proven = provenShells(two, listed({ s1: { name: null }, s2: { name: 'Login fix' } }), none)
     expect(proven.size).toBe(0)
   })
 
-  it('never takes a pane an agent runs in, whatever it is called', () => {
-    const proven = provenShells(two, listed({ s1: { name: 'mark s1', agent: true }, s2: { name: null, agent: true } }), new Set(['s2']))
-    expect(proven.size).toBe(0)
+  it('keeps a split an agent was started in: it still carries the split’s mark', () => {
+    expect([...provenShells(two, listed({ s1: { name: 'mark s1' }, s2: { name: 'Login fix' } }), new Set())]).toEqual(['s1'])
   })
 
   it('takes a shell this window just started while it has no name yet, and no longer once it has another', () => {
     const fresh = new Set(['s1'])
-    expect([...provenShells(two, listed({ s1: { name: null, agent: false } }), fresh)]).toEqual(['s1'])
-    expect(provenShells(two, listed({ s1: { name: 'Login fix', agent: false } }), fresh).size).toBe(0)
+    expect([...provenShells(two, listed({ s1: { name: null } }), fresh)]).toEqual(['s1'])
+    expect(provenShells(two, listed({ s1: { name: 'Login fix' } }), fresh).size).toBe(0)
   })
 
   it('never proves a split that was stored without a mark', () => {
     const read = parseSplits({ tree: two.tree, focus: 's1', numbers: two.numbers })
     expect(read).not.toBeNull()
-    expect(provenShells(read ?? UNSPLIT, listed({ s1: { name: 'mark s1', agent: false }, s2: { name: null, agent: false } }), none).size).toBe(0)
+    expect(provenShells(read ?? UNSPLIT, listed({ s1: { name: 'mark s1' }, s2: { name: null } }), none).size).toBe(0)
+  })
+})
+
+describe('dropping a pane on another', () => {
+  // The agent's pane across the top, two shells side by side under it.
+  const splits = { ...UNSPLIT, tree: { dir: 'down' as const, a: AGENT_LEAF, b: { dir: 'right' as const, a: 't1', b: 't2', ratio: 0.5 }, ratio: 0.5 } }
+
+  it('on an edge moves it to that side, and its old neighbour takes the room it left', () => {
+    expect(moveLeaf(splits, 't1', AGENT_LEAF, 'right').tree).toEqual({ dir: 'down', a: { dir: 'right', a: AGENT_LEAF, b: 't1', ratio: 0.5 }, b: 't2', ratio: 0.5 })
+    expect(moveLeaf(splits, 't2', 't1', 'top').tree).toEqual({ dir: 'down', a: AGENT_LEAF, b: { dir: 'down', a: 't2', b: 't1', ratio: 0.5 }, ratio: 0.5 })
+  })
+
+  it('in the middle swaps the two', () => {
+    expect(leavesOf(moveLeaf(splits, 't1', AGENT_LEAF, 'middle').tree)).toEqual(['t1', AGENT_LEAF, 't2'])
+  })
+
+  it('on itself changes nothing', () => {
+    expect(moveLeaf(splits, 't1', 't1', 'left')).toBe(splits)
   })
 })

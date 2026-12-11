@@ -1,4 +1,4 @@
-import { usageItems, type PlanLimit, type UsageItem } from '@/features/chat/usageStrip'
+import { usageItems, type PlanLimit, type UsageItem } from '@/features/agents/usageStrip'
 import { agentLabel } from '@/features/workspace/model/session'
 
 /** What an agent's limits come to across the sessions that reported them. */

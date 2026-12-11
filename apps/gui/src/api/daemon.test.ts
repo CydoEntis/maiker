@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { forgetMachines, registerMachine } from './machines'
 import { conversationKey } from './conversationKey'
 import type { Conversation } from '@/data/preview'
-import { loadTerminalReplay, sendTerminalInput, resizeTerminal, renameConversationOnDaemon, loadConversations, checkConversations, conversationsFromSnapshot, daemonSaidRemoved, daemonSaidEnded, localListRevision, markSeenOnDaemon, closeSession, readConversationPage, submitMessage, cancelTurn, reloadAgentOnDaemon, loadDaemonRestartStatus, loadDaemonUpdateStatus, loadMachines, restartMismatchedDaemon, restartStaleDaemon, allowAlways, sideAnswer, conversationActiveAt, importableChats } from './daemon'
+import { loadTerminalReplay, sendTerminalInput, resizeTerminal, renameConversationOnDaemon, loadConversations, checkConversations, conversationsFromSnapshot, daemonSaidRemoved, daemonSaidEnded, localListRevision, markSeenOnDaemon, closeSession, loadDaemonRestartStatus, loadDaemonUpdateStatus, loadMachines, restartMismatchedDaemon, restartStaleDaemon } from './daemon'
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -131,34 +131,6 @@ describe('the chat of a session on another machine', () => {
     expect(conversationsFromSnapshot(snapshot)[0]?.chat).toEqual({ conversation: 5, generation: 4 })
   })
 
-  it('has "always in this project" remembered by its own machine, under its own number', async () => {
-    await allowAlways({ id: String(key), generation: 4 }, 'req-1')
-    expect(invoke).toHaveBeenCalledWith('allow_conversation_always', { id: 5, machine: 3, generation: 4, requestId: 'req-1' })
-  })
-
-  it('has a side question answered by its own machine, under its own number', async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({ Answered: { text: 'on track' } })
-    await expect(sideAnswer(key, { question: 'where are we?' })).resolves.toEqual({ ok: true, text: 'on track' })
-    expect(invoke).toHaveBeenCalledWith('side_answer', { id: 5, machine: 3, ask: { Question: 'where are we?' } })
-  })
-
-  it('is read, sent to and stopped on its own machine under its own number', async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({ conversation: 5, generation: 4, status: 'Idle', receipt: null, error: null, cancelling: false, history: { entries: [], next: null, completeness: 'Complete' }, checks: [], approvals: [] })
-    vi.mocked(invoke).mockResolvedValueOnce({ conversation: 5, generation: 4, operation: 1 })
-    await readConversationPage(key, null)
-    await submitMessage({ id: String(key), generation: 4 }, 1, 'hello')
-    await cancelTurn({ id: String(key), generation: 4 })
-    const calls = vi.mocked(invoke).mock.calls
-    expect(calls[0]?.[1]).toMatchObject({ id: 5, machine: 3 })
-    expect(calls[1]).toEqual(['send_conversation', { id: 5, machine: 3, generation: 4, operation: 1, text: 'hello' }])
-    expect(calls[2]).toEqual(['cancel_conversation', { id: 5, machine: 3, generation: 4 }])
-  })
-
-  it('asks this computer\'s daemon with no machine for a local chat, exactly as before', async () => {
-    await cancelTurn({ id: '5', generation: 4 })
-    expect(vi.mocked(invoke).mock.calls[0]).toEqual(['cancel_conversation', { id: 5, generation: 4 }])
-  })
-
 })
 
 describe('names and closed sessions shared through the daemon', () => {
@@ -205,25 +177,6 @@ describe('names and closed sessions shared through the daemon', () => {
     await renameConversationOnDaemon({ id: '42' }, 'Fix the login bug')
 
     expect(invoke).toHaveBeenCalledExactlyOnceWith('rename_conversation', { id: 42, title: 'Fix the login bug' })
-  })
-
-  it('tells the daemon when a saved session was last used, so the chat\'s age counts from then', async () => {
-    vi.mocked(invoke).mockResolvedValue(null)
-
-    await conversationActiveAt('42', 1_780_000_000)
-
-    expect(invoke).toHaveBeenCalledExactlyOnceWith('conversation_active_at', { id: 42, at: 1_780_000_000 })
-  })
-
-  it('reads the name an agent gave a chat to bring in, and none from a service that sends no name', async () => {
-    vi.mocked(invoke).mockResolvedValue([
-      { agent: 'claude', folder: '/code/app', saved: { id: 'a', first_message: 'Fix it', title: 'Login bug', last_active: 5 } },
-      { agent: 'codex', folder: '/code/app', saved: { id: 'b', first_message: 'Add it', last_active: 4 } },
-    ])
-
-    const chats = await importableChats()
-
-    expect(chats?.map((chat) => chat.saved.title ?? null)).toEqual(['Login bug', null])
   })
 
   it('names a chat of another machine on that machine', async () => {
@@ -549,14 +502,12 @@ describe('commands for a pane, on whichever machine it is', () => {
     await resizeTerminal(pane, 100, 30)
     await renameConversationOnDaemon(pane, 'api')
     await markSeenOnDaemon(pane)
-    await reloadAgentOnDaemon(pane)
     await closeSession(pane)
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ['terminal_input', { term: 7, data: [108, 115] }],
       ['pane_terminal_resize', { term: 7, cols: 100, rows: 30 }],
       ['rename_terminal_session', { term: 7, name: 'api' }],
       ['mark_terminal_seen', { term: 7 }],
-      ['reload_terminal_session', { term: 7 }],
       ['close_session_with_undo', { term: 7 }],
     ])
   })
@@ -566,14 +517,12 @@ describe('commands for a pane, on whichever machine it is', () => {
     await resizeTerminal(there, 100, 30)
     await renameConversationOnDaemon(there, 'api')
     await markSeenOnDaemon(there)
-    await reloadAgentOnDaemon(there)
     await closeSession(there)
     expect(vi.mocked(invoke).mock.calls).toEqual([
       ['terminal_input', { term: 7, data: [108, 115], machine: 3 }],
       ['pane_terminal_resize', { term: 7, cols: 100, rows: 30, machine: 3 }],
       ['rename_terminal_session', { term: 7, name: 'api', machine: 3 }],
       ['mark_terminal_seen', { term: 7, machine: 3 }],
-      ['reload_terminal_session', { term: 7, machine: 3 }],
       ['close_session_with_undo', { term: 7, machine: 3 }],
     ])
   })

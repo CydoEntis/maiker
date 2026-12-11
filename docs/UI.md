@@ -123,53 +123,28 @@ The desktop GUI is a separate React application in `apps/gui/`, following the Ty
 shadcn/Tailwind stack docs. It shares session and conversation contracts with the TUI; its look is in
 [DESIGN](DESIGN.md#desktop-app).
 
-**Sessions in both clients.** A session is a chat or a terminal session from the moment it starts; nothing switches a
-live session between them. A chat's name and closed state are the daemon's, shared by both clients. In the TUI, Enter
-on a chat's row says it opens in the desktop app. The desktop host holds one supervised connection per machine; the
-web view knows a machine by name, never by where it points. Another machine's session id is `<machine>/t12` (a chat
-`<machine>/c12`). A machine's nickname (`machineLabel`) is display only; its own name stays the key.
+**Sessions in both clients.** Every session is a terminal the daemon owns. The desktop host holds one supervised
+connection per machine; the web view knows a machine by name, never by where it points. Another machine's session id is
+`<machine>/t12`. A machine's nickname (`machineLabel`) is display only; its own name stays the key.
 
 **Starting a session (desktop).**
 
-- A session starts in an opened project or with no project: on this computer in the start folder, on another machine
-  in its home folder (`looseFolderOf`). No project needs opening first: with none in front, **New session**, the empty
-  state and a terminal start with no project, and a folder becomes a project only when the person opens it. Nothing
-  starts on its own. **Open a project** starts nothing. **New session** opens **the New session draft** (`NewChatPage`)
-  in the project in front (`startProjectOn`), else with no project (`draftFolderOn`); no session starts until the
-  first message is sent.
-- The draft is a region in the main area, never a modal dialog, and "New session" is the only label that starts an
-  agent (tests fail on a dialog, "New chat" or "New agent chat"). Esc or × discards it. A plain shell is **New
-  terminal**.
-- The draft asks **Where** (Machine, Project, Branch, Work in), **What** (the message box) and **Who** (agent and
-  permission chip). Branch and Work in are always drawn; outside git they are dimmed with the reason. A chip that
-  cannot be used is `aria-disabled`, not `disabled`. Start stays off while the machine is down or no folder is chosen.
-- Defaults: the focused session's machine, the last project, the current branch, the last agent, Medium effort
-  (`START_REASONING`). The model button never claims an effort the agent's files do not show.
-- A pasted repository address is rebuilt from the checked names (`model/repoAddress.ts`), so a user name or token is
-  never sent. Clone failures are plain sentences (`explainCloneFailure`). `~/Projects` is the only folder the daemon
-  makes unasked.
-- New worktree on a branch checked out elsewhere cuts a new branch from it (`worktrees::branch_worktree`), named from the
-  task (`nameForTask`, else `suggestBranchName`); a typed name is used as typed (ADR 0015).
-- **Open sessions in** (Settings › General) picks the view; changing it never restarts an agent. Gemini always opens in
-  its terminal.
-- While an agent's **Bypass Permissions** switch is on (the default), a start uses Bypass permissions, except in the
-  folder with no project (`looseFolder`), which starts in the agent's usual mode.
-- The warm agent (`useWarmAgent`) is a head start only; any failure falls back to starting on send.
-- **Ctrl+Shift+Enter** starts in the background. Draft starts run alongside each other in order (`useSessionStarts`);
-  every other start runs alone and is refused while anything starts. A failed background start is an `InlineNote` whose
-  **Put back** never overwrites what was typed since.
+- **New terminal** is how a session starts: a shell in the folder it is asked from, else the start folder, and on
+  another machine its home folder. You `cd` where you want and run an agent; the sidebar groups the session under the
+  project of the folder it is in. Nothing starts on its own.
+- New worktree on a branch checked out elsewhere cuts a new branch from it (`worktrees::branch_worktree`) (ADR 0015).
+- While an agent's **Bypass Permissions** switch is on (the default), an agent the window starts uses Bypass permissions,
+  except in the folder with no project (`looseFolder`), which starts in the agent's usual mode.
 - On another machine the launch line is built only from fixed lists (`launchFlags`, `everywhereModel`), so no free
   text reaches the remote shell.
 - **Move to a new worktree…** is offered only for an idle Claude or Codex whose conversation id passes its pattern; a
   folder name with quotes, `$`, `` ` `` or `%` is refused rather than typed.
 
-**Problems and lists.** A chat shows its one problem by what it blocks (`features/chat/problem.ts`): a lost machine or
-a restart that cut agents is a dialog over the chat column only; a stopped agent or a context at 95% is a dock line.
-Every problem comes from a daemon signal; the window never guesses one. A session the daemon's list stops naming leaves
-the sidebar only when this window closed it, the daemon gave a removal reason (`Snapshot.removed`) or its machine was
-removed here; otherwise it stays, shown as unknown, until a full list confirms it is gone (`trackMissing`). A pushed
-list never confirms it, and this computer's list never confirms another machine's session. A screen reader is told once
-when a machine goes down and once when it is back; nothing about machines animates.
+**Missing sessions.** A session the daemon's list stops naming leaves the sidebar only when this window closed it, the
+daemon gave a removal reason (`Snapshot.removed`) or its machine was removed here; otherwise it stays, shown as unknown,
+until a full list confirms it is gone (`trackMissing`). A pushed list never confirms it, and this computer's list never
+confirms another machine's session. A screen reader is told once when a machine goes down and once when it is back;
+nothing about machines animates.
 
 **Settings › GitHub** (`GitHubSection`) shows what each machine's own `gh` and git say. Nothing is written until **Write
 these lines** sends the previewed `Apply`; editing a field drops the preview. A rule set outside Maiker is never changed.
@@ -178,27 +153,28 @@ these lines** sends the previewed `Apply`; editing a field drops the preview. A 
 add-machine dialog. A down machine is mended where the sidebar lists it, never with a Trust. Settings › Remote
 machines follows the TUI's *Machines dialog*.
 
-**Dialogs that list sessions** ask this computer's daemon only, and each says in one line while it looks, when empty,
-when the read fails (with **Try again**) and when the service is too old (with a restart button). **Bring in your
-chats**, **Resume a saved chat…** and **Recent sessions** start nothing until a pick; a chat written to in the last two
-minutes starts unticked. A row that cannot reopen stays reachable (`aria-disabled`) and says why. The **Workspace**
-panel opens and closes nothing until a button is pressed; its **Remove N** confirms inside the panel as a list (the one
-exception to the confirm dialog) and sends `go_even_if_dirty` only for a confirmed worktree. The main checkout and a
-worktree a session runs in cannot be ticked.
+**Recent sessions** asks this computer's daemon only, and says in one line while it looks, when empty, when the read
+fails (with **Try again**) and when the service is too old (with a restart button). It starts nothing until a pick. A
+row that cannot reopen stays reachable (`aria-disabled`) and says why.
 
 **Desktop service states** (`ServiceStatus.tsx`, `model/serviceState.ts`). While the service does not answer every
 status reads Unknown. The first 3 s (`OFFLINE_AFTER_MS`) only the title-bar chip says **Reconnecting…**; then one window
-dialog says chats are safe, with **Start service**, **Not now** and **Copy details**. A service of another protocol asks
+dialog says sessions are safe, with **Start service**, **Not now** and **Copy details**. A service of another protocol asks
 **Restart Maiker to finish updating** (or **Update Maiker to reconnect**); protocol numbers are never written as app
 versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes by itself after a restart.
 
+**Paused sessions.** An agent a restart stopped is listed with `TermInfo.interrupted`. One window (`ResumeDialog.tsx`)
+asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not resumed stays paused:
+its sidebar row wears a pause mark, and its pane floats a small bar with **Resume** and, when there are more, **See
+all**, which reopens the window.
+
 **Errors in the desktop app** (`lib/toast.ts`, `components/ui/feedback.tsx`; look in DESIGN › *Errors*). A failure
 shows where it happened, only as loud as what it blocks: a `FieldError` under the field (`aria-invalid`, shown once the
-field is left or the form sent, never while typing), an `InlineNote` on the page you came to read, a chat's dialog or
-dock line, the service dialog and chip, and otherwise a toast, never a banner. Errors, warnings, needs-you and progress
+field is left or the form sent, never while typing), an `InlineNote` on the page you came to read, the service dialog and
+chip, and otherwise a toast, never a banner. Errors, warnings, needs-you and progress
 toasts stay until dismissed; others go after `TOAST_HIDE_MS`. The stack is a polite live region (errors assertive).
 Every one of these but a `FieldError` and a warning is recorded where it is drawn (`lib/problems.ts`), listed in
-Settings › Problems with its code, and has **Report** (`ReportButton`), which shows a report to copy or save. What the
+Settings › Updates & help with its code, and has **Report** (`ReportButton`), which shows a report to copy or save. What the
 code never caught is recorded too. Words that promise a retry must be true: a message that may have arrived offers **Send
 anyway**, never a plain retry. `src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
 
@@ -350,7 +326,7 @@ status line.
 
 ## Project-specific: window chrome (desktop)
 
-The desktop window has one full-width foot, the status bar. Its parts are in
+The desktop window has no foot of its own. Its parts are in
 `apps/gui/src/features/workspace/components/` (look in [DESIGN](DESIGN.md#desktop-app)).
 
 - **Title bar** (`AppTitleBar`): **one** side-panel button (`SidePanelButton`, `toggleInspect`, `aria-pressed` while
@@ -365,15 +341,27 @@ The desktop window has one full-width foot, the status bar. Its parts are in
   the window is in front, and which need the person is the daemon's to say.
 - **Cards and gaps** (`frame.css`): fill and edge come from the panel role in `material.css`; every gap is a frame
   token. A card casts no shadow.
-- **Pane header** (`PaneTitle`): a machine tag (other machines only), `project / session name`, close. A terminal pane
-  adds the shield, the context bar and the splits; a chat pane has them in its chat box. No pane has a `···` button.
+- **Machines** (`MachinesSelect`, the sidebar foot): a count, a red dot while any machine is offline, and a menu
+  upward of every machine, whose last row opens the New machine window. A machine that is down shows an offline icon
+  in the menu and on its sidebar heading. A machine going down raises no toast: those two say it.
+- **Pane header** (`PaneTitle`): a machine tag (other machines only), the mark of the agent or shell in it,
+  `project / session name` (a split shows its number as a coloured badge instead of a name), close. A header that can
+  be dragged shows a grip in its middle while the pointer is on the pane. **Colour panes by** (Settings › Appearance;
+  `model/paneColour.ts`) edges a pane in its project's or machine's sidebar colour, with an optional wash.
+  The colour is automatic from the name; **Colour** in a project's or machine's menu picks one or sets None
+  (`data/colourChoices.ts`). A split
+  dragged onto another of its session moves to the edge it is let go on, or swaps when let go in the middle; the drop
+  preview covers the room it would take. A split stays a split when an
+  agent is started in it: it has no sidebar row, its need-you or working state shows on its session's row, and closing
+  the session asks about it by name. The header also has the
+  context meter, Split right and a `⋯` button that opens the pane's menu.
 - **Nothing of Maiker's in a terminal pane**: no foot, bar, strip, overlay or button read from the CLI's screen. What a
   session asks where its pane cannot say it is a needs-you toast with no ✕ (`model/outsideAsks.ts`) that stays until
   the daemon says it is answered.
-- **Status bar** (`StatusBar`): the version and the update button (`UpdateSlot`, the only place it is drawn) at the
-  left; one meter per reported agent limit, then **Commands** and **Shortcuts**, whose keycaps come from the binding
-  table. Meters are plan-aware, amber from 70% and red from 90% (`levelOf`), from `Snapshot.limits`; an agent with no
-  reported limit has none (ADR 0009). A meter is always a bar (`UsageMeter`, `MeterBar`); the code has no ring.
+- **Session titles** (`rowTitle`): your name for it, else the first prompt cut at `TITLE_LENGTH`, else its worktree's
+  name, else "New session"; never the repository's name. A shell is named by its folder.
+- **Usage limits** (`UsageLimits`), above the sidebar's foot: every limit of each agent, in a box of its own. The
+  data is `Snapshot.limits`; an agent with no reported limit has none (ADR 0009). A meter is always a bar (`MeterBar`).
 
 ## Project-specific: UI conventions
 
@@ -398,11 +386,9 @@ The desktop window has one full-width foot, the status bar. Its parts are in
 
 ## Project-specific: sign-in card
 
-`SignInCard` (`features/signin/`) is the one surface for signing an agent in: above the message box for `/login` in a
-Claude chat or **Sign in** on a chat whose agent is signed out (`SignedOutLine`, said by the daemon's
-`ReadResult.signed_out`), and above the Accounts card in Settings. It shows the link's host, Open link, the code, Copy code and
-Cancel while waiting; Done, or the reason with Try again, when it ends. Escape cancels a waiting sign-in. The card never
-shows a token. Behaviour and limits: [chat-sign-in spec](features/chat-sign-in/spec.md).
+`SignInCard` (`features/signin/`) is the one surface for signing an agent in, above the Accounts card in Settings. It
+shows the link's host, Open link, the code, Copy code and Cancel while waiting; Done, or the reason with Try again, when
+it ends. Escape cancels a waiting sign-in. The card never shows a token.
 
 ## Project-specific: theme browser
 
@@ -418,7 +404,7 @@ with a toast. Sources: [theme sources](theme-credits.md).
 
 Right-click and row menus share `MenuPopup` (`.mx-ctx`) and draw no heading; the name is only the accessible label. A
 row with `items` opens a submenu beside it. The place chips' menus use `ChipMenu` variant `place`. A picked row is a
-ground and bold, never a tick. The model picker is its own float (see *desktop chat view*).
+ground and bold, never a tick.
 
 ## Project-specific: Open a project (desktop)
 
@@ -448,8 +434,7 @@ any machine; it never knows which machine it is on.
 A part of the window that needs a folder, not a project, asks with `useFolderPick`: the palette in `pick` mode, the
 folder browser on the machine asked about and nothing else. It answers with the folder and machine, or null. The
 browser is the app's own because it lists folders through the session machine's daemon; the system dialog only
-browses this computer. A wait inside a list or row is the running light (`StatusIcon`) after 160 ms; a chat being read
-shows skeleton lines on the same delay (`useAppearsAfter`). The desktop has no spinner setting.
+browses this computer. A wait inside a list or row is the running light (`StatusIcon`) after 160 ms. The desktop has no spinner setting.
 
 ## Project-specific: sidebar check result
 
@@ -557,8 +542,7 @@ sessions that need you, then finished ones, at most ten each, then **Show Maiker
 system's, so it takes no theme. Closing the window still closes the app.
 
 The window title says "Maiker · N need you" and the app icon carries the count where the system has one
-(`useAttentionBadge`). A chat session that needs you or finishes rings the same tone as a terminal one when
-**Notification sound** is on. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
+(`useAttentionBadge`). With **Notification sound** on, a session that needs you or finishes rings. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
 
 ## Project-specific: closing, service and update states
 
@@ -566,7 +550,6 @@ The window title says "Maiker · N need you" and the app icon carries the count 
   `UNDO_WINDOW` and `Command::UndoClose` brings it back. Closing several panes at once has no undo.
 - **Toasts** (`client/screen/toasts.rs`): a remote agent's own words never show in a needs-you toast. Esc on a toast
   never reaches the agent. Toasts hide while the service is down and while a dialog, menu or settings screen is open.
-- **A chat stopped** (`stopped.rs`) is derived from signals the daemon reports; the client adds no status.
 - **Reconnecting** (`service.rs`): the window stays when it loses its daemon. Typing goes nowhere; tries follow
   `BACKOFF` with no limit, and a connect waits at most `ipc::CONNECT_WITHIN`. Peers that cannot read each other do not
   talk, so *Service update needed* (`restart_prompt.rs`) has no read-only mode.
@@ -575,8 +558,8 @@ The window title says "Maiker · N need you" and the app icon carries the count 
 - **Service a release behind** (desktop, `serviceRestart.ts`): with **Restart the service when idle** on (the default)
   the window restarts it at the first quiet moment. A service that cannot say who is working, or whose sessions are not
   saved, is never restarted unasked. Whether it is behind is read from the real version mismatch.
-- **Updates & repair** (desktop, `UpdatesPage.tsx`): the repair never speaks the service's protocol. Every restart goes
-  through `RestartServiceDialog` first; **Force update** without saved chats needs its explicit confirm.
+- **Updates & help** (desktop, `UpdatesPage.tsx`): the repair never speaks the service's protocol. Every restart goes
+  through `RestartServiceDialog` first; **Force update** without saved sessions needs its explicit confirm.
 - **No sessions**: the desktop's empty state (`EmptyStart.tsx`) shows once the service has listed its sessions, headed
   `Nothing running` only with no session at all. With nothing picked or selected it offers No project on this computer
   (`pickedPlace`). Its keys `1`–`9` are the screen's own, not bindings, and act only
@@ -666,87 +649,11 @@ Rules for `apps/gui/src/features/settings/components/DesktopSettings.tsx` (look 
 
 ## Project-specific: Extensions page (desktop)
 
-Settings › Extensions (`apps/gui/src/features/extensions/`, data from `api/extensions.ts`) lists, switches, removes and
-adds Claude Code's and Codex's skills, plugins, MCP servers and marketplaces ([spec](features/chat-extensions/spec.md)).
-`/plugin`, `/plugins`, `/marketplace`, `/skills`, `/hooks` and `/mcp` typed alone open it; with an argument they go to
-Claude Code.
-
-- **Where it looks.** A **Project** picker covers this computer's projects only, since the daemon changes its own
-  computer's agents. A file that could not be read is a line saying so.
-- **Changing.** Remove asks first (Cancel focused). Changes go through the agent's own command and the list is read
-  again; a refusal is a typed line, never the agent's raw words.
-- **Adding.** At most one Add form is open; Esc closes it without closing Settings (`data-owns-escape`). A form only
-  asks for a **Review**, which shows exactly what will run and "This runs code on your computer with your access."
-  Cancel is focused and Enter does not confirm; only the confirm button sends the review's token (`confirmAdd`). No
-  "trust always". A server's keys and headers are not taken here.
-- **Needs a terminal** is a folded card with the exact commands (`claude mcp login <name>`, `codex mcp login <name>`).
+Removed.
 
 ## Project-specific: desktop chat view
 
-A chat is a kind of session, not a second view of a terminal (ADR 0020; [chat view
-plan](features/chat-gui/chat-view-plan.md), ADR 0006). Code is `apps/gui/src/features/chat/`.
-
-**Source and kinds.**
-
-- It renders only the daemon's structured events, never terminal output, for its history. `model/chatView.ts` (`shownAs`)
-  decides which sessions are chats. `model/agentAbilities.ts` is the one table of what each agent supports: code asks `abilitiesOf` or
-  `hasAbility`, never the agent's name.
-- A CLI agent in a pane is shown as its **terminal** in either view (`shownAs`). The daemon still follows its transcript
-  as a read-only conversation, and refuses send, approve and cancel for it.
-- A **chat session** (`isChatSession`) has **no terminal**: nothing that needs a pane number is offered for it.
-- The Chat view's draft starts a daemon-owned chat with no terminal (`startDirectChat`, ADR 0020). Claude Code and Codex
-  run through their adapters; Claude's Accept edits and Auto have no daemon posture, so the draft refuses them. Other
-  agents run over ACP with their own settings. Every start in the Terminal view is the agent's own session.
-- **One view for the whole app**, which decides only what a new session is: no per-session or per-pane switch, no key for one, and
-  no control that moves a session between chat and terminal ([ADR 0020](adr/0020-the-chat-view-talks-to-the-agent-directly.md)).
-  A plain shell is never made in the Chat view.
-
-**Answering from the chat.**
-
-- A terminal agent asks in its own terminal. Sidebar and notification answers type only verified keys
-  (`sidebarAnswerKeys`), and for Codex only while the screen is the verified menu (`codex_prompt_answerable`).
-- An "always" answer is never the default; Maiker writes no rule of its own.
-- Approvals come from `answerRows.ts`: only the decisions the provider sent, in its order and words. `y`, `a` and `n`
-  pick rows from anywhere but a field; the message box is a field even when empty.
-- The daemon presses Enter again when a typed message got no report in three seconds (`Term::enter_again_due`), never
-  when the pane was typed into since.
-
-**Model, effort and mode.** The picker (`AgentPicker`, `modelPicker.ts`) marks the picked row with the selection fill,
-never a tick, and shows no shortcut hints. Nothing picked sends nothing, so the button never claims a model the chat is
-not using. Model and reasoning lock while the agent
-works or asks (`workingLock`), with the reason in the accessible name. A started chat's agent never changes. The shield
-says only what the transcript reports, and Bypass permissions is pickable only when Claude started with it.
-
-**Composer.** Sends carry an operation number; a retry keeps it. While a turn works the daemon queues what is sent and
-delivers it in order when the turn ends; Send now is the only way into a running turn. A message
-whose agent stopped is listed apart as not sent (`HeldMessages`) and goes only when a person sends it. The box is off while an approval
-waits; offline it still takes typing. Drafts are kept in window storage (`data/composerDrafts.ts`). `useAttachmentIntake`
-is the only code that adds or removes a draft file (at most 10; a pasted image over 25 MB refused before it is read).
-A paste with any text stays a text paste. Attach uses `aria-disabled` with its reason.
-
-**History and list.**
-
-- A read that would draw the same chat does not redraw. A failed read is retried once before the chat says it is
-  reconnecting, and only while the service is up. An incomplete history shows no notice.
-- `VirtualList` follows the end only while the reader is at it; any move up lets go, and nothing pulls the reader down.
-- Every fact the history carries is shown and a missing one is said to be unavailable; nothing is invented. Only a
-  running step animates. Reasoning text is plain, never logged or sent.
-- **Markdown** (`markdown.ts`): no HTML anywhere, images never load, only `http(s)` links are kept, and a link hands the
-  address to the host (`open_link`); it never navigates the webview.
-- A saved CSV cell a spreadsheet would run as a formula gets a leading `'`; an HTML table's cells are escaped.
-- **Edit from here** restores files only after the person's yes. A Claude chat's conversation goes back with them, in a
-  chat that takes its place; the one before closes into Recent sessions, so nothing said is lost. Elsewhere the agent's
-  conversation stays and the next message says the files were restored. It is off while the agent works or another open
-  session shares the checkout (`sharedCheckoutRefusal`). **Fork from here** changes neither the files nor the chat.
-- Quotes use one format, written and read only in `quoteMessage.ts`.
-- A command's output is coloured by tone (`commandOutput.ts`), except one file a plain read printed or a unified diff,
-  which take the theme's syntax colours (`outputView.ts`); only the first `COLOURED_LINES` are coloured.
-
-**Other rules.** The chat never looks stuck (`ChatSkeleton`, `StartingChat`). A chat that fails to draw breaks only its
-pane (`PaneErrorBoundary`). While the chat covers a pane its terminal is unfocused and hidden from Tab and screen
-readers; the chat adds no Esc layer. Every menu, picker, popover, tooltip and the selection bar use `--layer-pop`, never
-a number. The history is a labelled region, not a live region; a separate polite line says working, waiting or
-finished. Maiker never starts Gemini in auto-approve (ADR 0005). Styling is Tailwind utilities on theme tokens only.
+There is none ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
 ## Project-specific: first run (desktop)
 
@@ -758,10 +665,10 @@ finished. Maiker never starts Gemini in auto-approve (ADR 0005). Styling is Tail
   fixed shortlist with a 2 s limit, never a walk of home.
 - Installs show the exact command and run nothing until **Run it**
   ([SECURITY](SECURITY.md#project-specific-installing-an-agent-from-the-desktop)), one at a time.
-- Enter continues, Esc skips; each screen focuses its heading and announces "Step n of 2". Install buttons name the
-  agent; choices are radio groups.
-- The theme preview is removed on unmount; only the last button saves it. The last button, **Start**, ends on the empty state with
-  No project picked; no project is asked for.
+- Three steps (`STEPS` in `setup.ts`): agents, look, start folder. Enter or **Continue** goes on, each step focuses
+  its heading, and the dots say "Step n of 3".
+- Picks are saved at the end, not as made. The last button, **Open my first terminal**, saves them and opens a terminal
+  in the chosen folder; Esc and Skip save them and open none. On the look step the arrow keys move along the themes.
 - The side-panel tip (`CoachMark`) shows once per computer, takes no focus and stops no key.
 
 ## Project-specific: the file pane and markdown documents
@@ -780,7 +687,3 @@ A file opens in the **file pane** (`DocPane.tsx`, `DocumentView.tsx`), one viewe
 - Task lists are read-only checkboxes (`role="checkbox"`, `aria-readonly`), the same size ticked or not.
 - Other machines edit Markdown through their own daemon (ADR 0014). On this computer the daemon refuses links, `.git`,
   new files and anything over 256 KiB.
-
-## Chat and sidebar fidelity
-
-The look is in [DESIGN](DESIGN.md#design-language).

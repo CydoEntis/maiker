@@ -1,0 +1,8 @@
+/* The agents' limits, in a box of their own above the sidebar's foot: the fill sets it apart without a rule. */
+.mx-limits { flex: none; display: flex; flex-direction: column; gap: 12px; max-height: 40%; overflow-y: auto; margin: 8px 8px 2px; padding: 10px 12px 8px; border-radius: var(--r-panel); background: rgba(var(--ink), .045); }
+.mx-limits-agent { display: flex; flex-direction: column; gap: 2px; }
+.mx-limits-name { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; font: 500 12px var(--ui); color: var(--fg2); }
+.mx-limits .mx-usage-item { display: grid; grid-template-columns: 38px 1fr 34px; align-items: center; gap: 8px; width: 100%; height: 20px; border-radius: var(--r-badge); font: 400 11px var(--mono); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+.mx-limits .mx-usage-item .mx-usage-name { display: inline; }
+.mx-limits .mx-usage-item .mx-usage-bar { width: 100%; height: 4px; }
+.mx-limits .mx-usage-figure { text-align: right; }

@@ -175,8 +175,6 @@ enum Mode {
     /// Notification history (the selected row, newest first).
     /// Usage and cost: what each agent reported using, and the plan limits.
     Usage,
-    /// The commands chats may run "always in this project", and forgetting one.
-    Approved(Box<screen::approved::ApprovedView>),
     /// A machine's details: its service, GitHub sign-in and git identity rules.
     MachineInfo(Box<screen::machine_info::MachineInfoView>),
     /// A subagent's own steps, from its record (ADR 0010).
@@ -293,8 +291,6 @@ pub(super) enum Bg {
     /// A checkout's uncommitted lines, added and removed.
     /// None: they could not be counted (git failed there), so the rows show none.
     LinesChanged(PathBuf, Option<(i64, i64)>),
-    /// Asked for another machine's shared setup: whether anything changed, or why it could not.
-    Synced(Result<bool, String>),
     /// Every file under a folder (Find).
     FindFiles(PathBuf, Vec<String>),
     /// A checkout's branches: (folder, current, branches, files with changes).
@@ -484,7 +480,7 @@ impl PromptKind {
     fn label(&self) -> &'static str {
         match self {
             PromptKind::RenamePane(_) => "Rename pane (empty: automatic)",
-            PromptKind::RenameConversation(_) => "Rename chat (empty: automatic)",
+            PromptKind::RenameConversation(_) => "Rename session (empty: automatic)",
             PromptKind::RenameProject(_) => "Rename project (empty: its folder name)",
             PromptKind::RenameTab(..) => "Rename session",
             PromptKind::NewWorkspace => "New fleet: name it (empty = its folder)",
@@ -749,9 +745,6 @@ async fn run_async(opts: Options) -> Result<()> {
     let (bg_tx, mut bg_rx) = mpsc::unbounded_channel::<Bg>();
     let mut app = App::new(cfg, out_tx, opts.open, bg_tx);
     app.note_local_protocol(local_protocol);
-    if crate::sync::enabled() {
-        app.spawn_bg(|| Bg::Synced(crate::sync::pull()));
-    }
     app.check_for_update(false);
     app.refresh_installed_version();
     if let Some(e) = err {

@@ -72,16 +72,16 @@ pub(in crate::client) fn release_chip(app: &App, t: &Theme) -> Option<(Vec<crate
     if app.restart_waiting {
         let n = app.working_chats();
         let words = if n == 1 {
-            "1 chat is working · Maiker restarts when it finishes".to_string()
+            "1 session is working · Maiker restarts when it finishes".to_string()
         } else {
-            format!("{n} chats are working · Maiker restarts when they finish")
+            format!("{n} sessions are working · Maiker restarts when they finish")
         };
         return Some((vec![seg(format!("{} {words}", app.working_frame()), style(t.working))], None));
     }
     app.updated
         .as_ref()
         .filter(|(_, at)| at.elapsed() < UPDATED_FOR)
-        .map(|(v, _)| (vec![seg(format!("✓ Updated to {v} · all chats reconnected"), style(t.done))], None))
+        .map(|(v, _)| (vec![seg(format!("✓ Updated to {v} · all sessions reconnected"), style(t.done))], None))
 }
 
 #[cfg(test)]
@@ -123,7 +123,7 @@ mod tests {
         assert!(working > 0, "the fixture has a working chat");
         app.restart_when_idle();
         let said = chip_text(&app).expect("a chip");
-        assert!(said.contains(&format!("{working} chat")) && said.contains("Maiker restarts when"), "{said}");
+        assert!(said.contains(&format!("{working} session")) && said.contains("Maiker restarts when"), "{said}");
         for t in app.snap.terms.values_mut() {
             if t.status == Status::Working {
                 t.status = Status::Idle;

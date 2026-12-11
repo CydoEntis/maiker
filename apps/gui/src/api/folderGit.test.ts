@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkoutRemoteBranch, createFolderBranch, loadFolderBranches, localNameOf, switchFolderBranch, untrackedRemoteBranches, type FolderBranchList } from './folderGit'
+import { loadFolderBranches, type FolderBranchList } from './folderGit'
 
 const shell = vi.hoisted(() => ({
   invoke: vi.fn<(command: string, args: { tag: number }) => Promise<unknown>>(),
@@ -56,38 +56,8 @@ describe('a folder\'s branches on a machine', () => {
     await expect(loaded).resolves.toBeNull()
   })
 
-  it('switches, makes and checks out by the request the daemon reads, and gives the local branch', async () => {
-    const cases = [
-      { run: () => switchFolderBranch(0, '/c', 'dev'), request: { Switch: { branch: 'dev' } } },
-      { run: () => createFolderBranch(0, '/c', 'topic'), request: { Create: { branch: 'topic' } } },
-      { run: () => checkoutRemoteBranch(0, '/c', 'origin/feature'), request: { CheckoutRemote: { remote_branch: 'origin/feature' } } },
-    ]
-    for (const { run, request } of cases) {
-      shell.invoke.mockClear()
-      const done = run()
-      await vi.waitFor(() => { expect(shell.invoke).toHaveBeenCalledOnce() })
-      expect(shell.invoke).toHaveBeenCalledWith('folder_git', { folder: '/c', request, tag: lastTag() })
-      answer(0, { state: 'switched', branch: 'result' })
-      await expect(done).resolves.toBe('result')
-    }
-  })
-
-  it('rejects with the machine\'s own reason when git refused', async () => {
-    const done = checkoutRemoteBranch(3, '/c', 'origin/feature')
-    await vi.waitFor(() => { expect(shell.invoke).toHaveBeenCalledOnce() })
-    answer(3, { state: 'failed', why: "fatal: a branch named 'feature' already exists" })
-    await expect(done).rejects.toThrow("a branch named 'feature' already exists")
-  })
-
   it('passes on the words the host refuses with', async () => {
     shell.invoke.mockRejectedValue('kingdom is not connected')
     await expect(loadFolderBranches(3, '/c')).rejects.toThrow('kingdom is not connected')
-  })
-})
-
-describe('reading a listing', () => {
-  it('offers the remote branches no local branch has the name of', () => {
-    expect(untrackedRemoteBranches(LISTING).map((branch) => branch.name)).toEqual(['origin/feature'])
-    expect(localNameOf('origin/feature/x')).toBe('feature/x')
   })
 })

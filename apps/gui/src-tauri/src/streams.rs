@@ -15,7 +15,6 @@
 use maitty_machines::MachineId;
 use maitty_machines::remote_snapshot::sanitize_snapshot;
 use maitty_shared::agent_commands::AgentCommand;
-use maitty_shared::extensions::{ExtError, ExtReply};
 use maitty_shared::protocol::{FolderListing, GitHubAnswer, GitHubRepoList, GitHubReport, Reply, ServerMsg, SignInAgent, SignInState, Snapshot, Status, TermId};
 use maitty_shared::settings_view::SharedSettings;
 use std::collections::{BTreeMap, HashMap};
@@ -161,12 +160,6 @@ pub enum Out {
         tag: u64,
         answer: Result<Vec<AgentCommand>, String>,
     },
-    /// What a request about the extensions of this computer did, or why it did nothing.
-    Extensions {
-        machine: MachineId,
-        tag: u64,
-        answer: Result<ExtReply, ExtError>,
-    },
 }
 
 #[derive(Default)]
@@ -305,9 +298,6 @@ impl Streams {
             }
             ServerMsg::Reply(Reply::AgentCommands { tag, answer }) => {
                 out.push(Out::AgentCommands { machine, tag, answer });
-            }
-            ServerMsg::Reply(Reply::Extensions { tag, answer }) => {
-                out.push(Out::Extensions { machine, tag, answer });
             }
             ServerMsg::State(snapshot) => self.publish(machine, snapshot, &mut out),
             // What the host asked for after a missed update; nothing else asks on this line.

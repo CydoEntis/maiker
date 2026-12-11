@@ -138,7 +138,7 @@ fn pane_hints(app: &App, t: &Theme) -> Vec<Piece> {
     let lead = short_key(&app.keymap.prefix);
     let mut hints = Vec::new();
     if let (Some(next), Some(prev)) = (bound_global(app, &Action::NextSession), bound_global(app, &Action::PrevSession)) {
-        hints.push(hint(format!("{}/{}", short_key(&next), short_key(&prev)), "chats", None, t));
+        hints.push(hint(format!("{}/{}", short_key(&next), short_key(&prev)), "sessions", None, t));
     }
     for (action, words) in [(Action::Palette, "search"), (Action::PickSession, "new"), (Action::FocusNext, "next pane")] {
         if let Some(key) = bound_letter(app, &action) {
@@ -436,14 +436,6 @@ fn keys_holder(app: &App) -> Option<Holder> {
             ),
         },
         Mode::MachineInfo(_) => holder("MACHINE", &[("g", "GitHub"), ("a", "add rule")], ("Esc", "close")),
-        Mode::Approved(v) if v.confirming => {
-            holder("APPROVED COMMANDS", &[("Enter", "forget it")], ("Esc", "keep it"))
-        }
-        Mode::Approved(_) => holder(
-            "APPROVED COMMANDS",
-            &[("↑↓", "move"), ("x", "forget")],
-            ("Esc", "close"),
-        ),
         Mode::Usage => holder("USAGE", &[("Tab", "period"), ("Enter", "open")], ("Esc", "close")),
         Mode::StatusLog { .. } => holder("STATUS LOG", &[], ("Esc", "close")),
         Mode::Helper(_) => holder("SUBAGENT", &[("Enter", "its pane")], ("Esc", "close")),

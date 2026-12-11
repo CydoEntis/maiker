@@ -2731,22 +2731,12 @@ dependencies = [
 
 [[package]]
 name = "maiker"
-version = "0.89.8"
+version = "0.90.0"
 dependencies = [
  "maitty-shared",
  "maitty-terminal-client",
  "maitty-test-support",
  "tokio",
-]
-
-[[package]]
-name = "maitty-agent-ask"
-version = "0.1.0"
-dependencies = [
- "maitty-shared",
- "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2775,13 +2765,11 @@ dependencies = [
  "ignore",
  "interprocess",
  "libc",
- "maitty-agent-ask",
  "maitty-agent-detection",
  "maitty-host-programs",
  "maitty-ipc-transport",
  "maitty-machines",
  "maitty-provider",
- "maitty-provider-acp",
  "maitty-provider-claude",
  "maitty-provider-codex",
  "maitty-settings",
@@ -2832,7 +2820,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
- "maitty-agent-ask",
  "maitty-desktop-client",
  "maitty-highlight",
  "maitty-host-programs",
@@ -2911,20 +2898,8 @@ dependencies = [
 name = "maitty-provider"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "maitty-shared",
  "regex",
- "serde_json",
-]
-
-[[package]]
-name = "maitty-provider-acp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "maitty-provider",
- "maitty-shared",
- "serde",
  "serde_json",
 ]
 
@@ -2933,9 +2908,7 @@ name = "maitty-provider-claude"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "getrandom 0.3.4",
  "jsonc-parser",
- "maitty-provider",
  "maitty-shared",
  "serde_json",
 ]
@@ -2948,7 +2921,6 @@ dependencies = [
  "maitty-provider",
  "maitty-shared",
  "regex",
- "serde",
  "serde_json",
  "toml_edit 0.23.10+spec-1.0.0",
 ]

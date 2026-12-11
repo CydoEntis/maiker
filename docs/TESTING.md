@@ -88,41 +88,6 @@ its machines stall when several tests start ConPTY shells at once. A test's fold
 `maitty_test_support::TempFolder`, removed when it drops, or `.until_test_ends()` for a helper
 that hands back a plain path. `TEST_TMP_ROOT` must stay short and outside any git checkout.
 
-### Live chats against the real agents
-
-Every chat test in `cargo test` runs a fake agent, so the gate passes while a Claude Code or Codex
-release breaks every real chat. `scripts/live-check.sh` runs the real ones installed on this computer,
-through the daemon as the desktop app drives them (`daemon/conversation/tests/live.rs`, `#[ignore]`d):
-a chat is started, answers, makes a file change approved through the daemon (Claude Code must ask for
-it), and after a daemon restart is resumed with its history and its context. It ends with the agent
-command lists below. Run it after either agent updates, after a change to the chat path, and before a
-release; a failure there is a bug ticket even when the gate is green. It needs both agents signed in
-and spends a few small turns of each plan; `LIVE_ONLY=claude` (or `codex`) runs one.
-
-`scripts/live-terminal-check.sh` does the same for terminal mode: each agent runs in a pane of a
-server of its own (desktop alerts off), and the check follows the pane's status. Its startup
-questions must show as needs you and starting up alone must end idle, not done; a reply ends done;
-a file change must show as needs you by the agent's own hook; after a server restart the pane must
-come back in the same conversation without its finish announced again. Run it with the chat check.
-
-### Agent command lists
-
-The window pins the commands an agent will not list (`terminalCommands.ts`, `codexCommands.ts`, `geminiCommands.ts`), and each file names
-the version it was checked against (`CLAUDE_COMMANDS_PINNED_FOR`, `CODEX_COMMANDS_PINNED_FOR`,
-`GEMINI_COMMANDS_PINNED_FOR`). Whether they still
-match the agent installed on this computer is checked by three ignored tests in `maitty-agent-ask`:
-
-```sh
-cargo test -p maitty-agent-ask -- --ignored
-```
-
-Claude Code: each pinned command is run as `claude -p "/<name>"` in an empty folder with its own empty
-`CLAUDE_CONFIG_DIR` (so no real configuration or account is touched; no model is asked), and the test fails naming
-every command Claude Code no longer takes. Codex lists its commands only inside its terminal, so its test fails when the
-installed Codex is newer than the pinned version, and so does the Gemini CLI one. A command an agent adds cannot be found this way; run the check when
-an agent updates, and bring the list and its pinned version up to date. Each test says it was skipped when its agent is
-not installed.
-
 ### The built desktop package
 
 `scripts/start-package.sh` (a `.deb`, `.rpm` or AppImage) and `scripts/start-package.ps1` (an `.msi` or
@@ -202,16 +167,6 @@ push `{ after, event, payload }` (milliseconds since the last step, `list_sessio
 `sessions-changed`, the raw snapshot) onto an array on `window`, copy it out from the devtools console with
 `copy(JSON.stringify({ source: 'recorded …', steps }))`, and drop the edits. Set `source` to say
 where and when it was recorded, and update the pane numbers the test names for its scenario.
-
-### Chat turn records
-
-`crates/maitty-core/src/daemon/conversation/tests/golden.rs` runs whole turns (a message, tools,
-an approval, a cancel) against the fake Codex and Claude programs and compares what a person
-would see (history, open and answered requests, status) with a saved record in `tests/golden/`.
-The records are what a provider adapter must keep producing while the code behind it changes.
-Clock readings and identities the daemon makes up are replaced by placeholders. When behaviour
-is meant to change, rewrite the records with `GOLDEN_UPDATE=1 cargo test -p maitty-core golden`
-and review the diff like code. Never rewrite one only to make a test pass.
 
 ## Project-specific: testing over ssh (fake-ssh)
 

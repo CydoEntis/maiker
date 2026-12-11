@@ -15,6 +15,7 @@ Object.defineProperty(globalThis, 'ResizeObserver', {
 
 // jsdom does not lay anything out, so it has no scrollIntoView; every real browser does.
 Element.prototype.scrollIntoView = () => {}
+Element.prototype.scrollTo = () => {}
 
 // jsdom has no pointer capture, which drag handles take on a press; every real browser does.
 Element.prototype.setPointerCapture = () => {}

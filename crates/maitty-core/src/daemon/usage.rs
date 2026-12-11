@@ -82,30 +82,7 @@ impl Daemon {
         self.report_limits(&agent, limits);
     }
 
-    /// A chat's agent said what its session has used.
-    pub(super) fn report_chat_usage(&mut self, id: crate::conversation::ConversationId, usage: maitty_provider::SessionUsage) {
-        let Some(c) = self.conversations.iter().find(|c| c.id == id) else { return };
-        let (session, agent, project) = (c.binding.session_id.clone(), chat_agent(c), chat_place(c));
-        if session.is_empty() {
-            return;
-        }
-        // An agent that reports plan limits runs on a plan, whose cost is not money the user pays.
-        let subscription = self.usage_store.limits.contains_key(&agent);
-        let now = term::unix_now();
-        self.usage_store.note_context(now, &session, usage.context_tokens, usage.context_window);
-        let usage = Usage { context: None, cost: usage.cost, tokens: None, tokens_in: usage.tokens_in, tokens_out: usage.tokens_out };
-        self.usage_store.observe(now, usage_store::Reported { session: &session, agent: &agent, project: &project, usage: &usage, subscription });
-        self.dirty = true;
-    }
 
-    /// A chat's turn ended after `secs`.
-    pub(super) fn note_chat_turn(&mut self, id: crate::conversation::ConversationId, secs: u64) {
-        let Some(c) = self.conversations.iter().find(|c| c.id == id) else { return };
-        let (session, agent, project) = (c.binding.session_id.clone(), chat_agent(c), chat_place(c));
-        if !session.is_empty() {
-            self.note_turn(agent, project, secs, session);
-        }
-    }
 
     pub(super) fn report_limits(&mut self, agent: &str, limits: Vec<Limit>) {
         self.dirty |= self.usage_store.note_limits(term::unix_now(), agent, limits);
@@ -384,18 +361,7 @@ impl Daemon {
     }
 }
 
-/// What names a session in the usage store: the agent's own session id, else the pane's
-/// number within this daemon run (pane numbers start over with each daemon).
-/// The agent a chat runs, by the name a pane's agent goes by.
-fn chat_agent(c: &crate::conversation::Conversation) -> String {
-    c.binding.agent.clone().unwrap_or_else(|| c.binding.provider.agent_name().to_owned())
-}
 
-/// The folder a chat works in, by the name a pane's goes by (`Term::place`).
-fn chat_place(c: &crate::conversation::Conversation) -> String {
-    let folder = c.binding.worktree.as_ref().unwrap_or(&c.binding.cwd);
-    folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
-}
 
 pub(super) fn session_key(t: &Term, boot: u64) -> String {
     t.session
@@ -429,6 +395,9 @@ fn codex_root<'a>(sessions: &'a [CodexSession], session: Option<&str>) -> Option
 pub(super) fn codex_file_for(session: &str) -> Option<PathBuf> {
     codex_root(&codex_recent_sessions(), Some(session)).map(|s| s.file.clone())
 }
+
+
+
 
 /// A Codex helper's rollout file, only when the helper descends from `parent` (its own thread, a
 /// child's, …): a pane may read only its own thread's helpers.
@@ -838,6 +807,7 @@ mod tests {
             "cost without a turn still counts"
         );
     }
+
 
     #[test]
     fn a_helpers_file_is_found_only_under_the_thread_it_descends_from() {
