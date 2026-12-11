@@ -43,4 +43,18 @@ describe('the toaster', () => {
     act(() => { toast.info('Put away Parser fix') })
     expect(screen.getByText('Put away Parser fix').closest('.mx-toast')).not.toHaveClass('is-sticky')
   })
+
+  it('keeps what needs you at the bottom of the stack, and shows it when the stack is folded', () => {
+    render(<Toaster />)
+    act(() => { toast.needs('Login bug'); toast.error('One'); toast.error('Two') })
+    expect(screen.getByText('2 more, hover to see all')).toBeInTheDocument()
+    expect(screen.getByText('Login bug')).toBeInTheDocument()
+    expect(screen.queryByText('Two')).not.toBeInTheDocument()
+  })
+
+  it('marks a confirmation with a green dot', () => {
+    render(<Toaster />)
+    act(() => { toast.success('Committed') })
+    expect(screen.getByText('Committed').closest('.mx-toast')?.querySelector('.mx-toast-dot')).not.toBeNull()
+  })
 })

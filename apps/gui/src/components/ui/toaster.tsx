@@ -9,8 +9,9 @@ import { CopyDetails } from "./feedback"
 import { ReportButton } from "./report-button"
 import { StatusIcon, type StatusIconKind } from "./status-icon"
 
-/** The session state a toast's kind stands for; an error, a warning and a plain note are not session states. */
-const STATE_MARK: Partial<Record<ToastKind, StatusIconKind>> = { success: "done", needs: "needs", progress: "working" }
+/** The session state a toast's kind stands for; an error, a warning and a plain note are not session states. A success
+ * is a confirmation (committed, resumed, pushed), drawn as a green dot rather than a session that is done. */
+const STATE_MARK: Partial<Record<ToastKind, StatusIconKind>> = { needs: "needs", progress: "working" }
 
 /** The `!` in a circle (the design's shape, on a 24 grid). */
 const EXCLAIM_RADIUS = 8.8
@@ -26,6 +27,7 @@ const TOAST_EXIT_MS = 140
  * session can be in. Decoration: the toast's words and its role already say what it is.
  */
 function ToastMark({ kind }: { kind: ToastKind }) {
+  if (kind === "success") return <span className="mx-toast-mark" aria-hidden="true"><span className="mx-toast-dot" /></span>
   const state = STATE_MARK[kind]
   if (state !== undefined) return <span className="mx-toast-mark" aria-hidden="true"><StatusIcon status={state} /></span>
   if (kind !== "error" && kind !== "warning") return null
@@ -109,9 +111,11 @@ function Toaster() {
   const { items, held } = useToasts()
   const region = React.useRef<HTMLElement>(null)
   const [open, setOpen] = React.useState(false)
-  const visible = held ? [] : items
+  // What needs you sits at the bottom of the stack, nearest the corner, and is the one a folded stack shows.
+  const visible = held ? [] : [...items.filter((item) => item.kind !== "needs"), ...items.filter((item) => item.kind === "needs")]
   const collapsed = visible.length >= COLLAPSE_AT && !open
-  const shown = collapsed ? visible.slice(0, 1) : visible
+  const front = visible.find((item) => item.kind === "needs") ?? visible[0]
+  const shown = collapsed ? (front === undefined ? [] : [front]) : visible
   const ghosts = collapsed ? Math.min(visible.length - 1, MAX_GHOSTS) : 0
   const any = visible.length > 0
   const leaving = useLeaving(items, TOAST_EXIT_MS)

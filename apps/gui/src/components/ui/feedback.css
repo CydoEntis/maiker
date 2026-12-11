@@ -41,15 +41,17 @@
 
 /* ---- toasts (the handoff's "Maiker Current", Toasts): bottom right, clear of the 26px status bar (or top right, Settings › Notifications), 380px, newest above
    the others. The floating surface with the panel radius and the status mark, no coloured edge; the status colour is the mark's. ---- */
-.mx-toaster { position: fixed; right: 18px; bottom: 40px; z-index: 85; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.mx-toaster { position: fixed; right: 18px; bottom: 40px; z-index: 85; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 .mx-toast-slot { position: relative; isolation: isolate; pointer-events: none; }
 .mx-toast-slot[data-ghosts="1"] { margin-top: 9px; }
 .mx-toast-slot[data-ghosts="2"] { margin-top: 18px; }
-.mx-toast[data-float] { position: relative; z-index: 1; pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 10px 8px 12px 11px; color: var(--fg); border-radius: var(--r-panel); overflow: hidden; animation: mx-toast-in .24s cubic-bezier(.2, .8, .2, 1); }
+.mx-toast[data-float] { position: relative; z-index: 1; pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 10px 8px 12px 11px; color: var(--fg); border-radius: var(--r-panel); overflow: hidden; animation: mx-toast-in .22s cubic-bezier(.2, .8, .2, 1); }
 .mx-toast.is-note[data-float] { align-items: center; min-height: 40px; padding: 6px 6px 6px 11px; }
 /* The mark sits in the title's 20px line. A failure and a warning are not session states, so they share one mark of their own: a 14px `!` in a circle. */
 .mx-toast > .mx-toast-mark { flex: none; width: 16px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
 .mx-toast-mark > svg { width: 14px; height: 14px; }
+/* A confirmation: a green dot with a halo of its colour. */
+.mx-toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent); }
 .mx-toast-mark.is-error { color: var(--danger); }
 .mx-toast-mark.is-warning { color: var(--needs); }
 .mx-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -78,7 +80,7 @@
 /* A dismissed toast fades and drops a little (TOAST_EXIT_MS in toaster.tsx), then goes. */
 .mx-toast-slot.is-leaving { animation: mx-toast-out .14s cubic-bezier(.4, 0, 1, 1) forwards; }
 @keyframes mx-toast-out { to { opacity: 0; transform: translateY(8px) scale(.98); } }
-@keyframes mx-toast-in { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes mx-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes mx-toast-bar { to { transform: scaleX(0); } }
 @keyframes mx-fb-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes mx-fb-fade { from { opacity: 0; } to { opacity: 1; } }

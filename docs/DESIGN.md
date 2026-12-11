@@ -110,8 +110,9 @@ ground; then outlined buttons; Copy details, which says Copied in the same width
 code beside it (the code is the button's name and tooltip, and is listed in Settings › Updates & help).
 
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
-  error or warning is a `!` in a circle, the toast's own mark, since neither is a session state). Bottom right, newest
-  on top; from 3 on only the newest shows with two layers behind it. Success and notes show a countdown line. An error
+  error or warning is a `!` in a circle, the toast's own mark, since neither is a session state; a confirmation such as
+  committed or resumed is a green dot). Bottom right, 10px apart, newest on top and what needs you at the bottom, nearest
+  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes show a countdown line. An error
   toast's title is what failed and its reason why in plain words (`explainError`). A needs-you toast names the session
   and offers **Allow** only when the window can answer. A progress toast has no ✕, only **Cancel**, and becomes its
   outcome in place. Under software painting or reduced motion toasts only fade or slide.
