@@ -50,7 +50,8 @@ export function WorkspacePane({ shown, pane, kept }: {
       session={session}
       paneCount={shown.panes.length}
       leaf={isSplit ? leafKey(session.id, AGENT_LEAF) : undefined}
-      card={isSplit || shown.panes.length > 1}
+      // A file's sheet is not a pane beside it: only terminals make a pane a card of its own.
+      card={isSplit || shown.panes.filter((each) => each.doc === undefined).length > 1}
       colour={paneColour(session, preferences.paneColourBy)}
       tinted={preferences.paneTint}
       splitRefusal={splitRefusal}

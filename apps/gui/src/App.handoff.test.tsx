@@ -307,6 +307,13 @@ describe('desktop terminal multiplexer', () => {
     expect(screen.getByText('Pane 3').closest('.mx-panes')).toHaveClass('is-kept')
   })
 
+  it('rings the pane with the keys even when it is the only one', async () => {
+    daemon.loadConversations.mockResolvedValue([inRepo(2, `${HOME}/code/maiker`, `${HOME}/code/maiker/apps`)])
+    renderDesktopApp()
+    await screen.findByRole('region', { name: 'Shell in ~/code/maiker/apps' })
+    expect(await screen.findByRole('region', { name: 'Terminal 1: ~/code/maiker/apps, focused' })).toHaveClass('is-focused')
+  })
+
   it('splits the focused pane into a shell of the session, in its folder and out of the sidebar, and Ctrl+Shift+W closes only that split', async () => {
     const user = userEvent.setup()
     const owner = inRepo(2, `${HOME}/code/maiker`, `${HOME}/code/maiker/apps`)

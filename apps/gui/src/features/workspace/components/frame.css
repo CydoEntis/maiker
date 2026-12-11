@@ -49,11 +49,12 @@
    accent, and the other panes are not dimmed. The ring is drawn over the pane's content on its own layer, rounded with the
    pane, because a recoloured 1px border was too faint to find and the terminal and header painted over its corners. */
 .mx-app .mx-pane.is-card { background: var(--t1); border-color: var(--panel-line); box-shadow: none; transition: border-color var(--t-base) var(--ease); }
-/* The pane clips to inside its border, so the ring is its border plus a 1px ring just inside it, together 2px. It is the
-   project's colour at 60% (`--pane-focus-edge`, from `paneStyle`), so it also says which project has the keys; a project
-   with no colour keeps the neutral line. */
-.mx-app .mx-pane.is-card.is-focused { border-color: var(--pane-focus-edge, var(--pane-focus-line)); }
-.mx-app .mx-pane.is-card.is-focused::after { content: ''; position: absolute; inset: 0; z-index: 40; border-radius: calc(var(--r-panel) - 1px); box-shadow: inset 0 0 0 1px var(--pane-focus-edge, var(--pane-focus-line)); pointer-events: none; }
+/* The pane with the keys, alone or among several: the pane clips to inside its border, so the ring is its border plus a
+   1px ring just inside it, together 2px. It is the project's colour at 60% (`--pane-focus-edge`, from `paneStyle`), so it
+   also says which project has the keys; a project with no colour keeps the neutral line. A click in the sidebar or a
+   window over the app takes it away (`focused`). */
+.mx-app .mx-pane.is-focused { border-color: var(--pane-focus-edge, var(--pane-focus-line)); transition: border-color var(--t-base) var(--ease); }
+.mx-app .mx-pane.is-focused::after { content: ''; position: absolute; inset: 0; z-index: 40; border-radius: calc(var(--r-panel) - 1px); box-shadow: inset 0 0 0 1px var(--pane-focus-edge, var(--pane-focus-line)); pointer-events: none; }
 
 /* A pane with a colour (Settings › Appearance › Colour panes by) wears it on its edge, faint at rest and full where the
    keys are. A pane alone has it too: that is when it is easiest to forget which machine you are typing into. */

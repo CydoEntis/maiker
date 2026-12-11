@@ -105,7 +105,7 @@ export function PaneCard(props: PaneCardProps) {
   return (
     <>
     <section
-      className={`mx-pane is-terminal${props.card ? ' is-card' : ''}${focused && props.card ? ' is-focused' : ''}${props.broadcast ? ' is-broadcast' : ''}${props.dropTarget ? ' is-drop-target' : ''}${props.dragging ? ' is-dragging' : ''}${isPaused ? ' is-paused' : ''}${colouring.className}`}
+      className={`mx-pane is-terminal${props.card ? ' is-card' : ''}${focused ? ' is-focused' : ''}${props.broadcast ? ' is-broadcast' : ''}${props.dropTarget ? ' is-drop-target' : ''}${props.dragging ? ' is-dragging' : ''}${isPaused ? ' is-paused' : ''}${colouring.className}`}
       style={colouring.style}
       aria-label={`Terminal ${String(props.index + 1)}: ${session.cwdLabel}${focused ? ', focused' : ''}`}
       data-session-id={session.id}
