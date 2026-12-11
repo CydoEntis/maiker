@@ -354,3 +354,20 @@ fn a_session_running_elsewhere_comes_first_marked_by_the_conversation_it_names_o
     assert_eq!(marked, [("c-new".to_string(), Some(1)), ("c-old".to_string(), Some(2)), ("c-api".to_string(), None)]);
     assert_eq!(chats[0].running.as_ref().and_then(|r| r.host.as_deref()), Some("herdr"));
 }
+
+#[test]
+fn a_chat_in_a_linked_worktree_names_the_checkout_it_belongs_to() {
+    let root = scratch("project");
+    let repo = crate::daemon::branch_agent_tests::repo_in(&root);
+    let worktree = root.join("trees").join("feat");
+    crate::proc::git(&repo, &["worktree", "add", "-q", "-b", "feat", &worktree.to_string_lossy()]).unwrap();
+    let plain = root.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let chat = |folder: &Path| ImportableChat { agent: "claude".into(), folder: folder.to_path_buf(), saved: saved("id".into(), "Fix".into(), None, SystemTime::now()).unwrap(), running: None, project: None };
+
+    let found = with_projects(vec![chat(&worktree), chat(&repo), chat(&plain)]);
+
+    // The main checkout and a folder outside git belong to no other project than themselves.
+    assert_eq!(found[0].project.as_deref().map(|p| p.canonicalize().unwrap()), Some(repo.canonicalize().unwrap()));
+    assert_eq!((found[1].project.as_ref(), found[2].project.as_ref()), (None, None));
+}

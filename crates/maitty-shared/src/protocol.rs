@@ -130,6 +130,11 @@ pub struct ImportableChat {
     /// `STOP_ELSEWHERE_SINCE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running: Option<RunningElsewhere>,
+    /// The main checkout of the repository when `folder` is a linked worktree of it, so a list can group
+    /// by project and not by the worktree's own folder. None for any other folder, and from a daemon
+    /// that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<PathBuf>,
 }
 
 /// An agent process running a conversation outside this daemon's panes: what
@@ -3993,11 +3998,13 @@ mod tests {
         assert_eq!(ClientMsg::Command(stop).introduced_in(), STOP_ELSEWHERE_SINCE);
 
         let saved = SavedConversation { id: "abc".into(), first_message: "Fix it".into(), title: None, last_active: 9 };
-        let running = ImportableChat { agent: "claude".into(), folder: "/code/app".into(), saved: saved.clone(), running: Some(RunningElsewhere { pid: 42, started: 7, host: Some("herdr".into()) }) };
+        let running = ImportableChat { agent: "claude".into(), folder: "/code/app".into(), saved: saved.clone(), running: Some(RunningElsewhere { pid: 42, started: 7, host: Some("herdr".into()) }), project: Some("/code/main".into()) };
         let new = rmp_serde::to_vec_named(&running).unwrap();
         assert_eq!(decode::<ImportableChat134>(&new).unwrap().saved.id, "abc");
         let old = rmp_serde::to_vec_named(&ImportableChat134 { agent: "codex".into(), folder: "/code/api".into(), saved }).unwrap();
-        assert_eq!(decode::<ImportableChat>(&old).unwrap().running, None);
+        let decoded = decode::<ImportableChat>(&old).unwrap();
+        assert_eq!((decoded.running, decoded.project), (None, None));
+        assert_eq!(decode::<ImportableChat>(&new).unwrap().project.as_deref(), Some(std::path::Path::new("/code/main")));
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the
@@ -4186,6 +4193,7 @@ mod tests {
                 folder: "/code/app".into(),
                 saved: SavedConversation { id: "abc".into(), first_message: "Fix the login".into(), title: None, last_active: 9 },
                 running: None,
+                project: None,
             }],
         };
         unreadable_before::<Reply124, _>(&reply);

@@ -88,6 +88,19 @@ pub fn status(dir: &Path) -> Option<GitInfo> {
     })
 }
 
+/// The main checkout `dir` belongs to when `dir` is a linked worktree; None for a main checkout, a folder outside git, or
+/// a worktree whose repository is gone.
+pub fn main_checkout_of_worktree(dir: &Path) -> Option<PathBuf> {
+    let dirs = git_polled(dir, &["rev-parse", "--git-dir", "--git-common-dir"]).ok()?;
+    let mut it = dirs.lines();
+    let git_dir = abs(dir, it.next()?).canonicalize().ok()?;
+    let common = abs(dir, it.next()?);
+    if git_dir == common.canonicalize().ok()? {
+        return None;
+    }
+    repo_root_of_common(&common).map(crate::daemon::clean_path)
+}
+
 /// The main checkout's root: the parent of the common `.git` directory.
 fn repo_root_of_common(common: &Path) -> Option<PathBuf> {
     let c = common.canonicalize().ok()?;

@@ -3071,7 +3071,7 @@ impl Daemon {
                         let tx = self.tx.clone();
                         tokio::task::spawn_blocking(move || {
                             let running = scan::agents_elsewhere(&agents, &pane_roots);
-                            let chats = transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held);
+                            let chats = transcripts::saved::with_projects(transcripts::saved::with_running(transcripts::saved::importable(&stores, &held), running, &stores, &held));
                             let _ = tx.blocking_send(Ev::Answered { client, reply: Reply::ImportableChats { tag, chats } });
                         });
                         return;
