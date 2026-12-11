@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation, TerminalDetails } from '@/data/preview'
-import { cutOffSessions } from './cutOff'
+import { cutOffSessions, resumedLine } from './cutOff'
 import { toSessionView } from './session'
 
 const HOME = '/home/casey'
@@ -29,5 +29,13 @@ describe('the sessions a restart cut mid-reply', () => {
 
   it('leave out the ones the person put off in this window', () => {
     expect(cutOffSessions([idle, cutChat, cutTerminal], new Set(['2'])).map((each) => each.id)).toEqual(['3'])
+  })
+})
+
+describe('the toast after the Resume sessions window', () => {
+  it('says what came back, what closed and where a closed one reopens', () => {
+    expect(resumedLine(1, 0)).toBe('1 session resumed')
+    expect(resumedLine(2, 1)).toBe('2 resumed, 1 session closed, reopen from Recent sessions')
+    expect(resumedLine(0, 3)).toBe('3 sessions closed, reopen from Recent sessions')
   })
 })

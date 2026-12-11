@@ -40,12 +40,12 @@ export function useSessionReplies({ sessionMap, flash, showSessionById, setDismi
 
 
   // The resume command is typed into the session, as you would. Nothing resumes without this click.
+  // Enter is a carriage return: PowerShell's line editor takes a bare line feed as a new line in the same command.
   const resumeInterrupted = useCallback((target: SessionView, show = true) => {
     const command = target.interrupted?.resume
     if (!command) return
     if (show) showSessionById(target.id)
-    void sendTo(target, `${command}
-`)
+    void sendTo(target, `${command}\r`)
       .then(() => { setDismissedRestores((current) => new Set(current).add(target.id)) })
       .catch((error: unknown) => { toast.failed('Could not resume the agent', error) })
   }, [sendTo, setDismissedRestores, showSessionById])

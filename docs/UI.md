@@ -164,9 +164,10 @@ dialog says sessions are safe, with **Start service**, **Not now** and **Copy de
 versions. Toasts raised while offline are held (`holdToasts`). Nothing resumes by itself after a restart.
 
 **Paused sessions.** An agent a restart stopped is listed with `TermInfo.interrupted`. One window (`ResumeDialog.tsx`)
-asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not resumed stays paused:
-its sidebar row wears a pause mark, and its pane floats a small bar with **Resume** and, when there are more, **See
-all**, which reopens the window.
+asks which to bring back, whatever closed the app; **Resume without asking** skips it. What is not picked closes, and
+**Close all** closes every one; the service keeps each closed one in Recent sessions, where it reopens. Only the cross or
+Esc leaves them paused: the sidebar row wears a pause mark, and the pane floats a small bar with **Resume** and, when
+there are more, **See all**, which reopens the window.
 
 **Errors in the desktop app** (`lib/toast.ts`, `components/ui/feedback.tsx`; look in DESIGN › *Errors*). A failure
 shows where it happened, only as loud as what it blocks: a `FieldError` under the field (`aria-invalid`, shown once the

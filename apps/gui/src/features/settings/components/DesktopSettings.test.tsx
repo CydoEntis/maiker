@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingsPreferences } from '../preferences'
@@ -139,6 +139,14 @@ describe('desktop settings', () => {
     await user.click(within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name: choice }))
     expect(onChange).toHaveBeenLastCalledWith({ ...PREFS, ...patch })
     expect(screen.getByText('Saved')).toBeInTheDocument()
+  })
+
+  it('offers the pane tint only while panes are coloured, since it washes only a coloured one', () => {
+    renderSettings('appearance')
+    expect(screen.getByRole('switch', { name: 'Tint pane backgrounds' })).toBeEnabled()
+    cleanup()
+    renderSettings('appearance', { preferences: { ...PREFS, paneColourBy: 'off' } })
+    expect(screen.getByRole('switch', { name: 'Tint pane backgrounds' })).toBeDisabled()
   })
 
   it('keeps the rarely changed terminal settings folded under Advanced until Show, and saves them from there', async () => {
