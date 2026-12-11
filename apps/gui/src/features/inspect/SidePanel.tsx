@@ -285,8 +285,8 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
               const count = counts?.[kind] ?? 0
               const label = SURFACES[kind].label
               return (
-                <SegmentedItem key={kind} value={kind} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label}>
-                  {label}
+                <SegmentedItem key={kind} value={kind} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label} {...(SURFACES[kind].short === undefined ? {} : { title: label })}>
+                  {SURFACES[kind].short ?? label}
                   {count > 0 && <span className="mx-sp-count" aria-hidden="true">{count}</span>}
                 </SegmentedItem>
               )

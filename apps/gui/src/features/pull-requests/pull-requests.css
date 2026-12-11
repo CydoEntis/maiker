@@ -1,0 +1,32 @@
+/* The Pull requests surface in the side panel: one row a pull request, told apart by tone alone. */
+.mx-pr { display: flex; flex-direction: column; gap: 4px; }
+.mx-pr .mx-aside { width: 100%; margin: 0 0 4px; align-self: stretch; }
+.mx-pr-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.mx-pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.mx-pr-row { width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: var(--r-control); text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.mx-pr-row:hover { background: var(--m-hover); }
+.mx-pr-row:focus-visible { outline: none; box-shadow: var(--focus-edge); }
+.mx-pr-head { display: flex; align-items: flex-start; gap: 8px; }
+.mx-pr-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--fg); }
+.mx-pr-out { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--muted); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.mx-pr-row:hover .mx-pr-out, .mx-pr-row:focus-visible .mx-pr-out { opacity: 1; }
+.mx-pr-detail { font: 400 11.5px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-pr-detail b { font-weight: 500; color: var(--muted); }
+.mx-pr-standing { display: flex; flex-wrap: wrap; align-items: center; column-gap: 5px; font-size: 12px; color: var(--muted); }
+.mx-pr-checks { display: inline-flex; align-items: center; gap: 6px; }
+.mx-pr-checks > svg { flex: none; width: 14px; height: 14px; color: var(--dim); }
+.mx-pr-checks.is-failed > svg { color: var(--danger); }
+.mx-pr-checks.is-running > svg { color: var(--working); }
+.mx-pr-checks.is-passed > svg { color: var(--ok); }
+.mx-pr-you { color: var(--needs); }
+
+/* A state with nothing to list (signed out, no GitHub, a failure): centred in the column, a 40px mark tile, the title, one
+   paragraph, the raw message in a well when it failed, and the shared buttons. */
+.mx-pr-state { margin: 0 auto; padding: 40px 8px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.mx-pr-state-mark { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-panel); background: var(--m-card); color: var(--muted); }
+.mx-pr-state-mark svg { width: 20px; height: 20px; }
+.mx-pr-state[data-failed] .mx-pr-state-mark { color: var(--needs); background: color-mix(in oklab, var(--needs) 12%, var(--m-card)); }
+.mx-pr-state-title { font-size: 14px; font-weight: 600; color: var(--fg); }
+.mx-pr-state-body { margin: 0; font-size: 13px; line-height: 1.55; color: var(--fg2); text-wrap: pretty; }
+.mx-pr-state-detail { width: 100%; box-sizing: border-box; margin: 4px 0 0; padding: 10px 12px; border-radius: var(--r-control); background: var(--m-well); font: 400 11.5px/1.5 var(--mono); color: var(--muted); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mx-pr-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }

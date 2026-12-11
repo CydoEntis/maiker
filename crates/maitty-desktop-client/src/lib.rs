@@ -1265,6 +1265,26 @@ pub async fn answer_helpers(
 
 
 
+/// The open pull requests of the repository `folder` is in, from the daemon of the machine the folder is on, where
+/// `gh` and its sign-in are; `fresh` asks past the list that daemon keeps for a minute. This computer's daemon may
+/// be older than the question and is then refused in words; another machine's is on this version or not used.
+/// The daemon gives `gh` less time than a request has, so the usual limit is enough.
+pub async fn pull_requests(
+    folder: String,
+    fresh: bool,
+    daemon: impl Into<Daemon>,
+) -> Result<maitty_shared::protocol::GitHubAnswer<maitty_shared::protocol::ProjectPulls>> {
+    let message = ClientMsg::Query(Query::PullRequests { folder, fresh, tag: 0 });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::PullRequests { answer, .. } => Ok(answer),
+        _ => bail!("The Maiker service gave an answer this app does not understand (pull requests). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// How long a report waits for a daemon's log: an older daemon never answers.
 const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
 

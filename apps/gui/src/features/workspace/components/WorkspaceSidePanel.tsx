@@ -12,6 +12,8 @@ import { RepoSurface } from '@/features/inspect/RepoSurface'
 import { SidePanel } from '@/features/inspect/SidePanel'
 import { SURFACES } from '@/features/inspect/surfaces'
 import { usePreloadFiles, useRepoQuery } from '@/features/inspect/useRepoQuery'
+import { machineLabel } from '@/data/machineNicknames'
+import { PullRequestsSurface } from '@/features/pull-requests/PullRequestsSurface'
 import { toast } from '@/lib/toast'
 import { usePresence } from '@/lib/usePresence'
 import { useReducedMotion } from './motion'
@@ -28,7 +30,7 @@ import { PanelTerminal } from './PanelTerminal'
 const loadTopFolder = (term: number) => repoTree(term, null)
 
 /** What the switcher offers: every session is a terminal already, and a split gives it a second shell. */
-const OFFERED: readonly SurfaceKind[] = ['files', 'changes']
+const OFFERED: readonly SurfaceKind[] = ['files', 'changes', 'pulls']
 
 /** How many files the focused session's checkout has changed, for the switcher's count; the query Files and Changes share. */
 function useChangedCount(term: number | null, machine: number): number {
@@ -47,7 +49,7 @@ const SHEET_EXIT_MS = 260
  * and while it floats a file picked in it opens as a sheet inside it.
  */
 export function WorkspaceSidePanel() {
-  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout, modalOpen } = useWorkspace()
+  const { inspectOpen, inspectRefusal, focusMode, inspectTerm, focusedSession, turnDiff, setTurnDiff, setInspectOpen, flash, openDocument, copyText, tab: arrangement, narrow, panelOf, changePanel, pinTerminal, addAgentTerminal, closeAgentTerminals, agentTerminals, signInGitHub, gitHubSignInsEnded, setPanelFocused, root, preferences, setPreferences, closePaneById, setLayout, modalOpen } = useWorkspace()
   const reducedMotion = useReducedMotion()
   const presence = usePresence(inspectOpen, PANEL_EXIT_MS, reducedMotion)
   const floating = panelPlacement(narrow, preferences.panelPinned) === 'floating'
@@ -106,6 +108,10 @@ export function WorkspaceSidePanel() {
   }
   const body = (tab: PanelTab) => {
     switch (tab.kind) {
+      case 'pulls': {
+        const named = session.machineName === null ? null : machineLabel(session.machineName)
+        return <PullRequestsSurface key={checkout} folder={checkout} machine={session.machine} where={named ?? 'this computer'} onSignInThere={() => { signInGitHub(session.machine, named ?? '') }} signInsEnded={gitHubSignInsEnded} />
+      }
       case 'terminal':
         return <PanelTerminal terminalId={tab.id} leaving={presence.leaving} />
       case 'files':

@@ -20,6 +20,7 @@ mod new_chat;
 mod open_link;
 mod output_socket;
 mod performance;
+mod pull_requests;
 pub mod routing;
 pub mod streams;
 
@@ -751,6 +752,7 @@ pub fn run() {
             terminal_stream::list_machines_overview,
             terminal_stream::retry_machine,
             open_link::open_link,
+            pull_requests::pull_requests,
             daemon_log::open_daemon_log,
             daemon_log::export_daemon_log,
             app_log::log_problem,

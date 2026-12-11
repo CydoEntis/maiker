@@ -5,7 +5,7 @@
  */
 
 /** Every kind of surface the panel can hold. A new kind is one name here and one entry in `surfaces.ts`. */
-export const SURFACE_KINDS = ['files', 'changes', 'terminal'] as const
+export const SURFACE_KINDS = ['files', 'changes', 'pulls', 'terminal'] as const
 
 export type SurfaceKind = (typeof SURFACE_KINDS)[number]
 

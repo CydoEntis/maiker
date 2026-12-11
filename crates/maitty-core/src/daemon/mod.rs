@@ -41,6 +41,7 @@ mod pane_terminal;
 mod permission_ask;
 mod persist;
 mod pr;
+mod pr_list;
 mod reopen;
 mod pull_request;
 mod repeats;
@@ -252,6 +253,11 @@ pub enum Ev {
         client: ClientId,
         result: Result<(), String>,
     },
+    /// `gh` listed (or could not list) the open pull requests of the repository `folder` is in.
+    PullRequestsListed {
+        folder: PathBuf,
+        answer: crate::protocol::GitHubAnswer<crate::protocol::ProjectPulls>,
+    },
     /// A GitHub list `gh` was asked for off the loop, as the reply to send.
     Answered {
         client: ClientId,
@@ -451,6 +457,8 @@ struct Daemon {
     /// The agents' sign-ins this daemon runs on a window's request.
     sign_ins: agent_sign_in::SignIns,
     prs: pr::Prs,
+    /// Projects' open pull requests, as clients asked for them (`Query::PullRequests`).
+    pr_lists: pr_list::Lists,
     last_secret_files: Instant,
     git_busy: bool,
     /// Lines added and removed against HEAD, by checkout (`git::diff_counts`).
@@ -1209,6 +1217,7 @@ impl Daemon {
             secrets: secrets::Secrets::default(),
             sign_ins: agent_sign_in::SignIns::default(),
             prs: pr::Prs::default(),
+            pr_lists: pr_list::Lists::default(),
             last_secret_files: Instant::now(),
             git_busy: false,
             diff_counts: HashMap::new(),
@@ -2310,6 +2319,11 @@ impl Daemon {
                 tag,
                 report,
             } => self.send(client, ServerMsg::Reply(Reply::GitHubAccounts { tag, report })),
+            Ev::PullRequestsListed { folder, answer } => {
+                for (client, tag) in self.pr_lists.finished(&folder, &answer, Instant::now()) {
+                    self.send(client, ServerMsg::Reply(Reply::PullRequests { tag, answer: answer.clone() }));
+                }
+            }
             Ev::Answered { client, reply } => self.send(client, ServerMsg::Reply(reply)),
             Ev::StoppedElsewhere { client, result } => match result {
                 Ok(()) => self.send(client, ServerMsg::Reply(Reply::Ok)),
@@ -2798,7 +2812,7 @@ impl Daemon {
                     {
                         ServerMsg::Error("Only a human client can ask about a folder's branches or the machine".into())
                     }
-                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. }
+                    Query::GitHubAccounts { .. } | Query::GitHubRepos { .. } | Query::GitHubOwners { .. } | Query::PullRequests { .. }
                         if self.clients.get(&client).is_some_and(|client| {
                             client.from.is_some()
                         }) =>
@@ -2826,8 +2840,28 @@ impl Daemon {
                             }
                         }
                     }
-                    Query::Extensions { .. } | Query::PullRequests { .. } => {
+                    Query::Extensions { .. } => {
                         ServerMsg::Error("This was removed from Maiker".into())
+                    }
+                    Query::PullRequests { folder, fresh, tag } => {
+                        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+                        let resolved = (folder.len() <= folders::PATH_MAX_BYTES).then(|| folders::resolve(&folder, home.as_deref())).flatten();
+                        let asked = match &resolved {
+                            Some(folder) => self.pr_lists.ask(folder, fresh, (client, tag), Instant::now()),
+                            None => pr_list::Ask::Answer(crate::protocol::GitHubAnswer::Failed("Choose the folder by its full path".into())),
+                        };
+                        match (asked, resolved) {
+                            (pr_list::Ask::Answer(answer), _) => ServerMsg::Reply(Reply::PullRequests { tag, answer }),
+                            (pr_list::Ask::Run, Some(folder)) => {
+                                let tx = self.tx.clone();
+                                tokio::task::spawn_blocking(move || {
+                                    let answer = pr_list::list(&folder);
+                                    let _ = tx.blocking_send(Ev::PullRequestsListed { folder, answer });
+                                });
+                                return;
+                            }
+                            (pr_list::Ask::Wait | pr_list::Ask::Run, _) => return,
+                        }
                     }
                     Query::GitIdentities { .. } | Query::GitIdentityRule { .. }
                         if self.clients.get(&client).is_some_and(|client| {
