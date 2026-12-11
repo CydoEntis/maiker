@@ -1001,6 +1001,23 @@ pub async fn git_identity_rule(change: maitty_shared::protocol::GitRuleChange, d
     }
 }
 
+/// List or remove skills on this computer, as `Result<ExtReply, ExtError>` in JSON. A daemon
+/// older than the question is refused in words.
+pub async fn skills(request: maitty_shared::extensions::ExtRequest) -> Result<Value> {
+    match ask_running_daemon_if_it_reads(&ClientMsg::Query(Query::Extensions { request, tag: 0 })).await? {
+        Reply::Extensions { answer, .. } => Ok(serde_json::to_value(answer)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (skills). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// The text of one skill's `SKILL.md` on this computer, as `Result<String, ExtError>` in JSON.
+pub async fn skill_file(target: maitty_shared::extensions::ExtTarget) -> Result<Value> {
+    match ask_running_daemon_if_it_reads(&ClientMsg::Query(Query::SkillFile { target, tag: 0 })).await? {
+        Reply::SkillFile { answer, .. } => Ok(serde_json::to_value(answer)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (a skill's file). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// How long an answer to `request` is waited for: a little longer than the daemon gives it, so
 /// the daemon's own "stopped after" line is what arrives.
 fn git_request_timeout(request: &maitty_shared::protocol::GitRequest) -> Duration {
@@ -1823,6 +1840,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::GitHubRepos { .. }
         | Query::GitHubOwners { .. }
         | Query::PullRequests { .. }
+        | Query::SkillFile { .. }
         | Query::AgentCommands { .. }
         | Query::Repositories { .. }
         | Query::GitIdentities { .. }

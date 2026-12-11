@@ -13,7 +13,12 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 135;
+pub const PROTOCOL_VERSION: u32 = 136;
+
+/// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
+/// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
+/// not read `Query::SkillFile`.
+pub const SKILLS_SINCE: u32 = 136;
 
 /// The first version that reads a value it does not know in `Status`, `SubagentState`,
 /// `TurnKind` or `RecoveryState` as that enum's `Unknown`, instead of failing the whole message.
@@ -1645,6 +1650,13 @@ pub enum Query {
     ClosedSessions,
     /// The set `Command::SaveWorkspace` kept for `project`; answered with `Reply::Workspace`.
     Workspace { project: PathBuf },
+    /// The text of one skill's `SKILL.md` on this daemon's computer (human clients only). `target`
+    /// names a skill `Query::Extensions` listed. The answer is `Reply::SkillFile` with the same
+    /// `tag`. Read since `SKILLS_SINCE`.
+    SkillFile {
+        target: crate::extensions::ExtTarget,
+        tag: u64,
+    },
 }
 
 /// What you chose when a session asked to start helpers.
@@ -1953,6 +1965,11 @@ pub enum Reply {
     SideAnswer {
         tag: u64,
         answer: SideAnswer,
+    },
+    /// The text a `Query::SkillFile` read, hidden characters taken out, or why there is none.
+    SkillFile {
+        tag: u64,
+        answer: Result<String, crate::extensions::ExtError>,
     },
 }
 
@@ -2972,6 +2989,7 @@ impl ServerMsg {
     pub fn introduced_in(&self) -> u32 {
         match self {
             ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+            ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
             ServerMsg::Reply(Reply::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
             ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
@@ -2993,6 +3011,7 @@ impl ClientMsg {
                 Command::SaveFile { term, .. } | Command::WriteFile { term, .. } | Command::RestoreSnapshot { term, .. },
             ) if chat_in(*term).is_some() => CHAT_FOLDER_SINCE,
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
+            ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
@@ -3265,6 +3284,16 @@ mod tests {
                     },
                 },
                 tag: 7,
+            }),
+            ClientMsg::Query(Query::SkillFile {
+                target: crate::extensions::ExtTarget {
+                    agent: crate::extensions::ExtAgent::Claude,
+                    kind: crate::extensions::ExtKind::Skill,
+                    id: "notes".into(),
+                    scope: crate::extensions::ExtScope::User,
+                    project: None,
+                },
+                tag: 8,
             }),
             ClientMsg::Query(Query::AgentCommands {
                 agent: crate::conversation::Provider::Claude,
@@ -3750,6 +3779,7 @@ mod tests {
         ] {
             servers.push(ServerMsg::Reply(Reply::Extensions { tag: 7, answer }));
         }
+        servers.push(ServerMsg::Reply(Reply::SkillFile { tag: 8, answer: Ok("# Notes".into()) }));
         servers.push(ServerMsg::Reply(Reply::PullRequests { tag: 6, answer: GitHubAnswer::Listed(sample_pull_requests()) }));
         servers
     }
@@ -3802,6 +3832,7 @@ mod tests {
             let since = match m {
                 ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
                 ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
                 ClientMsg::Command(Command::SetSetting {
@@ -3828,6 +3859,7 @@ mod tests {
         }
         for m in every_server_message() {
             let since = match m {
+                ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
                 ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
                 ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
                 ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,

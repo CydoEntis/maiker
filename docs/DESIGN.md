@@ -211,8 +211,8 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   palette (its key in plain mono); at the right **one side-panel button** and the window controls.
   Under it: sidebar | main pane | optional file pane | optional side panel; the sidebar sits flat on the window ground and
   the others are cards with gaps; the side panel floats only in a narrow window. There is no status bar: the **usage limits** sit at the bottom
-  of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of five surfaces: Files, Changes,
-  Pull requests, Worktrees, Terminal.
+  of the sidebar. **Context is always a bar, never a ring.** The side panel holds tabs of its surfaces: Files, Changes,
+  Pull requests, Worktrees, Skills, Terminal.
 - **The sidebar's order.** One list of projects, each holding all its sessions in the order they were made, so a row
   stays put whatever its state does; folded, its heading says the most urgent state of its rows. A project never moves
   because its sessions changed state; the list follows the saved sort, by default the project opened last first. **No project** is last in each sort, listed only
@@ -372,7 +372,7 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 
 - The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
   redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
-  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes | PRs | Worktrees**
+  once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes | PRs | Worktrees | Skills**
   switcher (the shared segmented control, a count of changed files on Changes; a surface that is not picked and has no
   count shows its icon alone, so the row fits). **Pull requests** lists the project's open ones, those that need you
   first; it asks GitHub only while it is on screen, and a row opens in the browser. The title bar's button opens the panel on its

@@ -14,6 +14,7 @@ mod highlight;
 mod linux_gpu;
 mod machine_update;
 mod service_repair;
+mod skills;
 mod machines;
 mod changes;
 mod new_chat;
@@ -801,6 +802,8 @@ pub fn run() {
             terminal_stream::terminal_input,
             pane_terminal_resize,
             repo_query,
+            skills::skills,
+            skills::skill_file,
             git_identities,
             git_identity_rule,
             search_panes,

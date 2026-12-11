@@ -52,6 +52,7 @@ mod scan;
 mod search;
 mod secrets;
 mod snooze;
+mod skills;
 mod specialists;
 mod status;
 mod sync;
@@ -2840,9 +2841,6 @@ impl Daemon {
                             }
                         }
                     }
-                    Query::Extensions { .. } => {
-                        ServerMsg::Error("This was removed from Maiker".into())
-                    }
                     Query::PullRequests { folder, fresh, tag } => {
                         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
                         let resolved = (folder.len() <= folders::PATH_MAX_BYTES).then(|| folders::resolve(&folder, home.as_deref())).flatten();
@@ -2862,6 +2860,29 @@ impl Daemon {
                             }
                             (pr_list::Ask::Wait | pr_list::Ask::Run, _) => return,
                         }
+                    }
+                    Query::Extensions { .. } | Query::SkillFile { .. }
+                        if self.clients.get(&client).is_some_and(|client| {
+                            client.from.is_some()
+                        }) =>
+                    {
+                        ServerMsg::Error("Only a human client can read or change this machine's skills".into())
+                    }
+                    Query::Extensions { request, tag } => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let reply = Reply::Extensions { tag, answer: skills::answer(request) };
+                            let _ = tx.blocking_send(Ev::Answered { client, reply });
+                        });
+                        return;
+                    }
+                    Query::SkillFile { target, tag } => {
+                        let tx = self.tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let reply = Reply::SkillFile { tag, answer: skills::text(target) };
+                            let _ = tx.blocking_send(Ev::Answered { client, reply });
+                        });
+                        return;
                     }
                     Query::GitIdentities { .. } | Query::GitIdentityRule { .. }
                         if self.clients.get(&client).is_some_and(|client| {

@@ -14,6 +14,7 @@ import { SURFACES } from '@/features/inspect/surfaces'
 import { usePreloadFiles, useRepoQuery } from '@/features/inspect/useRepoQuery'
 import { machineLabel } from '@/data/machineNicknames'
 import { PullRequestsSurface } from '@/features/pull-requests/PullRequestsSurface'
+import { SkillsTab } from '@/features/skills/SkillsTab'
 import { toast } from '@/lib/toast'
 import { usePresence } from '@/lib/usePresence'
 import { useReducedMotion } from './motion'
@@ -31,7 +32,7 @@ import { WorktreesSurface } from './WorktreesSurface'
 const loadTopFolder = (term: number) => repoTree(term, null)
 
 /** What the switcher offers: every session is a terminal already, and a split gives it a second shell. */
-const OFFERED: readonly SurfaceKind[] = ['files', 'changes', 'pulls', 'worktrees']
+const OFFERED: readonly SurfaceKind[] = ['files', 'changes', 'pulls', 'worktrees', 'skills']
 
 /** How many files the focused session's checkout has changed, for the switcher's count; the query Files and Changes share. */
 function useChangedCount(term: number | null, machine: number): number {
@@ -46,7 +47,7 @@ const PANEL_EXIT_MS = 220
 const SHEET_EXIT_MS = 260
 
 /**
- * The side panel for the focused session: Files, Changes and Worktrees. It floats over the panes' edge (or, pinned, takes a column),
+ * The side panel for the focused session: Files, Changes, Pull requests, Worktrees and Skills. It floats over the panes' edge (or, pinned, takes a column),
  * and while it floats a file picked in it opens as a sheet inside it.
  */
 export function WorkspaceSidePanel() {
@@ -118,6 +119,10 @@ export function WorkspaceSidePanel() {
       case 'worktrees':
         if (inspectTerm === null) return <p className="mx-inspect-note" role="status">{SURFACES[tab.kind].label} can’t be read while the Maiker service is not connected.</p>
         return <WorktreesSurface session={session} term={inspectTerm} />
+      case 'skills':
+        // The service reads this computer's disk only.
+        if (session.machineName !== null) return <p className="mx-inspect-note" role="status">Skills are shown for sessions on this computer. This one is on {session.machineName}.</p>
+        return <SkillsTab key={checkout} folder={checkout} projectName={projectOf(session)} onOpenProjectFile={(path) => { files.onOpen(path, 'files') }} />
       case 'files':
       case 'changes':
         // With the service away nothing can be asked, and no terminal started either.

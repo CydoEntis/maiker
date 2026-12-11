@@ -1,0 +1,15 @@
+/* The side panel's Skills surface: two groups of rows, drawn like the file list's. */
+.mx-skills { display: flex; flex-direction: column; gap: 10px; padding: 0 6px 12px; }
+.mx-skills-title { margin: 0; padding: 6px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mx-skills-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.mx-skills-item { position: relative; }
+/* The right padding is the remove button's slot, so showing it moves nothing. */
+.mx-skills-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline; padding: 5px 36px 6px 8px; border-radius: var(--r-control); text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.mx-skills-item:hover .mx-skills-row { background: var(--m-hover); }
+.mx-skills-name { min-width: 0; margin: 0; font-size: 13px; font-weight: 500; color: var(--fg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mx-skills-agent { font-size: 11px; color: var(--dim); }
+.mx-skills-detail { grid-column: 1 / -1; font-size: 11.5px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mx-skills-item .mx-skills-remove { position: absolute; right: 5px; top: 50%; margin-top: -13px; opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.mx-skills-item:hover .mx-skills-remove, .mx-skills-item .mx-skills-remove:focus-visible { opacity: 1; }
+.mx-skills-retry { align-self: flex-start; margin-left: 8px; padding: 4px 10px; border-radius: var(--r-control); font-size: 12.5px; color: var(--fg); background: var(--icon-button-fill); }
+.mx-skills-text { font-size: 13px; color: var(--fg2); overflow-wrap: anywhere; user-select: text; }

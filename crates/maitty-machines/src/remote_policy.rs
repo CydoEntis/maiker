@@ -98,8 +98,8 @@ pub fn allow(opts: &MachineOpts, msg: &ServerMsg) -> Verdict {
         ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => {
             Verdict::Ignore("a closed session's folder is made again on this computer only")
         }
-        ServerMsg::Reply(Reply::Extensions { .. }) => {
-            Verdict::Ignore("extensions are changed on this computer only")
+        ServerMsg::Reply(Reply::Extensions { .. } | Reply::SkillFile { .. }) => {
+            Verdict::Ignore("skills are read and changed on this computer only")
         }
         // A link and a code from another machine's output would be shown as if this window had asked for them.
         ServerMsg::Reply(Reply::AgentSignIn { .. }) => {

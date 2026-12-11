@@ -671,9 +671,12 @@ Rules for `apps/gui/src/features/settings/components/DesktopSettings.tsx` (look 
 - **A setting is removed with what reads it.** A stored key the app no longer reads is ignored on read and dropped on
   the next save.
 
-## Project-specific: Extensions page (desktop)
+## Project-specific: Skills (desktop)
 
-Removed.
+The side panel's **Skills** surface (`features/skills/`) lists the focused project's skills, then the user's own, for
+Claude Code and Codex. This computer's sessions only. It reads and removes; it installs nothing, and there is no
+plugin, MCP server or marketplace interface. A project's skill opens in the file pane; a user's, which is outside every
+project, opens read-only in a window. Removing asks first, with Cancel focused.
 
 ## Project-specific: desktop chat view
 
