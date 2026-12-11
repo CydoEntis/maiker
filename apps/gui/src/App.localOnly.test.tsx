@@ -115,6 +115,14 @@ describe('a pane of another machine and the features that need its files', () =>
     expect(await panel.findByRole('radio', { name: 'Files', checked: true })).toBeInTheDocument()
     expect(await panel.findByRole('navigation', { name: 'Files' })).toBeInTheDocument()
     expect(panel.queryByText(REFUSAL('Files'))).toBeNull()
+
+    // The title bar's button opens it on its first screen every time, after a surface was open too.
+    await user.click(screen.getByRole('button', { name: 'Side panel' }))
+    await waitFor(() => { expect(screen.queryByRole('complementary', { name: 'Side panel' })).toBeNull() })
+    await user.click(screen.getByRole('button', { name: 'Side panel' }))
+    const again = within(await screen.findByRole('complementary', { name: 'Side panel' }))
+    expect(again.getByRole('group', { name: 'Open a surface' })).toBeInTheDocument()
+    expect(again.queryByRole('navigation', { name: 'Files' })).toBeNull()
   })
 
   it('says Worktrees is local-only and opens no dialog', async () => {
