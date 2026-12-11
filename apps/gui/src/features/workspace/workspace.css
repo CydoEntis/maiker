@@ -398,6 +398,15 @@
 .mx-recent-list { list-style: none; margin: 0; display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--m-well); padding: 4px; }
 .mx-recent-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg); text-align: left; cursor: pointer; }
 .mx-recent-row:hover:not([aria-disabled="true"]), .mx-recent-row:focus-visible { background: var(--m-hover); outline: none; }
+/* Bring in sessions: one well per project under its folder's name, a ticked row per session. */
+.mx-import-groups { display: flex; flex-direction: column; gap: 12px; max-height: 420px; overflow-y: auto; margin-top: 12px; }
+.mx-import-folder { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-import-list { list-style: none; margin: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--m-well); padding: 4px; }
+.mx-import-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: var(--r-control); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.mx-import-row:hover { background: var(--m-hover); }
+.mx-import-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-size: 13px; }
+.mx-import-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--needs); font-size: 12px; }
+.mx-import-when { flex: none; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .mx-recent-row:focus-visible { box-shadow: var(--focus-edge); }
 .mx-recent-row[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .mx-recent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }

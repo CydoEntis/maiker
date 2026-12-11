@@ -319,6 +319,15 @@ async fn closed_sessions() -> Result<serde_json::Value, String> {
         .map_err(|error| format!("{error:#}"))
 }
 
+/// The Claude and Codex conversations saved on this computer that the service does not run, for Bring in sessions;
+/// null when the service running is older. This computer's daemon only: the folders it names are on this disk.
+#[tauri::command]
+async fn importable_chats() -> Result<serde_json::Value, String> {
+    maitty_desktop_client::importable_chats()
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// Reopens a closed session from the Recent sessions list whose folder is gone: the daemon makes its worktree again
 /// from the record it keeps and starts the agent there with its conversation. False when the service running is older.
 /// This computer's daemon only, like `closed_sessions`.
@@ -717,6 +726,7 @@ pub fn run() {
             add_branch_worktree,
             mark_conversation_seen,
             closed_sessions,
+            importable_chats,
             reopen_closed_session,
             ready_closed_folder,
             changes::git_commit_all,

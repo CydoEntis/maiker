@@ -108,7 +108,7 @@ pub const IMPORTABLE_CHATS_MAX: usize = 60;
 pub const IMPORTABLE_CHATS_PER_FOLDER: usize = 5;
 
 /// A conversation an agent saved on the daemon's computer that the daemon does not hold: one a
-/// client can offer to bring in as a chat (`Query::ImportableChats`).
+/// client can offer to bring in, resumed in a terminal (`Query::ImportableChats`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportableChat {
     /// `claude` or `codex`.

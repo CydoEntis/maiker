@@ -43,6 +43,8 @@ const daemon = vi.hoisted(() => ({
   prewarmAgentSession: vi.fn<(folder: string, agent: string, flags: readonly string[]) => Promise<boolean>>(() => Promise.resolve(true)),
   dropPrewarmedAgent: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   loadMachines: vi.fn(() => Promise.resolve({ names: [], error: null })),
+  // Null is a service older than the question: nothing is offered to bring in unless a test says otherwise.
+  importableChats: vi.fn<() => Promise<unknown[] | null>>(() => Promise.resolve(null)),
 }))
 
 vi.mock('@/api/daemon', () => ({
@@ -137,6 +139,7 @@ describe('desktop terminal multiplexer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     daemon.agentsInstalled.mockResolvedValue([])
+    daemon.importableChats.mockResolvedValue(null)
     window.localStorage.clear()
     setSettings()
     daemon.defaultSessionFolder.mockResolvedValue(HOME)
@@ -922,6 +925,8 @@ describe('desktop overlays and pane tools', () => {
     vi.clearAllMocks()
     window.localStorage.clear()
     setSettings()
+    // A test that offers sessions to bring in must not leave the offer for the next one.
+    daemon.importableChats.mockResolvedValue(null)
     daemon.defaultSessionFolder.mockResolvedValue(HOME)
     daemon.startShellSession.mockResolvedValue(undefined)
     daemon.sendTerminalInput.mockResolvedValue(undefined)
@@ -941,6 +946,20 @@ describe('desktop overlays and pane tools', () => {
     expect(box).toHaveValue('')
     await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
     expect(box).toHaveValue('codex')
+  })
+
+  it('offers once to bring in sessions from other tools, and opens each picked one as its agent resumed in its folder', async () => {
+    const user = userEvent.setup()
+    const saved = { id: 'abc-123', first_message: 'Fix the login', title: 'Login bug', last_active: Math.floor(Date.now() / 1000) - 3600 }
+    daemon.importableChats.mockResolvedValue([{ agent: 'claude', folder: `${HOME}/app`, saved }])
+    renderDesktopApp()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Bring in sessions' })
+    expect(within(dialog).getByRole('checkbox', { name: /Login bug/ })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Bring in 1 session' }))
+
+    await waitFor(() => { expect(daemon.startAgentSession).toHaveBeenCalledWith(`${HOME}/app`, 'claude', expect.arrayContaining(['--resume', 'abc-123'])) })
+    expect(window.localStorage.getItem('maiker.gui.import-offered.v2')).toBe('1')
   })
 
   it('opens the palette from the search bar in the title bar, which shows its key', async () => {

@@ -1406,6 +1406,26 @@ pub async fn closed_sessions() -> Result<Value> {
     .await
 }
 
+/// The conversations Claude and Codex saved in any folder of this computer that the daemon does not run,
+/// newest first, as the daemon's `ImportableChat` list, for Bring in sessions. Null when the daemon running is
+/// older than the question: it would never answer.
+pub async fn importable_chats() -> Result<Value> {
+    let message = ClientMsg::Query(Query::ImportableChats { tag: 0 });
+    answered_within(REQUEST_TIMEOUT, async {
+        let (mut connection, version) = ipc::open_for_user_knowing_version()
+            .await
+            .context("Could not reach the Maiker service")?;
+        if !daemon_reads(&message, version) {
+            return Ok(Value::Null);
+        }
+        match ask(&mut connection, &message).await? {
+            Reply::ImportableChats { chats, .. } => Ok(serde_json::to_value(chats)?),
+            _ => bail!("The Maiker service gave an answer this app does not understand (sessions to bring in). Restart the service in Settings, or update the app so both are the same version."),
+        }
+    })
+    .await
+}
+
 /// Have this computer's daemon reopen a closed session it keeps, making its worktree again when the folder is gone.
 /// The daemon starts the agent itself. False when the daemon running is from before this and was not asked.
 pub async fn reopen_closed_session(agent: String, session: String) -> Result<Value> {

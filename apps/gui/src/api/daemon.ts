@@ -713,6 +713,20 @@ export async function closedSessions(): Promise<ClosedSession[] | null> {
   return invokeParsed('closed_sessions', z.array(ClosedSessionSchema).nullable())
 }
 
+const SavedConversationSchema = z.object({ id: z.string(), first_message: z.string(), title: z.string().nullish(), last_active: z.number().int().nonnegative() })
+export type SavedConversation = z.infer<typeof SavedConversationSchema>
+// The agent is any name: a newer service may list one this app cannot resume, which the window leaves out.
+const ImportableChatSchema = z.object({ agent: z.string(), folder: z.string(), saved: SavedConversationSchema })
+export type ImportableChat = z.infer<typeof ImportableChatSchema>
+
+/**
+ * The conversations Claude and Codex saved in any folder on this computer that Maiker does not run, newest first, for
+ * Bring in sessions. Null when the service running is older than the question.
+ */
+export async function importableChats(): Promise<ImportableChat[] | null> {
+  return invokeParsed('importable_chats', z.array(ImportableChatSchema).nullable())
+}
+
 /**
  * Has this computer's service reopen a closed session it keeps: its worktree made again when the folder is gone, then
  * its agent started there with its conversation. False when the service running is older than this and was not asked.
