@@ -7,6 +7,7 @@ use crate::protocol::ClonePhase;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,8 @@ use std::time::{Duration, Instant};
 const POLL: Duration = Duration::from_millis(50);
 /// The most of one line of git's that is kept, in bytes; the rest is dropped.
 const LINE_MAX_BYTES: usize = 4096;
+/// What a clone that a person cancelled says, as its `Reply::Cloned` refusal.
+pub(super) const CANCELLED: &str = "The clone was cancelled";
 /// How many of git's last non-progress lines are kept to name a failure.
 const SAID_MAX_LINES: usize = 50;
 
@@ -28,6 +31,13 @@ const SCHEMES: [&str; 3] = ["https://", "ssh://", "git://"];
 pub(super) const DEFAULT_PROJECTS_DIR: &str = "Projects";
 /// Characters no folder name may hold on at least one of the systems this runs on.
 const NOT_IN_A_NAME: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+/// What stops a clone before git ends: `limit` passing, or `cancelled` being set (`Command::CancelClone`).
+#[derive(Clone, Copy)]
+pub(super) struct Stop<'a> {
+    pub(super) limit: Duration,
+    pub(super) cancelled: &'a AtomicBool,
+}
 
 /// The address as git should get it, or why it is refused.
 pub(super) fn check_address(address: &str) -> Result<&str, String> {
@@ -79,9 +89,9 @@ pub(super) fn folder_name(address: &str) -> Option<String> {
 }
 
 /// Clones `address` into a new folder inside `parent` (a path as a client types it) and gives the
-/// new folder's path with `/` separators. Blocks until git ends or `limit` passes; a clone that
+/// new folder's path with `/` separators. Blocks until git ends or `stop` stops it; a clone that
 /// fails or is stopped leaves no folder behind. `report` hears each step of the clone's progress.
-pub(super) fn clone(address: &str, parent: &str, home: Option<&Path>, limit: Duration, report: impl FnMut(ClonePhase, u8)) -> Result<String, String> {
+pub(super) fn clone(address: &str, parent: &str, home: Option<&Path>, stop: Stop<'_>, report: impl FnMut(ClonePhase, u8)) -> Result<String, String> {
     let address = check_address(address)?;
     let name = folder_name(address).ok_or("That address does not end in a repository name")?;
     let parent = folders::resolve(parent, home).ok_or("Choose the folder to clone into by its full path")?;
@@ -107,7 +117,7 @@ pub(super) fn clone(address: &str, parent: &str, home: Option<&Path>, limit: Dur
         // Its messages are read below: keep them in English whatever the person's locale.
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0");
-    match run(&mut command, limit, report) {
+    match run(&mut command, stop, report) {
         Ok(()) => Ok(shown(&target)),
         Err(why) => {
             // The folder was not there before this clone, so what is there now is only its remains.
@@ -125,9 +135,10 @@ fn shown(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Runs git to its end or to `limit`, whichever is first, handing each new step of its progress
-/// to `report`. On failure, the line of what it said that names the problem.
-fn run(command: &mut Command, limit: Duration, mut report: impl FnMut(ClonePhase, u8)) -> Result<(), String> {
+/// Runs git to its end, to `stop.limit` or until `stop.cancelled` is set, whichever is first,
+/// handing each new step of its progress to `report`. On failure, the line of what it said that
+/// names the problem.
+fn run(command: &mut Command, stop: Stop<'_>, mut report: impl FnMut(ClonePhase, u8)) -> Result<(), String> {
     let mut child = crate::proc::quiet(command)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -150,12 +161,20 @@ fn run(command: &mut Command, limit: Duration, mut report: impl FnMut(ClonePhase
             }
         }
     });
-    let deadline = Instant::now() + limit;
-    let stopped = |child: &mut std::process::Child| {
+    let deadline = Instant::now() + stop.limit;
+    // Why git is to be stopped now, if it is.
+    let stopping = || {
+        if stop.cancelled.load(Ordering::Relaxed) {
+            Some(CANCELLED.to_owned())
+        } else {
+            (Instant::now() >= deadline).then(|| format!("The clone was stopped after {} seconds", stop.limit.as_secs()))
+        }
+    };
+    let stopped = |child: &mut std::process::Child, why: String| {
         // Both fail only when git has just ended by itself, which is what is wanted.
         let _ = child.kill();
         let _ = child.wait();
-        Err(format!("The clone was stopped after {} seconds", limit.as_secs()))
+        Err(why)
     };
     let (mut lines, mut said, mut last) = (Lines::default(), Vec::<String>::new(), None);
     let mut take = |line: String| match progress_of(&line) {
@@ -172,8 +191,8 @@ fn run(command: &mut Command, limit: Duration, mut report: impl FnMut(ClonePhase
         }
     };
     loop {
-        if Instant::now() >= deadline {
-            return stopped(&mut child);
+        if let Some(why) = stopping() {
+            return stopped(&mut child, why);
         }
         match arrived.recv_timeout(POLL) {
             Ok(chunk) => lines.push(&chunk).into_iter().for_each(&mut take),
@@ -185,8 +204,10 @@ fn run(command: &mut Command, limit: Duration, mut report: impl FnMut(ClonePhase
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => return stopped(&mut child),
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(None) => match stopping() {
+                Some(why) => return stopped(&mut child, why),
+                None => std::thread::sleep(POLL),
+            },
             Err(error) => return Err(format!("couldn't wait for git: {error}")),
         }
     };
@@ -294,11 +315,18 @@ mod tests {
     }
 
     /// The checks an address must pass are the caller's; this runs the clone itself on a local one.
-    fn clone_local(source: &Path, parent: &Path, limit: Duration) -> Result<(), String> {
+    fn clone_local(source: &Path, parent: &Path, stop: Stop<'_>) -> Result<(), String> {
         let target = parent.join("widgets");
         let mut command = Command::new("git");
         command.args(["clone", "--quiet", "--"]).arg(source).arg(&target);
-        run(&mut command, limit, |_, _| {})
+        run(&mut command, stop, |_, _| {})
+    }
+
+    static NOT_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+    /// Stopped only by `limit`.
+    fn within(limit: Duration) -> Stop<'static> {
+        Stop { limit, cancelled: &NOT_CANCELLED }
     }
 
     #[test]
@@ -334,7 +362,7 @@ mod tests {
         command.args(["clone", "--progress", "--no-local", "--"]).arg(&origin).arg(&target).env("LC_ALL", "C");
         let mut steps = Vec::new();
 
-        run(&mut command, CLONE_LIMIT, |phase, percent| steps.push((phase, percent))).unwrap();
+        run(&mut command, within(CLONE_LIMIT), |phase, percent| steps.push((phase, percent))).unwrap();
 
         assert!(steps.contains(&(ClonePhase::Receiving, 100)), "{steps:?}");
         assert!(steps.iter().all(|(_, percent)| *percent <= 100));
@@ -346,7 +374,7 @@ mod tests {
         let root = crate::daemon::persist::scratch_dir();
         std::fs::create_dir_all(root.path()).unwrap();
 
-        let why = clone_local(&root.path().join("nothing-here"), root.path(), CLONE_LIMIT).unwrap_err();
+        let why = clone_local(&root.path().join("nothing-here"), root.path(), within(CLONE_LIMIT)).unwrap_err();
 
         assert!(why.starts_with("fatal"), "{why}");
     }
@@ -356,9 +384,27 @@ mod tests {
         let root = crate::daemon::persist::scratch_dir();
         std::fs::create_dir_all(root.path()).unwrap();
 
-        let why = clone_local(&source(root.path()), root.path(), Duration::ZERO).unwrap_err();
+        let why = clone_local(&source(root.path()), root.path(), within(Duration::ZERO)).unwrap_err();
 
         assert_eq!(why, "The clone was stopped after 0 seconds");
+    }
+
+    #[test]
+    fn a_cancelled_clone_is_stopped_and_leaves_no_folder_behind() {
+        let root = crate::daemon::persist::scratch_dir();
+        std::fs::create_dir_all(root.path()).unwrap();
+        let origin = source(root.path());
+        let parent = root.path().join("into");
+        std::fs::create_dir(&parent).unwrap();
+        let cancelled = AtomicBool::new(true);
+
+        let local = clone_local(&origin, &parent, Stop { limit: CLONE_LIMIT, cancelled: &cancelled }).unwrap_err();
+        let _ = std::fs::remove_dir_all(parent.join("widgets"));
+        let why = clone("https://example.invalid/o/widgets.git", &parent.to_string_lossy(), None, Stop { limit: CLONE_LIMIT, cancelled: &cancelled }, |_, _| {}).unwrap_err();
+
+        assert_eq!(local, CANCELLED);
+        assert_eq!(why, CANCELLED);
+        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0, "a cancelled clone leaves nothing in its folder");
     }
 
     #[test]
@@ -368,9 +414,9 @@ mod tests {
         let parent = root.path().to_string_lossy().into_owned();
         std::fs::create_dir(root.path().join("widgets")).unwrap();
 
-        let taken = clone("https://example.invalid/o/widgets.git", &parent, None, CLONE_LIMIT, |_, _| {}).unwrap_err();
-        let missing = clone("https://example.invalid/o/widgets.git", &format!("{parent}/none"), None, CLONE_LIMIT, |_, _| {}).unwrap_err();
-        let relative = clone("https://example.invalid/o/widgets.git", "code", None, CLONE_LIMIT, |_, _| {}).unwrap_err();
+        let taken = clone("https://example.invalid/o/widgets.git", &parent, None, within(CLONE_LIMIT), |_, _| {}).unwrap_err();
+        let missing = clone("https://example.invalid/o/widgets.git", &format!("{parent}/none"), None, within(CLONE_LIMIT), |_, _| {}).unwrap_err();
+        let relative = clone("https://example.invalid/o/widgets.git", "code", None, within(CLONE_LIMIT), |_, _| {}).unwrap_err();
 
         assert!(taken.ends_with("/widgets is already there"), "{taken}");
         assert!(missing.starts_with("There is no folder "), "{missing}");
@@ -384,10 +430,10 @@ mod tests {
         std::fs::create_dir_all(root.path()).unwrap();
         let home = root.path();
         let projects = home.join(DEFAULT_PROJECTS_DIR);
-        let _ = clone("https://example.invalid/o/widgets.git", &projects.to_string_lossy(), Some(home), CLONE_LIMIT, |_, _| {});
+        let _ = clone("https://example.invalid/o/widgets.git", &projects.to_string_lossy(), Some(home), within(CLONE_LIMIT), |_, _| {});
         assert!(projects.is_dir(), "~/Projects is made for the first clone");
         let other = home.join("elsewhere");
-        let refused = clone("https://example.invalid/o/widgets.git", &other.to_string_lossy(), Some(home), CLONE_LIMIT, |_, _| {}).unwrap_err();
+        let refused = clone("https://example.invalid/o/widgets.git", &other.to_string_lossy(), Some(home), within(CLONE_LIMIT), |_, _| {}).unwrap_err();
         assert!(refused.starts_with("There is no folder "), "{refused}");
         assert!(!other.exists());
     }
@@ -399,7 +445,7 @@ mod tests {
         let parent = root.path().to_string_lossy().into_owned();
 
         // `.invalid` never resolves (RFC 2606), so this fails without reaching any server.
-        let why = clone("https://example.invalid/o/widgets.git", &parent, None, CLONE_LIMIT, |_, _| {}).unwrap_err();
+        let why = clone("https://example.invalid/o/widgets.git", &parent, None, within(CLONE_LIMIT), |_, _| {}).unwrap_err();
 
         assert!(!why.is_empty());
         assert!(!root.path().join("widgets").exists());

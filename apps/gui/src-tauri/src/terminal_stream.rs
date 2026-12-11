@@ -543,6 +543,13 @@ impl Wire {
         )
     }
 
+    /// Ask a machine's daemon (this computer's when none is named) to stop the clone this window started with `tag`.
+    /// It goes on the same line as the clone, since a daemon keeps each clone by the connection that asked for it.
+    /// The clone's own answer then says it was cancelled.
+    pub fn cancel_clone(&self, machine: Option<u16>, tag: u64) -> Result<(), String> {
+        self.send(machine_of(machine), ClientMsg::Command(Command::CancelClone { tag }))
+    }
+
     /// Ask a machine's daemon (this computer's when none is named) to list a folder's branches, or to switch,
     /// make or check out one. The daemon checks the folder and every name; only what could not be a request is
     /// refused here. The answer comes back as a `folder-git` event carrying `tag`.
@@ -709,6 +716,20 @@ pub fn clone_repository(
     tag: u64,
 ) -> Result<(), String> {
     wire.clone_repository(machine, &address, &parent, tag)
+}
+
+/// Stops the clone started with `tag` on a machine (this computer when `machine` is left out); its
+/// `repository-cloned` event then says it was cancelled. This computer's service may be older than
+/// the app and never read the request, so it is refused in words there instead. Another machine's
+/// line is only used when its service is this app's version.
+#[tauri::command]
+pub async fn cancel_clone(wire: tauri::State<'_, Wire>, machine: Option<u16>, tag: u64) -> Result<(), String> {
+    if !routing::is_remote(machine) {
+        maitty_desktop_client::refuse_unless_running_daemon_reads(&ClientMsg::Command(Command::CancelClone { tag }))
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+    }
+    wire.cancel_clone(machine, tag)
 }
 
 /// Lists a folder's branches on a machine (this computer when `machine` is left out), or switches, makes or checks out

@@ -449,8 +449,11 @@ any machine; it never knows which machine it is on.
   **Added** (a Name kept as the nickname), or **Failed** (the host's one sentence, Copy for its `fix_command`, never a
   Trust; **Sign in in a terminal** only for `needs-person`). Leaving the level removes a machine nobody saw added.
   Nothing here asks for a password, shows a fingerprint or copies a key.
-- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`; a clone
-  cannot be cancelled, so the palette stays until it ends.
+- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`. The
+  palette stays while a clone runs: its status offers **Cancel**, and Enter or Esc does the same. A cancelled clone goes
+  back to the address with no failure shown, and its machine removes the folder it began. Cancel is sent on the window's
+  own line, the one the clone went on; this computer's service too old to read it is refused in words, and the clone
+  runs on.
 - **Taking a folder** (`onTake`, `OpenProjectRequest.purpose`): `project` opens it with no session; `session` opens the
   New session draft. A refusal keeps the palette open. Entry points are in `useOpenProject.ts`.
 
