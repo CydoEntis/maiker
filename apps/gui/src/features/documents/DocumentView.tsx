@@ -13,6 +13,7 @@ import { isDiffLayout, rememberLayout, rememberedLayout } from './diffLayout'
 import { BESIDE_MIN_PX, type FileAsk, type FileMode, isFileMode, modesOffered, shownMode } from './documentEdit'
 import { isMarkdownPath, resolveDocumentLink } from './documentPaths'
 import { modeKey, rememberedMode, rememberMode } from './modeMemory'
+import { CannotShow } from './CannotShow'
 import { daemonDocumentIO, type DocumentIO, useDocument } from './useDocument'
 import './documents.css'
 
@@ -65,7 +66,30 @@ type Props = {
   expand?: { on: boolean; toggle: () => void } | undefined
   /** Whether long lines wrap (a setting of the whole app), and the way to switch it. */
   wrap?: { on: boolean; toggle: () => void } | undefined
+  /** Shows the file in this computer's file manager, offered when it cannot be shown here. */
+  onReveal?: (() => void) | undefined
+  /** Copies the file's whole path, offered likewise. */
+  onCopyPath?: (() => void) | undefined
   io?: DocumentIO
+}
+
+/** How long the mode switch takes to slide (`--t-base`). */
+const SWITCH_SLIDE_MS = 180
+
+/**
+ * The mode the body draws: the picked one, once the switch has slid to it. Drawing a long file takes long enough to
+ * freeze the window, which swallowed the slide whole when both happened at once.
+ */
+function useAfterSwitch(mode: FileMode | null): FileMode | null {
+  const [drawnMode, setDrawnMode] = useState(mode)
+  // The first mode has nothing to slide from, so it is drawn at once.
+  if (drawnMode === null && mode !== null) setDrawnMode(mode)
+  useEffect(() => {
+    if (drawnMode === mode) return undefined
+    const timer = window.setTimeout(() => { setDrawnMode(mode) }, SWITCH_SLIDE_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [mode, drawnMode])
+  return drawnMode
 }
 
 /**
@@ -73,7 +97,7 @@ type Props = {
  * text, numbered and coloured). The text of the file is untrusted: it is only ever drawn as text or by the markdown
  * reader, which makes elements and never HTML.
  */
-export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, expand, wrap, io = daemonDocumentIO }: Props) {
+export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, expand, wrap, onReveal, onCopyPath, io = daemonDocumentIO }: Props) {
   const key = modeKey(root, path)
   const [chosen, setChosen] = useState<FileMode | null>(() => ask?.mode ?? rememberedMode(key))
   const [seenAsk, setSeenAsk] = useState(ask?.key)
@@ -105,6 +129,7 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
   }
   const modes = modesOffered({ markdown, changed, readable })
   const mode = shownMode(chosen, modes)
+  const bodyMode = useAfterSwitch(mode)
 
   // Whether the drawn page fits beside the text, and old beside new: measured, not guessed from the window.
   useEffect(() => {
@@ -153,19 +178,20 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
           {foldersOf(path).map((folder, index) => <span key={`${folder}-${String(index)}`} className="mx-docview-crumb">{folder}<span className="mx-pane-slash" aria-hidden="true">/</span></span>)}
           <span className="mx-pane-name">{name}</span>
         </h3>
-        {mode !== null && modes.length > 1 && (
-          <Segmented aria-label="How to show this file" value={mode} onValueChange={(value) => { if (isFileMode(value)) pick(value) }}>
-            {modes.map((one) => <SegmentedItem key={one} value={one}>{MODE_LABEL[one]}</SegmentedItem>)}
-          </Segmented>
-        )}
         {mode === 'changes' && change?.binary === false && wide && (
           <Segmented aria-label="How to draw the changes" value={layout} onValueChange={(value) => { if (isDiffLayout(value)) { setLayout(value); rememberLayout(value) } }}>
             <SegmentedItem value="unified">Unified</SegmentedItem>
             <SegmentedItem value="split">Split</SegmentedItem>
           </Segmented>
         )}
-        {wrap !== undefined && mode !== 'preview' && mode !== null && <IconButton label="Wrap long lines" tip={wrap.on ? 'Stop wrapping long lines' : 'Wrap long lines'} aria-pressed={wrap.on} onClick={wrap.toggle}><Icon name="wrapLines" /></IconButton>}
-        {expand !== undefined && <IconButton label={expand.on ? `Narrow ${name}` : `Widen ${name}`} tip={expand.on ? 'Narrow' : 'Widen over the terminals'} aria-pressed={expand.on} onClick={expand.toggle}><Icon name="maximize" /></IconButton>}
+        {/* Preview has nothing to wrap, but the button keeps its room so nothing beside it moves. */}
+        {wrap !== undefined && mode !== null && (doc.phase !== 'error' || mode === 'changes') && <IconButton style={mode === 'preview' ? { visibility: 'hidden' } : undefined} label="Wrap long lines" tip={wrap.on ? 'Stop wrapping long lines' : 'Wrap long lines'} aria-pressed={wrap.on} onClick={wrap.toggle}><Icon name="wrapLines" /></IconButton>}
+        {mode !== null && modes.length > 1 && (
+          <Segmented aria-label="How to show this file" value={mode} onValueChange={(value) => { if (isFileMode(value)) pick(value) }}>
+            {modes.map((one) => <SegmentedItem key={one} value={one}>{MODE_LABEL[one]}</SegmentedItem>)}
+          </Segmented>
+        )}
+        {expand !== undefined && <IconButton label={expand.on ? `Narrow ${name}` : `Widen ${name}`} tip={expand.on ? 'Exit full screen' : 'Full screen'} aria-pressed={expand.on} onClick={expand.toggle}><Icon name="maximize" /></IconButton>}
         {onClose !== undefined && <IconButton label={`Close ${name}`} tip="Close file (Esc)" onClick={onClose}><Icon name="close" /></IconButton>}
       </header>
 
@@ -177,15 +203,13 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
       {mode !== 'changes' && doc.phase === 'loading' && (
         <div aria-busy="true" className="mx-docview-wait"><p className="sr-only">Reading the file</p>{Array.from({ length: BARS }, (_, i) => <span key={i} aria-hidden="true" />)}</div>
       )}
-      {mode !== 'changes' && doc.phase === 'error' && (
-        <p className="mx-docview-note is-error" role="alert">{doc.error} <button type="button" className="mx-text-button" onClick={doc.reload}>Retry</button></p>
-      )}
       <div className="mx-docview-body">
-        {mode === 'changes' && change !== null && (change.binary
+        {bodyMode !== 'changes' && doc.phase === 'error' && <CannotShow error={doc.error ?? ''} onRetry={doc.reload} onReveal={onReveal} onCopyPath={onCopyPath} />}
+        {bodyMode === 'changes' && change !== null && (change.binary
           ? <p className="mx-docview-note" role="status">Binary file; no diff to show.</p>
           : <PatchView key={path} patch={change.patch} path={path} comments={comments} split={wide && layout === 'split'} />)}
-        {doc.phase === 'ready' && mode === 'preview' && drawn(doc.text)}
-        {doc.phase === 'ready' && mode === 'file' && <CodeView path={path} text={doc.text} target={ask?.line} />}
+        {doc.phase === 'ready' && bodyMode === 'preview' && drawn(doc.text)}
+        {doc.phase === 'ready' && bodyMode === 'file' && <CodeView path={path} text={doc.text} target={ask?.line} />}
       </div>
 
       <footer className="mx-docview-foot">

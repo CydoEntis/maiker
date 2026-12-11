@@ -15,7 +15,7 @@ const MAX_UNTRACKED_FILE_BYTES: u64 = 256 * 1024;
 /// is what made the Changes tab slow on a branch with many new files (measured: about 21 ms each).
 const UNTRACKED_BATCH_FROM: usize = 4;
 const MAX_FILE_BROWSER_ENTRIES: usize = 500;
-const MAX_FILE_BROWSER_BYTES: u64 = 256 * 1024;
+const MAX_FILE_BROWSER_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The longest one read of the git poll may take. The poll waits for it, so a git stuck on a network
 /// drive would be the last one this daemon asks.

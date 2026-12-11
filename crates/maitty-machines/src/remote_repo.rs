@@ -20,7 +20,7 @@ const COMMIT_ID_MIN_CHARS: usize = 4;
 const COMMIT_ID_MAX_CHARS: usize = 64;
 
 /// The longest document text kept from another machine, in bytes: the daemon's own cap with room to spare.
-const DOCUMENT_MAX_BYTES: usize = 512 * 1024;
+const DOCUMENT_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// The longest version stamp kept, in characters (the daemon makes a length, a dash and sixteen digits).
 const VERSION_MAX_CHARS: usize = 64;
 /// What a document's version is when its text had to be changed to be shown safely: it equals no real

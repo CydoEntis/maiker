@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join(".git/config")).unwrap(), "keep");
         assert!(!root.parent().unwrap().join("outside.txt").exists());
         // A text past the preview limit is refused rather than cut.
-        assert!(write_file(root, "src/a.txt", &"x".repeat(300 * 1024)).is_err());
+        assert!(write_file(root, "src/a.txt", &"x".repeat(2 * 1024 * 1024 + 1)).is_err());
     }
 
     #[test]

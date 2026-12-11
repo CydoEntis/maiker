@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import { LOCAL_MACHINE } from '@/api/machines'
+import { revealInExplorer } from '@/api/reveal'
+import { toast } from '@/lib/toast'
 import { type FileChange, DocumentView } from '@/features/documents/DocumentView'
 import { repoDiff, repoDiffRange, type RepoDiff } from '@/features/inspect/api'
 import { changeKind } from '@/features/inspect/changeKind'
+import { fullPathOf } from '@/features/inspect/format'
 import { CHANGES_REFRESH_MS } from '@/features/inspect/ChangesTab'
 import type { SentComment } from '@/features/inspect/PatchView'
 import { useRepoQuery } from '@/features/inspect/useRepoQuery'
@@ -29,7 +32,7 @@ function changeLineOf(branch: string | null, file: ChangedFile, ofTurn: boolean)
 export type SheetExpand = { on: boolean; toggle: () => void }
 
 function SessionFile({ term, session, pane, doc, expand }: { term: number; session: SessionView; pane: PaneSlot; doc: PaneDocument; expand?: SheetExpand | undefined }) {
-  const { closePaneById, openDocument, preferences, setPreferences } = useWorkspace()
+  const { closePaneById, openDocument, preferences, setPreferences, copyText } = useWorkspace()
   // Comments sent on diffs in this pane, by file: a comment stays pinned on its line while other files are read.
   const [sent, setSent] = useState<ReadonlyMap<string, readonly SentComment[]>>(() => new Map())
   const range = doc.ask?.range
@@ -44,6 +47,7 @@ function SessionFile({ term, session, pane, doc, expand }: { term: number; sessi
   const file = diff.data?.files.find((entry) => entry.path === doc.path)
   const change: FileChange | null = file === undefined ? null : { patch: file.patch, binary: file.binary, deleted: changeKind(file.patch).letter === 'D' }
   const path = doc.path
+  const fullPath = fullPathOf(session.repoRoot ?? session.cwd, path)
   return (
     <DocumentView
       key={path}
@@ -67,6 +71,8 @@ function SessionFile({ term, session, pane, doc, expand }: { term: number; sessi
       onOpenPath={(next) => { openDocument(pane.sessionId, next) }}
       onClose={() => { closePaneById(pane.id) }}
       expand={expand}
+      onCopyPath={() => { copyText(fullPath, 'Path') }}
+      onReveal={session.machineName === null ? () => { revealInExplorer(fullPath).catch((error: unknown) => { toast.failed('Could not show the file', error) }) } : undefined}
       wrap={{ on: preferences.wrapLines, toggle: () => { setPreferences((current) => ({ ...current, wrapLines: !current.wrapLines })) } }}
     />
   )

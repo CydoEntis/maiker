@@ -13,7 +13,10 @@
 .mx-docview-note { flex: none; margin: 0; padding: 8px 14px; font-size: 12.5px; color: var(--dim); border-bottom: 1px solid var(--pane-line); }
 .mx-docview-note.is-error { color: var(--danger); }
 .mx-docview-note .mx-text-button { margin-inline-start: 4px; }
-.mx-docview-wait { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; }
+/* Most files are read in a moment, and a placeholder that came and went in that moment read as a flash: it only shows
+   when the read is slow. */
+.mx-docview-wait { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; animation: mx-docview-slow 0s .4s both; }
+@keyframes mx-docview-slow { from { visibility: hidden; } }
 .mx-docview-wait > span { display: block; height: 10px; border-radius: var(--r-control); background: var(--m-well); }
 .mx-docview-wait > span:nth-child(3n+1) { width: 82%; }
 .mx-docview-wait > span:nth-child(3n+2) { width: 64%; }
@@ -21,6 +24,8 @@
 .mx-docview-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .mx-docview-drawn { flex: 1 1 0; min-width: 0; overflow: auto; padding: 16px 18px 24px; font-size: 13.5px; line-height: 1.6; color: var(--fg); }
 .mx-docview-page { max-width: 78ch; margin-inline: auto; }
+/* A document's single line breaks are where its author wrapped the source, not breaks to show: its text flows. */
+.mx-docview-page :is(p, .mx-md-item, .mx-md-quote-text) { white-space: normal; }
 
 .mx-docview-drawn:focus-visible { outline: none; box-shadow: var(--focus-edge, inset 0 -1px 0 var(--ring)); }
 .mx-docview-body > .mx-docview-note { flex: 1; border-bottom: 0; }
@@ -35,3 +40,7 @@
 .mx-docview .tok-variable { color: var(--sy-fn); font-weight: 400; }
 .mx-docview .tok-type { color: var(--sy-ty); }
 .mx-docview .tok-flag { color: var(--sy-prop); font-weight: 400; }
+.mx-docview-cannot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+.mx-docview-cannot strong { font-size: 14px; font-weight: 600; color: var(--fg); }
+.mx-docview-cannot p { margin: 0; font-size: 12.5px; color: var(--dim); }
+.mx-docview-cannot div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
