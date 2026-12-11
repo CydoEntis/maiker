@@ -18,7 +18,7 @@ const NAMED: ImportableChat = { agent: 'claude', folder: '/code/web', saved: { i
 const LIST = [LOGIN, LIVE, OLD]
 
 function show(onImport = vi.fn()) {
-  render(<div className="mx-app"><ImportSessionsDialog read={{ kind: 'listed', list: LIST }} now={NOW} locked={false} onImport={onImport} onCancel={() => undefined} /></div>)
+  render(<div className="mx-app"><ImportSessionsDialog read={{ kind: 'listed', list: LIST }} now={NOW} home="" locked={false} onImport={onImport} onCancel={() => undefined} /></div>)
   return onImport
 }
 
@@ -44,22 +44,23 @@ describe('Bring in sessions', () => {
     expect(onImport).toHaveBeenCalledWith([LOGIN, LIVE])
   })
 
-  it('shows the name its agent gave a session, and when it was last used with how long ago', () => {
-    render(<div className="mx-app"><ImportSessionsDialog read={{ kind: 'listed', list: [NAMED, LOGIN] }} now={NOW} locked={false} onImport={() => undefined} onCancel={() => undefined} /></div>)
+  it('shows the name its agent gave a session, its agent and how long ago it was used', () => {
+    render(<div className="mx-app"><ImportSessionsDialog read={{ kind: 'listed', list: [NAMED, LOGIN] }} now={NOW} home="" locked={false} onImport={() => undefined} onCancel={() => undefined} /></div>)
 
     const web = screen.getByRole('region', { name: 'web' })
     expect(within(web).getByText('Checkout redesign')).toBeInTheDocument()
     expect(within(web).queryByText('help me with this')).toBeNull()
-    expect(within(web).getByText(/\d{1,2}:\d{2}.* · 3d/)).toBeInTheDocument()
+    expect(within(web).getByText('3d')).toBeInTheDocument()
+    expect(within(web).getByText('Claude')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'app' })).getByText('Fix the login')).toBeInTheDocument()
   })
 
   it('says why there is nothing to pick while it looks, when nothing is left, and for an older service', () => {
-    const { rerender } = render(<ImportSessionsDialog read={{ kind: 'loading' }} now={NOW} locked={false} onImport={() => undefined} onCancel={() => undefined} />)
+    const { rerender } = render(<ImportSessionsDialog read={{ kind: 'loading' }} now={NOW} home="" locked={false} onImport={() => undefined} onCancel={() => undefined} />)
     expect(screen.getByRole('status')).toHaveTextContent('Looking for sessions on this computer…')
-    rerender(<ImportSessionsDialog read={{ kind: 'listed', list: [] }} now={NOW} locked={false} onImport={() => undefined} onCancel={() => undefined} />)
+    rerender(<ImportSessionsDialog read={{ kind: 'listed', list: [] }} now={NOW} home="" locked={false} onImport={() => undefined} onCancel={() => undefined} />)
     expect(screen.getByRole('status')).toHaveTextContent('Every one is already here.')
-    rerender(<ImportSessionsDialog read={{ kind: 'older' }} now={NOW} locked={false} onImport={() => undefined} onCancel={() => undefined} />)
+    rerender(<ImportSessionsDialog read={{ kind: 'older' }} now={NOW} home="" locked={false} onImport={() => undefined} onCancel={() => undefined} />)
     expect(screen.getByRole('status')).toHaveTextContent('needs a restart')
   })
 })

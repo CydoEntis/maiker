@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ImportableChat } from '@/api/daemon'
-import { bringable, groupByFolder, importKey, importStart, maybeOpenElsewhere, OPEN_ELSEWHERE_SECONDS, RECENT_SECONDS, tickedAtFirst } from './importSessions'
+import { bringable, importKey, importStart, maybeOpenElsewhere, OPEN_ELSEWHERE_SECONDS, RECENT_SECONDS, tickedAtFirst } from './importSessions'
 
 const NOW = 2_000_000_000
 
@@ -29,10 +29,6 @@ describe('bringing in sessions', () => {
     expect(importKey(chat('claude', 'x', '/a', 0))).not.toBe(importKey(chat('codex', 'x', '/a', 0)))
   })
 
-  it('groups by project in the order the newest session of each came, keeping each one newest first', () => {
-    const groups = groupByFolder([chat('claude', 'a', '/code/api', 1), chat('claude', 'b', '/code/app', 2), chat('codex', 'c', '/code/api', 3)])
-    expect(groups.map((group) => [group.name, group.sessions.map((each) => each.saved.id)])).toEqual([['api', ['a', 'c']], ['app', ['b']]])
-  })
 
   it('leaves out an agent this app cannot resume and an id that cannot go on a command line', () => {
     const fine = chat('claude', 'abc-1', '/code/app', 10)

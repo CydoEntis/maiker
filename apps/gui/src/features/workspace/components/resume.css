@@ -36,3 +36,8 @@
 .mx-resume .mx-resume-later:hover { background: var(--m-hover); color: var(--fg); }
 .mx-resume .mx-resume-go { min-height: 36px; padding: 9px 18px; border-radius: var(--r-control); background: var(--fg); color: var(--t0); font-size: 13px; font-weight: 600; }
 .mx-resume .mx-resume-go:disabled { background: rgba(var(--ink), .08); color: var(--muted); cursor: default; }
+/* Bring in sessions draws as this window does: a line on what it is under the head, a warning beside a row's name, and a
+   foot with only its answers, at the right. */
+.mx-resume-lead { flex: none; margin: 0; padding: 12px 24px 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.mx-resume-note { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--needs); }
+.mx-resume-spacer { flex: 1; }

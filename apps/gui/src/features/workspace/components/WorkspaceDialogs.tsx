@@ -166,7 +166,7 @@ export function WorkspaceDialogs() {
               />
             )}
             {cutOffOpen && !preferences.autoResume && <ResumeDialog sessions={cutOff} home={home} onResume={resumeAfterRestart} onCloseAll={closeAllCutOff} />}
-            {importOpen && <ImportSessions locked={starting} onImport={importSessions} onCancel={() => { setImportOpen(false) }} />}
+            {importOpen && <ImportSessions home={home} locked={starting} onImport={importSessions} onCancel={() => { setImportOpen(false) }} />}
             {recentOpen && <RecentSessionsDialog home={home} onPick={reopenSession} onStart={startNewChat} onReopened={() => { setRecentOpen(false) }} onCancel={() => { setRecentOpen(false) }} />}
             {renameId !== null && sessionMap.get(renameId) && (
               <RenameDialog session={sessionMap.get(renameId) as SessionView} onSave={(name) => { saveName(renameId, name) }} onCancel={() => { setRenameId(null) }} />

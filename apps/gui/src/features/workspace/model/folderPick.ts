@@ -45,3 +45,8 @@ export function niceOf(path: string, home: string | null): string {
 export function isPathQuery(text: string): boolean {
   return /^(~|\/|[A-Za-z]:[\\/])/.test(text.trim())
 }
+
+/** A path under `home` written short (`~/code/app`); any other as it is. `home` is empty until known. */
+export function shortPath(path: string, home: string): string {
+  return home !== '' && (path === home || path.startsWith(`${home}/`) || path.startsWith(`${home}\\`)) ? `~${path.slice(home.length)}` : path
+}
