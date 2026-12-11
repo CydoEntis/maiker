@@ -65,7 +65,14 @@ installs the terminal app; there is no Mac desktop app.
 
 **Desktop app:** download the installer for your system from
 [Releases](https://github.com/CydoEntis/maiker/releases). It includes its own copy of the
-background service. To use both apps with the same sessions, install both from the same release.
+background service. On x86-64 Linux the install script does it for you, with a launcher entry so a
+search for Maiker opens it (`--desktop`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/CydoEntis/maiker/main/install.sh | sh -s -- --desktop
+```
+
+ To use both apps with the same sessions, install both from the same release.
 
 Maiker tells you when an update is out; one click installs it and restarts without losing your
 sessions. **Settings › General › UPDATES** shows the version you have. If an update goes wrong,
