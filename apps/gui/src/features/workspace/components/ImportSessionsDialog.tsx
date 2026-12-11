@@ -13,6 +13,9 @@ import { windowRoot } from './windowRoot'
 import './resume.css'
 
 const TITLE = 'Bring in sessions'
+const LEAD = 'Claude and Codex sessions Maiker is not running yet, from any tool or terminal. Each one you pick opens here and carries on where it left off.'
+/** How many placeholder projects stand in while the list is read: enough to fill the window. */
+const PLACEHOLDERS = 5
 
 type Props = {
   read: ImportRead
@@ -92,6 +95,9 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
     })
   }
   const chosen = list.filter((chat) => ticked.has(importKey(chat)))
+  // The window is at its full size while the list is read, so nothing jumps when it arrives.
+  const loading = read.kind === 'loading'
+  const full = loading || list.length > 0
   const parts = byWhen(list, now)
   const part = (title: string, chats: readonly ImportableChat[]) => chats.length > 0 && (
     <>
@@ -103,7 +109,7 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
     <Dialog open onOpenChange={(open) => { if (!open) onCancel() }}>
       <DialogContent unstyled asChild overlayClassName="mx-resume-scrim" container={windowRoot()} aria-describedby={undefined} onOpenAutoFocus={(event) => { event.preventDefault(); go.current?.focus() }}>
         <div
-          className="mx-resume"
+          className={`mx-resume${full ? ' is-full' : ''}`}
           onKeyDown={(event) => {
             // Radix closes on Escape; this keeps the key from reaching the app's own handlers.
             if (event.key === 'Escape') event.stopPropagation()
@@ -123,25 +129,38 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
               </>
             )}
           </header>
-          {list.length > 0
+          {full
             ? (
                 <>
-                  <p className="mx-resume-lead">Claude and Codex sessions Maiker is not running yet, from any tool or terminal. Each one you pick opens here and carries on where it left off.</p>
+                  <p className="mx-resume-lead">{LEAD}</p>
                   <div className="mx-pick-parts">
-                    {part('Running now', parts.running)}
-                    {part('Last 24 hours', parts.recent)}
-                    {parts.older.length > 0 && !older && <button type="button" className="mx-resume-more" onClick={() => { setOlder(true) }}>{`Show older (${String(parts.older.length)})`}</button>}
-                    {older && part('Older', parts.older)}
+                    {loading
+                      ? (
+                          <>
+                            <p className="sr-only" role="status">{statusWords(read)}</p>
+                            {Array.from({ length: PLACEHOLDERS }, (_, index) => (
+                              <div key={index} className="mx-resume-wait" aria-hidden="true"><span /><span /><span /></div>
+                            ))}
+                          </>
+                        )
+                      : (
+                          <>
+                            {part('Running now', parts.running)}
+                            {part('Last 24 hours', parts.recent)}
+                            {parts.older.length > 0 && !older && <button type="button" className="mx-resume-more" onClick={() => { setOlder(true) }}>{`Show older (${String(parts.older.length)})`}</button>}
+                            {older && part('Older', parts.older)}
+                          </>
+                        )}
                   </div>
                 </>
               )
             : <p className="mx-resume-lead" role="status">{statusWords(read)}{read.kind === 'older' && <> <RestartServiceButton /></>}</p>}
           <footer className="mx-resume-foot">
             <span className="mx-resume-always" />
-            <button type="button" className="mx-resume-later" onClick={onCancel}>{list.length > 0 ? 'Not now' : 'Close'}</button>
-            {list.length > 0 && (
+            <button type="button" className="mx-resume-later" onClick={onCancel}>{full ? 'Not now' : 'Close'}</button>
+            {full && (
               <button ref={go} type="button" className="mx-resume-go" disabled={chosen.length === 0 || locked} onClick={() => { onImport(chosen) }}>
-                {`Bring in ${sessionsWord(chosen.length)}`}
+                {loading ? 'Bring in sessions' : `Bring in ${sessionsWord(chosen.length)}`}
                 <kbd className="mx-resume-key" aria-hidden="true">Enter</kbd>
               </button>
             )}

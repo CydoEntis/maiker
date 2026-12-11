@@ -25,7 +25,7 @@
 .mx-pick-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--mono); color: var(--muted); }
 
 /* The sessions hang off a line under the centre of the project's 16px box (8px in, then half the box). */
-.mx-pick-guide { list-style: none; margin: 0 0 2px 16px; padding: 0 0 0 9px; border-left: 1px solid color-mix(in srgb, var(--project) 50%, transparent); }
+.mx-pick-body .mx-pick-guide { list-style: none; margin: 0 0 2px 16px; padding: 0 0 0 9px; border-left: 1px solid color-mix(in srgb, var(--project) 50%, transparent); }
 .mx-pick-row { display: flex; align-items: flex-start; gap: 12px; padding: 8px 10px; border-radius: var(--r-control); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
 .mx-pick-row:hover { background: rgba(var(--ink), .045); }
 .mx-pick-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -46,7 +46,7 @@
 .mx-app .mx-pick-box { appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 0; border-radius: var(--r-badge); background: rgba(var(--ink), .12); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
 .mx-app .mx-pick-box:checked { background: var(--project, var(--fg)); }
 .mx-app .mx-pick-box:indeterminate { background: color-mix(in srgb, var(--project, var(--fg)) 28%, transparent); }
-.mx-app .mx-pick-box:checked::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid color-mix(in srgb, var(--project, var(--fg)) 22%, black); border-width: 0 2px 2px 0; transform: rotate(45deg); animation: mxPickTick .16s cubic-bezier(.3, 1.4, .5, 1); }
+.mx-app .mx-pick-box:checked::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--t1); border-width: 0 2px 2px 0; transform: rotate(45deg); animation: mxPickTick .16s cubic-bezier(.3, 1.4, .5, 1); }
 .mx-app .mx-pick-box:indeterminate::after { content: ''; width: 8px; height: 2px; background: color-mix(in srgb, var(--project, var(--fg)) 60%, white); }
 .mx-pick-row .mx-pick-box { margin-top: 2px; }
 :root[data-reduced-motion="true"] .mx-pick-box::after, .mx-app[data-motion="reduced"] .mx-pick-box::after { animation: none; }

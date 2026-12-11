@@ -3,6 +3,17 @@
 @keyframes mxResumeIn { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.985); } to { opacity: 1; transform: translate(-50%, -50%); } }
 .mx-resume { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 70; width: 660px; max-width: calc(100% - 32px); max-height: calc(100% - 64px); display: flex; flex-direction: column; overflow: hidden; background: var(--t1); border: 1px solid var(--line2); border-radius: var(--r-dialog); box-shadow: var(--dialog-sh); color: var(--fg); font-family: var(--ui); animation: mxResumeIn .2s var(--ease); }
 .mx-app .mx-resume.mx-resume { background: var(--t1); }
+/* Bring in sessions with a list, or reading one: one height, so the list arriving moves nothing. */
+.mx-resume.is-full { height: min(760px, calc(100% - 64px)); }
+/* A placeholder project while the list is read: its row, then a session's two lines. */
+.mx-resume-wait { display: flex; flex-direction: column; gap: 12px; padding: 16px 22px; animation: mxResumeWait 1.4s ease-in-out infinite alternate; }
+.mx-resume-wait > span { height: 12px; border-radius: var(--r-badge); background: rgba(var(--ink), .09); }
+.mx-resume-wait > span:nth-child(1) { width: 34%; }
+.mx-resume-wait > span:nth-child(2) { width: 62%; margin-left: 28px; }
+.mx-resume-wait > span:nth-child(3) { width: 46%; margin-left: 28px; }
+@keyframes mxResumeWait { to { opacity: .45; } }
+:root[data-reduced-motion="true"] .mx-resume-wait, .mx-app[data-motion="reduced"] .mx-resume-wait { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-resume-wait { animation: none; } }
 /* Only enough to set the window apart: what is behind it stays readable. It starts under the title bar (36px, frame.css):
    Resume sessions waits for an answer, and the window must stay movable meanwhile. */
 .mx-resume-scrim { position: fixed; inset: 36px 0 0; z-index: 69; background: rgba(0, 0, 0, calc(.35 * var(--shk))); }
@@ -14,8 +25,8 @@
 .mx-resume-selected { margin-left: auto; font-size: 12.5px; color: var(--muted); }
 .mx-resume .mx-resume-link { padding: 0; font-size: 12.5px; color: var(--fg2); }
 .mx-resume-lead { flex: none; margin: 0; padding: 6px 22px 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
-/* The foot: the choice for next time at the left, the answers at the right, on a ground a step below the list. */
-.mx-resume-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px 16px 22px; background: color-mix(in srgb, var(--t1) 92%, black); }
+/* The foot: the choice for next time at the left, the answers at the right. */
+.mx-resume-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px 16px 22px; }
 .mx-resume-always { display: flex; align-items: center; gap: 10px; margin-right: auto; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .mx-resume .mx-resume-later { height: 34px; padding: 0 14px; border-radius: var(--r-control); background: rgba(var(--ink), .08); font-size: 13px; color: var(--fg2); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .mx-resume .mx-resume-later:hover { background: rgba(var(--ink), .12); color: var(--fg); }
