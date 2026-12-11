@@ -79,25 +79,29 @@ export function CommitBar({ folder, machine, term, suggested, files, chosen, eve
   const openPullRequest = () => { run('pr', doOpen) }
   const number = pullRequest === null ? null : pullNumber(pullRequest)
 
+  const suggest = () => { setMessage(commitTextFor(chosen)) }
   return (
     <div className="mx-commit">
-      {/* With nothing changed there is nothing to commit; the branch can still go up as a pull request. */}
+      {/* With nothing changed there is nothing to commit; the bar above still pushes, and the branch can go up as a pull request. */}
       {files > 0 && (
-        <textarea
-          className="mx-commit-message"
-          aria-label="Commit message"
-          placeholder="Summary on the first line, then details"
-          rows={4}
-          value={message}
-          disabled={busy !== null}
-          onChange={(event) => { setMessage(event.target.value) }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canCommit) {
-              event.preventDefault()
-              commit()
-            }
-          }}
-        />
+        <div className="mx-commit-field">
+          <textarea
+            className="mx-commit-message"
+            aria-label="Commit message"
+            placeholder="Summary on the first line, then details"
+            rows={4}
+            value={message}
+            disabled={busy !== null}
+            onChange={(event) => { setMessage(event.target.value) }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canCommit) {
+                event.preventDefault()
+                commit()
+              }
+            }}
+          />
+          <button type="button" className="mx-commit-text" disabled={busy !== null || chosen.length === 0} title="Writes a first message from the files that will be committed" onClick={suggest}>Suggest</button>
+        </div>
       )}
       <div className="mx-commit-actions">
         {files > 0 && (
@@ -115,8 +119,6 @@ export function CommitBar({ folder, machine, term, suggested, files, chosen, eve
             {busy === 'pr' ? 'Opening…' : pullRequest !== null && number !== null ? `PR #${number} opened` : 'Create PR'}
           </button>
         )}
-        <span className="mx-spacer" />
-        {files > 0 && <button type="button" className="mx-commit-text" disabled={busy !== null || chosen.length === 0} title="Writes a first message from the files that will be committed" onClick={() => { setMessage(commitTextFor(chosen)) }}>Suggest a message</button>}
       </div>
       {failure !== null && <p className="mx-commit-error" role="alert">{failure}</p>}
       {pullRequest !== null && <p className="mx-commit-done">✓ Opened pull request{number === null ? '' : ` #${number}`} · <span>{pullRequest}</span></p>}

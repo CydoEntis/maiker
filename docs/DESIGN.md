@@ -393,7 +393,11 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a
   deleted one shows its last text from its diff. Its diff is Changes'. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
   shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
-  choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
+  choice kept; a narrow viewer draws one column and hides the choice). **Changes** draws no diff itself: its files sit
+  under their folder, each folder folding behind a guide in the project's colour, with the picker's boxes for what the
+  commit takes (a folder's box takes all of its files); the summary says "N of M selected" and counts only those. A file's
+  letter sits on a 14% tint, a deleted file is struck through, and discard shows on the row's hover. Suggest sits inside the
+  message box, and Commit takes the project's colour. Its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says
   it is **deleted for good**. A diff-line comment is not sent to an agent that is asking.
 - **Worktrees** (`WorktreeRow.tsx`, in the side panel's Worktrees and folded away in New worktree, where Create and
