@@ -186,7 +186,7 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   | `--t1` | panes and the sidebar |
   | `--t2` | the selected row, anything raised |
   | `--t3` | inputs |
-  | `--float-bg` | menus, dialogs, toasts |
+  | `--float-bg` | menus, popovers, tips, toasts (a dialog, the palette and Settings sit on `--t1`, as the side panel does) |
   | `--well` | code, and fields inside a float |
   | `--fg`, `--fg2`, `--muted`, `--dim` | text, four levels |
   | `--ink` | hairlines and hover fills: one colour at low opacity (white in a dark theme, black in a light one) |
@@ -376,8 +376,9 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   never empty. A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
   less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
-  on its own (`sheetOf`). The terminals dim to 45% and keep their size; a click on them or Esc puts the sheet away, and
-  the next Esc the panel. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
+  on its own (`sheetOf`). While the panel floats or a sheet is open, the terminals dim under a veil and keep their size; a
+  click on them or Esc puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
+  width to hold it, and another file only takes its place. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
   name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
   the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file
   carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a

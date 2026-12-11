@@ -28,7 +28,14 @@
 .mx-app[data-side="right"] .mx-inspect.has-sheet { flex-direction: row-reverse; }
 .mx-inspect.has-sheet .mx-inspect-col { flex: none; width: var(--list-w); border-left: 1px solid var(--line); }
 .mx-app[data-side="right"] .mx-inspect.has-sheet .mx-inspect-col { border-left: 0; border-right: 1px solid var(--line); }
-.mx-inspect-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-panel) 0 0 var(--r-panel); animation: mxSheetIn .24s var(--ease); }
+.mx-inspect-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-panel) 0 0 var(--r-panel); animation: mxSheetFade .24s var(--ease); }
+/* A file slides the panel open to hold it: the panel eases its width, and the file fades in as it does. Another file
+   only takes its place. */
+@keyframes mxSheetFade { from { opacity: 0; } }
+.mx-app .mx-inspect.is-floating { transition: width var(--t-slow) var(--ease); }
+.mx-app .mx-inspect[data-dragging] { transition: none; }
+:root[data-reduced-motion="true"] .mx-inspect.is-floating, .mx-app[data-motion="reduced"] .mx-inspect.is-floating { transition: none; }
+@media (prefers-reduced-motion: reduce) { .mx-app .mx-inspect.is-floating { transition: none; } }
 .mx-app[data-side="right"] .mx-inspect-sheet { border-radius: 0 var(--r-panel) var(--r-panel) 0; }
 .mx-inspect-sheet > .mx-pane { flex: 1; min-height: 0; border: 0; }
 :root[data-reduced-motion="true"] .mx-inspect-sheet, .mx-app[data-motion="reduced"] .mx-inspect-sheet { animation: none; }

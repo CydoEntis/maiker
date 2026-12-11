@@ -25,7 +25,7 @@ function MainEmpty() {
 
 /** The middle of the window: find, the service's state, and the panes of each mounted tab. */
 export function WorkspaceMain() {
-  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, closePaneById, inspectOpen, focusMode, inspectRefusal } = useWorkspace()
+  const { sessions, focusedSession, preferences, findOpen, online, heads, focusedId, terminalHandles, showSessionById, setFindOpen, tab, mountedTabs, layout, narrow, setLayout, closingPanes, paneCountOf, terminalShown, setDockFocused, sessionMap, closePaneById, inspectOpen, focusMode, inspectRefusal, setInspectOpen, setTurnDiff } = useWorkspace()
   // The side panel holds the file's sheet while it shows and floats (WorkspaceSidePanel); the terminals still dim behind it.
   const inPanel = sheetInPanel({ open: inspectOpen, focusMode, session: focusedSession !== undefined, refused: inspectRefusal !== null, narrow, pinned: preferences.panelPinned })
   const reduced = useReducedMotion()
@@ -67,7 +67,7 @@ export function WorkspaceMain() {
                   const onScreen = terminals.max === null ? terminals.panes : terminals.panes.filter((pane) => pane.id === terminals.max)
                   const paneCount = onScreen.reduce((count, pane) => count + paneCountOf(pane), 0)
                   return (
-                  <div key={tab.id} className={`mx-panes${paneCount > 1 ? ' is-split' : ''}${kept ? ' is-kept' : ''}${sheet !== undefined ? ' is-peeking' : ''}`} aria-hidden={kept ? true : undefined} inert={kept}>
+                  <div key={tab.id} className={`mx-panes${paneCount > 1 ? ' is-split' : ''}${kept ? ' is-kept' : ''}`} aria-hidden={kept ? true : undefined} inert={kept}>
                     {paneColumns(terminals, narrow).map((column, columnIndex, columns) => (
                       <Fragment key={column[0]?.id ?? columnIndex}>
                         {columnIndex > 0 && tab.max === null && !narrow && (
@@ -97,10 +97,20 @@ export function WorkspaceMain() {
                       </div>
                       </Fragment>
                     ))}
+                    {/* While the side panel floats over them, or a file's sheet does, the terminals dim under a veil so what
+                        lies over them reads; a click on it puts the sheet away first, then the panel. */}
+                    {!kept && (sheet !== undefined || inPanel) && (
+                      <div
+                        className="mx-sheet-veil"
+                        aria-hidden="true"
+                        onPointerDown={() => {
+                          if (sheet !== undefined) closePaneById(sheet.id)
+                          else { setInspectOpen(false); setTurnDiff(null) }
+                        }}
+                      />
+                    )}
                     {sheet !== undefined && (
                       <>
-                        {/* A click on the dimmed terminals puts the sheet away, the way back to them. */}
-                        <div className="mx-sheet-veil" aria-hidden="true" onPointerDown={() => { closePaneById(sheet.id) }} />
                         {!(inPanel && !kept) && <div
                           className={`mx-sheet${sheetMax ? ' is-max' : ''}`}
                           onKeyDown={(event) => {

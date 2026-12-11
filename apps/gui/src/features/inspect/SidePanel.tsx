@@ -132,7 +132,10 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
     const onRight = document.querySelector('.mx-app')?.getAttribute('data-side') !== 'right'
     const at = (pointer: PointerEvent) => clampWidth(onRight ? start + from - pointer.clientX : start + pointer.clientX - from)
     const move = (pointer: PointerEvent) => { setDragged(at(pointer)) }
+    // The panel eases its width when a file opens in it; under the pointer it follows at once.
+    aside.current?.setAttribute('data-dragging', '')
     const stop = (pointer: PointerEvent) => {
+      aside.current?.removeAttribute('data-dragging')
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
       save(at(pointer))

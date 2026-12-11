@@ -4,7 +4,6 @@ import { useLatest } from '@/lib/useLatest'
 import type { FileAsk } from '@/features/documents/documentEdit'
 import { repoLocate } from '@/features/inspect/api'
 import { guardLocal } from '@/lib/localOnly'
-import { movePanes } from './components/paneTransition'
 import { type Layout, MAX_PANES, openDocumentBeside } from './model/layout'
 import type { SessionView } from './model/session'
 import { makeId } from './makeId'
@@ -27,7 +26,9 @@ export function useDocuments({ layout, setLayout, showSessionById }: {
       toast.info(`A window holds ${String(MAX_PANES)} panes at most. Close one to open this file.`)
       return
     }
-    movePanes(() => { setLayout(next) })
+    // A file is a sheet, never a pane among the terminals: nothing moves, so nothing glides. A glide would redraw the
+    // whole window, and the side panel the file opens in would seem to close and open again.
+    setLayout(next)
   }, [layoutNow, setLayout])
 
   /** Cmd/Ctrl-click on a file name in a pane's output: find it in that pane's repository, then open it at its line. */
