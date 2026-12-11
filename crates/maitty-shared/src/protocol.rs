@@ -13,11 +13,15 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 137;
+pub const PROTOCOL_VERSION: u32 = 138;
 
 /// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
 /// full. An older daemon is never asked for one, and an older client never asks.
 pub const PULL_REQUEST_READ_SINCE: u32 = 137;
+
+/// The first version whose daemon reads `Command::CancelClone`. An older one passes it over and the
+/// clone runs on, so a client refuses in words instead of sending it.
+pub const CLONE_CANCEL_SINCE: u32 = 138;
 
 /// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
 /// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
@@ -1401,6 +1405,12 @@ pub enum Command {
     StopElsewhere {
         pid: u32,
         started: u64,
+    },
+    /// Stop the clone this client started with `Query::CloneRepo { tag }` (human clients only). Its
+    /// `Reply::Cloned` still comes, saying it was cancelled, and the folder it began is removed. A
+    /// clone that has ended, or that another client started, is left as it is. Answered with `Ok`.
+    CancelClone {
+        tag: u64,
     },
     /// Keep `sessions` as the set open in `project` (an absolute folder), replacing what the daemon
     /// kept for it; an empty set forgets the project (human clients only). The daemon cleans every
@@ -3040,6 +3050,7 @@ impl ClientMsg {
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+            ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3537,6 +3548,7 @@ mod tests {
                 session: "abc".into(),
             }),
             ClientMsg::Command(Command::StopElsewhere { pid: 42, started: 7 }),
+            ClientMsg::Command(Command::CancelClone { tag: 3 }),
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::Conversation { id, generation: 2 },
                 branch: Some("chat/one".into()),
@@ -3862,6 +3874,7 @@ mod tests {
                 ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+                ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -4005,6 +4018,22 @@ mod tests {
         let decoded = decode::<ImportableChat>(&old).unwrap();
         assert_eq!((decoded.running, decoded.project), (None, None));
         assert_eq!(decode::<ImportableChat>(&new).unwrap().project.as_deref(), Some(std::path::Path::new("/code/main")));
+    }
+
+    /// 138 added `Command::CancelClone`. A peer at 137 still talks to this build, cannot read the
+    /// command, and is never sent it; the clone's answer is one it already reads.
+    #[test]
+    fn a_peer_from_before_cancelling_a_clone_still_talks_and_is_never_sent_it() {
+        #[derive(Serialize, Deserialize)]
+        enum Command137 {
+            DropPrewarm,
+        }
+        const { assert!(CLONE_CANCEL_SINCE > COMPATIBLE_SINCE && CLONE_CANCEL_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(CLONE_CANCEL_SINCE - 1, 0));
+        let cancel = Command::CancelClone { tag: 3 };
+        unreadable_before::<Command137, _>(&cancel);
+        round_trips(&cancel);
+        assert_eq!(ClientMsg::Command(cancel).introduced_in(), CLONE_CANCEL_SINCE);
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the

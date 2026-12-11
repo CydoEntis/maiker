@@ -348,7 +348,8 @@ daemon reads, stores and logs no token.
 
 - **Cloning** (`Query::CloneRepo`, `daemon/clone.rs`): only an `https://`, `ssh://`, `git://` or
   `user@host:path` address, bounded, with no whitespace, control character or leading `-`, passed after
-  `--`. Local paths, `file://`, `http://` and `ext::` are refused.
+  `--`. Local paths, `file://`, `http://` and `ext::` are refused. `Command::CancelClone` reaches only the clones of
+  the connection that started them, and only a human client's.
 - **Git identities** (`Query::GitIdentities`, `Query::GitIdentityRule`): reading follows only Maiker's
   own `git-identities` files. A rule writes only one `includeIf` entry and one file of Maiker's, with a
   checked GitHub login (`is_login`) in its `gh auth token` helper and no token. The person sees the

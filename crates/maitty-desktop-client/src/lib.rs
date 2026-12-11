@@ -846,6 +846,18 @@ pub async fn set_newer_shared_setting(
     }
 }
 
+/// Refuses `message` in words when the running daemon is too old to read it, for a request sent on another
+/// connection (the window's own line), which cannot tell the daemon's version itself.
+pub async fn refuse_unless_running_daemon_reads(message: &ClientMsg) -> Result<()> {
+    answered_within(REQUEST_TIMEOUT, async {
+        let (_connection, version) = ipc::open_for_user_knowing_version()
+            .await
+            .context("Could not reach the Maiker service")?;
+        refuse_unless_daemon_reads(message, version)
+    })
+    .await
+}
+
 /// Whether a repository question is newer than the oldest daemon this app talks to, so the running daemon's
 /// version is checked before it is asked.
 fn repo_question_needs_version(message: &ClientMsg) -> bool {

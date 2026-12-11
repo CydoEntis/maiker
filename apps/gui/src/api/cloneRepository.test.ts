@@ -85,6 +85,27 @@ describe('cloning a repository on a machine', () => {
     expect(shell.handlers.has('clone-progress')).toBe(false)
   })
 
+  it('cancels the clone it started, by its tag on its machine, and ends with the machine’s words', async () => {
+    const started: { cancel: (() => Promise<void>) | null } = { cancel: null }
+    const cloned = cloneRepository(3, ADDRESS, '~', undefined, (given) => { started.cancel = given })
+    await vi.waitFor(() => { expect(started.cancel).not.toBeNull() })
+    const tag = lastTag()
+    await started.cancel?.()
+    expect(shell.invoke).toHaveBeenLastCalledWith('cancel_clone', { machine: 3, tag })
+    answer({ machine: 3, tag, folder: null, refused: 'The clone was cancelled' })
+    await expect(cloned).rejects.toThrow('The clone was cancelled')
+  })
+
+  it('cancels on this computer without naming a machine, and passes on a refusal to cancel', async () => {
+    const started: { cancel: (() => Promise<void>) | null } = { cancel: null }
+    void cloneRepository(0, ADDRESS, '~', undefined, (given) => { started.cancel = given })
+    await vi.waitFor(() => { expect(started.cancel).not.toBeNull() })
+    const tag = lastTag()
+    shell.invoke.mockRejectedValueOnce('the Maiker service running is older than this app')
+    await expect(started.cancel?.()).rejects.toBe('the Maiker service running is older than this app')
+    expect(shell.invoke).toHaveBeenLastCalledWith('cancel_clone', { tag })
+  })
+
   it('gives up when the machine never says how it ended', async () => {
     vi.useFakeTimers()
     try {

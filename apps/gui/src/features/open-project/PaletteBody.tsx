@@ -145,7 +145,8 @@ export function PaletteBody({ level, mode, placeholder, query, onQuery, onBack, 
       return
     }
     event.preventDefault()
-    if (locked) return
+    // While locked, Enter still does what the status offers with no row to pick: Cancel a running clone.
+    if (locked && !(action === 'activate' && current === null)) return
     switch (action) {
       case 'next': case 'previous': case 'first': case 'last':
         pick(moveIndex(index, rows.length, action))

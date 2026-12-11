@@ -35,8 +35,18 @@ function cloneView(shell: PaletteShell): { status: Status; rows: Row[] } | null 
   if (clone.kind === 'idle') return null
   if (clone.kind === 'cloning') {
     const where = `into ${clone.target} on ${shell.machineOf(clone.machine).label}`
+    const { stopping } = clone
+    const detail = stopping.kind === 'asked' ? `Cancelling · ${where}`
+      : stopping.kind === 'refused' ? `Could not cancel: ${stopping.why}`
+      : clone.progress === null ? where : `${PHASE_WORDS[clone.progress.phase]} · ${where}`
     return {
-      status: { tone: 'working', title: `Cloning ${clone.label}`, detail: clone.progress === null ? where : `${PHASE_WORDS[clone.progress.phase]} · ${where}`, percent: clone.progress?.percent ?? null },
+      status: {
+        tone: 'working',
+        title: `Cloning ${clone.label}`,
+        detail,
+        percent: clone.progress?.percent ?? null,
+        action: stopping.kind === 'asked' ? undefined : { label: 'Cancel', run: shell.cancelClone },
+      },
       rows: [],
     }
   }
