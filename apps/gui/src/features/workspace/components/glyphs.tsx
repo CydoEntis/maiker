@@ -113,6 +113,8 @@ const ICON_DRAWINGS = {
   /** Files' hidden-files switch: an eye, crossed out while they are hidden. */
   eye: ({ size = 14 }: IconProps) => <Svg size={size} strokeWidth={1.8}><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></Svg>,
   eyeOff: ({ size = 14 }: IconProps) => <Svg size={size} strokeWidth={1.8}><path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.5 6.9C3.9 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2M3 3l18 18" /></Svg>,
+  /** Long lines wrap: a line that turns back under itself. */
+  wrapLines: ({ size = 14 }: IconProps) => <Svg size={size} strokeWidth={1.8}><path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 16l-2 2 2 2M4 18h5" /></Svg>,
   /** Folds every open folder of a tree. */
   collapseAll: ({ size = 14 }: IconProps) => <Svg size={size} strokeWidth={1.9}><path d="m7 20 5-5 5 5M7 4l5 5 5-5" /></Svg>,
   /** A filled folder, in its project's colour where a project is named. */

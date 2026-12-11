@@ -630,6 +630,9 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
         <Row label="Colour file names" detail="Draws a file's name in the colour of its type (TypeScript, Rust, Markdown and so on). Off shows plain names.">
           <Switch aria-label="Colour file names" checked={preferences.colourFileNames} onCheckedChange={(value) => { update('colourFileNames', value) }} />
         </Row>
+        <Row label="Wrap long lines" detail="Long lines of a file or a diff wrap onto the next line instead of scrolling sideways. The wrap button in a file's header switches it too.">
+          <Switch aria-label="Wrap long lines" checked={preferences.wrapLines} onCheckedChange={(value) => { update('wrapLines', value) }} />
+        </Row>
       </Card>
       <Card title="Motion">
         <Row label="Reduce motion" detail="Turns off pulses, slide-ins and size animations, and holds spinners still. Your system setting is always respected.">

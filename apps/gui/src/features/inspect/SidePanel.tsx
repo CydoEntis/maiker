@@ -3,9 +3,9 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { MenuPopup, type MenuEntry } from '@/features/workspace/components/MenuPopup'
-import { tabOf, type PanelTab, type SurfaceKind } from './panelTabs'
+import type { PanelTab, SurfaceKind } from './panelTabs'
 import { clampWidth, DEFAULT_WIDTH_PX, storedWidth } from './panelWidth'
-import { SURFACES } from './surfaces'
+import { surfaceForKey, SURFACES } from './surfaces'
 import './inspect.css'
 
 const KEY_STEP_PX = 24
@@ -80,6 +80,54 @@ type Props = {
   children: (tab: PanelTab) => ReactNode
 }
 
+/** The rows of the empty panel: icon, name, what it is for, and its letter. */
+function SurfaceRow({ kind }: { kind: SurfaceKind }) {
+  const surface = SURFACES[kind]
+  return (
+    <>
+      <Icon name={surface.icon} size={14} />
+      <span className="mx-sp-pick-name">{surface.label}</span>
+      <span className="mx-sp-pick-hint">{surface.hint}</span>
+      <kbd aria-hidden="true">{surface.key}</kbd>
+    </>
+  )
+}
+
+/** The letter typed with no modifier, as the surface it opens; null for anything else. */
+function typedSurface(event: ReactKeyboardEvent, offered: readonly SurfaceKind[]): SurfaceKind | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null
+  return surfaceForKey(event.key, offered)
+}
+
+/** The panel's first screen, before a surface is open: every surface it can open, each on its letter while it has the keys. */
+function SurfacePicker({ offered, onOpen }: { offered: readonly SurfaceKind[]; onOpen: (kind: SurfaceKind) => void }) {
+  const picker = useRef<HTMLDivElement>(null)
+  // The letters work as soon as the picker shows, so it takes the keys then; it is the whole of an empty panel.
+  useEffect(() => { picker.current?.focus({ preventScroll: true }) }, [])
+  return (
+    <div
+      ref={picker}
+      className="mx-sp-picker"
+      role="group"
+      aria-label="Open a surface"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        const kind = typedSurface(event, offered)
+        if (kind === null) return
+        event.preventDefault()
+        onOpen(kind)
+      }}
+    >
+      <h2 className="mx-sp-picker-title">Open a surface</h2>
+      <div className="mx-sp-picks">
+        {offered.map((kind) => (
+          <button key={kind} type="button" className="mx-sp-pick-row" aria-keyshortcuts={SURFACES[kind].key} onClick={() => { onOpen(kind) }}><SurfaceRow kind={kind} /></button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /**
  * The room a file's sheet has beside the list: from the main card's far edge to the list, less the strip of terminal it
  * always leaves (or all of it, maximised), and at most `SHEET_MAX_PX`. Measured, since the panel lies over the window
@@ -151,9 +199,8 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
   const aside = useRef<HTMLElement>(null)
   const joined = floating && sheet !== undefined
   const sheetWidth = useSheetWidth(aside, joined, width, sheet?.max === true)
-  // With no tab open, the first surface offered shows: the panel never opens empty.
-  const first = offered[0]
-  const shown = tabs.find((tab) => tab.id === active) ?? (first === undefined || first === 'terminal' ? undefined : tabOf(first))
+  // With no tab open the panel's first screen offers the surfaces.
+  const shown = tabs.find((tab) => tab.id === active)
   const shells = tabs.filter((tab) => tab.kind === 'terminal')
   const menuItems = (tab: PanelTab): MenuEntry[] => [
     { label: 'Close', run: () => { onClose(tab.id) } },
@@ -187,9 +234,10 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
       <div className="mx-inspect-col">
         <div className="mx-inspect-grip" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" title="Drag to resize" tabIndex={0} onPointerDown={startDrag} onKeyDown={nudge} onDoubleClick={() => { save(null) }} />
         <header className="mx-inspect-head">
-          <Segmented
+          {/* The first screen lists the surfaces already, so the switcher waits for one to be open. */}
+          {shown !== undefined && <Segmented
             aria-label="Surfaces"
-            value={shown?.id ?? ''}
+            value={shown.id}
             onValueChange={(id) => {
               const kind = offered.find((each) => each === id)
               if (kind !== undefined) onOpen(kind)
@@ -200,7 +248,7 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
               const count = counts?.[kind] ?? 0
               const label = SURFACES[kind].label
               return (
-                <SegmentedItem key={kind} value={tabOf(kind).id} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label}>
+                <SegmentedItem key={kind} value={kind} icon={<Icon name={SURFACES[kind].icon} size={13} />} aria-label={count > 0 ? `${label}, ${String(count)}` : label}>
                   {label}
                   {count > 0 && <span className="mx-sp-count" aria-hidden="true">{count}</span>}
                 </SegmentedItem>
@@ -210,13 +258,15 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
               const name = nameOf(tab)
               return <SegmentedItem key={tab.id} value={tab.id} id={tabElementId(tab.id)} icon={<Icon name={SURFACES.terminal.icon} size={13} />} aria-label={name} title={`${name} (right-click for more)`} onContextMenu={(event) => { event.preventDefault(); setMenu({ tab, at: { x: event.clientX, y: event.clientY } }) }} />
             })}
-          </Segmented>
+          </Segmented>}
           <span className="mx-spacer" />
           {shown?.kind === 'terminal' && <IconButton label="Pin terminal to the bottom" tip="Pin to the bottom" onClick={() => { onPin(shown.id) }}><Icon name="drawer" /></IconButton>}
           {pinned !== undefined && <IconButton label={pinned.on ? 'Unpin the panel' : 'Pin the panel'} tip={pinned.on ? 'Float over the panes again' : 'Give the panel a column of its own'} aria-pressed={pinned.on} onClick={pinned.toggle}><Icon name="pin" /></IconButton>}
           <IconButton label="Close panel" tip="Close (Esc)" onClick={onClosePanel}><Icon name="close" /></IconButton>
         </header>
-        {shown !== undefined && <div key={shown.id} id={BODY_ID} className="mx-inspect-scroll" role="region" aria-label={nameOf(shown)}>{children(shown)}</div>}
+        {shown === undefined
+          ? <SurfacePicker offered={offered} onOpen={onOpen} />
+          : <div key={shown.id} id={BODY_ID} className="mx-inspect-scroll" role="region" aria-label={nameOf(shown)}>{children(shown)}</div>}
       </div>
       {menu && <MenuPopup key={`${String(menu.at.x)},${String(menu.at.y)}`} title={nameOf(menu.tab)} at={menu.at} items={menuItems(menu.tab)} portalContainer={menuRoot} onClose={() => { setMenu(null) }} />}
     </aside>

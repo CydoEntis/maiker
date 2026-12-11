@@ -71,6 +71,8 @@ export type SettingsPreferences = {
   autoResume: boolean
   /** File names are drawn in the colour of their type. */
   colourFileNames: boolean
+  /** A file's long lines wrap in the file viewer instead of scrolling sideways. */
+  wrapLines: boolean
   /** The desktop sidebar is collapsed to its rail. */
   compactSidebar: boolean
   notifyNeedsYou: boolean
@@ -197,6 +199,7 @@ function defaults(): SettingsPreferences {
     statusMarks: 'icons',
     autoResume: false,
     colourFileNames: true,
+    wrapLines: false,
     bypassOff: ['claude', 'codex', 'gemini'],
     updateMachines: true,
     cursorBlink: false,
@@ -299,6 +302,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       statusMarks: STATUS_MARK_STYLES.find((choice) => choice === preferences.statusMarks) ?? fallback.statusMarks,
       autoResume: bool(preferences.autoResume, fallback.autoResume),
       colourFileNames: bool(preferences.colourFileNames, fallback.colourFileNames),
+      wrapLines: bool(preferences.wrapLines, fallback.wrapLines),
       // The old Yolo and Full access switches are not read: they were off by default, not a choice to keep.
       bypassOff: bypassOffOf(preferences.bypassOff) ?? fallback.bypassOff,
       updateMachines: bool(preferences.updateMachines, fallback.updateMachines),

@@ -104,7 +104,9 @@ describe('a pane of another machine and the features that need its files', () =>
     await user.click(screen.getByRole('button', { name: 'Side panel' }))
     const panel = within(await screen.findByRole('complementary', { name: 'Side panel' }))
     // The machine's session is offered the surfaces that only read.
-    await user.click(panel.getByRole('radio', { name: /Changes/ }))
+    const picker = within(panel.getByRole('group', { name: 'Open a surface' }))
+    expect(picker.queryByRole('button', { name: /Terminal/ })).toBeNull()
+    await user.click(picker.getByRole('button', { name: /Changes/ }))
     expect(await panel.findByRole('radio', { name: /Changes/, checked: true })).toBeInTheDocument()
     expect(screen.queryByText(REFUSAL('Inspect'))).toBeNull()
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')

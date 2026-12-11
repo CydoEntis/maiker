@@ -63,6 +63,8 @@ type Props = {
   onClose?: (() => void) | undefined
   /** Widens the viewer over the terminals and back. */
   expand?: { on: boolean; toggle: () => void } | undefined
+  /** Whether long lines wrap (a setting of the whole app), and the way to switch it. */
+  wrap?: { on: boolean; toggle: () => void } | undefined
   io?: DocumentIO
 }
 
@@ -71,7 +73,7 @@ type Props = {
  * text, numbered and coloured). The text of the file is untrusted: it is only ever drawn as text or by the markdown
  * reader, which makes elements and never HTML.
  */
-export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, expand, io = daemonDocumentIO }: Props) {
+export function DocumentView({ term, machine, machineName = null, path, root, project, change = null, changeLine, comments, ask, onOpenPath, onClose, expand, wrap, io = daemonDocumentIO }: Props) {
   const key = modeKey(root, path)
   const [chosen, setChosen] = useState<FileMode | null>(() => ask?.mode ?? rememberedMode(key))
   const [seenAsk, setSeenAsk] = useState(ask?.key)
@@ -162,6 +164,7 @@ export function DocumentView({ term, machine, machineName = null, path, root, pr
             <SegmentedItem value="split">Split</SegmentedItem>
           </Segmented>
         )}
+        {wrap !== undefined && mode !== 'preview' && mode !== null && <IconButton label="Wrap long lines" tip={wrap.on ? 'Stop wrapping long lines' : 'Wrap long lines'} aria-pressed={wrap.on} onClick={wrap.toggle}><Icon name="wrapLines" /></IconButton>}
         {expand !== undefined && <IconButton label={expand.on ? `Narrow ${name}` : `Widen ${name}`} tip={expand.on ? 'Narrow' : 'Widen over the terminals'} aria-pressed={expand.on} onClick={expand.toggle}><Icon name="maximize" /></IconButton>}
         {onClose !== undefined && <IconButton label={`Close ${name}`} tip="Close file (Esc)" onClick={onClose}><Icon name="close" /></IconButton>}
       </header>

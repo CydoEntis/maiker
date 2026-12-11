@@ -29,7 +29,7 @@ function changeLineOf(branch: string | null, file: ChangedFile, ofTurn: boolean)
 export type SheetExpand = { on: boolean; toggle: () => void }
 
 function SessionFile({ term, session, pane, doc, expand }: { term: number; session: SessionView; pane: PaneSlot; doc: PaneDocument; expand?: SheetExpand | undefined }) {
-  const { closePaneById, openDocument } = useWorkspace()
+  const { closePaneById, openDocument, preferences, setPreferences } = useWorkspace()
   // Comments sent on diffs in this pane, by file: a comment stays pinned on its line while other files are read.
   const [sent, setSent] = useState<ReadonlyMap<string, readonly SentComment[]>>(() => new Map())
   const range = doc.ask?.range
@@ -67,6 +67,7 @@ function SessionFile({ term, session, pane, doc, expand }: { term: number; sessi
       onOpenPath={(next) => { openDocument(pane.sessionId, next) }}
       onClose={() => { closePaneById(pane.id) }}
       expand={expand}
+      wrap={{ on: preferences.wrapLines, toggle: () => { setPreferences((current) => ({ ...current, wrapLines: !current.wrapLines })) } }}
     />
   )
 }

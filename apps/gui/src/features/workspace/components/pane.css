@@ -23,7 +23,7 @@
 .mx-sheet.is-max { width: calc(100% - var(--sheet-right, 0px)); }
 .mx-sheet > .mx-pane { flex: 1; min-height: 0; }
 @keyframes mxVeilIn { from { opacity: 0; } }
-.mx-sheet-veil { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .42); animation: mxVeilIn .2s var(--ease); }
+.mx-sheet-veil { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .6); animation: mxVeilIn .2s var(--ease); }
 :root[data-reduced-motion="true"] .mx-sheet-veil, .mx-app[data-motion="reduced"] .mx-sheet-veil { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mx-sheet-veil { animation: none; } }
 :root[data-reduced-motion="true"] .mx-sheet, .mx-app[data-motion="reduced"] .mx-sheet { animation: none; }

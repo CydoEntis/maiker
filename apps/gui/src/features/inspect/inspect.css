@@ -47,6 +47,17 @@
 .mx-app.is-narrow .mx-inspect-grip { display: none; }
 /* Its header: the Files | Changes switcher (with the session's terminals after them), then pin and close at the right. */
 .mx-inspect-head { position: relative; flex: none; height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 8px; color: var(--muted); }
+/* The panel's first screen: a row per surface, centred a little above the middle, under one line that says what they are. */
+.mx-sp-picker { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 0 14px 60px; outline: none; }
+.mx-sp-picker-title { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--fg); text-align: center; }
+.mx-sp-picks { display: flex; flex-direction: column; gap: 2px; }
+.mx-sp-pick-row { display: grid; grid-template-columns: 16px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 7px 8px; border-radius: var(--r-control); text-align: left; font-size: 13px; font-weight: 500; color: var(--fg); outline: none; cursor: default; transition: background-color var(--t-fast) var(--ease); }
+.mx-sp-pick-row:hover { background: var(--m-hover); }
+.mx-sp-pick-row:focus-visible { box-shadow: var(--focus-edge); }
+.mx-sp-pick-row svg { grid-row: 1 / 3; }
+.mx-sp-pick-name { grid-column: 2; grid-row: 1; }
+.mx-sp-pick-hint { grid-column: 2; grid-row: 2; font-size: 11.5px; font-weight: 400; color: var(--dim); }
+.mx-sp-pick-row kbd { grid-column: 3; grid-row: 1 / 3; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-badge); font: 500 11px var(--ui); color: var(--fg2); background: var(--icon-button-fill); }
 .mx-sp-count { min-width: 18px; height: 17px; margin-left: 2px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: rgba(var(--ink), .14); font: 600 11px var(--ui); color: var(--fg); }
 /* A terminal fills the panel under the tabs on one opaque ground, as a pane's does (docs/PERFORMANCE.md). */
 .mx-inspect-scroll:has(.mx-sp-term) { overflow: hidden; padding: 0; }
@@ -226,6 +237,10 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-src-line { display: block; min-inline-size: max-content; padding-right: 14px; white-space: pre; }
 .mx-src-no { display: inline-block; width: 46px; padding-right: 14px; text-align: right; font-style: normal; color: var(--dim); user-select: none; }
 .mx-src-no::before { content: attr(data-no); }
+/* Wrapped (Settings › Wrap long lines, or a file header's wrap button): a long line breaks onto the next, hanging under
+   its text, never under its number. */
+:root[data-wrap-lines="on"] .mx-src-line { min-inline-size: 0; padding-left: 60px; text-indent: -60px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:root[data-wrap-lines="on"] .mx-src.is-diff .mx-src-line { padding-left: 78px; text-indent: -78px; }
 .mx-src-line.is-target { background: color-mix(in srgb, var(--needs) 14%, transparent); }
 .mx-src.is-diff .mx-src-text::before { content: ""; display: inline-block; width: 18px; }
 .mx-src.is-diff .is-add .mx-src-text::before { content: "+"; color: var(--ok); }

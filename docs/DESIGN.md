@@ -372,8 +372,9 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 - The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
   redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
   once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes**
-  switcher (the shared segmented control, a count of changed files on Changes), and it opens on the surface used last,
-  never empty. A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
+  switcher (the shared segmented control, a count of changed files on Changes), and it opens on the surface used last;
+  before any is open its first screen lists the surfaces, each on its letter. Long lines of a file or a diff wrap when
+  **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
   less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
   on its own (`sheetOf`). While the panel floats or a sheet is open, the terminals dim under a veil and keep their size; a

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DocumentView } from './DocumentView'
 import { fakeDisk } from './documentTestIO'
@@ -113,6 +113,20 @@ describe('the file pane’s modes', () => {
     expect(screen.getByText('first line')).toBeInTheDocument()
     expect(screen.getByText('second line')).toBeInTheDocument()
     expect(io.read).not.toHaveBeenCalled()
+  })
+
+  it('offers the wrap switch on a file\'s text, not on a drawn document, and says whether it is on', async () => {
+    const toggle = vi.fn()
+    const { io } = fakeDisk('const a = 1\n')
+    open(io, { path: 'src/a.ts', ask: { mode: 'file', key: 1 }, wrap: { on: true, toggle } })
+    const button = await screen.findByRole('button', { name: 'Wrap long lines' })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(button)
+    expect(toggle).toHaveBeenCalledTimes(1)
+    cleanup()
+    open(fakeDisk('# Title\n').io, { wrap: { on: false, toggle } })
+    await screen.findByRole('heading', { name: 'Title' })
+    expect(screen.queryByRole('button', { name: 'Wrap long lines' })).toBeNull()
   })
 
   it('reads no file of another machine but its markdown, and says the rest stays there', () => {

@@ -42,9 +42,16 @@ const picked = () => screen.getByRole('radio', { checked: true }).getAttribute('
 const filesAndTerminal = openTab(openTab(EMPTY_PANEL, tabOf('files')), tabOf('terminal', 't1'))
 
 describe('the side panel', () => {
-  it('never opens empty: with no tab it shows the first surface, and the switcher brings the other forward', async () => {
+  it('opens on its first screen with no tab, which offers the surfaces; the switcher then brings the other forward', async () => {
     const user = userEvent.setup()
     render(<Panel offered={OFFERED} />)
+    const picker = screen.getByRole('group', { name: 'Open a surface' })
+    expect(within(picker).getAllByRole('button')).toHaveLength(OFFERED.length)
+    expect(screen.queryByRole('radio')).toBeNull()
+
+    await user.click(within(picker).getByRole('button', { name: /Files/ }))
+
+    expect(screen.queryByRole('group', { name: 'Open a surface' })).toBeNull()
     expect(choices()).toEqual(['Files', 'Changes'])
     expect(picked()).toBe('Files')
     expect(screen.getByRole('region', { name: 'Files' })).toHaveTextContent('Body of files')
@@ -55,10 +62,18 @@ describe('the side panel', () => {
     expect(screen.getByRole('region', { name: 'Changes' })).toHaveTextContent('Body of changes')
   })
 
+  it('opens a surface on its letter while the first screen has the keys', async () => {
+    const user = userEvent.setup()
+    render(<Panel offered={OFFERED} />)
+    expect(screen.getByRole('group', { name: 'Open a surface' })).toHaveFocus()
+    await user.keyboard('d')
+    expect(picked()).toBe('Changes')
+  })
+
   it('counts the changed files beside Changes, and says nothing for none', () => {
-    const { rerender } = render(<SidePanel tabs={[]} active={null} offered={OFFERED} counts={{ changes: 3 }} nameOf={(tab) => SURFACES[tab.kind].label} menuRoot={null} onOpen={vi.fn()} onShow={vi.fn()} onClose={vi.fn()} onCloseOthers={vi.fn()} onPin={vi.fn()} onClosePanel={vi.fn()}>{() => null}</SidePanel>)
+    const { rerender } = render(<SidePanel tabs={[tabOf('files')]} active="files" offered={OFFERED} counts={{ changes: 3 }} nameOf={(tab) => SURFACES[tab.kind].label} menuRoot={null} onOpen={vi.fn()} onShow={vi.fn()} onClose={vi.fn()} onCloseOthers={vi.fn()} onPin={vi.fn()} onClosePanel={vi.fn()}>{() => null}</SidePanel>)
     expect(screen.getByRole('radio', { name: 'Changes, 3' })).toBeInTheDocument()
-    rerender(<SidePanel tabs={[]} active={null} offered={OFFERED} counts={{ changes: 0 }} nameOf={(tab) => SURFACES[tab.kind].label} menuRoot={null} onOpen={vi.fn()} onShow={vi.fn()} onClose={vi.fn()} onCloseOthers={vi.fn()} onPin={vi.fn()} onClosePanel={vi.fn()}>{() => null}</SidePanel>)
+    rerender(<SidePanel tabs={[tabOf('files')]} active="files" offered={OFFERED} counts={{ changes: 0 }} nameOf={(tab) => SURFACES[tab.kind].label} menuRoot={null} onOpen={vi.fn()} onShow={vi.fn()} onClose={vi.fn()} onCloseOthers={vi.fn()} onPin={vi.fn()} onClosePanel={vi.fn()}>{() => null}</SidePanel>)
     expect(screen.getByRole('radio', { name: 'Changes' })).toBeInTheDocument()
   })
 
@@ -113,7 +128,7 @@ describe('the side panel', () => {
   it('draws a file\'s sheet inside the panel while it floats; Esc puts the sheet away before the panel', async () => {
     const onClosePanel = vi.fn()
     const onCloseSheet = vi.fn()
-    const props = { tabs: [], active: null, offered: OFFERED, nameOf: (tab: { kind: SurfaceKind }) => SURFACES[tab.kind].label, menuRoot: null, onOpen: vi.fn(), onShow: vi.fn(), onClose: vi.fn(), onCloseOthers: vi.fn(), onPin: vi.fn(), onClosePanel }
+    const props = { tabs: [tabOf('files')], active: 'files', offered: OFFERED, nameOf: (tab: { kind: SurfaceKind }) => SURFACES[tab.kind].label, menuRoot: null, onOpen: vi.fn(), onShow: vi.fn(), onClose: vi.fn(), onCloseOthers: vi.fn(), onPin: vi.fn(), onClosePanel }
     const sheet = { node: <p>The file</p>, max: false, onClose: onCloseSheet }
     // The sheet's room is measured from the main card to the panel, as the window lays them out.
     const inWindow = (panel: ReactNode) => <div className="mx-app"><main className="mx-main" />{panel}</div>

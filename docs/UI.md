@@ -352,7 +352,8 @@ The desktop window has no foot of its own. Its parts are in
   (`data-tauri-drag-region`) on every platform.
 - **Side panel surfaces** (`features/inspect/`): the tab model is pure (`panelTabs.ts`). A new surface is registered,
   never special-cased (`SURFACE_KINDS`, `SURFACES`, `WorkspaceSidePanel`), and opened through `openSurface`. The head
-  is the shared `Segmented` over one region; a terminal tab opened before is a choice after the surfaces. **A surface
+  is the shared `Segmented` over one region (the first screen, `SurfacePicker`, while no surface is open); a terminal
+  tab opened before is a choice after the surfaces. **A surface
   lists; it never shows a file**: Files and Changes open files in the file pane through `FileActions`, which the
   floating panel draws as its own sheet (`sheetInPanel`). Discarding a file's changes is all in `useDiscardFile.ts` (question, draft guard,
   host command off the UI thread). Panel placement is `panelPlacement`; widths are `panelWidth.ts`. Closing a terminal
