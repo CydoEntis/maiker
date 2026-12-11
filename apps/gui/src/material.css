@@ -183,5 +183,4 @@
 .mx-app select option { background-color: var(--float-raised); color: var(--fg); }
 .mx-app .mx-settings-nav { background: var(--t1); }
 .mx-app .mx-settings-header { background: transparent; border-bottom-color: transparent; }
-.mx-app .mx-settings .mx-segmented { border-color: var(--line2); background: var(--c-track-bg); }
 
