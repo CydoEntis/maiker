@@ -1,4 +1,5 @@
 import { PROJECT_ICON_STYLES, PROJECT_ICON_TINTS, type ProjectIconStyle, type ProjectIconTint } from '@/features/workspace/components/projectIconContext'
+import { STATUS_MARK_STYLES, type StatusMarkStyle } from '@/components/ui/statusMarkStyle'
 import { PANE_COLOUR_CHOICES, type PaneColourBy } from '@/features/workspace/model/paneColour'
 import { isSpinnerStyle, type SpinnerStyle } from '@/lib/spinner-styles'
 import { DEFAULT_FONT_WEIGHT, DEFAULT_FONT_WEIGHT_BOLD, isFontFamily, isFontWeight, type TerminalFontWeight } from '@/lib/terminalFont'
@@ -62,6 +63,8 @@ export type SettingsPreferences = {
   /** How a project's icon is drawn in the sidebar, and whether in its colour. */
   projectIconStyle: ProjectIconStyle
   projectIconTint: ProjectIconTint
+  /** How status marks are drawn everywhere: the shaped icons or small dots. */
+  statusMarks: StatusMarkStyle
   /** After a restart, resume what was cut off without asking. */
   autoResume: boolean
   /** File names are drawn in the colour of their type. */
@@ -188,6 +191,7 @@ function defaults(): SettingsPreferences {
     paneTint: false,
     projectIconStyle: 'letters',
     projectIconTint: 'colour',
+    statusMarks: 'icons',
     autoResume: false,
     colourFileNames: true,
     bypassOff: ['claude', 'codex', 'gemini'],
@@ -288,6 +292,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       paneTint: bool(preferences.paneTint, fallback.paneTint),
       projectIconStyle: PROJECT_ICON_STYLES.find((choice) => choice === preferences.projectIconStyle) ?? fallback.projectIconStyle,
       projectIconTint: PROJECT_ICON_TINTS.find((choice) => choice === preferences.projectIconTint) ?? fallback.projectIconTint,
+      statusMarks: STATUS_MARK_STYLES.find((choice) => choice === preferences.statusMarks) ?? fallback.statusMarks,
       autoResume: bool(preferences.autoResume, fallback.autoResume),
       colourFileNames: bool(preferences.colourFileNames, fallback.colourFileNames),
       // The old Yolo and Full access switches are not read: they were off by default, not a choice to keep.

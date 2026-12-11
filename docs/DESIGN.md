@@ -160,9 +160,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 
   | State | Mark | Means |
   | --- | --- | --- |
-  | Needs you | amber dot with a halo | the agent stopped and waits for your answer: an approval, a question, a helpers request |
-  | Working | a dot in `--working` that pulses | it is doing something, starting up and waiting on helpers or a free slot included |
-  | Done | green tick | it finished its turn; its changes are there to review |
+  | Needs you | amber speech bubble with `?` (dots: an amber dot with a halo) | the agent stopped and waits for your answer: an approval, a question, a helpers request |
+  | Working | teal spinner (dots: a dot that pulses) | it is doing something, starting up and waiting on helpers or a free slot included |
+  | Done | green speech bubble with a tick (dots: a green tick) | it finished its turn; its changes are there to review |
   | Idle | no mark, the row dimmed | nothing going on |
 
   **Needs you means a question only you can answer.** The daemon alone decides status
@@ -279,9 +279,11 @@ holds the rules behind them.
 other action), `danger` and `link`. **IconButton** is the one icon button; a caller places it and never sizes or colours
 it, and `label` is required. Nothing on screen says Loading; a skeleton's label is for screen readers only.
 
-**Status marks** (`StatusIcon`): needs you a 7px dot in `--needs` with a halo of its colour, working a 7px dot in
-`--working` that pulses by opacity, done a tick in `--ok`; idle draws **nothing** and the row dims. The halo, the pulse and
-the tick tell them apart without colour. With motion reduced the dot stands still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
+**Status marks** (`StatusIcon`), in one of two styles (Settings › Appearance › Status marks, `StatusMarkStyleContext`).
+**Icons**, the default: needs you a speech bubble with `?` in `--needs`, done the bubble with a tick in `--ok`, working
+a half-lit ring in `--working`. **Dots**: needs you a 7px dot in `--needs` with a halo of its colour, working a 7px dot
+in `--working` that pulses by opacity, done a tick in `--ok`. Idle draws **nothing** in either and the row dims. Each
+style tells the three apart without colour. With motion reduced the ring and the dot stand still. `markOf` (`lib/statusMark.ts`) is the one function that files a status under a mark. A mark is decoration beside
 words; `named` makes it an image where there are none. There is no failed mark.
 
 **Selection and controls.** A picked row is `--m-sel` and bold (`menu-row.css`), never a tick; the shared menus have no
@@ -293,7 +295,7 @@ stays a checkbox. Focus is UI's one focus rule (*GUI design system rules*).
 (`usePresence`). A popover grows from its anchor's corner and shrinks back; a dialog does not grow. Panes change places
 with a glide (`movePanes`, pictures only, so text never reflows; none on Linux, where it crashes the web view); picking a session shows it at once, the layout never
 eases, and changing the view plays no animation. No waves, shimmer or glow on rows and tabs; the only loop is the
-working dot's pulse, which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
+working mark (the spinner, or the dot's pulse), which holds in the background. Nothing animates `box-shadow`, `filter` or `backdrop-filter`. Rows never slide,
 tint or flash when their status changes. The terminal caret is steady unless Settings turns blinking on.
 
 **Window and frame.**

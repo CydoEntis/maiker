@@ -1,18 +1,27 @@
-/* The status mark (status-icon.tsx): one box, 16px unless a caller asks for less, holding a 7px dot or a 10px tick. Each
-   is drawn in `currentColor`, set here from the theme's status roles: needs you `--needs`, done `--ok`, working
-   `--working`. Needs you wears a halo of its own colour; working pulses by `opacity` alone, which the compositor runs
-   without repainting the mark (docs/PERFORMANCE.md), and rests while the window is hidden (workspace.css). */
+/* The status mark (status-icon.tsx): one box, 16px unless a caller asks for less, drawn in `currentColor`, set here from
+   the theme's status roles: needs you `--needs`, done `--ok`, working `--working`. Two styles (Settings › Appearance):
+   the icons, a 14px speech bubble or an 11px spinner (an even size, so it sits on whole pixels and its centre does not
+   drift as it turns); and the dots, a 7px dot or a 10px tick. A smaller box shrinks them. The spinner turns by `transform`
+   and the working dot pulses by `opacity`, which the compositor runs without repainting the mark (docs/PERFORMANCE.md);
+   both rest while the window is hidden (workspace.css). */
+@keyframes mxStatusSpin { to { transform: rotate(360deg); } }
 @keyframes mxStatusPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .mx-status-icon { position: relative; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; }
 .mx-status-icon.is-needs { color: var(--needs); }
 .mx-status-icon.is-done { color: var(--ok); }
 .mx-status-icon.is-working { color: var(--working); }
+.mx-status-bubble { flex: none; width: 14px; height: 14px; max-width: 100%; max-height: 100%; overflow: visible; }
+.mx-status-light { flex: none; width: 12px; height: 12px; max-width: 100%; max-height: 100%; overflow: visible; transform-origin: 50% 50%; will-change: transform; backface-visibility: hidden; animation: mxStatusSpin var(--t-spin, .9s) linear infinite; }
+.mx-status-track { opacity: .28; }
 .mx-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .mx-status-icon.is-needs .mx-status-dot { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
 .mx-status-icon.is-working .mx-status-dot { will-change: opacity; animation: mxStatusPulse var(--t-pulse, 1.3s) ease-in-out infinite; }
 .mx-status-tick { flex: none; width: 10px; height: 10px; max-width: 100%; max-height: 100%; overflow: visible; }
-/* With motion reduced the working dot stands still at full strength. */
-:root[data-reduced-motion="true"] .mx-status-icon.is-working .mx-status-dot, .mx-app[data-motion="reduced"] .mx-status-icon.is-working .mx-status-dot { animation: none; }
+/* With motion reduced the ring stands still and is lit all the way round, so it does not read as a stuck spinner, and the
+   working dot stands still at full strength. */
+:root[data-reduced-motion="true"] :is(.mx-status-light, .mx-status-icon.is-working .mx-status-dot), .mx-app[data-motion="reduced"] :is(.mx-status-light, .mx-status-icon.is-working .mx-status-dot) { animation: none; }
+:root[data-reduced-motion="true"] .mx-status-track, .mx-app[data-motion="reduced"] .mx-status-track { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  .mx-status-icon.is-working .mx-status-dot { animation: none; }
+  .mx-status-light, .mx-status-icon.is-working .mx-status-dot { animation: none; }
+  .mx-status-track { opacity: 1; }
 }
