@@ -1,3 +1,4 @@
+import { guardDrafts, inPane } from '@/features/documents/draftGuard'
 import { ADD_MACHINE } from '../useOpenProject'
 import { Fragment, useState } from 'react'
 import { useShortcutText } from '@/features/shortcuts/platform'
@@ -107,9 +108,14 @@ export function WorkspaceMain() {
                         on={sheet !== undefined || pull !== null || inPanel}
                         reduced={reduced}
                         onDismiss={() => {
-                          if (pull !== null) closePull()
-                          else if (sheet !== undefined) closePaneById(sheet.id)
-                          else { setInspectOpen(false); setTurnDiff(null) }
+                          // The floating drawer goes whole, with what is open in it; unsaved edits are asked about first.
+                          const close = () => {
+                            if (pull !== null) closePull()
+                            if (sheet !== undefined) closePaneById(sheet.id)
+                            if (inPanel) { setInspectOpen(false); setTurnDiff(null) }
+                          }
+                          if (sheet !== undefined) guardDrafts(inPane(sheet.id), close)
+                          else close()
                         }}
                       />
                     )}

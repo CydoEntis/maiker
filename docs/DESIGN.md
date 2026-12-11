@@ -383,7 +383,7 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
   less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
   on its own (`sheetOf`). While the panel floats or a sheet is open, the whole window around them dims under a veil and the terminals keep their size; a
-  click on the veil or Esc (wherever the keys are, a terminal behind included) puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
+  click on the veil or Esc (wherever the keys are, a terminal behind included) closes the floating panel and the sheet in it together; the sheet's × closes only the sheet, and going to another of the panel's tabs closes it too. A file opens without a glide: the panel eases its
   width to hold it, and another file only takes its place. Full screen, it covers the whole window under the title bar, the list kept at its side. **Files** is a tree from the project's top: its
   name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
   the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file

@@ -125,11 +125,10 @@ describe('the side panel', () => {
     expect(onClosePanel).toHaveBeenCalledTimes(['esc', 'button'].length)
   })
 
-  it('draws a file\'s sheet inside the panel while it floats; Esc puts the sheet away before the panel', async () => {
+  it('draws a file\'s sheet inside the panel while it floats; Esc closes the two together', async () => {
     const onClosePanel = vi.fn()
-    const onCloseSheet = vi.fn()
     const props = { tabs: [tabOf('files')], active: 'files', offered: OFFERED, nameOf: (tab: { kind: SurfaceKind }) => SURFACES[tab.kind].label, menuRoot: null, onOpen: vi.fn(), onShow: vi.fn(), onClose: vi.fn(), onCloseOthers: vi.fn(), onPin: vi.fn(), onClosePanel }
-    const sheet = { node: <p>The file</p>, max: false, onClose: onCloseSheet }
+    const sheet = { node: <p>The file</p>, max: false }
     // The sheet's room is measured from the main card to the panel, as the window lays them out.
     const inWindow = (panel: ReactNode) => <div className="mx-app"><main className="mx-main" />{panel}</div>
     const { rerender } = render(inWindow(<SidePanel {...props} floating sheet={sheet}>{() => <p>List</p>}</SidePanel>))
@@ -137,8 +136,7 @@ describe('the side panel', () => {
     expect(await within(panel).findByText('The file')).toBeInTheDocument()
 
     fireEvent.keyDown(screen.getByRole('radio', { name: 'Files' }), { key: 'Escape' })
-    expect(onCloseSheet).toHaveBeenCalledTimes(1)
-    expect(onClosePanel).not.toHaveBeenCalled()
+    expect(onClosePanel).toHaveBeenCalledTimes(1)
 
     // Closed, the file stays drawn while it slides out, and takes no more input.
     rerender(inWindow(<SidePanel {...props} floating sheet={{ ...sheet, leaving: true }}>{() => <p>List</p>}</SidePanel>))

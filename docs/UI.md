@@ -706,8 +706,8 @@ There is none ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 A file opens in the **file pane** (`DocPane.tsx`, `DocumentView.tsx`), one viewer for every way in, all through
 `openDocument` (`useDocuments.ts`). The pane is drawn as a sheet inside the floating side panel (`sheetInPanel`,
 `WorkspaceSidePanel.tsx`), or over the terminals while the panel is pinned or away (`sheetOf`, `WorkspaceMain.tsx`),
-never as a column beside them, so opening a file resizes no terminal; a click on the dimmed window or Esc closes it
-the way its × does. It is never a card among the panes and wears no focus ring.
+never as a column beside them, so opening a file resizes no terminal; a click on the dimmed window or Esc closes it,
+and the floating panel with it, while its × closes only the file. It is never a card among the panes and wears no focus ring.
 
 - **Modes** (`documentEdit.ts`): `modesOffered` decides which of Preview, Changes, File and Edit apply, and a mode that
   does not apply is not drawn; `shownMode` picks the opener's ask, else the way last chosen for that file.

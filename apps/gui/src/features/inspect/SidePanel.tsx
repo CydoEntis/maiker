@@ -62,9 +62,10 @@ type Props = {
   counts?: Partial<Record<SurfaceKind, number>> | undefined
   /**
    * A file's sheet, drawn as the left part of the panel itself while it floats: the file and the list read as one
-   * surface. `max` widens it over everything but the list; `onClose` puts it away (Esc in it, or Esc in the list first).
+   * surface. `max` widens it over everything but the list. Esc closes the panel and the sheet with it
+   * (`onClosePanel`); the sheet's own close button puts only the sheet away.
    */
-  sheet?: { node: ReactNode; max: boolean; /** Closed and sliding out: still drawn, no longer in use. */ leaving?: boolean; onClose: () => void } | undefined
+  sheet?: { node: ReactNode; max: boolean; /** Closed and sliding out: still drawn, no longer in use. */ leaving?: boolean } | undefined
   /** What a tab is called: a surface's own name, or which terminal it is. */
   nameOf: (tab: PanelTab) => string
   /** Where the menus mount, so they read the theme's colours. */
@@ -233,7 +234,7 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
   ]
   // Esc from outside the panel (the terminal behind it keeps the keys after a click on the title bar's button): taken
   // before the terminal sees it. Inside, the panel's own handler below has it, after a field (the filter) has had its say.
-  const putAway = useLatest(() => { if (joined) sheet.onClose(); else onClosePanel() })
+  const putAway = useLatest(onClosePanel)
   useEffect(() => {
     if (!escapeFromAnywhere || leaving) return undefined
     const onKey = (event: KeyboardEvent) => {
@@ -262,11 +263,10 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
       aria-label="Side panel"
       inert={leaving}
       onKeyDown={(event) => {
-        // Esc puts the sheet away first, then the panel; in a terminal it belongs to the program running there.
+        // Esc closes the whole drawer, an open sheet with it; in a terminal it belongs to the program running there.
         if (event.key !== 'Escape' || event.defaultPrevented || (event.target instanceof Element && event.target.closest('[data-terminal-surface]'))) return
         event.stopPropagation()
-        if (joined) sheet.onClose()
-        else onClosePanel()
+        onClosePanel()
       }}
     >
       {drawn && <div className="mx-inspect-sheet" inert={!joined} data-sliding={!joined || entering ? '' : undefined}>{sheet.node}</div>}

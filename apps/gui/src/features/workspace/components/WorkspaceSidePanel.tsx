@@ -9,6 +9,7 @@ import type { FileActions } from '@/features/inspect/fileMenu'
 import { fullPathOf } from '@/features/inspect/format'
 import { closeOtherTabs, closeTab, openTab, showTab, tabOf, type PanelTab, type SurfaceKind } from '@/features/inspect/panelTabs'
 import { RepoSurface } from '@/features/inspect/RepoSurface'
+import { guardDrafts, inPane } from '@/features/documents/draftGuard'
 import { SidePanel } from '@/features/inspect/SidePanel'
 import { SURFACES } from '@/features/inspect/surfaces'
 import { usePreloadFiles, useRepoQuery } from '@/features/inspect/useRepoQuery'
@@ -88,10 +89,25 @@ export function WorkspaceSidePanel() {
   const terminals = agentTerminals.get(session.id) ?? []
   const nameOf = (tab: PanelTab) => (tab.kind === 'terminal' ? terminalName(terminals, tab.id) : SURFACES[tab.kind].label)
   const closeFile = () => { if (sheet !== undefined) closePaneById(sheet.id) }
-  const closeSheet = () => { if (held !== null && 'pull' in held) closePull(); else closeFile() }
+  // The drawer goes with whatever is open in it. A file with unsaved edits is asked about first, and keeping on
+  // editing keeps the drawer as it is.
+  const closeAll = () => {
+    const close = () => { closePull(); if (heldFile !== null) closeFile(); setInspectOpen(false); setTurnDiff(null) }
+    if (heldFile !== null && 'pane' in heldFile) guardDrafts(inPane(heldFile.pane.id), close)
+    else close()
+  }
+  // Going to another tab puts away what was open beside the last one. Unsaved edits are asked about first.
+  const leaveSheet = (go: () => void) => {
+    if (held === null) { go(); return }
+    const leave = () => { closePull(); if (heldFile !== null) closeFile(); go() }
+    if (heldFile !== null && 'pane' in heldFile) guardDrafts(inPane(heldFile.pane.id), leave)
+    else leave()
+  }
   const open = (kind: SurfaceKind) => {
-    if (SURFACES[kind].many) addAgentTerminal(session.id)
-    else changePanel(session.id, (current) => openTab(current, tabOf(kind)))
+    leaveSheet(() => {
+      if (SURFACES[kind].many) addAgentTerminal(session.id)
+      else changePanel(session.id, (current) => openTab(current, tabOf(kind)))
+    })
   }
   const close = (id: string) => {
     const tab = panel.tabs.find((each) => each.id === id)
@@ -166,7 +182,7 @@ export function WorkspaceSidePanel() {
       active={panel.active}
       offered={OFFERED}
       counts={{ changes: changedCount }}
-      {...(drawnSheet !== null ? { sheet: { node: 'pull' in drawnSheet ? <PullPane pull={drawnSheet.pull} /> : <DocPane shown={drawnSheet.shown} pane={drawnSheet.pane} kept={false} expand={{ on: drawnSheet.max, toggle: () => { setLayout((current) => toggleMaximize(current, drawnSheet.pane.id)) } }} />, max: drawnSheet.max, leaving: held === null, onClose: closeSheet } } : {})}
+      {...(drawnSheet !== null ? { sheet: { node: 'pull' in drawnSheet ? <PullPane pull={drawnSheet.pull} /> : <DocPane shown={drawnSheet.shown} pane={drawnSheet.pane} kept={false} expand={{ on: drawnSheet.max, toggle: () => { setLayout((current) => toggleMaximize(current, drawnSheet.pane.id)) } }} />, max: drawnSheet.max, leaving: held === null } } : {})}
       nameOf={nameOf}
       menuRoot={root}
       leaving={presence.leaving}
@@ -175,15 +191,19 @@ export function WorkspaceSidePanel() {
       {...(narrow ? {} : { pinned: { on: preferences.panelPinned, toggle: () => { setPreferences((current) => ({ ...current, panelPinned: !current.panelPinned })) } } })}
       onOpen={open}
       onShow={(id, by) => {
-        changePanel(session.id, (current) => showTab(current, id))
-        // A clicked terminal tab takes the keys; one reached with the arrows leaves them on the tabs, to walk on.
-        setPanelFocused(by === 'pointer' && panel.tabs.some((tab) => tab.id === id && tab.kind === 'terminal'))
+        const show = () => {
+          changePanel(session.id, (current) => showTab(current, id))
+          // A clicked terminal tab takes the keys; one reached with the arrows leaves them on the tabs, to walk on.
+          setPanelFocused(by === 'pointer' && panel.tabs.some((tab) => tab.id === id && tab.kind === 'terminal'))
+        }
+        if (id === panel.active) show()
+        else leaveSheet(show)
       }}
       onClose={close}
       onCloseOthers={closeOthers}
       onPin={(id) => { pinTerminal(session.id, id) }}
       // The file it holds goes with it, so it does not drop onto the terminals as the panel slides out.
-      onClosePanel={() => { closePull(); if (heldFile !== null) closeFile(); setInspectOpen(false); setTurnDiff(null) }}
+      onClosePanel={closeAll}
     >
       {body}
     </SidePanel>
