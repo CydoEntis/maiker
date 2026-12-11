@@ -337,6 +337,9 @@ fn a_session_running_elsewhere_comes_first_marked_by_the_conversation_it_names_o
     let (app, api) = (root.join("app"), root.join("api"));
     std::fs::create_dir_all(&app).unwrap();
     std::fs::create_dir_all(&api).unwrap();
+    // Resolved as the lister resolves them: Windows hands out the temp folder by its short
+    // `RUNNER~1` name, and Claude names its folder from the long one.
+    let (app, api) = (real_folder(&app), real_folder(&api));
     let transcript = |folder: &Path, id: &str| claude.join(claude_folder_name(folder)).join(format!("{id}.jsonl"));
     write(&transcript(&app, "c-old"), &[claude_user(&app, serde_json::json!("An older task"))], 300);
     write(&transcript(&app, "c-new"), &[claude_user(&app, serde_json::json!("The newest task"))], 60);
