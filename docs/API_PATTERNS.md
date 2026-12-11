@@ -177,6 +177,8 @@ under none of its panes and not under the daemon itself, the outermost of its ag
 `Command::StopElsewhere` stops one (human clients only, with the start grant): the daemon checks again that the id is
 still that process (its start time) and passes the same tests, asks it to end, and ends it after a wait. Nothing else in
 the protocol stops a process it did not start.
+A chat in a linked worktree carries `ImportableChat.project`, the main checkout it belongs to, so a client groups by
+project; a service that does not send it leaves clients grouping by folder.
 
 **Worktrees from a window.** `Command::BranchWorktree` makes a worktree for a window with no pane
 to ask from. The daemon checks `branch` as the branch agent does; `project` must be a git
