@@ -279,7 +279,7 @@ export function useWorkspaceState() {
     if (compact) setDrawerOpen((open) => !open)
     else setPreferences((current) => ({ ...current, compactSidebar: !current.compactSidebar }))
   }, [compact])
-  const { toggleInspect, inspectRefusal, showFilesOf, showChanges, openPanel, showPanelView } = useInspectActions({ focusedSession, setInspectOpen, openSurface, setTurnDiff, sessionMap, showSessionById, setLayout })
+  const { toggleInspect, inspectRefusal, showFilesOf, showChanges, openPanel, showPanelView } = useInspectActions({ focusedSession, inspectOpen, setInspectOpen, changePanel, openSurface, setTurnDiff, sessionMap, showSessionById, setLayout })
   const focusModeChord = useMemo(() => shortcutChords(bindingFor('focus-mode'), platform, preferences.keyOverrides)[0] ?? [], [platform, preferences.keyOverrides])
 
   // An agent of this computer can have terminals of its own; a shell is one already.

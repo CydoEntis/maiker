@@ -144,4 +144,14 @@ describe('the side panel', () => {
     rerender(inWindow(<SidePanel {...props} floating={false} sheet={sheet}>{() => <p>List</p>}</SidePanel>))
     expect(within(panel).queryByText('The file')).toBeNull()
   })
+
+  it('puts itself away on Esc from a terminal behind it while it floats, and leaves Esc alone in a window over the app', () => {
+    const onClosePanel = vi.fn()
+    const props = { tabs: [tabOf('files')], active: 'files', offered: OFFERED, nameOf: (tab: { kind: SurfaceKind }) => SURFACES[tab.kind].label, menuRoot: null, onOpen: vi.fn(), onShow: vi.fn(), onClose: vi.fn(), onCloseOthers: vi.fn(), onPin: vi.fn(), onClosePanel }
+    render(<><textarea aria-label="Terminal behind" /><div role="dialog"><input aria-label="Palette" /></div><SidePanel {...props} floating escapeFromAnywhere>{() => <p>List</p>}</SidePanel></>)
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Palette' }), { key: 'Escape' })
+    expect(onClosePanel).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal behind' }), { key: 'Escape' })
+    expect(onClosePanel).toHaveBeenCalledTimes(1)
+  })
 })

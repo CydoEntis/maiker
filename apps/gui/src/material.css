@@ -125,6 +125,8 @@
    lifted float: a large surface in the float's lighter tone glared. Its hairline and the dialog shadow set it apart. Menus,
    popovers and tips keep the float. */
 .mx-app :is(.mx-settings, .mx-palette, .mx-op, .mx-rename, .mx-keys-dialog, .mx-resume, [role="dialog"]:not([data-side]):not(.mx-drawer), [role="alertdialog"]) { background-color: var(--t1); }
+/* A list that is part of such a window (the palette's results) is the window's own ground, not a float of its own. */
+.mx-app :is(.mx-settings, .mx-palette, .mx-op, .mx-keys-dialog, [role="dialog"]:not([data-side])) [role="listbox"]:not(.mx-pop):not([data-slot="select-content"]) { background-color: transparent; }
 /* The narrow window's sidebar drawer is a dialog by role, but the sidebar card inside it is the surface: no float behind it. */
 .mx-app .mx-drawer { background: none; border: 0; box-shadow: none; }
 /* A select's list is the raised float (see `--float-raised`). */

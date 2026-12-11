@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { IconButton } from '@/components/ui/icon-button'
+import { useLatest } from '@/lib/useLatest'
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { MenuPopup, type MenuEntry } from '@/features/workspace/components/MenuPopup'
@@ -73,6 +74,11 @@ type Props = {
   onCloseOthers: (id: string) => void
   /** Moves a terminal tab to the drawer under the main pane. */
   onPin: (id: string) => void
+  /**
+   * Esc puts the panel (or its sheet first) away wherever the keys are, a terminal behind it included, since the
+   * terminals lie dimmed under it; false while a window over the app has Esc, or the panel takes a column of its own.
+   */
+  escapeFromAnywhere?: boolean
   /** Whether the panel has a column of its own, and the way to change it; absent where it cannot be pinned. */
   pinned?: { on: boolean; toggle: () => void } | undefined
   onClosePanel: () => void
@@ -164,7 +170,7 @@ function useSheetWidth(aside: RefObject<HTMLElement | null>, on: boolean, list: 
  * list's inner side, and the panel widens to hold both. A right-click on a terminal's segment closes it or the others,
  * or pins it to the bottom.
  */
-export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRoot, leaving = false, floating = false, onOpen, onShow, onClose, onCloseOthers, onPin, pinned, onClosePanel, children }: Props) {
+export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRoot, leaving = false, floating = false, escapeFromAnywhere = false, onOpen, onShow, onClose, onCloseOthers, onPin, pinned, onClosePanel, children }: Props) {
   const [dragged, setDragged] = useState(readWidth)
   const [menu, setMenu] = useState<{ tab: PanelTab; at: { x: number; y: number } } | null>(null)
   const width = dragged ?? DEFAULT_WIDTH_PX
@@ -209,6 +215,22 @@ export function SidePanel({ tabs, active, offered, counts, sheet, nameOf, menuRo
     { label: 'Pin to the bottom', run: () => { onPin(tab.id) } },
     { label: 'New terminal', run: () => { onOpen('terminal') } },
   ]
+  // Esc from outside the panel (the terminal behind it keeps the keys after a click on the title bar's button): taken
+  // before the terminal sees it. Inside, the panel's own handler below has it, after a field (the filter) has had its say.
+  const putAway = useLatest(() => { if (sheet !== undefined && floating) sheet.onClose(); else onClosePanel() })
+  useEffect(() => {
+    if (!escapeFromAnywhere || leaving) return undefined
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target instanceof Element ? event.target : null
+      if (target !== null && (aside.current?.contains(target) === true || target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !== null)) return
+      event.preventDefault()
+      event.stopPropagation()
+      putAway()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => { window.removeEventListener('keydown', onKey, true) }
+  }, [escapeFromAnywhere, leaving, putAway])
   // The sheet is drawn once its room is measured, so it never shows squeezed for a frame.
   const drawn = joined && sheetWidth !== null
   const style: CSSProperties = drawn

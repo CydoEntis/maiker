@@ -45,6 +45,11 @@ export function openTab(panel: PanelTabs, tab: PanelTab): PanelTabs {
   return { tabs: [...panel.tabs, tab], active: tab.id, pinned }
 }
 
+/** `panel` on its first screen, which lists the surfaces: no tab in front, every tab kept to come back to. */
+export function firstScreen(panel: PanelTabs): PanelTabs {
+  return panel.active === null ? panel : { ...panel, active: null }
+}
+
 /** `panel` with the tab `id` in front; unchanged when it has no such tab. */
 export function showTab(panel: PanelTabs, id: string): PanelTabs {
   return panel.tabs.some((tab) => tab.id === id) ? { ...panel, active: id } : panel

@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useState } from 'react'
 import { toast } from '@/lib/toast'
 import { guardLocal } from '@/lib/localOnly'
-import type { RepoSurfaceKind, SingleSurfaceKind } from '@/features/inspect/panelTabs'
+import { firstScreen, type PanelTabs, type RepoSurfaceKind, type SingleSurfaceKind } from '@/features/inspect/panelTabs'
 import type { TurnSpan } from '@/features/inspect/turnRange'
 import { focusPane, type Layout } from './model/layout'
 import type { SessionView } from './model/session'
@@ -31,9 +31,12 @@ function panelRefusal(session: SessionView | undefined): string | null {
 }
 
 /** Opens and closes the side panel. For a session of another machine it shows that machine's changes; one with no pane to ask is told so instead. */
-export function useInspectActions({ focusedSession, setInspectOpen, openSurface, setTurnDiff, sessionMap, showSessionById, setLayout }: {
+export function useInspectActions({ focusedSession, inspectOpen, setInspectOpen, changePanel, openSurface, setTurnDiff, sessionMap, showSessionById, setLayout }: {
   focusedSession: SessionView | undefined
+  inspectOpen: boolean
   setInspectOpen: Dispatch<SetStateAction<boolean>>
+  /** Changes one session's panel tabs. */
+  changePanel: (sessionId: string, change: (panel: PanelTabs) => PanelTabs) => void
   /** Opens the side panel on one of a session's surfaces. */
   openSurface: (sessionId: string, kind: SingleSurfaceKind) => void
   setTurnDiff: Dispatch<SetStateAction<TurnDiff | null>>
@@ -42,10 +45,15 @@ export function useInspectActions({ focusedSession, setInspectOpen, openSurface,
   setLayout: Dispatch<SetStateAction<Layout>>
 }) {
   const inspectRefusal = panelRefusal(focusedSession)
+  // The title bar's button opens the panel on its first screen, the list of surfaces; Files and Changes have their own ways in.
   const toggleInspect = useCallback(() => {
-    if (inspectRefusal !== null) toast.info(inspectRefusal)
-    else setInspectOpen((open) => !open)
-  }, [inspectRefusal, setInspectOpen])
+    if (inspectRefusal !== null) {
+      toast.info(inspectRefusal)
+      return
+    }
+    if (!inspectOpen && focusedSession !== undefined) changePanel(focusedSession.id, firstScreen)
+    setInspectOpen(!inspectOpen)
+  }, [inspectRefusal, inspectOpen, focusedSession, changePanel, setInspectOpen])
   // The session's repository changes beside it, once `bringForward` has put it in front; a turn's own when one is given.
   const openChanges = useCallback((sessionId: string, bringForward: () => void, turn?: TurnSpan | null) => {
     const refusal = panelRefusal(sessionMap.get(sessionId))

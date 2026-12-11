@@ -372,13 +372,13 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
 - The side panel floats over the right of the panes, so opening it never resizes a terminal (a pty told a new size
   redraws its shell and garbles); **Pin** (`panelPinned`) gives it a column of its own instead, and the panes narrow
   once. It floats on the panes' own ground and faint edge, lifted by the shadow only. Its head is a **Files | Changes**
-  switcher (the shared segmented control, a count of changed files on Changes), and it opens on the surface used last;
-  before any is open its first screen lists the surfaces, each on its letter. Long lines of a file or a diff wrap when
+  switcher (the shared segmented control, a count of changed files on Changes). The title bar's button opens it on its
+  first screen, which lists the surfaces, each on its letter; Show files, Changes and their keys open that surface. Long lines of a file or a diff wrap when
   **Wrap long lines** is on (Settings › Appearance, or the wrap button in a file's header). A file picked while it floats opens as a **sheet that is part of the panel**, to the list's inner side
   with a hairline between, one surface (`sheetInPanel`); the panel widens to hold it, at most `min(880px, the room left
   less 72px)` so a strip of terminal always shows. Pinned, or with the panel away, the sheet floats over the terminals
   on its own (`sheetOf`). While the panel floats or a sheet is open, the terminals dim under a veil and keep their size; a
-  click on them or Esc puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
+  click on them or Esc (wherever the keys are, a terminal behind included) puts the sheet away, and the next the panel. A file opens without a glide: the panel eases its
   width to hold it, and another file only takes its place. Widened, the sheet covers all but the list. **Files** is a tree from the project's top: its
   name and branch, the hidden-files eye (dotfiles hidden at first) and fold-all, a filter (this computer's files, asked of
   the service), then 28px rows with a 1px guide per level, grey folders and small coloured type letters; a changed file
