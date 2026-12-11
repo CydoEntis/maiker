@@ -161,8 +161,9 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-patch-sent { padding: 8px 10px; border-radius: var(--r-panel); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--fg); max-width: 560px; }
 .mx-patch-sent b { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--accent-text); }
 .mx-patch-sent i { color: var(--muted); font-style: normal; }
-.mx-inspect .is-add { color: var(--ok); }
-.mx-inspect .is-remove { color: var(--danger); }
+/* Counts and marks only: a line of a diff keeps the file's own syntax colours over its tint. */
+.mx-inspect .is-add:not(.mx-src-line) { color: var(--ok); }
+.mx-inspect .is-remove:not(.mx-src-line) { color: var(--danger); }
 
 .mx-app[data-side="right"] .mx-inspect { right: auto; left: var(--edge); animation-name: mx-inspect-in-left; }
 
@@ -265,8 +266,12 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-src { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 10px 0; overflow: auto; background: transparent; font: 400 12.5px/1.75 var(--mono); tab-size: 4; color: var(--fg2); }
 .mx-src:focus-visible { outline: none; box-shadow: var(--focus-edge); }
 .mx-src-line { display: block; min-inline-size: max-content; padding-right: 14px; white-space: pre; }
-/* A file may be tens of thousands of lines: one scrolled out of sight is not laid out or painted. */
-.mx-src:not(.is-diff, .is-split) .mx-src-line { content-visibility: auto; contain-intrinsic-block-size: auto 1.75em; }
+/* A long file comes in blocks (CodeView): one out of sight is not laid out or painted. Its plain text starts where the
+   numbered lines' text does, so nothing moves sideways as a block is drawn in full. */
+.mx-src-block { display: block; min-inline-size: max-content; content-visibility: auto; }
+.mx-src-plain { display: block; padding-left: 46px; padding-right: 14px; white-space: pre; }
+:root[data-wrap-lines="on"] .mx-src-block { min-inline-size: 0; }
+:root[data-wrap-lines="on"] .mx-src-plain { padding-left: 60px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mx-src-no { display: inline-block; width: 46px; padding-right: 14px; text-align: right; font-style: normal; color: var(--dim); user-select: none; }
 .mx-src-no::before { content: attr(data-no); }
 /* Wrapped (Settings › Wrap long lines, or a file header's wrap button): a long line breaks onto the next, hanging under
