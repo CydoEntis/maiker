@@ -46,5 +46,5 @@ function FilesSurface({ term, machine, files, project, branch }: { term: number;
 /** The body of the side panel's Files or Changes surface: both read the session's repository through one of its panes. */
 export function RepoSurface({ kind, term, machine = LOCAL_MACHINE, branch, project, files, changeActions, turnScope, onNotice }: Props) {
   if (kind === 'files') return <FilesSurface term={term} machine={machine} files={files} project={project} branch={branch} />
-  return <ChangesTab term={term} machine={machine} {...(branch !== undefined ? { branch } : {})} files={files} {...(changeActions ? { actions: changeActions } : {})} {...(turnScope ? { scope: turnScope } : {})} onNotice={onNotice} />
+  return <ChangesTab term={term} machine={machine} {...(branch !== undefined ? { branch } : {})} project={project} files={files} {...(changeActions ? { actions: changeActions } : {})} {...(turnScope ? { scope: turnScope } : {})} onNotice={onNotice} />
 }
