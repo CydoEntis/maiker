@@ -18,7 +18,9 @@ mod skills;
 mod machines;
 mod changes;
 mod new_chat;
+mod markdown_file;
 mod open_link;
+mod opened_documents;
 mod output_socket;
 mod performance;
 mod pull_requests;
@@ -704,7 +706,17 @@ async fn restart_stale_daemon(
 pub fn run() {
     #[cfg(target_os = "linux")]
     linux_gpu::prefer_gpu_drawing();
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // First, so a second launch ends before anything else starts. A development build, or one pointed at a service of
+    // its own, stays a window of its own beside the installed app.
+    if !cfg!(debug_assertions) && maitty_shared::brand::env_var_os("SOCKET").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            tray::show_window(app);
+            let args = args.into_iter().skip(1).map(Into::into);
+            opened_documents::offer(app, opened_documents::from_args(args, std::path::Path::new(&cwd)));
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -718,7 +730,10 @@ pub fn run() {
         .manage(performance::ProcessStats::default())
         .manage(add_machine::AddProbe::default())
         .manage(file_send::Transfers::default())
+        .manage(opened_documents::OpenedDocuments::default())
         .setup(|app| {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            opened_documents::offer(app.handle(), opened_documents::from_args(std::env::args_os().skip(1), &cwd));
             app_log::start(&app.package_info().version.to_string());
             // The development server's origin is let in only by a debug build.
             let dev_origin = cfg!(debug_assertions)
@@ -773,6 +788,8 @@ pub fn run() {
             terminal_stream::retry_machine,
             open_link::open_link,
             pull_requests::pull_requests,
+            markdown_file::read_markdown_file,
+            opened_documents::take_opened_documents,
             daemon_log::open_daemon_log,
             daemon_log::export_daemon_log,
             app_log::log_problem,
@@ -854,6 +871,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Maiker desktop host failed")
         .run(|app, event| {
+            // macOS hands an opened file over as an event, never as an argument.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                tray::show_window(app);
+                let args = urls.iter().map(|url| url.to_string().into());
+                opened_documents::offer(app, opened_documents::from_args(args, std::path::Path::new("/")));
+            }
             if let tauri::RunEvent::ExitRequested {
                 code: Some(code),
                 api,

@@ -141,6 +141,11 @@ Host commands that run or write something take only the agent's name, a machine,
   the user can write, but cannot overwrite or write a program.
 - **`open_link`**: only `http(s)` with a host, as one argument to the system opener, only on a click.
   The webview never navigates.
+- **`read_markdown_file`** ([ADR 0024](adr/0024-the-desktop-host-reads-markdown-outside-a-project.md)):
+  the path comes from terminal output or the system. A full local path (never a network one), a Markdown
+  name before and after links are followed, a regular text file, bounded. The window calls it only on a
+  click or a file opened with the app, never because output named a file. A network path in output is not
+  looked up at all.
 - **`agent_auth_status`, `agent_sign_out`**: constant arguments to the agent's own CLI. The host reads
   and keeps no credential file. The account email and plan are shown only in Settings, never logged.
   Signing in is the agent's own command in a terminal session.

@@ -1,8 +1,11 @@
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { toast } from '@/lib/toast'
 import { useLatest } from '@/lib/useLatest'
+import { readMarkdownFile } from '@/api/markdownFile'
 import type { FileAsk } from '@/features/documents/documentEdit'
 import { guardDrafts, inPane } from '@/features/documents/draftGuard'
+import { fullPathFrom, isMarkdownPath } from '@/features/documents/documentPaths'
+import { showOutsideDocument } from '@/features/documents/outsideDocument'
 import { repoLocate } from '@/features/inspect/api'
 import { guardLocal } from '@/lib/localOnly'
 import { type Layout, MAX_PANES, openDocumentBeside } from './model/layout'
@@ -38,18 +41,39 @@ export function useDocuments({ layout, setLayout, showSessionById }: {
     else guardDrafts(inPane(replaced.id), open)
   }, [layoutNow, setLayout])
 
-  /** Cmd/Ctrl-click on a file name in a pane's output: find it in that pane's repository, then open it at its line. */
-  const openPath = useCallback((session: SessionView, path: string, line?: number) => {
+  /**
+   * Cmd/Ctrl-click on a file name in a pane's output: find it in that pane's repository, then open it at its line. A
+   * Markdown file that is not in the repository opens over the window instead (ADR 0024). `besideId` is the session
+   * whose file pane shows it, for a terminal that has no pane of its own (the drawer's, the side panel's).
+   */
+  const openPath = useCallback((session: SessionView, path: string, line?: number, besideId: string = session.id) => {
     // The name is looked up in this computer's checkouts; a pane of another machine has none here.
     const refusal = guardLocal(session, 'path-links')
     if (refusal !== null) {
       toast.info(refusal)
       return
     }
+    // Only looking at `\\server\share` makes Windows sign in to that server, and output can name any server.
+    if (/^[\\/]{2}/.test(path)) {
+      toast.info('Files on a network path are not opened from the output.')
+      return
+    }
+    const markdown = isMarkdownPath(path)
+    const openInProject = (relative: string) => {
+      showSessionById(besideId)
+      openDocument(besideId, relative, { mode: markdown && line === undefined ? 'preview' : 'file', ...(line === undefined ? {} : { line }), key: Date.now() })
+    }
+    const openOutside = async () => {
+      const found = await readMarkdownFile(fullPathFrom(session.cwd, path))
+      // The host follows `~` and links, so what it found may be in the project after all.
+      const relative = await repoLocate(session.pane, found.path).catch(() => null)
+      if (relative === null) showOutsideDocument(found.path, line)
+      else openInProject(relative)
+    }
     void repoLocate(session.pane, path)
-      .then((relative) => {
-        showSessionById(session.id)
-        openDocument(session.id, relative, { mode: 'file', ...(line === undefined ? {} : { line }), key: Date.now() })
+      .then(openInProject, (error: unknown) => {
+        if (!markdown) throw error
+        return openOutside()
       })
       .catch((error: unknown) => { toast.failed('Could not open that file', error) })
   }, [openDocument, showSessionById])

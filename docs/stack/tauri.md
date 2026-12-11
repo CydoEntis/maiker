@@ -92,6 +92,11 @@ person was shown).
 The target OS floor is the existing project support floor; do not raise it
 without updating this section and the release workflow.
 
+Opening Markdown with the app ([ADR 0024](../adr/0024-the-desktop-host-reads-markdown-outside-a-project.md)):
+`bundle.fileAssociations` registers `.md` and `.markdown`. Tauri's Linux `.desktop` file passes no file to the
+app, so `linux.desktop` replaces it for deb, rpm and AppImage with `Exec=… %F`. `tauri-plugin-single-instance`
+(official plugin) is registered first, in release builds without `AGENT_SOCKET` only.
+
 Linux drawing (`linux_gpu.rs`): before anything else in `run`, the host sets the two environment
 variables that let WebKitGTK draw the page on the GPU with NVIDIA's driver under Wayland, and
 nothing on any other machine. The why and the measurements are in

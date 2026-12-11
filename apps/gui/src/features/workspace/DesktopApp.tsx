@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { rememberGround } from '@/data/bootGround'
 import { APP_NAME } from '@/brand'
 import { ReportDialog } from '@/features/problems/ReportDialog'
+import { OutsideDocumentViewer } from '@/features/documents/OutsideDocumentViewer'
 import { Toaster } from '@/components/ui/toaster'
 import { KeyOverridesContext } from '@/features/shortcuts/platform'
 import { Splash } from '@/features/welcome/Splash'
@@ -49,6 +50,10 @@ export function DesktopApp() {
             <WorkspaceDialogs />
             <WindowServiceStatus />
           </div>
+          <OutsideDocumentViewer
+            wrap={{ on: preferences.wrapLines, toggle: () => { workspace.setPreferences((current) => ({ ...current, wrapLines: !current.wrapLines })) } }}
+            onCopyPath={(path) => { workspace.copyText(path, 'Path') }}
+          />
           <Toaster />
           <ReportDialog />
           {splash && <Splash ready={!sessionsQuery.isPending} reducedMotion={reducedMotion} />}

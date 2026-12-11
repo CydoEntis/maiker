@@ -578,7 +578,9 @@ The window title says "Maiker · N need you" and the app icon carries the count 
   `BACKOFF` with no limit, and a connect waits at most `ipc::CONNECT_WITHIN`. Peers that cannot read each other do not
   talk, so *Service update needed* (`restart_prompt.rs`) has no read-only mode.
 - **Links in the terminal view** (desktop): Cmd/Ctrl-click opens a file in the file pane (`findPathLinks`) or a web
-  address in the default browser through the host's `open_link` (`findWebLinks`).
+  address in the default browser through the host's `open_link` (`findWebLinks`). A program's own hyperlinks (OSC 8)
+  follow the same rule, and hovering one shows its address. A Markdown file outside the pane's project, or one the
+  system opened with the app, shows in the same viewer over the window (`OutsideDocumentViewer.tsx`).
 - **Service a release behind** (desktop, `serviceRestart.ts`): with **Restart the service when idle** on (the default)
   the window restarts it at the first quiet moment. A service that cannot say who is working, or whose sessions are not
   saved, is never restarted unasked. Whether it is behind is read from the real version mismatch.
