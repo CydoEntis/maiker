@@ -11,6 +11,8 @@ export type PickRow = {
   readonly name: string
   /** The agent, as a person writes it (`Claude`), or `Terminal`. */
   readonly agent: string
+  /** The agent's program (`claude`), whose mark colour its chip carries; null for a terminal. */
+  readonly agentKey: string | null
   readonly branch: string | null
   /** How long ago it was last used (`3d`); empty when not known. */
   readonly age: string
@@ -39,6 +41,14 @@ export function PickBox({ checked, partial = false, label, onChange }: { checked
 }
 
 const sessionsWord = (count: number): string => `${String(count)} session${count === 1 ? '' : 's'}`
+
+/** The agents with a mark colour of their own (`--agent-*`, workspace.css); any other is drawn in the muted ink. */
+const MARKED_AGENTS: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini', 'opencode'])
+
+const agentColour = (key: string | null): string => (key !== null && MARKED_AGENTS.has(key) ? `var(--agent-${key})` : 'var(--muted)')
+
+/** An age as the row says it: `2h ago`; empty stays empty. */
+const agoWords = (age: string): string => (age === '' ? '' : `${age} ago`)
 
 /**
  * The sessions of a picking window (Resume sessions, Bring in sessions) in three levels that read apart: a machine is a
@@ -95,10 +105,10 @@ function Project({ group, open, onFold, ticked, set }: { group: PickGroup; open:
       <div className="mx-pick-project">
         <PickBox checked={whole} partial={count > 0 && !whole} label={`All in ${group.name}`} onChange={() => { set(keys, !whole) }} />
         <button type="button" className="mx-pick-project-fold" aria-expanded={open} onClick={onFold}>
-          <span className="mx-pick-folder" aria-hidden="true"><Icon name="folder" size={14} /></span>
+          <span className="mx-pick-folder" aria-hidden="true"><Icon name="folderFill" size={14} /></span>
           <span className="mx-pick-project-name">{group.name}</span>
           <span className="mx-pick-path" title={group.path}>{group.path}</span>
-          <span className="mx-pick-count">{`${String(count)} of ${String(keys.length)}`}</span>
+          <span className="mx-pick-count">{sessionsWord(keys.length)}</span>
           <span className={`mx-pick-caret${open ? '' : ' is-shut'}`} aria-hidden="true"><Icon name="chevronDown" /></span>
         </button>
       </div>
@@ -111,9 +121,9 @@ function Project({ group, open, onFold, ticked, set }: { group: PickGroup; open:
                 <span className="mx-pick-row-main">
                   <span className="mx-pick-row-line">
                     <span className="mx-pick-name" title={row.name}>{row.name}</span>
-                    <span className="mx-pick-agent">{row.agent}</span>
-                    {row.branch !== null && <span className="mx-pick-branch" title={row.branch}>{row.branch}</span>}
-                    {row.age !== '' && <span className="mx-pick-age">{row.age}</span>}
+                    <span className="mx-pick-agent" style={{ '--agent': agentColour(row.agentKey) } as CSSProperties}>{row.agent}</span>
+                    {row.branch !== null && <span className="mx-pick-branch" title={row.branch}><Icon name="branch" size={11} stroke="currentColor" />{row.branch}</span>}
+                    <span className="mx-pick-age">{agoWords(row.age)}</span>
                   </span>
                   {row.note !== undefined && <span className="mx-pick-note">{row.note}</span>}
                   {row.lastPrompt !== '' && <span className="mx-pick-last" title={row.lastPrompt}>{`› ${row.lastPrompt}`}</span>}

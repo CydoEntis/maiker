@@ -45,6 +45,7 @@ function grouped(list: readonly ImportableChat[], now: number, home: string): Pi
       key: importKey(chat),
       name: title,
       agent: agentLabel(chat.agent),
+      agentKey: chat.agent.toLowerCase(),
       branch: null,
       age: ageOf(chat.saved.last_active, now),
       // The first thing typed, under a name its agent gave it; a session with no name is called by it already.
@@ -115,12 +116,17 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
         >
           <header className="mx-resume-head">
             <DialogTitle className="mx-resume-title">{TITLE}</DialogTitle>
-            {list.length > 0 && <span className="mx-resume-selected" role="status">{`${String(chosen.length)} of ${String(list.length)} selected`}</span>}
+            {list.length > 0 && (
+              <>
+                <span className="mx-resume-selected" role="status">{`${String(chosen.length)} of ${String(list.length)} selected`}</span>
+                <button type="button" className="mx-resume-link" onClick={() => { set(list.map(importKey), chosen.length < list.length) }}>{chosen.length < list.length ? 'Select all' : 'Select none'}</button>
+              </>
+            )}
           </header>
           {list.length > 0
             ? (
                 <>
-                  <p className="mx-resume-lead">Claude and Codex sessions on this computer that Maiker is not running, started in any tool or terminal. Each one you tick opens here as a terminal in its folder, picking up where it left off.</p>
+                  <p className="mx-resume-lead">Claude and Codex sessions Maiker is not running yet, from any tool or terminal. Each one you pick opens here and carries on where it left off.</p>
                   <div className="mx-pick-parts">
                     {part('Running now', parts.running)}
                     {part('Last 24 hours', parts.recent)}

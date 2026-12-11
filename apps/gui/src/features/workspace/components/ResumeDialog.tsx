@@ -45,7 +45,7 @@ function grouped(sessions: readonly SessionView[], machines: readonly MachineHea
     const root = session.repoRoot ?? session.cwd
     const key = `${String(session.machine)}:${root}`
     const group = machine.groups.get(key) ?? { key, name, colour: projectColor(name), path: session.machineName === null ? shortPath(root, home) : root, rows: [] }
-    group.rows.push({ key: session.id, name: rowTitle(session), agent: session.interrupted === null ? 'Terminal' : agentLabel(session.interrupted.agent), branch: session.branch, age: ageWords(session, now), lastPrompt: session.lastPrompt })
+    group.rows.push({ key: session.id, name: rowTitle(session), agent: session.interrupted === null ? 'Terminal' : agentLabel(session.interrupted.agent), agentKey: session.interrupted?.agent.toLowerCase() ?? null, branch: session.branch, age: ageWords(session, now), lastPrompt: session.lastPrompt })
     machine.groups.set(key, group)
     byMachine.set(session.machine, machine)
   }

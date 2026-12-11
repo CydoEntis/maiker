@@ -52,7 +52,7 @@ describe('Bring in sessions', () => {
     const web = screen.getByRole('group', { name: 'web' })
     expect(within(web).getByText('Checkout redesign')).toBeInTheDocument()
     expect(within(web).getByText('› help me with this')).toBeInTheDocument()
-    expect(within(web).getByText('3d')).toBeInTheDocument()
+    expect(within(web).getByText('3d ago')).toBeInTheDocument()
   })
 
   it('says why there is nothing to pick while it looks, when nothing is left, and for an older service', () => {
