@@ -35,6 +35,15 @@ describe('Bring in sessions', () => {
     expect(onImport).toHaveBeenCalledWith([RUNNING])
   })
 
+  it('lists a worktree under its project, with the worktree\'s own name on the row', () => {
+    const tree: ImportableChat = { ...chat('claude', 'w', '/home/me/.trees/app/swift-lynx', 'Try the new layout', 40), running: { pid: 43, started: 8, host: 'tmux' }, project: '/code/app' }
+    show(vi.fn(), [RUNNING, tree])
+    const app = screen.getByRole('group', { name: 'app' })
+    expect(within(app).getByRole('checkbox', { name: /Try the new layout/ })).toBeInTheDocument()
+    expect(within(app).getByText('swift-lynx')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'swift-lynx' })).toBeNull()
+  })
+
   it('leaves one used a moment ago that it did not see running unticked, and says to close it where it is open', async () => {
     const onImport = show()
     const api = screen.getByRole('group', { name: 'api' })

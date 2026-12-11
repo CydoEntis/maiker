@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { type CSSProperties, useRef, useState } from 'react'
 import type { ImportableChat } from '@/api/daemon'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { RestartServiceButton } from '@/features/updates/RestartServiceButton'
@@ -37,25 +37,26 @@ function noteOf(chat: ImportableChat, now: number): string | undefined {
   return maybeOpenElsewhere(chat, now) ? 'May be open elsewhere: close it there first' : undefined
 }
 
-/** This computer, then its folders, the folder used last first; each keeps the newest-first order the service gave. */
+/** This computer, then its projects, the one used last first; each keeps the newest-first order the service gave. A worktree is listed under its project, with its own name on the row. */
 function grouped(list: readonly ImportableChat[], now: number, home: string): PickMachine[] {
   const groups = new Map<string, PickGroup & { rows: PickRow[] }>()
   for (const chat of list) {
-    const name = baseName(chat.folder)
-    const group = groups.get(chat.folder) ?? { key: chat.folder, name, colour: projectColor(name), path: shortPath(chat.folder, home), rows: [] }
+    const project = chat.project ?? chat.folder
+    const name = baseName(project)
+    const group = groups.get(project) ?? { key: project, name, colour: projectColor(name), path: shortPath(project, home), rows: [] }
     const title = savedName(chat.saved)
     group.rows.push({
       key: importKey(chat),
       name: title,
       agent: agentLabel(chat.agent),
       agentKey: chat.agent.toLowerCase(),
-      branch: null,
+      branch: chat.project == null ? null : baseName(chat.folder),
       age: ageOf(chat.saved.last_active, now),
       // The first thing typed, under a name its agent gave it; a session with no name is called by it already.
       lastPrompt: title === chat.saved.first_message ? '' : chat.saved.first_message,
       note: noteOf(chat, now),
     })
-    groups.set(chat.folder, group)
+    groups.set(project, group)
   }
   return [{ key: LOCAL_HEAD.key, name: machineTitle(LOCAL_HEAD), head: LOCAL_HEAD, groups: [...groups.values()] }]
 }
@@ -99,11 +100,13 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
   const loading = read.kind === 'loading'
   const full = loading || list.length > 0
   const parts = byWhen(list, now)
-  const part = (title: string, chats: readonly ImportableChat[]) => chats.length > 0 && (
-    <>
+  // A part's machine header sticks below those of the parts above it, so every machine stays in view as the list passes.
+  const above = (title: 'recent' | 'older') => [parts.running, ...(title === 'older' ? [parts.recent] : [])].filter((chats) => chats.length > 0).length
+  const part = (title: string, chats: readonly ImportableChat[], stack: number) => chats.length > 0 && (
+    <div className="mx-pick-part" style={{ '--stack': stack } as CSSProperties}>
       <h3 className="mx-resume-part">{title}</h3>
       <PickMachines machines={grouped(chats, now, home)} ticked={(key) => ticked.has(key)} set={set} />
-    </>
+    </div>
   )
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel() }}>
@@ -145,10 +148,10 @@ export function ImportSessionsDialog({ read, now, home, locked, onImport, onCanc
                         )
                       : (
                           <>
-                            {part('Running now', parts.running)}
-                            {part('Last 24 hours', parts.recent)}
+                            {part('Running now', parts.running, 0)}
+                            {part('Last 24 hours', parts.recent, above('recent'))}
                             {parts.older.length > 0 && !older && <button type="button" className="mx-resume-more" onClick={() => { setOlder(true) }}>{`Show older (${String(parts.older.length)})`}</button>}
-                            {older && part('Older', parts.older)}
+                            {older && part('Older', parts.older, above('older'))}
                           </>
                         )}
                   </div>

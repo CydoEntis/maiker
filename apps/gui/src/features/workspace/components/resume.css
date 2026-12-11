@@ -6,7 +6,7 @@
 /* Bring in sessions with a list, or reading one: one height, so the list arriving moves nothing. */
 .mx-resume.is-full { height: min(760px, calc(100% - 64px)); }
 /* A placeholder project while the list is read: its row, then a session's two lines. */
-.mx-resume-wait { display: flex; flex-direction: column; gap: 12px; padding: 16px 22px; animation: mxResumeWait 1.4s ease-in-out infinite alternate; }
+.mx-resume-wait { display: flex; flex-direction: column; gap: 12px; padding: 16px 8px; animation: mxResumeWait 1.4s ease-in-out infinite alternate; }
 .mx-resume-wait > span { height: 12px; border-radius: var(--r-badge); background: rgba(var(--ink), .09); }
 .mx-resume-wait > span:nth-child(1) { width: 34%; }
 .mx-resume-wait > span:nth-child(2) { width: 62%; margin-left: 28px; }
@@ -24,7 +24,8 @@
 .mx-resume button:focus-visible { box-shadow: var(--focus-edge); }
 .mx-resume-selected { margin-left: auto; font-size: 12.5px; color: var(--muted); }
 .mx-resume .mx-resume-link { padding: 0; font-size: 12.5px; color: var(--fg2); }
-.mx-resume-lead { flex: none; margin: 0; padding: 6px 22px 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+/* Over the top two pixels of the list under it: the list's edge falls on a part of a pixel, where a row scrolling by showed its top. */
+.mx-resume-lead { position: relative; z-index: 2; flex: none; margin: 0 0 -2px; padding: 6px 22px 12px; background: var(--t1); font-size: 13px; line-height: 1.5; color: var(--muted); }
 /* The foot: the choice for next time at the left, the answers at the right. */
 .mx-resume-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px 16px 22px; }
 .mx-resume-always { display: flex; align-items: center; gap: 10px; margin-right: auto; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
@@ -37,8 +38,12 @@
 :root[data-reduced-motion="true"] .mx-resume, .mx-app[data-motion="reduced"] .mx-resume { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mx-resume { animation: none; } }
 /* Bring in sessions' parts: running now, the last day, and older behind a button; the list scrolls as one. */
-.mx-pick-parts { flex: 1; min-height: 0; overflow: auto; }
-.mx-pick-parts .mx-pick-body { overflow: visible; }
-.mx-resume-part { margin: 10px 22px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-.mx-resume .mx-resume-more { margin: 8px 22px 12px; height: 30px; padding: 0 12px; border-radius: var(--r-control); background: rgba(var(--ink), .06); font-size: 12.5px; color: var(--fg2); transition: background-color var(--t-fast) var(--ease); }
+/* The part, its list and each machine are not boxes of their own here, so a machine's header sticks to the whole scrolling
+   list and not only to its own part: the next part's header stacks under it (`--stack`, a header's height each), and every
+   machine stays in view. The list's side padding is the scroller's, since the list's own is gone. */
+.mx-pick-parts { flex: 1; min-height: 0; overflow: auto; padding: 0 14px 10px; }
+.mx-pick-parts :is(.mx-pick-part, .mx-pick-body, .mx-pick-machine) { display: contents; }
+.mx-pick-parts .mx-pick-body .mx-pick-machine-head { top: calc(var(--stack, 0) * 34px); }
+.mx-resume-part { margin: 10px 8px 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mx-resume .mx-resume-more { margin: 8px 8px 12px; height: 30px; padding: 0 12px; border-radius: var(--r-control); background: rgba(var(--ink), .06); font-size: 12.5px; color: var(--fg2); transition: background-color var(--t-fast) var(--ease); }
 .mx-resume .mx-resume-more:hover { background: rgba(var(--ink), .1); }
