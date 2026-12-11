@@ -13,7 +13,11 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 136;
+pub const PROTOCOL_VERSION: u32 = 137;
+
+/// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
+/// full. An older daemon is never asked for one, and an older client never asks.
+pub const PULL_REQUEST_READ_SINCE: u32 = 137;
 
 /// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
 /// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
@@ -1532,6 +1536,15 @@ pub enum Query {
         fresh: bool,
         tag: u64,
     },
+    /// Pull request `number` of the repository `folder` is in, in full: description, checks,
+    /// comments, reviews and the changed files with their diffs (human clients only). `folder` and
+    /// `fresh` are as in `PullRequests`. The answer is `Reply::PullRequest` with the same `tag`.
+    PullRequest {
+        folder: String,
+        number: u32,
+        fresh: bool,
+        tag: u64,
+    },
     /// The slash commands and skills `agent` takes in `folder` on this daemon's computer (human
     /// clients only), asked of the agent's own program: its own, and the person's and the
     /// project's. The folder is used only when it is an absolute path to a folder that exists; the
@@ -1911,6 +1924,10 @@ pub enum Reply {
     PullRequests {
         tag: u64,
         answer: GitHubAnswer<ProjectPulls>,
+    },
+    PullRequest {
+        tag: u64,
+        answer: GitHubAnswer<crate::pull_detail::PullAnswer>,
     },
     /// The commands a `Query::AgentCommands` found, or why the agent could not be asked (it is not
     /// installed there, it did not answer in time).
@@ -2988,6 +3005,7 @@ impl ServerMsg {
     /// own arm here; everything else is as old as the window.
     pub fn introduced_in(&self) -> u32 {
         match self {
+            ServerMsg::Reply(Reply::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
             ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
             ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
             ServerMsg::Reply(Reply::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
@@ -3013,6 +3031,7 @@ impl ClientMsg {
             ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
             ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
             ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+            ClientMsg::Query(Query::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
@@ -3571,6 +3590,7 @@ mod tests {
             clients.push(ClientMsg::Command(Command::SetSetting { key, value }));
         }
         clients.push(ClientMsg::Query(Query::PullRequests { folder: "~/code/app".into(), fresh: true, tag: 6 }));
+        clients.push(ClientMsg::Query(Query::PullRequest { folder: "~/code/app".into(), number: 12, fresh: false, tag: 7 }));
         clients
     }
 
@@ -3781,6 +3801,7 @@ mod tests {
         }
         servers.push(ServerMsg::Reply(Reply::SkillFile { tag: 8, answer: Ok("# Notes".into()) }));
         servers.push(ServerMsg::Reply(Reply::PullRequests { tag: 6, answer: GitHubAnswer::Listed(sample_pull_requests()) }));
+        servers.push(ServerMsg::Reply(Reply::PullRequest { tag: 7, answer: GitHubAnswer::Listed(sample_pull_request()) }));
         servers
     }
 
@@ -3832,6 +3853,7 @@ mod tests {
             let since = match m {
                 ClientMsg::Query(Query::DiscardFile { .. }) => DISCARD_FILE_SINCE,
                 ClientMsg::Query(Query::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ClientMsg::Query(Query::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
                 ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
@@ -3861,6 +3883,7 @@ mod tests {
             let since = match m {
                 ServerMsg::Reply(Reply::SkillFile { .. }) => SKILLS_SINCE,
                 ServerMsg::Reply(Reply::PullRequests { .. }) => PULL_REQUESTS_SINCE,
+                ServerMsg::Reply(Reply::PullRequest { .. }) => PULL_REQUEST_READ_SINCE,
                 ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
                 ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
                 ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -4216,6 +4239,52 @@ mod tests {
         assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::GitHubOwners { tag: 3, answer: GitHubAnswer::Listed(owners) } if owners == ["me"]));
         let old = encode(&Reply122::GitHubRepos { tag: 2, answer: GitHubAnswer::NotSignedIn }).unwrap();
         assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::GitHubRepos { tag: 2, answer: GitHubAnswer::NotSignedIn }));
+    }
+
+    /// A peer from before a pull request could be read in full is inside the window, so it still
+    /// talks and is never sent one.
+    #[test]
+    fn a_peer_from_before_reading_a_pull_request_still_talks_and_is_never_sent_one() {
+        #[derive(Serialize, Deserialize)]
+        enum Query136 {
+            PullRequests { folder: String, fresh: bool, tag: u64 },
+        }
+        #[derive(Serialize, Deserialize)]
+        enum Reply136 {
+            PullRequests { tag: u64, answer: GitHubAnswer<ProjectPulls> },
+        }
+        const { assert!(PULL_REQUEST_READ_SINCE > COMPATIBLE_SINCE && PULL_REQUEST_READ_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(PULL_REQUEST_READ_SINCE - 1, 0));
+
+        let ask = Query::PullRequest { folder: "~/code/app".into(), number: 12, fresh: false, tag: 4 };
+        unreadable_before::<Query136, _>(&ask);
+        assert_eq!(ClientMsg::Query(ask).introduced_in(), PULL_REQUEST_READ_SINCE);
+        for answer in [GitHubAnswer::NotSignedIn, GitHubAnswer::Listed(crate::pull_detail::PullAnswer::NotOnGitHub), GitHubAnswer::Listed(sample_pull_request())] {
+            let reply = Reply::PullRequest { tag: 4, answer };
+            unreadable_before::<Reply136, _>(&reply);
+            round_trips(&reply);
+            assert_eq!(ServerMsg::Reply(reply).introduced_in(), PULL_REQUEST_READ_SINCE);
+        }
+
+        let old = encode(&Query136::PullRequests { folder: "~/code/app".into(), fresh: true, tag: 2 }).unwrap();
+        assert!(matches!(decode::<Query>(&old).unwrap(), Query::PullRequests { fresh: true, tag: 2, .. }));
+        let old = encode(&Reply136::PullRequests { tag: 2, answer: GitHubAnswer::NotSignedIn }).unwrap();
+        assert!(matches!(decode::<Reply>(&old).unwrap(), Reply::PullRequests { tag: 2, answer: GitHubAnswer::NotSignedIn }));
+    }
+
+    fn sample_pull_request() -> crate::pull_detail::PullAnswer {
+        use crate::pull_detail::{PullAnswer, PullCheck, PullDetail, PullFile, PullPatch, PullRemark, PullRemarkKind, PullState};
+        PullAnswer::Read(Box::new(PullDetail {
+            number: 12,
+            url: "https://github.com/o/r/pull/12".into(),
+            title: "Fix the cart total".into(),
+            state: PullState::Open,
+            checks: vec![PullCheck { name: "test".into(), state: PrChecksState::Passed }],
+            remarks: vec![PullRemark { author: "ana".into(), kind: PullRemarkKind::Approved, body: "Good".into(), body_cut: false, at: "2026-01-02T03:04:05Z".into() }],
+            files: vec![PullFile { path: "a.rs".into(), additions: 1, deletions: 0, patch: "@@ -0,0 +1 @@\n+a".into(), shown: PullPatch::Shown }],
+            files_total: 1,
+            ..PullDetail::default()
+        }))
     }
 
     /// Every message added since some older peer was built, against that peer's own enum.

@@ -299,7 +299,7 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Clipboard` | gated by `clipboard` (on unless `false`) | bounded; the toast names the machine |
 | `Notice`, `Raise` | gated by `notices` | a cleaned toast, never this computer's undo hint |
 | `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` reply never fills this computer's picker |
-| `Reply::ClosedSessions`, `Reply::PullRequests` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
+| `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
 | `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady`, `WorktreesTidied` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
 
@@ -369,12 +369,15 @@ daemon reads, stores and logs no token.
     a plain change, new file, untracked file or staged rename is refused with a typed `DiscardError`.
   - git gets `--literal-pathspecs` and the path after `--`.
   - Not covered: the steps are not atomic, no lock is held against an agent, nothing is kept.
-- **GitHub** (`Query::GitHubAccounts`, `GitHubRepos`, `GitHubOwners`, `PullRequests`): fixed `gh`
-  arguments; `--show-token` is never passed. Only logins leave, checked by `is_login` here and again
+- **GitHub** (`Query::GitHubAccounts`, `GitHubRepos`, `GitHubOwners`, `PullRequests`, `PullRequest`): fixed `gh`
+  arguments (one pull request adds only its number); `--show-token` is never passed. Only logins leave, checked by `is_login` here and again
   from a machine. An owner passes `is_login`; a search is plain characters with no `:` (so no qualifier
   widens it), after `--`. A clone address is rebuilt from a checked `owner/name` (`clone_address`). A
   project's folder is only where `gh` runs. A PR is kept only with an exact GitHub pull request address.
   Nothing `gh` prints is logged.
+  A pull request's text and diff are anyone's words: `PullDetail::cleaned` bounds them and takes out
+  control and hidden characters (a diff shows a mark where one was), here and again for another
+  machine's, and the window draws them only as text or through `features/markdown/`.
 - **Specialists** (`Query::Specialists`, ADR 0010) read only the fixed agent folders, need read access
   to the pane, write nothing, and are bounded and cleaned.
 - **One-shot commands** (`--on`, `--pane`) clean what a machine answers; `read --raw` is the person's

@@ -18,7 +18,9 @@ use crate::protocol::{
 use maitty_shared::github::is_time;
 use maitty_shared::hidden::sanitize;
 use serde::Deserialize;
+use std::borrow::Borrow;
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -33,8 +35,8 @@ const MOST_WAITING: usize = 64;
 const JSON_FIELDS: &str = "number,url,title,author,headRefName,isDraft,mergeable,reviewDecision,reviewRequests,statusCheckRollup,updatedAt";
 /// What `gh` says of a folder that is in no repository GitHub hosts: no repository at all, one with
 /// no remote, one whose remotes are elsewhere. Matched in lower case.
-const NOT_ON_GITHUB: [&str; 3] = ["not a git repository", "no git remotes found", "known github host"];
-const BUSY: &str = "Too many pull request lists are being read at once. Try again in a moment";
+pub(super) const NOT_ON_GITHUB: [&str; 3] = ["not a git repository", "no git remotes found", "known github host"];
+const BUSY: &str = "Too many pull requests are being read at once. Try again in a moment";
 const HELD: &str = "GitHub's rate limit was reached. Pull requests are read again in a while";
 
 /// The open pull requests of the repository `folder` is in. Blocks while `gh` runs.
@@ -157,39 +159,46 @@ fn parse(json: &str, login: &str) -> Option<PullRequestList> {
     Some(PullRequestList { login: login.to_owned(), items, more })
 }
 
-/// What to do with an ask for a folder's list.
+/// What to do with an ask.
 #[derive(Debug, PartialEq)]
-pub(super) enum Ask {
+pub(super) enum Ask<T> {
     /// It is known, or cannot be asked for now: answer this.
-    Answer(GitHubAnswer<ProjectPulls>),
-    /// `gh` is already listing that folder; the ask is answered when it ends.
+    Answer(GitHubAnswer<T>),
+    /// `gh` is already being asked that; the ask is answered when it ends.
     Wait,
-    /// Run `list` for the folder off the loop and hand what it found to `Lists::finished`.
+    /// Run `gh` off the loop and hand what it found to `Asks::finished`.
     Run,
 }
 
 /// Who asked: the client and the tag its answer carries.
 type Asker = (ClientId, u64);
 
-/// The lists kept and the asks waiting, by folder.
-pub(super) struct Lists {
-    kept: HashMap<PathBuf, (Instant, GitHubAnswer<ProjectPulls>)>,
-    asking: HashMap<PathBuf, Vec<Asker>>,
+/// The answers kept and the asks waiting, by what was asked (`K`).
+pub(super) struct Asks<K, T> {
+    kept: HashMap<K, (Instant, GitHubAnswer<T>)>,
+    asking: HashMap<K, Vec<Asker>>,
     /// No asking before this (after a rate limit), and how long the next wait will be.
     hold_until: Option<Instant>,
     backoff: Duration,
 }
 
-impl Default for Lists {
+/// The lists, by folder.
+pub(super) type Lists = Asks<PathBuf, ProjectPulls>;
+
+impl<K, T> Default for Asks<K, T> {
     fn default() -> Self {
-        Lists { kept: HashMap::new(), asking: HashMap::new(), hold_until: None, backoff: BACKOFF_FIRST }
+        Asks { kept: HashMap::new(), asking: HashMap::new(), hold_until: None, backoff: BACKOFF_FIRST }
     }
 }
 
-impl Lists {
-    /// `asker` wants `folder`'s list at `now`; `fresh` when one kept from before will not do.
-    pub(super) fn ask(&mut self, folder: &Path, fresh: bool, asker: Asker, now: Instant) -> Ask {
-        if let Some(waiting) = self.asking.get_mut(folder) {
+impl<K: Eq + Hash, T: Clone> Asks<K, T> {
+    /// `asker` wants the answer for `key` at `now`; `fresh` when one kept from before will not do.
+    pub(super) fn ask<Q>(&mut self, key: &Q, fresh: bool, asker: Asker, now: Instant) -> Ask<T>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ToOwned<Owned = K> + ?Sized,
+    {
+        if let Some(waiting) = self.asking.get_mut(key) {
             if waiting.len() >= MOST_WAITING {
                 return Ask::Answer(GitHubAnswer::Failed(BUSY.into()));
             }
@@ -197,7 +206,7 @@ impl Lists {
             return Ask::Wait;
         }
         self.kept.retain(|_, (at, _)| now.saturating_duration_since(*at) < KEEP);
-        if !fresh && let Some((_, answer)) = self.kept.get(folder) {
+        if !fresh && let Some((_, answer)) = self.kept.get(key) {
             return Ask::Answer(answer.clone());
         }
         if self.hold_until.is_some_and(|until| now < until) {
@@ -206,16 +215,20 @@ impl Lists {
         if self.asking.len() >= MOST_AT_ONCE {
             return Ask::Answer(GitHubAnswer::Failed(BUSY.into()));
         }
-        self.asking.insert(folder.to_path_buf(), vec![asker]);
+        self.asking.insert(key.to_owned(), vec![asker]);
         Ask::Run
     }
 
-    /// `gh` ended for `folder` with `answer` at `now`: who waits for it. Only a list is kept: a
+    /// `gh` ended for `key` with `answer` at `now`: who waits for it. Only what was read is kept: a
     /// machine that just got `gh`, or signed in, is asked again at once.
-    pub(super) fn finished(&mut self, folder: &Path, answer: &GitHubAnswer<ProjectPulls>, now: Instant) -> Vec<Asker> {
+    pub(super) fn finished<Q>(&mut self, key: &Q, answer: &GitHubAnswer<T>, now: Instant) -> Vec<Asker>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ToOwned<Owned = K> + ?Sized,
+    {
         match answer {
             GitHubAnswer::Listed(_) => {
-                self.kept.insert(folder.to_path_buf(), (now, answer.clone()));
+                self.kept.insert(key.to_owned(), (now, answer.clone()));
                 self.hold_until = None;
                 self.backoff = BACKOFF_FIRST;
             }
@@ -225,7 +238,7 @@ impl Lists {
             }
             _ => {}
         }
-        self.asking.remove(folder).unwrap_or_default()
+        self.asking.remove(key).unwrap_or_default()
     }
 }
 

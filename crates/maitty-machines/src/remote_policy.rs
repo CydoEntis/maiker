@@ -15,6 +15,7 @@ use crate::remote_snapshot::{ITEMS_MAX, PANE_DIM_MAX, sanitize_snapshot, sanitiz
 use maitty_shared::hidden::sanitize;
 use maitty_shared::github::{clone_address, is_login, is_time};
 use maitty_shared::protocol::{GitHubAnswer, GitHubRepoList, Reply, ServerMsg};
+use maitty_shared::pull_detail::PullAnswer;
 
 /// Most bytes of a remote clipboard write that are honoured.
 pub const CLIPBOARD_MAX_BYTES: usize = 64 * 1024;
@@ -250,6 +251,10 @@ pub fn vet(opts: &MachineOpts, asked: bool, machine: &str, msg: ServerMsg) -> Op
             tag,
             answer: sanitize_answer(answer, sanitize_pulls),
         }),
+        ServerMsg::Reply(Reply::PullRequest { tag, answer }) => ServerMsg::Reply(Reply::PullRequest {
+            tag,
+            answer: sanitize_pull(answer),
+        }),
         ServerMsg::Reply(Reply::CloneProgress { tag, phase, percent }) => {
             ServerMsg::Reply(Reply::CloneProgress { tag, phase, percent: percent.min(100) })
         }
@@ -415,6 +420,27 @@ pub fn vet_pull_requests_reply(reply: Reply) -> Result<Reply, String> {
     match reply {
         Reply::PullRequests { tag, answer } => Ok(Reply::PullRequests { tag, answer: sanitize_answer(answer, sanitize_pulls) }),
         _ => Err("it is not a list of pull requests".into()),
+    }
+}
+
+/// The answer to "what is in that pull request" made safe, or why it is refused: only that answer
+/// passes, cleaned as `vet` cleans it.
+pub fn vet_pull_request_reply(reply: Reply) -> Result<Reply, String> {
+    match reply {
+        Reply::PullRequest { tag, answer } => Ok(Reply::PullRequest { tag, answer: sanitize_pull(answer) }),
+        _ => Err("it is not a pull request".into()),
+    }
+}
+
+/// One pull request from another machine, bounded and cleaned as this computer's daemon cleans its
+/// own. One whose address is not a GitHub pull request's becomes a failure, never a link.
+fn sanitize_pull(answer: GitHubAnswer<PullAnswer>) -> GitHubAnswer<PullAnswer> {
+    match answer {
+        GitHubAnswer::Listed(PullAnswer::Read(pull)) => match pull.cleaned() {
+            Some(pull) => GitHubAnswer::Listed(PullAnswer::Read(Box::new(pull))),
+            None => GitHubAnswer::Failed("That machine did not send a pull request".into()),
+        },
+        other => sanitize_answer(other, |same| same),
     }
 }
 
@@ -962,6 +988,27 @@ mod tests {
         let other = Reply::PullRequests { tag: 9, answer: GitHubAnswer::Listed(ProjectPulls::NotOnGitHub) };
         assert!(matches!(vet_pull_requests_reply(other), Ok(Reply::PullRequests { answer: GitHubAnswer::Listed(ProjectPulls::NotOnGitHub), .. })));
         assert!(vet_pull_requests_reply(Reply::Text("https://evil.example".into())).is_err());
+    }
+
+    #[test]
+    fn a_pull_request_from_another_machine_is_cleaned_and_one_with_a_foreign_address_is_refused() {
+        use maitty_shared::protocol::GitHubAnswer;
+        use maitty_shared::pull_detail::{PullAnswer, PullDetail};
+        let reply = |url: &str| {
+            let pull = PullDetail { number: 1, url: url.into(), title: "Fix\u{1b}[31m\nit".into(), ..PullDetail::default() };
+            Reply::PullRequest { tag: 8, answer: GitHubAnswer::Listed(PullAnswer::Read(Box::new(pull))) }
+        };
+
+        let Ok(Reply::PullRequest { tag: 8, answer: GitHubAnswer::Listed(PullAnswer::Read(pull)) }) = vet_pull_request_reply(reply("https://github.com/o/r/pull/1")) else {
+            panic!("a pull request is kept");
+        };
+        assert_eq!(pull.title, "Fix[31m it");
+        assert!(matches!(vet_pull_request_reply(reply("javascript:alert(1)")), Ok(Reply::PullRequest { answer: GitHubAnswer::Failed(_), .. })));
+        assert!(matches!(
+            vet(&nothing_on(), true, "box", ServerMsg::Reply(reply("https://evil.example/o/r/pull/1"))),
+            Some(ServerMsg::Reply(Reply::PullRequest { answer: GitHubAnswer::Failed(_), .. }))
+        ));
+        assert!(vet_pull_request_reply(Reply::Text("x".into())).is_err());
     }
 
     #[test]

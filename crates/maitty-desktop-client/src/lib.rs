@@ -1327,6 +1327,25 @@ pub async fn pull_requests(
     }
 }
 
+/// Pull request `number` of the repository `folder` is in, in full, asked of the same daemon `pull_requests` asks.
+/// The daemon gives its calls of `gh` less time than a request has.
+pub async fn pull_request(
+    folder: String,
+    number: u32,
+    fresh: bool,
+    daemon: impl Into<Daemon>,
+) -> Result<maitty_shared::protocol::GitHubAnswer<maitty_shared::pull_detail::PullAnswer>> {
+    let message = ClientMsg::Query(Query::PullRequest { folder, number, fresh, tag: 0 });
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::PullRequest { answer, .. } => Ok(answer),
+        _ => bail!("The Maiker service gave an answer this app does not understand (pull request). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// How long a report waits for a daemon's log: an older daemon never answers.
 const SERVICE_LOG_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -1865,6 +1884,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::GitHubRepos { .. }
         | Query::GitHubOwners { .. }
         | Query::PullRequests { .. }
+        | Query::PullRequest { .. }
         | Query::SkillFile { .. }
         | Query::AgentCommands { .. }
         | Query::Repositories { .. }

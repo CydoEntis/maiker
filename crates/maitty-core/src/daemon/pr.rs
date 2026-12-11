@@ -188,6 +188,17 @@ fn outcome(c: &RawCheck) -> CheckOutcome {
     }
 }
 
+/// One check's name (its context for a commit status) and where it stands.
+pub(super) fn named_check(check: &RawCheck) -> (&str, PrChecksState) {
+    let name = check.name.as_deref().or(check.context.as_deref()).unwrap_or_default();
+    let state = match outcome(check) {
+        CheckOutcome::Passed => PrChecksState::Passed,
+        CheckOutcome::Pending => PrChecksState::Running,
+        CheckOutcome::Failed => PrChecksState::Failed,
+    };
+    (name, state)
+}
+
 /// Where `checks` stand taken together: one that failed outweighs one still running, which
 /// outweighs those that passed.
 pub(super) fn standing(checks: &[RawCheck]) -> PrChecksState {

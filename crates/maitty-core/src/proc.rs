@@ -119,6 +119,12 @@ pub enum RunError {
 /// Run to the end or to `limit`, whichever is first, without a console window and with nothing to
 /// read from. A program stopped at the limit is killed. Blocks.
 pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, RunError> {
+    run_keeping(cmd, limit, u64::MAX).map(|(ran, _)| ran)
+}
+
+/// `run_within`, keeping at most `most` bytes of each of what it printed and what it complained of;
+/// the rest is read and thrown away. The flag says its printed output was longer than that.
+pub fn run_keeping(cmd: &mut Command, limit: std::time::Duration, most: u64) -> Result<(Ran, bool), RunError> {
     use std::io::Read;
     use std::process::Stdio;
     // Short at first: most of what runs here ends within a few milliseconds.
@@ -134,17 +140,19 @@ pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, 
             _ => RunError::Start(error.to_string()),
         })?;
     // Both are read as they are written, so a program that says a lot cannot fill a pipe and stall.
-    fn reader(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    fn reader(pipe: Option<impl Read + Send + 'static>, most: u64) -> std::thread::JoinHandle<(String, bool)> {
         std::thread::spawn(move || {
             let mut text = Vec::new();
+            let mut more = false;
             // What could not be read is not kept; the exit status still decides the outcome.
             if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut text);
+                let _ = pipe.by_ref().take(most).read_to_end(&mut text);
+                more = std::io::copy(&mut pipe, &mut std::io::sink()).is_ok_and(|left| left > 0);
             }
-            String::from_utf8_lossy(&text).into_owned()
+            (String::from_utf8_lossy(&text).into_owned(), more)
         })
     }
-    let (out, err) = (reader(child.stdout.take()), reader(child.stderr.take()));
+    let (out, err) = (reader(child.stdout.take(), most), reader(child.stderr.take(), most));
     let started = std::time::Instant::now();
     let mut wait = FIRST_POLL;
     let status = loop {
@@ -163,11 +171,9 @@ pub fn run_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Ran, 
             Err(error) => return Err(RunError::Start(error.to_string())),
         }
     };
-    Ok(Ran {
-        success: status.success(),
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
-    })
+    let (stdout, more) = out.join().unwrap_or_default();
+    let stderr = err.join().unwrap_or_default().0;
+    Ok((Ran { success: status.success(), stdout, stderr }, more))
 }
 
 /// `git -C <dir> <args>`. Its messages are kept in English, since callers match some of
