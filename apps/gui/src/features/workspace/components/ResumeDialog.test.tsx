@@ -11,7 +11,7 @@ const session = (id: string, repoName: string, name: string): SessionView => ({
 const SESSIONS = [session('1', 'maiker', 'Fix login'), session('2', 'maiker', 'Write docs'), session('3', 'shop', 'Add cart')]
 
 function setup() {
-  const props = { sessions: SESSIONS, home: '/home/ada', onResume: vi.fn(), onNotNow: vi.fn() }
+  const props = { sessions: SESSIONS, home: '/home/ada', onResume: vi.fn(), onCloseAll: vi.fn(), onNotNow: vi.fn() }
   render(<ResumeDialog {...props} />)
   return props
 }
@@ -32,6 +32,7 @@ describe('the Resume sessions window', () => {
     const props = setup()
     await user.click(screen.getByRole('checkbox', { name: /Write docs/ }))
     expect(screen.getByRole('checkbox', { name: 'All in maiker' })).toBePartiallyChecked()
+    expect(screen.getByRole('status')).toHaveTextContent('2 of 3 selected, 1 will close')
     await user.click(screen.getByRole('button', { name: 'Resume 2' }))
     expect(ids(props.onResume.mock.calls[0]?.[0] as SessionView[])).toEqual(['1', '3'])
     expect(props.onResume.mock.calls[0]?.[1]).toBe(false)
@@ -55,11 +56,21 @@ describe('the Resume sessions window', () => {
     expect(props.onResume.mock.calls[0]?.[1]).toBe(true)
   })
 
-  it.each(['Not now', 'Close'])('leaves everything paused on %s', async (name) => {
+  it('closes every one on Close all', async () => {
     const user = userEvent.setup()
     const props = setup()
-    await user.click(screen.getByRole('button', { name }))
+    await user.click(screen.getByRole('button', { name: 'Close all' }))
+    expect(props.onCloseAll).toHaveBeenCalledOnce()
+    expect(props.onResume).not.toHaveBeenCalled()
+    expect(props.onNotNow).not.toHaveBeenCalled()
+  })
+
+  it('decides nothing on the cross', async () => {
+    const user = userEvent.setup()
+    const props = setup()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(props.onNotNow).toHaveBeenCalledOnce()
+    expect(props.onCloseAll).not.toHaveBeenCalled()
     expect(props.onResume).not.toHaveBeenCalled()
   })
 })

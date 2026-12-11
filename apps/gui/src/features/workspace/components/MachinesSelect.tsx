@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { WifiOff } from 'lucide-react'
+import { ChevronUp, WifiOff } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { PopupContent } from '@/components/ui/popup'
 import { Icon } from './glyphs'
@@ -56,6 +56,8 @@ export function MachinesSelect({ machines, currentId, onSelect, onAddMachine }: 
           </span>
           <span>Machines</span>
           <span className="mx-msel-count">{machines.length}</span>
+          {/* Says the button opens a menu, and that it opens upward. */}
+          <ChevronUp size={13} className="mx-msel-chevron" aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <PopupContent side="top" align="start" sideOffset={6} aria-label="Machines" className="mx-msel-menu">

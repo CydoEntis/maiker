@@ -736,8 +736,9 @@ function PaneColourSection({ preferences, update }: { preferences: SettingsPrefe
       <Row label="Colour panes by" detail="Edges each pane in its project's or machine's colour, as the sidebar shows it, brighter on the one you are typing in. By machine, this computer stays plain.">
         <SegmentedChoice label="Colour panes by" value={preferences.paneColourBy} options={PANE_COLOUR_OPTIONS} onChange={(value) => { update('paneColourBy', value) }} />
       </Row>
-      <Row label="Tint pane backgrounds" detail="A faint wash of the same colour over the whole pane.">
-        <Switch aria-label="Tint pane backgrounds" checked={preferences.paneTint} onCheckedChange={(value) => { update('paneTint', value) }} />
+      {/* A tint only washes a pane that has a colour, so it is offered only while something is coloured. */}
+      <Row label="Tint pane backgrounds" detail="A faint wash of the same colour over each coloured pane. By machine, only other machines' panes are coloured.">
+        <Switch aria-label="Tint pane backgrounds" disabled={preferences.paneColourBy === 'off'} checked={preferences.paneTint} onCheckedChange={(value) => { update('paneTint', value) }} />
       </Row>
     </Card>
   )

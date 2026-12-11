@@ -6,6 +6,7 @@
 .mx-msel-icon { position: relative; display: flex; }
 .mx-msel-alert { position: absolute; right: -2px; top: -2px; width: 5px; height: 5px; border-radius: 50%; background: var(--danger); }
 .mx-msel-count { font: 400 9px/1 var(--mono); color: var(--muted); background: var(--m-hover); border-radius: var(--r-badge); padding: 3px 6px; }
+.mx-msel-chevron { flex: none; margin-left: auto; color: var(--muted); }
 .mx-app .mx-pop.mx-msel-menu { width: max(var(--radix-popover-trigger-width), 240px); padding: 0; border: 1px solid var(--line2); border-radius: var(--r-panel); background: var(--t1); box-shadow: 0 -4px 16px rgba(0, 0, 0, .35); overflow: hidden; }
 .mx-msel-body { display: flex; flex-direction: column; padding: 4px; }
 .mx-msel-filter { height: 28px; margin: 2px 2px 4px; padding: 0 8px; background: transparent; border: 0; border-bottom: 1px solid var(--line2); color: var(--fg); font-size: 12.5px; outline: none; }

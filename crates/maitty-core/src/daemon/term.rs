@@ -161,6 +161,9 @@ pub struct Term {
     pub timeline: VecDeque<TurnEvent>,
     /// An agent that was mid-turn when the daemon restarted; see `TermInfo::interrupted`.
     pub interrupted: Option<Interrupted>,
+    /// The conversation id of the agent `interrupted` offers back. The pane runs a shell, so it is
+    /// not `session`; closing the pane keeps it in Recent so it can still be reopened.
+    pub interrupted_session: Option<String>,
     /// The last command's failure; see `ExitInfo`. In memory only.
     pub exit: Option<ExitInfo>,
     /// The permission prompt the agent's own hook said it is stopped on, cleaned; kept only
@@ -1147,6 +1150,7 @@ impl Term {
             status_why: String::new(),
             timeline: VecDeque::new(),
             interrupted: None,
+            interrupted_session: None,
             exit: None,
             ask: None,
             ask_agent: None,

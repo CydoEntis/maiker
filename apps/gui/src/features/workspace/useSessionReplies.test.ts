@@ -49,9 +49,9 @@ describe('resuming a terminal agent a restart cut', () => {
   const cut = { ...session('claude', null), machine: 0, cwd: '/dev/app', interrupted: { agent: 'claude', resume: 'claude --resume abc-1' } } as unknown as SessionView
   beforeEach(() => { sendTerminalInput.mockReset().mockResolvedValue(undefined) })
 
-  it('types the resume command into its session', () => {
+  it('types the resume command into its session and presses Enter, not a line feed', () => {
     const { result } = renderHook(() => useSessionReplies({ sessionMap: new Map(), flash: vi.fn(), showSessionById: vi.fn(), setDismissedRestores: vi.fn() }))
     result.current.resumeInterrupted(cut)
-    expect(sendTerminalInput.mock.calls.map((call: unknown[]) => call[1] as string)).toEqual(['claude --resume abc-1\n'])
+    expect(sendTerminalInput.mock.calls.map((call: unknown[]) => call[1] as string)).toEqual(['claude --resume abc-1\r'])
   })
 })
