@@ -183,10 +183,10 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   | Role | Used for |
   | --- | --- |
   | `--t0` | the window background |
-  | `--t1` | panes and the sidebar |
+  | `--t1` | panes, the sidebar, and what opens over them: the side panel, dialogs, menus and popovers, none with an outline on a menu |
   | `--t2` | the selected row, anything raised |
   | `--t3` | inputs |
-  | `--float-bg` | menus, popovers, tips, toasts (a dialog, the palette and Settings sit on `--t1`, as the side panel does) |
+  | `--float-bg` | tips and toasts |
   | `--well` | code, and fields inside a float |
   | `--fg`, `--fg2`, `--muted`, `--dim` | text, four levels |
   | `--ink` | hairlines and hover fills: one colour at low opacity (white in a dark theme, black in a light one) |

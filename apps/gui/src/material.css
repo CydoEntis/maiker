@@ -132,6 +132,9 @@
 /* A select's list is the raised float (see `--float-raised`). */
 :is(.mx-app, :root) :is([role="listbox"].mx-pop, [data-slot="select-content"]) { background-color: var(--float-raised); border-color: var(--float-raised-line); }
 :root :is([data-radix-popper-content-wrapper] > *) { background-color: var(--float-bg); border-color: var(--float-line); }
+/* A menu, popover or list sits on the same dark ground as the side panel and the dialogs, with no outline: the deeper
+   shadow is what lifts it off them. */
+:is(.mx-app, :root) :is(.mx-ctx, .mx-picker-menu, .mx-changes-menu, .mx-pop[data-side], [role="menu"], [role="listbox"][data-side], [data-slot="select-content"]) { background-color: var(--t1); border-color: transparent; box-shadow: var(--dialog-sh); }
 /* A tip and the hover card are drawn over the busiest part of the window and come and go with the pointer: a flat ring, no
    blur to repaint (docs/PERFORMANCE.md). */
 .mx-app :is(.mx-tip, .mx-hover-card) { box-shadow: var(--pop-sh-flat); border-color: transparent; --float-bleed: 4px; }
