@@ -1100,6 +1100,11 @@ impl Daemon {
                 let before = crate::shared_settings::read(&self.cfg);
                 self.cfg = Config::load()?;
                 let after = crate::shared_settings::read(&self.cfg);
+                // Panes already running follow the theme too, not only ones started after it changed.
+                let colors = crate::theme::Theme::named(&self.cfg.theme).terminal_foreground_background_rgb();
+                for term in self.terms.values_mut() {
+                    term.set_colors(colors);
+                }
                 // A raised limit starts the helpers waiting for it now, not on the next tick.
                 self.start_waiting_helpers();
                 if after != before {

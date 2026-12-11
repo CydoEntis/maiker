@@ -234,6 +234,8 @@ pub struct Term {
     pub asleep: bool,
     /// Text and background colour answered to OSC 10 / 11 queries.
     colors: ((u8, u8, u8), (u8, u8, u8)),
+    /// The program asked to be told when the colours turn light or dark (mode 2031).
+    color_updates: bool,
     /// ConPTY turned on win32-input-mode (`ESC [ ? 9001 h`).
     pub win32_input: bool,
     /// "Done" arrived while subagents were still running: hold it until they finish.
@@ -429,6 +431,8 @@ enum Query {
     /// OSC 10 / 11 "?", ended by ST (true) or BEL.
     Foreground(bool),
     Background(bool),
+    /// "Are you light or dark?" (`CSI ? 996 n`).
+    ColorScheme,
 }
 
 const QUERIES: &[(&[u8], Query)] = &[
@@ -436,6 +440,7 @@ const QUERIES: &[(&[u8], Query)] = &[
     (b"\x1b]10;?\x1b\\", Query::Foreground(true)),
     (b"\x1b]11;?\x07", Query::Background(false)),
     (b"\x1b]11;?\x1b\\", Query::Background(true)),
+    (b"\x1b[?996n", Query::ColorScheme),
     (b"\x1b[6n", Query::CursorPosition),
     (b"\x1b[5n", Query::Status),
     (b"\x1b[0c", Query::PrimaryAttributes),
@@ -457,6 +462,12 @@ fn find_query(data: &[u8]) -> Option<(usize, usize, &'static Query)> {
         i = at + 1;
     }
     None
+}
+
+/// The report of a light or dark terminal for a background colour (`CSI ? 997 ; 1 n` dark, `; 2 n` light).
+fn color_scheme_report((r, g, b): (u8, u8, u8)) -> Vec<u8> {
+    let light = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 127_500;
+    if light { b"\x1b[?997;2n".to_vec() } else { b"\x1b[?997;1n".to_vec() }
 }
 
 /// The last working-directory report in `data`: OSC 7 (`file://host/path`, most shells
@@ -1246,6 +1257,7 @@ impl Term {
             snoozed_until: None,
             model: String::new(),
             colors: crate::theme::Theme::named(&cfg.theme).terminal_foreground_background_rgb(),
+            color_updates: false,
         }
     }
 
@@ -1297,6 +1309,11 @@ impl Term {
             (_, Some(_)) => self.win32_input = false,
             _ => {}
         }
+        match (last(b"\x1b[?2031h"), last(b"\x1b[?2031l")) {
+            (Some(h), l) if l.is_none_or(|l| h > l) => self.color_updates = true,
+            (_, Some(_)) => self.color_updates = false,
+            _ => {}
+        }
         let mut rest = data;
         while let Some((at, len, query)) = find_query(rest) {
             self.parser.process(&rest[..at + len]);
@@ -1306,6 +1323,7 @@ impl Term {
                     format!("\x1b[{};{}R", row + 1, col + 1).into_bytes()
                 }
                 Query::Status => b"\x1b[0n".to_vec(),
+                Query::ColorScheme => color_scheme_report(self.colors.1),
                 Query::PrimaryAttributes => b"\x1b[?62;22c".to_vec(),
                 Query::SecondaryAttributes => b"\x1b[>0;10;1c".to_vec(),
                 // "What colour is your text / background?": the theme's, so programs pick
@@ -1330,6 +1348,18 @@ impl Term {
             rest = &rest[at + len..];
         }
         self.parser.process(rest);
+    }
+
+    /// The theme changed: answer colour questions with the new colours from now on, and tell a program that asked to
+    /// be told, so one that matches the terminal (Claude Code's Auto theme) changes with it.
+    pub fn set_colors(&mut self, colors: ((u8, u8, u8), (u8, u8, u8))) {
+        if self.colors == colors {
+            return;
+        }
+        self.colors = colors;
+        if self.color_updates {
+            queue_input(&self.writer, InputChunk::now(color_scheme_report(colors.1)));
+        }
     }
 
     #[cfg(test)]
@@ -1730,6 +1760,13 @@ fn clean_start(buf: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_program_that_asks_is_told_whether_the_terminal_is_light_or_dark() {
+        assert_eq!(super::find_query(b"\x1b[?996n").map(|(_, _, q)| q), Some(&super::Query::ColorScheme));
+        assert_eq!(super::color_scheme_report((0x16, 0x16, 0x18)), b"\x1b[?997;1n");
+        assert_eq!(super::color_scheme_report((0xfb, 0xf8, 0xf2)), b"\x1b[?997;2n");
+    }
+
     #[test]
     fn a_pane_is_told_its_identity_under_the_current_and_the_old_names() {
         let mut cmd = super::CommandBuilder::new("sh");
