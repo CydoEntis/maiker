@@ -171,7 +171,7 @@
 .mx-app-icon.is-deepseek { --mark: var(--agent-deepseek); }
 .mx-app-icon.is-shell { color: var(--dim); }
 
-:root[data-window="inactive"] :is(.mx-status-icon.is-working .mx-status-dot, .mx-mach-spin, .mx-upd-bar span, .mx-upd-bar span::after) { animation-play-state: paused; }
+:root[data-window="inactive"] :is(.mx-status-light, .mx-status-icon.is-working .mx-status-dot, .mx-mach-spin, .mx-upd-bar span, .mx-upd-bar span::after) { animation-play-state: paused; }
 
 /* With a single pane the workspace's own border takes the focus; with several, the focused pane does. Never both. */
 .mx-app[data-side="right"] .mx-sidebar { margin: 12px 12px 12px 0; }

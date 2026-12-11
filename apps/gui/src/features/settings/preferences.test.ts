@@ -25,7 +25,7 @@ const DEFAULTS: SettingsPreferences = {
   
   defaultAgent: 'claude',
   confirmSkipped: [],
-  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, projectIconStyle: 'letters', projectIconTint: 'colour', autoResume: false, colourFileNames: true, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
+  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', autoResume: false, colourFileNames: true, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
 }
 
 describe('settings preferences', () => {
@@ -71,7 +71,7 @@ describe('settings preferences', () => {
   })
 
   it('restores every saved choice', () => {
-    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, notificationSound: true, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, }
+    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, notificationSound: true, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, statusMarks: 'dots' }
     writeSettingsPreferences(saved)
 
     expect(readSettingsPreferences()).toEqual(saved)
