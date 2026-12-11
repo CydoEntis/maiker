@@ -5,6 +5,26 @@ export function orderPulls(pulls: readonly PullRequest[]): PullRequest[] {
   return [...pulls.filter((pull) => pull.needsYou), ...pulls.filter((pull) => !pull.needsYou)]
 }
 
+/** Whose pull requests the list shows: all, those you opened, those with something for you to do, or those whose checks failed. */
+export const PULL_FILTERS = ['all', 'mine', 'needs', 'failing'] as const
+export type PullFilter = (typeof PULL_FILTERS)[number]
+
+const KEEPS: Readonly<Record<PullFilter, (pull: PullRequest) => boolean>> = {
+  all: () => true,
+  mine: (pull) => pull.mine,
+  needs: (pull) => pull.needsYou,
+  failing: (pull) => pull.checks === 'failed',
+}
+
+/** The pull requests the filter keeps whose title, number, author or branch holds every word searched for. */
+export function findPulls(pulls: readonly PullRequest[], filter: PullFilter, search: string): PullRequest[] {
+  const words = search.toLowerCase().split(/\s+/).filter((word) => word !== '')
+  return pulls.filter((pull) => {
+    const text = `#${String(pull.number)} ${pull.title} ${pull.author} ${pull.branch}`.toLowerCase()
+    return KEEPS[filter](pull) && words.every((word) => text.includes(word))
+  })
+}
+
 /** How a mark is drawn: failed (red), running (the working colour), passed (green) or nothing to report (grey). */
 export type PullTone = 'failed' | 'running' | 'passed' | 'none'
 

@@ -8,6 +8,9 @@ import { useGitHubSignIn } from './useGitHubSignIn'
 /** How often the list is read again while it is on screen: five minutes. */
 const PULLS_REFRESH_MS = 300_000
 
+/** The list is kept this long after it closes, so opening it again shows it at once while GitHub is asked afresh. */
+const PULLS_KEEP_MS = 3_600_000
+
 type Props = {
   /** The project's folder on its own machine. */
   folder: string
@@ -40,6 +43,7 @@ export function PullRequestsSurface({ folder, machine, where, onSignInThere, sig
       return loadPullRequests(machine, folder, past)
     },
     refetchInterval: PULLS_REFRESH_MS,
+    gcTime: PULLS_KEEP_MS,
   })
   const { refetch } = pulls
   const refresh = useCallback(() => {

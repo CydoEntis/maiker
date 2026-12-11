@@ -48,3 +48,6 @@
 .mx-docview-cannot strong { font-size: 14px; font-weight: 600; color: var(--fg); }
 .mx-docview-cannot p { margin: 0; font-size: 12.5px; color: var(--dim); }
 .mx-docview-cannot div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+/* A file's name in a drawn page: the tree's type mark, then the name. "Colour file names" off greys the mark. */
+.mx-file-name { display: inline-flex; align-items: baseline; gap: 5px; font-family: var(--mono); font-size: .92em; color: var(--fg); }
+:root[data-file-colours="off"] .mx-file-name [data-slot="type-tag"] { color: var(--dim); }

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { SkeletonLines } from '@/components/ui/skeleton'
+import { Bone } from '@/components/ui/bones'
 import { Tag } from '@/components/ui/tag'
 import type { RepoWorktree } from '@/features/inspect/api'
 import { messageOf } from '@/features/inspect/useRepoQuery'
@@ -41,7 +41,16 @@ export function WorktreeRow({ entry, main, machine, onChanged, detailed = false,
       .finally(() => { setBusy(false); setSure(false); refresh() })
   }
   if (standing.isError) return <li className="mx-wt-row"><strong>{entry.branch}</strong><span className="mx-wt-age">{messageOf(standing.error)}</span></li>
-  if (!standing.data) return <li className="mx-wt-row"><strong>{entry.branch}</strong><SkeletonLines label="Reading" lines={1} className="inline-flex w-24 align-middle" /></li>
+  // The name shows at once, over bars the shape of what is still being read, so nothing moves when it arrives.
+  if (!standing.data) {
+    return (
+      <li className="mx-wt-row">
+        <strong title={entry.path}>{entry.branch}</strong>
+        <span className="mx-wt-tag" aria-hidden="true"><Bone width="52px" tall /></span>
+        <span className="mx-wt-age" role="status" aria-label="Reading"><Bone width="72%" /></span>
+      </li>
+    )
+  }
   const data = standing.data
   if (data.missing) {
     return (

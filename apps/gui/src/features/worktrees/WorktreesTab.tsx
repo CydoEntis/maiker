@@ -2,7 +2,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { Button } from '@/components/ui/button'
-import { SkeletonLines } from '@/components/ui/skeleton'
+import { BoneRows } from '@/components/ui/bones'
 import { repoWorktrees, type RepoWorktree } from '@/features/inspect/api'
 import { RepoError } from '@/features/inspect/RepoError'
 import { messageOf, useRepoQuery } from '@/features/inspect/useRepoQuery'
@@ -100,13 +100,15 @@ function LocalWorktrees({ term, machine, busyFolders, onNew }: Omit<Props, 'mach
   const [outcome, setOutcome] = useState<string | null>(null)
 
   if (worktrees.isError) return <RepoError error={worktrees.error} tab="worktrees" onRetry={() => { void worktrees.refetch() }} retrying={worktrees.isFetching} />
-  if (!worktrees.data) return <SkeletonLines label="Reading worktrees" lines={4} className="px-2" />
+  if (!worktrees.data) return <BoneRows label="Reading worktrees" />
 
   const stale: Stale[] = linked.flatMap((entry, index) => {
     const standing = standings[index]?.data
     return standing !== undefined && isStale(standing, sessionsIn(entry.path, busyFolders)) ? [{ entry, standing }] : []
   })
   const checking = standings.some((standing) => standing.isFetching)
+  // Clean up counts the stale ones, so it waits until every worktree has been read once.
+  const unread = standings.some((standing) => standing.isPending)
   const readAgain = () => {
     for (const entry of linked) void client.invalidateQueries({ queryKey: standingKey(machine, entry.path) })
     void worktrees.refetch()
@@ -133,7 +135,7 @@ function LocalWorktrees({ term, machine, busyFolders, onNew }: Omit<Props, 'mach
   if (asking) return <CleanUp stale={stale} checking={checking} removing={removing} onRemove={remove} onCancel={() => { setAsking(false) }} />
   const overlapping = overlaps.data ?? []
   return (
-    <div className="mx-wtab-body">
+    <div className="mx-wtab-body mx-arrive">
       {outcome !== null && <p className="mx-inspect-note" role="status">{outcome}</p>}
       {overlapping.length > 0 && <p className="mx-inspect-note" role="status">{overlapWords(overlapping)}</p>}
       {linked.length === 0
@@ -146,7 +148,7 @@ function LocalWorktrees({ term, machine, busyFolders, onNew }: Omit<Props, 'mach
       <footer className="mx-wtab-foot">
         <Button type="button" variant="ghost" size="sm" onClick={onNew}>New worktree…</Button>
         <Button type="button" variant="ghost" size="sm" disabled={checking} title="Read every worktree again" onClick={readAgain}>Refresh</Button>
-        {stale.length > 0 && <Button type="button" variant="ghost" size="sm" className="mx-wtab-clean-open" onClick={() => { setOutcome(null); setAsking(true); readAgain() }}>{`Clean up ${String(stale.length)} stale…`}</Button>}
+        {!unread && stale.length > 0 && <Button type="button" variant="ghost" size="sm" className="mx-wtab-clean-open" onClick={() => { setOutcome(null); setAsking(true); readAgain() }}>{`Clean up ${String(stale.length)} stale…`}</Button>}
       </footer>
     </div>
   )

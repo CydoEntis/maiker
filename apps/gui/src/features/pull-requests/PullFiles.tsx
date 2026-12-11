@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { TypeTag } from '@/components/ui/tag'
+import { fileTag } from '@/features/inspect/fileTag'
 import type { PullFile, PullRequestDetail } from '@/api/pullRequests'
 import { changeKind } from '@/features/inspect/changeKind'
 import { PatchView } from '@/features/inspect/PatchView'
@@ -34,10 +36,12 @@ function FileDiff({ file }: { file: PullFile }) {
 function FileRow({ file }: { file: PullFile }) {
   const [open, setOpen] = useState(false)
   const kind = file.patch === '' ? null : changeKind(file.patch)
+  const tag = fileTag(file.path)
   return (
     <li className="mx-prv-file">
       <button type="button" className="mx-prv-file-head" aria-expanded={open} onClick={() => { setOpen((current) => !current) }}>
         <ChevronRight className="mx-prv-caret" aria-hidden="true" />
+        <span className="mx-files-tag" aria-hidden="true">{tag !== null && <TypeTag tag={tag} bare />}</span>
         <span className="mx-prv-file-path">{file.path}</span>
         {kind !== null && kind.letter !== 'M' && <span className="mx-prv-file-kind">{kind.word}</span>}
         <span className="mx-prv-add">+{file.additions}</span>

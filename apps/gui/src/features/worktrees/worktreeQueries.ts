@@ -10,6 +10,9 @@ export const REMOVE_UNANSWERED = 'Asked the service to remove it. If it is still
 
 export const settleUnanswered = () => new Promise<void>((settle) => { window.setTimeout(settle, REMOVE_SETTLE_MS) })
 
+/** An answer is kept this long after the list closes, so opening it again shows it at once while it is read afresh. */
+const KEEP_ANSWER_MS = 3_600_000
+
 export const standingKey = (machine: number, folder: string) => ['worktree-standing', machine, folder] as const
 
 /** The question about one worktree. Not asked again on window focus: each answer costs git, and `gh`, per worktree. */
@@ -18,6 +21,7 @@ export const standingQuery = (machine: number, main: string | null, folder: stri
   queryFn: () => worktreeStanding(main ?? folder, folder, machine),
   retry: false,
   refetchOnWindowFocus: false,
+  gcTime: KEEP_ANSWER_MS,
 })
 
 export function useStanding(machine: number, main: string | null, folder: string) {

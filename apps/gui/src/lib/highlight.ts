@@ -26,6 +26,12 @@ const SHELL_LANGUAGES = new Set(['sh', 'bash', 'zsh', 'ps1'])
 const TYPE_LANGUAGES = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'rs', 'java', 'kt', 'swift', 'cs'])
 // PascalCase: a capital first, and a lower-case letter somewhere, which a CONSTANT_NAME has none of.
 const TYPE_NAME = /^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/
+// Languages where a name before `(` is a call and a name after `.` is a property.
+const CALL_LANGUAGES = new Set([...TYPE_LANGUAGES, 'go', 'py', 'c', 'h', 'cpp', 'hpp'])
+// A line of a block comment's middle or end. A diff shows lines without the `/*` that opened them.
+const COMMENT_LINE = /^\s*(?:\/\*(?!.*\*\/\s*\S)|\*\/\s*$|\*(?:\s|$))/
+const BEFORE_CALL = /^(?:<[\w\s,.[\]|]*>)?\(/
+const BEFORE_KEY = /^\??:(?!:)/
 
 // Common to the languages above; enough to make code scannable, not a parser.
 const KEYWORDS = new Set([
@@ -108,7 +114,19 @@ export function highlightLine(line: string, path: string): Token[] {
   if (!pattern || line.length > MAX_HIGHLIGHT_LINE_LENGTH)
     return [{ text: line, kind: 'plain' }]
 
+  if (pattern === SLASH_PATTERN && extension !== 'css' && COMMENT_LINE.test(line))
+    return [{ text: line, kind: 'comment' }]
+
   const types = TYPE_LANGUAGES.has(extension)
+  const calls = CALL_LANGUAGES.has(extension)
+  /** What a name is by what stands beside it: a call, or a property or key. */
+  const nameKind = (start: number, end: number): TokenKind => {
+    if (!calls) return 'plain'
+    if (BEFORE_CALL.test(line.slice(end))) return 'variable'
+    const before = line.slice(0, start)
+    if (before.endsWith('.') && !before.endsWith('..')) return 'flag'
+    return /(?:^|[{,(])\s*$/.test(line.slice(0, start)) && BEFORE_KEY.test(line.slice(end)) ? 'flag' : 'plain'
+  }
   const tokens: Token[] = []
   let cursor = 0
   pattern.lastIndex = 0
@@ -120,7 +138,7 @@ export function highlightLine(line: string, path: string): Token[] {
     const kind: TokenKind = comment
       ? 'comment'
       : string
-        ? 'string'
+        ? extension === 'json' && BEFORE_KEY.test(line.slice(start + text.length)) ? 'flag' : 'string'
         : number
           ? 'number'
           : variable
@@ -131,7 +149,7 @@ export function highlightLine(line: string, path: string): Token[] {
                 ? 'keyword'
                 : word && types && TYPE_NAME.test(word)
                   ? 'type'
-                  : 'plain'
+                  : word ? nameKind(start, start + text.length) : 'plain'
     tokens.push({ text, kind })
     cursor = start + text.length
   }

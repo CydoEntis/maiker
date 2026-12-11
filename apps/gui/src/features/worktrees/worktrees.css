@@ -58,7 +58,7 @@
 .mx-wtab-rows .mx-wt-actions { grid-area: 1 / 2; justify-self: end; }
 .mx-wtab-rows .mx-wt-row:not(.is-asking):is(:hover, :focus-within) .mx-wt-tag { visibility: hidden; }
 .mx-wtab-rows .mx-wt-age { grid-column: 1 / -1; white-space: normal; line-height: 1.4; font-size: 11.5px; }
-.mx-wtab-rows .mx-wt-row > [data-slot="skeleton-lines"] { grid-column: 1 / -1; }
+.mx-wtab-rows .mx-wt-age > .mx-bone { margin: 4px 0; }
 .mx-wtab-rows .mx-wt-more { grid-column: 1 / -1; flex-wrap: wrap; padding: 4px 0 2px; }
 /* With no pointer to hover with, the actions have a line of their own, so the tag stays readable. */
 @media (hover: none) {

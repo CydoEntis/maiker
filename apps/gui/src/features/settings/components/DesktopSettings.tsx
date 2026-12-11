@@ -627,7 +627,7 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
         </Row>
       </Card>
       <Card title="Documents">
-        <Row label="Colour file names" detail="Draws a file's name in the colour of its type (TypeScript, Rust, Markdown and so on). Off shows plain names.">
+        <Row label="Colour file names" detail="Colours the type mark before a file's name (TypeScript, Rust, Markdown and so on). Off draws it grey.">
           <Switch aria-label="Colour file names" checked={preferences.colourFileNames} onCheckedChange={(value) => { update('colourFileNames', value) }} />
         </Row>
         <Row label="Wrap long lines" detail="Long lines of a file or a diff wrap onto the next line instead of scrolling sideways. The wrap button in a file's header switches it too.">

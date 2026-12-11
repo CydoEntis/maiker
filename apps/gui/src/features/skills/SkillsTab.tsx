@@ -1,3 +1,4 @@
+import { BoneRows } from '@/components/ui/bones'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
@@ -44,7 +45,7 @@ export function SkillsTab({ folder, projectName, onOpenProjectFile }: Props) {
       .finally(() => { void client.invalidateQueries({ queryKey: [LIST_KEY] }) })
   }
 
-  if (list.isPending) return <p className="mx-inspect-note" role="status">Reading the skills…</p>
+  if (list.isPending) return <BoneRows label="Reading the skills" />
   if (list.isError) {
     return (
       <div className="mx-skills">

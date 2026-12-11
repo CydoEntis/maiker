@@ -1,0 +1,12 @@
+/* Placeholders for what is on its way. Every bar is lit by one slow sweep, in step with the others. */
+.mx-bones { display: flex; flex-direction: column; gap: 4px; height: 100%; min-height: 0; overflow: hidden; }
+.mx-bone-row { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 11px 10px; border-radius: var(--r-control); background: rgba(var(--ink), .025); }
+.mx-bone-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.mx-bone { display: block; flex: none; height: 8px; border-radius: 999px; background: linear-gradient(100deg, rgba(var(--ink), .07) 35%, rgba(var(--ink), .16) 50%, rgba(var(--ink), .07) 65%) 0 0 / 300% 100% fixed; animation: mx-bone 1.6s linear infinite; }
+.mx-bone.is-tall { height: 12px; }
+@keyframes mx-bone { from { background-position: 100vw 0; } to { background-position: -200vw 0; } }
+/* What replaces them fades in, rather than snapping into place. */
+.mx-arrive { animation: mx-arrive .22s var(--ease); }
+@keyframes mx-arrive { from { opacity: 0; } }
+:root[data-reduced-motion="true"] :is(.mx-bone, .mx-arrive), .mx-app[data-motion="reduced"] :is(.mx-bone, .mx-arrive) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mx-bone, .mx-arrive { animation: none; } }

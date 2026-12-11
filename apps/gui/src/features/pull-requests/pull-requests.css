@@ -3,6 +3,10 @@
 .mx-pr { display: flex; flex-direction: column; gap: 4px; }
 .mx-pr .mx-aside { width: 100%; margin: 0 0 4px; align-self: stretch; }
 .mx-pr-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+/* Search and filter stay put while the list scrolls under them. */
+.mx-pr-controls { position: sticky; top: 0; z-index: 1; flex: none; display: flex; flex-direction: column; gap: 6px; padding-bottom: 4px; background: var(--t1); }
+.mx-pr .mx-pr-search { margin: 0; }
+.mx-pr-filter { flex: none; }
 .mx-pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .mx-pr-row { width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: var(--r-control); text-align: left; transition: background-color var(--t-fast) var(--ease); }
 .mx-pr-row:hover { background: var(--m-hover); }
@@ -75,5 +79,12 @@
 .mx-prv-add, .mx-prv-section > h3 .mx-prv-add { flex: none; font: 400 11.5px var(--mono); color: var(--ok); }
 .mx-prv-del, .mx-prv-section > h3 .mx-prv-del { flex: none; font: 400 11.5px var(--mono); color: var(--danger); }
 .mx-prv-file > .mx-prv-quiet { padding: 8px; }
-.mx-prv-diff { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 0 8px; }
-.mx-prv-diff > .mx-src { flex: none; width: 100%; box-sizing: border-box; max-height: 70vh; border-radius: var(--r-control); background: var(--m-well); }
+.mx-prv-file:has(> .mx-prv-diff) > .mx-prv-file-head { border-radius: var(--r-control) var(--r-control) 0 0; }
+.mx-prv-diff { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; border-radius: 0 0 var(--r-control) var(--r-control); background: color-mix(in srgb, var(--m-card) 55%, transparent); }
+.mx-prv-diff > .mx-src { flex: none; width: 100%; box-sizing: border-box; max-height: 70vh; }
+.mx-prv-fold > summary { cursor: pointer; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.mx-prv-fold > summary:focus-visible { outline: none; box-shadow: var(--focus-edge); }
+.mx-prv-fold[open] > summary { margin-bottom: 8px; }
+.mx-pr-page-bones { display: flex; flex-direction: column; gap: 30px; padding: 20px 18px; overflow: hidden; }
+.mx-pr-page-bones > div { display: flex; flex-direction: column; gap: 12px; }
+.mx-pr-bone-file { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: var(--r-control); background: rgba(var(--ink), .025); }

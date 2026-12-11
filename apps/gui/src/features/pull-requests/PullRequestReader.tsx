@@ -2,22 +2,29 @@ import type { ReactNode } from 'react'
 import { ExternalLink, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
-import { SkeletonLines } from '@/components/ui/skeleton'
 import type { PullRemark, PullRequestAnswer, PullRequestDetail } from '@/api/pullRequests'
 import { Markdown } from '@/features/markdown/components/Markdown'
 import { Icon } from '@/features/workspace/components/glyphs'
 import { CHECK_MARKS } from './checkMarks'
-import { checkCounts, checkStanding, dayOf, orderChecks, REMARK_WORDS, stateWord, withoutHtmlComments } from './model'
+import { checkCounts, checkStanding, dayOf, orderChecks, REMARK_WORDS, stateWord } from './model'
+import { githubParts, type GitHubPart } from './githubText'
 import { PullFiles } from './PullFiles'
+import { PullPageSkeleton } from './PullSkeletons'
 import { PullsUnavailable } from './PullStates'
 import './pull-requests.css'
 
+function Parts({ parts }: { parts: readonly GitHubPart[] }) {
+  return parts.map((part, index) => (part.kind === 'text'
+    ? <Markdown key={index} text={part.text} className="mx-prv-text" />
+    : <details key={index} className="mx-prv-fold" open={part.open}><summary>{part.summary}</summary><Parts parts={part.parts} /></details>))
+}
+
 /** Markdown someone on GitHub wrote, drawn by the reader that makes elements and never HTML. */
 function Written({ text, cut, empty }: { text: string; cut: boolean; empty: string }) {
-  const shown = withoutHtmlComments(text)
+  const parts = githubParts(text)
   return (
     <>
-      {shown === '' ? (empty === '' ? null : <p className="mx-prv-quiet">{empty}</p>) : <Markdown text={shown} className="mx-prv-text" />}
+      {parts.length === 0 ? (empty === '' ? null : <p className="mx-prv-quiet">{empty}</p>) : <Parts parts={parts} />}
       {cut && <p className="mx-prv-quiet">The rest of this is on GitHub.</p>}
     </>
   )
@@ -130,7 +137,7 @@ export function PullRequestReader({ number, answer, loading, where, onOpenOnGitH
       <div className="mx-prv-scroll">
         {notice}
         {answer === null
-          ? <SkeletonLines label="Reading the pull request" lines={9} className="mx-prv-page" />
+          ? <PullPageSkeleton />
           : answer.state === 'read'
             ? <Detail key={answer.pull.number} pull={answer.pull} />
             : <PullsUnavailable answer={answer} loading={loading} where={where} onRefresh={onRefresh} onSignIn={onSignIn} />}
