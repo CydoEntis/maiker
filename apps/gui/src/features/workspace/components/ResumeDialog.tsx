@@ -11,9 +11,11 @@ type Props = {
   sessions: readonly SessionView[]
   /** This computer's home folder, so paths under it are written short; empty until known. */
   home: string
-  /** Resume the picked ones; the rest stay paused. `always` is not to be asked again. */
+  /** Resume the picked ones and close the rest. `always` is not to be asked again. */
   onResume: (picked: readonly SessionView[], always: boolean) => void
-  /** Not now, the cross and Escape: every session stays paused. */
+  /** Close all: none is resumed, every one closes. */
+  onCloseAll: () => void
+  /** The cross and Escape: nothing is decided, every session stays paused. */
   onNotNow: () => void
 }
 
@@ -35,6 +37,10 @@ function grouped(sessions: readonly SessionView[], home: string): Group[] {
   return [...groups.values()]
 }
 
+/** What the footer says is picked; once some are left out, that those close. */
+const selectedLine = (picked: number, total: number): string =>
+  picked === total ? `${String(picked)} of ${String(total)} selected` : `${String(picked)} of ${String(total)} selected, ${String(total - picked)} will close`
+
 /** A checkbox that can also show a part of its rows picked. */
 function Box({ checked, partial = false, label, onChange }: { checked: boolean; partial?: boolean; label?: string; onChange: () => void }) {
   const box = useRef<HTMLInputElement>(null)
@@ -47,7 +53,7 @@ function Box({ checked, partial = false, label, onChange }: { checked: boolean; 
  * The one window after Maiker closed with agents running, whatever closed it: every paused session by project, all
  * picked. A session that joins while it is up (another machine coming back) joins picked.
  */
-export function ResumeDialog({ sessions, home, onResume, onNotNow }: Props) {
+export function ResumeDialog({ sessions, home, onResume, onCloseAll, onNotNow }: Props) {
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const [always, setAlways] = useState(false)
   const go = useRef<HTMLButtonElement>(null)
@@ -112,9 +118,9 @@ export function ResumeDialog({ sessions, home, onResume, onNotNow }: Props) {
               <input type="checkbox" data-bare className="mx-resume-box" checked={always} onChange={() => { setAlways(!always) }} />
               Always resume after a restart
             </label>
-            <span className="mx-resume-selected" role="status">{`${String(picked.length)} of ${String(sessions.length)} selected`}</span>
+            <span className="mx-resume-selected" role="status">{selectedLine(picked.length, sessions.length)}</span>
             <button type="button" className="mx-resume-link" onClick={() => { set(sessions, !all) }}>{all ? 'Select none' : 'Select all'}</button>
-            <button type="button" className="mx-resume-later" onClick={onNotNow}>Not now</button>
+            <button type="button" className="mx-resume-later" onClick={onCloseAll}>Close all</button>
             <button ref={go} type="button" className="mx-resume-go" disabled={picked.length === 0} onClick={() => { onResume(picked, always) }}>
               {picked.length === 0 ? 'Resume' : `Resume ${String(picked.length)}`}
             </button>

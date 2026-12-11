@@ -9,7 +9,7 @@ Existing features below are shipped unless marked.
 
 **Core**
 - Daemon owns sessions; detach / reattach; many clients — shipped — `crates/maitty-core/src/daemon/mod.rs`, ADR 0001
-- After a restart or crash every agent waits paused: the desktop app asks which to bring back, by project, or resumes them all as Settings › General says; one left paused offers itself in its pane (`ResumeDialog.tsx`, `TermInfo.interrupted`) — shipped
+- After a restart or crash every agent waits paused: the desktop app asks which to bring back, by project, and closes the rest into Recent sessions, or resumes them all as Settings › General says; one left paused offers itself in its pane (`ResumeDialog.tsx`, `TermInfo.interrupted`) — shipped
 - Sessions survive a daemon restart (agents offered a resume, commands re-run) — shipped — `crates/maitty-core/src/daemon/persist.rs`, `restore` in `crates/maitty-core/src/daemon/mod.rs`
 - Windows (ConPTY, named pipes, PowerShell folder tracking), macOS, Linux — shipped — `crates/maitty-core/src/daemon/term.rs`, `crates/maitty-core/src/ipc.rs`
 - SSH remotes (`--remote host`) — shipped — `crates/maitty-core/src/ipc.rs` `connect_remote`

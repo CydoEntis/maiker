@@ -8,3 +8,12 @@ import type { SessionView } from './session'
 export function cutOffSessions(sessions: readonly SessionView[], putOff: ReadonlySet<string>): SessionView[] {
   return sessions.filter((session) => !putOff.has(session.id) && (session.interrupted !== null || session.chatCutOff === true))
 }
+
+const sessionsWord = (count: number): string => `${String(count)} session${count === 1 ? '' : 's'}`
+
+/** The toast after the Resume sessions window: what came back and what closed, and where a closed one reopens. */
+export function resumedLine(resumed: number, closed: number): string {
+  if (closed === 0) return `${sessionsWord(resumed)} resumed`
+  const closedWords = `${sessionsWord(closed)} closed, reopen from Recent sessions`
+  return resumed === 0 ? closedWords : `${String(resumed)} resumed, ${closedWords}`
+}
