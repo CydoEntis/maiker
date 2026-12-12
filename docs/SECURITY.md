@@ -148,7 +148,8 @@ Host commands that run or write something take only the agent's name, a machine,
   looked up at all.
 - **`agent_auth_status`, `agent_sign_out`** (`maitty-agent-integrations`' `account.rs`): constant arguments to the agent's own CLI. The host reads
   and keeps no credential file. The account email and plan are shown only in Settings, never logged.
-  Signing in is the agent's own command in a terminal session.
+  Signing in is the agent's own command in a terminal session. The terminal app's Settings › Agents calls the same
+  code, off its UI thread, and shows the email and plan only there.
 - **`start_github_sign_in(machine)`**: a terminal session whose first command is the constant
   `GITHUB_SIGN_IN_COMMAND`. The host reads no code, password or token.
 - **`log_problem`**: the words of an error the window showed, as one cleaned, cut line at a limited
@@ -473,6 +474,8 @@ Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-
 - No credential passes through Maiker. Output is scanned once and dropped; nothing is logged.
 - One login per agent, bounded, killed on cancel. Human-only; another machine's reply is ignored.
 - Claude's paste-a-code flow is not supported: a code in a text box would be a credential (ADR 0006).
+- The terminal app asks only this computer's daemon and drops any other machine's answer. Its link opens only as a
+  web link (`open_link`); the code and link are copied only on `c` or `y`.
 - GitHub runs `gh auth login --web` with `GH_PROMPT_DISABLED=1`; only the code and device address are
   kept, `gh` keeps the token, and `gh auth status`'s text is not read. Sign-out passes only a login `gh`
   reported and `is_login` checked.
@@ -498,6 +501,8 @@ person:
 - No shell line is built from input; nothing is interpolated.
 - Never elevated. One at a time, bounded, no input; output is cleaned and never run or stored.
 - Copilot is not supported (ADR 0005).
+- The terminal app's Settings › Agents runs the same install: the command is shown on the agent's row and runs only
+  on a second Enter; its output is shown on that row, cleaned, and kept nowhere.
 - Limits: vendor scripts are trusted as far as their domains; no checksum.
 
 ## Project-specific: installing an agent from the ACP registry

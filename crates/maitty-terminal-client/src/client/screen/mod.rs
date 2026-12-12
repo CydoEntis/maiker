@@ -1684,6 +1684,7 @@ pub(super) fn k(app: &App, a: &Action) -> String {
     }
 }
 
+pub(in crate::client) mod agent_accounts;
 mod behaviour;
 mod branch_sheet;
 mod card;

@@ -6269,20 +6269,19 @@ mod settings_v8_tests {
             "Codex",
             "✓ read from the process and screen",
             "Connect agents…",
-            "HELPERS",
-            "Sessions may start helpers",
-            "Subagents in the sidebar",
-            "LIMITS",
+            "ACCOUNTS",
         ] {
             assert!(o.contains(want), "Agents shows {want}: {o}");
         }
         // Further down, past the fold at this size.
-        assert!(
-            design::settings_rows(Cat::Agents)
-                .iter()
-                .any(|r| design::settings_group(r) == "AGENTS TALKING TO AGENTS"),
-            "agents talking to agents is on the page"
-        );
+        for group in ["HELPERS", "LIMITS", "AGENTS TALKING TO AGENTS"] {
+            assert!(
+                design::settings_rows(Cat::Agents)
+                    .iter()
+                    .any(|r| design::settings_group(r) == group),
+                "{group} is on the page"
+            );
+        }
         app.claude_hooks = Some(true);
         let o = draw(&mut app, 160, 45);
         super::check_settings_tests::show(&o);

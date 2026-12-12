@@ -1112,6 +1112,8 @@ pub(super) enum AgentRow {
     Codex,
     /// Opens the Connect agents popup.
     SetUp,
+    /// An agent on this computer: installed or not, signed in or not (`screen::agent_accounts`).
+    Account(maitty_agent_integrations::install::InstallAgent),
 }
 
 pub(super) const AGENT_STATUS_GROUP: &str = "AGENT STATUS";
@@ -1122,6 +1124,7 @@ impl AgentRow {
             AgentRow::Claude => "Claude Code",
             AgentRow::Codex => "Codex",
             AgentRow::SetUp => "Connect agents…",
+            AgentRow::Account(agent) => super::screen::agent_accounts::label(agent),
         }
     }
 
@@ -1140,13 +1143,15 @@ impl AgentRow {
             AgentRow::SetUp => {
                 "Connect an agent so it reports working, needs you and done itself. Enter opens the list."
             }
+            // Its words depend on what the agent said: `agent_accounts::desc`.
+            AgentRow::Account(_) => "",
         }
     }
 }
 
 /// The settings' headings in the order they come, each tab's in turn.
 /// The design's own rows come first, under no heading.
-const GROUP_ORDER: [&str; 21] = [
+const GROUP_ORDER: [&str; 22] = [
     "",
     "UPDATES",
     "STARTUP",
@@ -1164,6 +1169,7 @@ const GROUP_ORDER: [&str; 21] = [
     "SOUND",
     "PHONE",
     AGENT_STATUS_GROUP,
+    super::screen::agent_accounts::ACCOUNTS_GROUP,
     "HELPERS",
     "LIMITS",
     "USAGE",
@@ -1207,6 +1213,7 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
             .find(|(_, items)| items.iter().any(|(l, _)| l == label))
             .map(|(g, _)| g)
             .unwrap_or("KEYS"),
+        SRow::Agent(AgentRow::Account(_)) => super::screen::agent_accounts::ACCOUNTS_GROUP,
         SRow::Agent(_) => AGENT_STATUS_GROUP,
         SRow::Version => "",
         SRow::Setting(s) => match s.path {
@@ -1256,6 +1263,7 @@ pub(super) fn settings_rows(cat: super::modal::Cat) -> Vec<SRow> {
     let mut rows: Vec<SRow> = Vec::new();
     if cat == super::modal::Cat::Agents {
         rows.extend([AgentRow::Claude, AgentRow::Codex, AgentRow::SetUp].map(SRow::Agent));
+        rows.extend(maitty_agent_integrations::install::InstallAgent::ALL.map(|agent| SRow::Agent(AgentRow::Account(agent))));
     }
     if cat == super::modal::Cat::About {
         rows.push(SRow::Version);
@@ -1533,6 +1541,7 @@ fn agent_control(app: &App, t: &Theme, row: AgentRow) -> Vec<Seg> {
             }
         },
         AgentRow::SetUp => vec![seg("Enter", Style::default().fg(t.accent))],
+        AgentRow::Account(agent) => super::screen::agent_accounts::control(app, t, agent),
     }
 }
 

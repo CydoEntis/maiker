@@ -433,6 +433,12 @@ The desktop window has no foot of its own. Its parts are in
 shows the link's host, Open link, the code, Copy code and Cancel while waiting; Done, or the reason with Try again, when
 it ends. Escape cancels a waiting sign-in. The card never shows a token.
 
+The terminal app has no card: Settings › Agents › ACCOUNTS (`screen/agent_accounts.rs`) lists Claude Code, Codex,
+Gemini CLI and OpenCode, installed or not and, for the first two, signed in or not. Enter does the row's one action:
+install (the exact command shown on the row first, run on a second Enter), sign in, or sign out (asked first). A
+waiting sign-in shows the link's host and the code on its row; Enter opens the link, `c` copies the code, `y` the
+link, Esc cancels.
+
 ## Project-specific: theme browser
 
 Dark and light are two remembered slots (`theme_dark`, `theme_light`) and a switch (`appearance`); `theme` is the theme

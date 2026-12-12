@@ -628,6 +628,11 @@ impl App {
         if !v.in_rows {
             return self.on_settings_page_key(v, k);
         }
+        if let Some(design::SRow::Agent(design::AgentRow::Account(agent))) = &row
+            && self.on_account_key(*agent, k)
+        {
+            return true;
+        }
         if self.settings_update_key(k) {
             return true;
         }
