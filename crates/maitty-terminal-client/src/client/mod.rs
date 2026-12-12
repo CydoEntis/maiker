@@ -535,6 +535,8 @@ pub struct App {
     /// Whether Claude's hooks are installed, read in the background when Settings > Agents first shows (None until then).
     claude_hooks: Option<bool>,
     claude_hooks_asked: bool,
+    /// Settings › Agents › ACCOUNTS: each agent on this computer and the one action under way.
+    accounts: screen::agent_accounts::Accounts,
     /// The same for Codex's lifecycle hooks: installed, and whether Codex has been told to trust them.
     codex_hooks: Option<maitty_provider_codex::HooksState>,
     codex_hooks_asked: bool,
@@ -888,6 +890,7 @@ impl App {
             installed_version: None,
             claude_hooks: None,
             claude_hooks_asked: false,
+            accounts: Default::default(),
             codex_hooks: None,
             codex_hooks_asked: false,
             resume: Default::default(),
@@ -1116,6 +1119,7 @@ impl App {
                         self.dirty = true;
                     }
                     self.expire_unseen_logins();
+                    self.poll_agent_sign_in();
                     if self.closing.expire() {
                         self.dirty = true;
                     }

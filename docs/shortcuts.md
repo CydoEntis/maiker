@@ -668,6 +668,8 @@ In `[keys.prefix]` its action is `references`. It has the keys while open.
 | / | Search every page; type to filter the rows, Enter or Down goes into the results, Esc empties the search |
 | u | Check for updates now |
 | R | Restart the daemon after an update (when the Restart now button shows) |
+| Enter on an Agents › ACCOUNTS row | Install (shows the command; Enter again runs it), sign in, or sign out (Enter again confirms); Esc takes a question back |
+| Enter, c, y, Esc while an agent signs in | Open the sign-in link, copy the code, copy the link, cancel the sign-in |
 | Keys on the Check page | As in `PROJECT · <name>` (see Check modals); Tab, Esc and o stay Settings' |
 | Enter, Esc when editing | Save field / cancel; when capturing press the new key or Esc |
 | Type, Backspace, Ctrl+U in themes | Filter themes, clear filter |

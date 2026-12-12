@@ -519,6 +519,10 @@ impl App {
             ServerMsg::Reply(Reply::UsageReport(report)) if machine == MachineId::LOCAL => {
                 self.usage_report_arrived(report)
             }
+            // Agents are signed in on this computer only.
+            ServerMsg::Reply(Reply::AgentSignIn { tag, agent, state }) if machine == MachineId::LOCAL => {
+                self.agent_sign_in_arrived(tag, agent, state)
+            }
             // A machine's details ask its own daemon.
             ServerMsg::Reply(
                 reply @ (Reply::GitHubAccounts { .. }

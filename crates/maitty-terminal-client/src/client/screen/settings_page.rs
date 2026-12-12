@@ -251,6 +251,7 @@ fn row_desc(app: &App, row: &SRow) -> String {
             let dir = if *a == design::AgentRow::Claude { ".claude" } else { ".codex" };
             format!("~/{dir} · {}", a.help())
         }
+        SRow::Agent(design::AgentRow::Account(agent)) => super::agent_accounts::desc(app, *agent),
         SRow::Agent(row) => row.help().to_string(),
         SRow::Version => concat!("u looks for a newer ", env!("APP_COMMAND"), " now; i installs one that was found; r restarts to finish.").into(),
         SRow::Machine(None) => format!("{} {}", env!("APP_NAME"), env!("APP_VERSION")),
@@ -506,11 +507,13 @@ fn draw_pages(app: &mut App, buf: &mut Buffer, body: Rect, t: &Theme, v: &Settin
     }
 }
 
-/// Which hooks an agent has is read once, in the background, when Agents first shows.
+/// Which hooks an agent has, and whether each is installed and signed in, is read once, in the
+/// background, when Agents first shows.
 fn ask_agent_state(app: &mut App, cat: Cat) {
     if cat != Cat::Agents {
         return;
     }
+    app.ask_accounts();
     if !app.claude_hooks_asked {
         app.claude_hooks_asked = true;
         app.spawn_bg(|| {
