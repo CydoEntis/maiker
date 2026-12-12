@@ -379,7 +379,8 @@ Search commands' **Clone a repository…**, the Menu's NEW section, or a machine
 | Enter in the repositories | Use its address, then go to the folder |
 | Ctrl+O in the repositories | The next owner (your account, then its organisations) |
 | Enter in the address or the folder | Clone |
-| Esc | Close; a clone that has started goes on and ends in a toast |
+| Esc, Enter or the Cancel button while it clones | Cancel the clone: its machine stops it and removes the folder it began, and the address stays to try again; a service too old to cancel (this computer's, or another machine's that has not stopped it after 20 s) is said in words and the clone goes on |
+| Esc | Close; once a cancel was asked, a clone still running goes on and ends in a toast |
 
 ## Open a folder on another machine
 
