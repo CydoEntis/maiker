@@ -481,6 +481,7 @@ Search commands → **Find in every session**.
 | PgUp, PgDn, Space | Read diff; Space pages down |
 | x, e, r | Mark reviewed, open editor, return to agent |
 | t | Tick the file for the next commit (none ticked: the commit takes every change) |
+| z | Ask to discard the chosen file's changes: an edited or deleted file goes back to the last commit, a new one is deleted (y or Enter says yes) |
 | c | Write the commit message (Enter commits the ticked files, or all; Esc cancels) |
 | p | Ask to push and open a pull request (y or Enter says yes) |
 | f, u, P | Fetch, pull (fast-forward only), push |
@@ -493,7 +494,7 @@ Search commands → **Find in every session**.
 | m, M, k in shared-file diffs | Message first agent, message second agent, dismiss warning |
 | Esc | Close Changes or shared-file diffs |
 
-On a pane of another machine Changes reads and commits through that machine: c, t, p, f, u, P, x,
+On a pane of another machine Changes reads and commits through that machine: c, t, z, p, f, u, P, x,
 l and s work as here; m, M, d and e are local-only.
 
 ## Check evidence sheet

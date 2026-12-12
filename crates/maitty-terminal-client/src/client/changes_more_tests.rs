@@ -310,3 +310,36 @@ fn a_click_on_a_files_box_picks_or_unpicks_it() {
     assert!(app.on_button(tick, false));
     assert_eq!(view(&app).picked().len(), 2, "clicking again puts it back");
 }
+
+/// The discards sent, by machine, path and tag.
+fn discard_asks(out: &[Outgoing]) -> Vec<(MachineId, String, u64)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Query(Query::DiscardFile { path, tag, .. }) => Some((o.machine, path.clone(), *tag)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_files_changes_are_discarded_on_its_machine_only_after_a_yes() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    sent(&mut rx);
+    // The list is in path order, so the chosen file is docs/b.md, which is new.
+    press(&mut app, KeyCode::Char('z'));
+    let asked = frame(&mut app, "the discard question");
+    assert!(asked.contains("Delete new b.md for good?"), "{asked}");
+    press(&mut app, KeyCode::Char('n'));
+    assert!(discard_asks(&sent(&mut rx)).is_empty(), "no says no");
+    assert!(view(&app).confirm.is_none());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('z'));
+    assert!(frame(&mut app, "discarding a changed file").contains("Discard a.rs changes for good?"));
+    press(&mut app, KeyCode::Char('y'));
+    let asks = discard_asks(&sent(&mut rx));
+    assert_eq!(asks.iter().map(|(m, p, _)| (*m, p.as_str())).collect::<Vec<_>>(), [(THERE, "src/a.rs")]);
+    assert!(view(&app).extra.busy.is_some());
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::GitDone { tag: asks[0].2, outcome: Ok("Discarded the changes to src/a.rs".into()) }));
+    assert_eq!(app.notice.as_ref().map(|(m, _, e)| (m.as_str(), *e)), Some(("Discarded the changes to src/a.rs", false)));
+    assert_eq!(diff_asks(&sent(&mut rx)).len(), 1, "read again after the discard");
+}
