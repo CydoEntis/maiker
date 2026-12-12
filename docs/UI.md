@@ -294,7 +294,9 @@ The Usage and cost page (`apps/gui/src/features/usage/`) shows only what provide
 store ([ADR 0009](adr/0009-usage-is-provider-reported-never-estimated.md)). A figure nobody reported is a dash, never
 zero and never computed from tokens. The monthly budget is a client preference (`monthlyBudget`, validated in
 `preferences.ts`); the ring needs a budget, a known cost and the Month window. The report is fetched with a query (no
-polling faster than 60 s), and the page never blocks the UI thread.
+polling faster than 60 s), and the page never blocks the UI thread. The TUI keeps its own budget in `config.toml`
+(`monthly_budget`, Settings › Agents) and shows it the same way on its `30 days` tab only: a bar that turns the
+warning colour at 70% and the error colour at 90%, or no comparison when no cost was reported.
 
 ## Project-specific: layout and navigation
 
