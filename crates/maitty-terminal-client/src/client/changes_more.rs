@@ -1,5 +1,6 @@
 //! Changes beyond the local review: picking the files a commit takes and writing its message,
-//! comments on lines of the diff for the agent, fetch, pull and push, and the same view for a
+//! comments on lines of the diff for the agent, discarding one file's changes, fetch, pull and
+//! push, and the same view for a
 //! pane on another machine, whose checkout that machine's daemon reads (`Query::Repo`) and
 //! changes (`Query::Git`). Every git step runs off the UI thread: here in `spawn_bg`, there on
 //! the daemon, the answer coming back as a message.
@@ -24,6 +25,9 @@ const FOLLOW_ROWS: usize = 20;
 const DIFF_WAIT: Duration = Duration::from_secs(30);
 /// A fetch, pull or push may take the daemon's whole limit, and a pull request a push and `gh`.
 const GIT_WAIT: Duration = Duration::from_secs(crate::protocol::GIT_SYNC_LIMIT_SECS * 2 + 30);
+
+/// The key that asks to discard the chosen file's changes, and the question's mark.
+const DISCARD: char = 'z';
 
 /// Tags of this view's questions, apart from any other feature's.
 static NEXT_TAG: AtomicU64 = AtomicU64::new(0x4348_0000_0000);
@@ -157,6 +161,58 @@ pub fn suggested_message(summary: &str, paths: &[&str]) -> String {
             }
         }
     }
+}
+
+/// What is asked before a file's changes are discarded: a new file goes for good, a deleted one
+/// comes back. git decides what is done; the question only says it the way git will see it.
+/// Short, since it shares the actions row with its two answers.
+pub fn discard_question(f: &tasks::Changed) -> String {
+    let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+    if f.untracked {
+        format!("Delete new {name} for good?")
+    } else if f.deleted {
+        format!("Bring back deleted {name}?")
+    } else {
+        format!("Discard {name} changes for good?")
+    }
+}
+
+/// This computer's git, each run stopped at the discard's limit, and its disk: what a discard of
+/// a checkout here runs against. The rules are `maitty_shared::discard`'s, which the daemon
+/// follows for another machine's checkout.
+struct Here;
+
+impl maitty_shared::discard::Checkout for Here {
+    fn git(&self, folder: &std::path::Path, args: &[&str]) -> Result<String, String> {
+        let limit = Duration::from_secs(maitty_shared::discard::DISCARD_LIMIT_SECS);
+        crate::proc::run_bounded(
+            std::process::Command::new("git").arg("-C").arg(folder).args(args).env("LC_ALL", "C"),
+            limit,
+        )
+    }
+
+    fn on_disk(&self, path: &std::path::Path) -> maitty_shared::discard::OnDisk {
+        use maitty_shared::discard::OnDisk;
+        // `symlink_metadata` does not follow a link, so a link is seen as one wherever it points.
+        match std::fs::symlink_metadata(path) {
+            Err(_) => OnDisk::Missing,
+            Ok(found) if found.file_type().is_symlink() => OnDisk::Link,
+            Ok(found) if found.is_dir() => OnDisk::Folder,
+            Ok(_) => OnDisk::File,
+        }
+    }
+
+    fn remove_file(&self, path: &std::path::Path) -> Result<(), String> {
+        std::fs::remove_file(path).map_err(|error| format!("could not delete the file: {error}"))
+    }
+}
+
+/// Discards the changes of `path` in the checkout at `folder`, here. One line saying what was
+/// done, or one saying why nothing was. Blocks, so it runs off the UI thread.
+pub fn discard_here(folder: &std::path::Path, path: &str) -> Result<String, String> {
+    maitty_shared::discard::discard_file(&Here, folder, path)
+        .map(|done| done.to_string())
+        .map_err(|why| why.to_string())
 }
 
 /// Ctrl+Enter, which a terminal that cannot tell it from Enter sends as Ctrl+J.
@@ -470,6 +526,29 @@ impl App {
         self.changes_git(v, GitRequest::Commit { message, paths: Some(paths) }, "committing…");
     }
 
+    /// Discard the chosen file's changes, asked first: here off the UI thread, or by the pane's
+    /// own machine. The review is read again when it ends.
+    fn discard_chosen(&mut self, v: &mut views::ChangesView) {
+        let Some(path) = v.review.as_ref().and_then(|r| r.files.get(r.sel)).map(|f| f.path.clone()) else {
+            return;
+        };
+        if let Some(busy) = &v.extra.busy {
+            return self.notify(format!("still {busy}"), false);
+        }
+        let doing = "discarding…";
+        self.notify(doing.to_string(), false);
+        if let Some(remote) = v.extra.remote.as_mut() {
+            let tag = next_tag();
+            remote.git = Some((tag, Instant::now()));
+            let term = remote.term;
+            v.extra.busy = Some(doing.to_string());
+            self.send(term.machine, ClientMsg::Query(Query::DiscardFile { term: term.term, path, tag }));
+            return;
+        }
+        let dir = v.dir.clone();
+        self.spawn_bg(move || Bg::Done(discard_here(&dir, &path), true));
+    }
+
     /// The keys this file adds to Changes, ahead of the review's own. None: not one of them.
     pub(super) fn changes_more_key(&mut self, v: &mut views::ChangesView, k: &KeyEvent) -> Option<bool> {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
@@ -506,6 +585,14 @@ impl App {
                 KeyCode::Char('u') if ctrl => text.clear(),
                 KeyCode::Char(c) if (!ctrl || crate::client::input::alt_gr(k)) && text.chars().count() < TEXT_MAX => text.push(c),
                 _ => {}
+            }
+            return Some(true);
+        }
+        // Discarding a file's changes, asked first: only yes discards.
+        if v.confirm.as_ref().is_some_and(|(_, action)| *action == DISCARD) {
+            v.confirm = None;
+            if matches!(k.code, KeyCode::Enter | KeyCode::Char('y')) {
+                self.discard_chosen(v);
             }
             return Some(true);
         }
@@ -583,6 +670,11 @@ impl App {
             }
             _ if commit_key(k) => self.commit_picked(v),
             KeyCode::Char('m') => v.extra.message = Some(v.message_text()),
+            KeyCode::Char(DISCARD) => {
+                if let Some(f) = r.files.get(r.sel) {
+                    v.confirm = Some((discard_question(f), DISCARD));
+                }
+            }
             KeyCode::Char('s') => self.send_line_comments(v),
             KeyCode::Char('f') => self.changes_git(v, GitRequest::Fetch, "fetching…"),
             KeyCode::Char('u') => self.changes_git(v, GitRequest::Pull, "pulling…"),
@@ -692,6 +784,36 @@ mod tests {
             message,
             "About src/a.rs, line 4:\n> let x = 1;\n\nWhy one?\n\nAbout src/b.rs, line 9 (removed):\n> old()\n\nKeep this"
         );
+    }
+
+    #[test]
+    fn the_discard_question_says_a_new_file_goes_and_a_deleted_one_comes_back() {
+        let file = |untracked, deleted| tasks::Changed { path: "src/a.rs".into(), added: 1, removed: 0, untracked, deleted };
+        assert_eq!(discard_question(&file(false, false)), "Discard a.rs changes for good?");
+        assert_eq!(discard_question(&file(true, false)), "Delete new a.rs for good?");
+        assert_eq!(discard_question(&file(false, true)), "Bring back deleted a.rs?");
+    }
+
+    #[test]
+    fn a_discard_here_puts_a_changed_file_back_and_deletes_a_new_one() {
+        let repo = std::env::temp_dir().join(format!("{}-discard-{}", crate::brand::APP_COMMAND, std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| crate::proc::git(&repo, args).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@t"]);
+        git(&["config", "user.name", "t"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "one"]);
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        std::fs::write(repo.join("new.txt"), "new\n").unwrap();
+        assert_eq!(discard_here(&repo, "a.txt"), Ok("Discarded the changes to a.txt".into()));
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "one\n");
+        assert_eq!(discard_here(&repo, "new.txt"), Ok("Deleted new.txt".into()));
+        assert!(!repo.join("new.txt").exists());
+        assert!(discard_here(&repo, "../outside.txt").is_err(), "nothing outside the checkout");
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]

@@ -652,7 +652,7 @@ one error toast, always: "<Feature> is local-only in v1: the files are on <machi
 is per pane. Menu entries that would run git in a remote pane's folder are left out of its menu.
 
 - **Changes is the exception**: both clients read and commit another machine's changes through its daemon, with its git
-  identity and sign-in; merge, discard and the editor stay this computer's. Files lists its folders (ADR 0014).
+  identity and sign-in, and discard a file's changes there; merge, throwing a worktree away and the editor stay this computer's. Files lists its folders (ADR 0014).
 - **Dropping files** (`dropRoute.ts`, host `file_send.rs`, ADR 0007): local paths are typed, quoted for the shell; on
   another machine regular files are sent over ssh (100 MB each, at most 10, more refused whole), one at a time, under a
   progress toast with no close button.
