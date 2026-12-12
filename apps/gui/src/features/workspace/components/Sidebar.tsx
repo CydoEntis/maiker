@@ -144,17 +144,10 @@ function Expanded(props: SidebarProps) {
   const hover = useHoverController()
   const endHover = () => { hover.leave() }
   const beginHover = (id: string, element: HTMLElement) => { hover.enter(id, () => cardAnchor(element)) }
-  // The search field under the header: null while it is closed.
-  const [search, setSearch] = useState<string | null>(null)
-  const needle = (search ?? '').trim().toLowerCase()
   const held = useHeldRow(props.focusedId, props.sessions)
   const selected = props.selectedProject
   const order = sidebarOrder(props.machines, props.projects, NO_FILTER, held, props.sort, props.opened)
   const listedSelected = selected === null ? null : order.projects.find((group) => sameProject(group.project, selected)) ?? null
-  const named = (session: SessionView) => rowTitle(session).toLowerCase().includes(needle)
-  const shown = needle === '' ? order.projects : order.projects
-    .map((group) => ({ ...group, rows: group.rows.filter((node) => named(node.session) || node.helpers.some(named)) }))
-    .filter((group) => group.rows.length > 0)
   // The project just opened or picked is unfolded, so its sessions show.
   const revealKeys = listedSelected === null ? [] : [listedSelected.key, machineFoldKey(listedSelected.head)]
   const folds = useSidebarFolds(selected === null ? null : `${selected.machineName ?? ''}\n${selected.folder}\n${String(props.askedProjects ?? 0)}`, revealKeys)
@@ -194,7 +187,7 @@ function Expanded(props: SidebarProps) {
   })
   const machineActions: MachineActions = { onRetry: props.onRetryMachine, onSignIn: props.onSignInMachine, onCopyCommand: props.onCopyCommand, onRename: props.onRenameMachine, onUpdate: props.onUpdateMachine, onSettings: props.onMachineSettings, onNewTerminalOn: props.canStart ? props.onNewTerminal : undefined }
 
-  const sections = machineSections(props.machines, shown, needle !== '')
+  const sections = machineSections(props.machines, order.projects)
   const machineTag = (head: MachineHead, name: string) => (
     <MachineTag head={head} reconnecting={reconnecting.has(name)} progress={props.updateProgress?.[name]} onMenu={(event) => { openMenu(event, { title: machineTitle(head), at: under(event.currentTarget), items: [...machineMenuEntries(head, name, machineActions), 'separator', colourMenuEntry(machineColourKey(name))] }) }} onUpdate={() => { const fix = head.updateAction; if (fix !== null) props.onUpdateMachine(name, fix) }} />
   )
@@ -263,7 +256,6 @@ function Expanded(props: SidebarProps) {
     </Fragment>
   ))
 
-  const nothingListed = order.projects.length === 0
   /** `offline`: its machine is not connected, so nothing can start there. */
   const renderProject = (group: ProjectGroup, offline = false) => (
     <Project key={group.key} group={group} offline={offline} open={folds.isOpen(group.key)} onToggle={() => { folds.toggle(group.key) }} menus={offline ? { ...headOf(group), onPlus: null } : headOf(group)}>
@@ -276,27 +268,18 @@ function Expanded(props: SidebarProps) {
         <IconButton large label="Hide sidebar" tip={tip('Hide sidebar', 'toggle-sidebar')} onClick={props.onToggleRail}><Icon name="panelLeft" /></IconButton>
         <span className="mx-sb-title">Sessions</span>
         <span className="mx-spacer" />
-        <IconButton large label="Search" tip="Search sessions" on={search !== null} aria-pressed={search !== null} onClick={() => { setSearch(search === null ? '' : null) }}><Icon name="search" /></IconButton>
+        {/* One search for the whole window: the command palette, as the title bar's search bar opens it. */}
+        <IconButton large label="Search" tip={tip('Search sessions, projects and actions', 'palette')} onClick={props.onSearch}><Icon name="search" /></IconButton>
         <IconButton large label="New session" tip={tip('New session', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       </div>
-      {search !== null && (
-        <input className="mx-sb-search" aria-label="Search sessions" placeholder="Search sessions" value={search} spellCheck={false} autoFocus onChange={(event) => { setSearch(event.target.value) }} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(null) } }} />
-      )}
       <div className="mx-sb-body">
         <div className="mx-sb-list" onScroll={endHover}>
           {!props.listed && props.sessions.length === 0 && <p className="mx-sb-note">Looking for your sessions…</p>}
-          {/* With a project open, its own heading says it has no sessions; the card is only for a sidebar with nothing in it. */}
-          {props.listed && props.sessions.length === 0 && nothingListed && (
-            <div className="mx-sb-empty">
-              <b>No sessions yet</b>
-              <span>Start a terminal and run any agent in it. It shows here, with the ones that need you on top.</span>
-            </div>
-          )}
-          {needle !== '' && shown.length === 0 && <p className="mx-sb-note">No session matches.</p>}
+          {/* An empty window is the main area's to say ("Nothing running"); the sidebar does not say it a second time. */}
           {sections === null
-            ? shown.map((group) => renderProject(group))
+            ? order.projects.map((group) => renderProject(group))
             : sections.map((section) => (
-              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} onReconnect={section.head.name === null ? null : () => { if (section.head.name !== null) props.onRetryMachine(section.head.name) }} onSpin={setSpin} canStart={props.canStart} searching={needle !== ''}>
+              <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} onReconnect={section.head.name === null ? null : () => { if (section.head.name !== null) props.onRetryMachine(section.head.name) }} onSpin={setSpin} canStart={props.canStart}>
                 {section.projects.map((group) => renderProject(group, section.head.down))}
               </Machine>
             ))}
@@ -321,7 +304,7 @@ function Expanded(props: SidebarProps) {
  * Folded, the heading carries the most urgent mark under it, so nothing that needs the person goes unseen. A terminal
  * starts there from the heading's `+`.
  */
-function Machine({ section, open, onToggle, tag, onNewTerminal, onReconnect, onSpin, canStart, searching, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; /** Null while the machine is down. */ onNewTerminal: (() => void) | null; /** Null for this computer. */ onReconnect: (() => void) | null; onSpin: (name: string, spinning: boolean) => void; canStart: boolean; searching: boolean; children: ReactNode }) {
+function Machine({ section, open, onToggle, tag, onNewTerminal, onReconnect, onSpin, canStart, children }: { section: MachineSection; open: boolean; onToggle: () => void; tag: ReactNode; /** Null while the machine is down. */ onNewTerminal: (() => void) | null; /** Null for this computer. */ onReconnect: (() => void) | null; onSpin: (name: string, spinning: boolean) => void; canStart: boolean; children: ReactNode }) {
   const title = machineTitle(section.head)
   const state = section.mark === null || section.mark === 'idle' ? null : section.mark
   const empty = section.projects.length === 0
@@ -342,7 +325,7 @@ function Machine({ section, open, onToggle, tag, onNewTerminal, onReconnect, onS
         )}
       </div>
       <Collapse open={open}>
-        {empty ? !section.head.down && !searching && <p className="mx-sb-note">No projects yet</p> : children}
+        {empty ? !section.head.down && <p className="mx-sb-note">No projects yet</p> : children}
       </Collapse>
     </section>
   )
