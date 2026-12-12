@@ -1,4 +1,11 @@
-//! Metadata for agents with native status integrations.
+//! The agents Maiker works with, for every app: the catalog of agents with native status
+//! integrations, and, for an agent's own account and install on this computer, `account`
+//! (signed in or not, and signing out) and `install` (its documented install, from an allowlist).
+
+pub mod account;
+pub mod install;
+mod programs;
+mod quiet;
 
 /// An agent that Maiker can connect to native status reporting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

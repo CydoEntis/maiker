@@ -146,7 +146,7 @@ Host commands that run or write something take only the agent's name, a machine,
   name before and after links are followed, a regular text file, bounded. The window calls it only on a
   click or a file opened with the app, never because output named a file. A network path in output is not
   looked up at all.
-- **`agent_auth_status`, `agent_sign_out`**: constant arguments to the agent's own CLI. The host reads
+- **`agent_auth_status`, `agent_sign_out`** (`maitty-agent-integrations`' `account.rs`): constant arguments to the agent's own CLI. The host reads
   and keeps no credential file. The account email and plan are shown only in Settings, never logged.
   Signing in is the agent's own command in a terminal session.
 - **`start_github_sign_in(machine)`**: a terminal session whose first command is the constant
@@ -488,7 +488,7 @@ Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-
 
 ## Project-specific: installing an agent from the desktop
 
-`install_agent` (`agent_install.rs`) runs an agent's documented install, which runs remote code as the
+`install_agent` (`maitty-agent-integrations`' `install.rs`) runs an agent's documented install, which runs remote code as the
 person:
 
 - The window sends only an agent name. The command comes from an allowlist in code (fixed `https://`
