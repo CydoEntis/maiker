@@ -1,7 +1,6 @@
 //! Showing the service's log from the window, and saving a copy of it to send to someone: when the
 //! service has stopped or misbehaved, the log is the only record of why.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
@@ -11,19 +10,7 @@ const COPY_NAME: &str = "maiker-log.txt";
 /// to fit what an export may be.
 const COPY_BYTES: u64 = 4 * 1024 * 1024;
 
-/// The end of the log as text, from the start of a line: at most `limit` bytes of it.
-pub(crate) fn log_tail(file: &Path, limit: u64) -> Result<String, String> {
-    let mut log = std::fs::File::open(file).map_err(|error| format!("Could not read the log: {error}"))?;
-    let length = log.metadata().map_err(|error| format!("Could not read the log: {error}"))?.len();
-    let start = length.saturating_sub(limit);
-    log.seek(SeekFrom::Start(start)).map_err(|error| format!("Could not read the log: {error}"))?;
-    let mut bytes = Vec::new();
-    log.take(limit).read_to_end(&mut bytes).map_err(|error| format!("Could not read the log: {error}"))?;
-    let text = String::from_utf8_lossy(&bytes);
-    // A copy that starts partway through the log starts at its first whole line.
-    let whole = if start == 0 { &text[..] } else { text.split_once('\n').map_or("", |(_, rest)| rest) };
-    Ok(whole.to_string())
-}
+use maitty_diagnostics::log_tail;
 
 /// Saves a copy of the end of the service's log in the Downloads folder, never over a file that is
 /// there, shows it in the file manager and says where it is. The window names nothing: the log,

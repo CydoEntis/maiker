@@ -2824,6 +2824,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "maitty-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "maitty-shared",
+ "serde",
+ "sysinfo",
+]
+
+[[package]]
 name = "maitty-gui"
 version = "0.1.0"
 dependencies = [
@@ -2831,6 +2840,7 @@ dependencies = [
  "getrandom 0.3.4",
  "maitty-agent-integrations",
  "maitty-desktop-client",
+ "maitty-diagnostics",
  "maitty-highlight",
  "maitty-host-programs",
  "maitty-ipc-transport",
@@ -2985,6 +2995,7 @@ dependencies = [
  "maitty-agent-detection",
  "maitty-agent-integrations",
  "maitty-core",
+ "maitty-diagnostics",
  "maitty-highlight",
  "maitty-host-programs",
  "maitty-ipc-transport",

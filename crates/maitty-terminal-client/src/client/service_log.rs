@@ -5,7 +5,8 @@
 
 use anyhow::{Context, Result, bail};
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use maitty_diagnostics::log_tail;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// The name a copy is saved under; a number is added when it is taken.
@@ -18,7 +19,7 @@ const MAX_NUMBERED: u32 = 200;
 
 /// The file the service writes, beside its other files in the data folder.
 pub(super) fn path() -> PathBuf {
-    crate::config::data_dir().join("daemon.log")
+    crate::config::data_dir().join(maitty_diagnostics::LOG_FILE)
 }
 
 /// Save a copy of the end of the service's log in the Downloads folder and say where it went.
@@ -34,22 +35,7 @@ fn save_copy_in(log: &Path, folder: &Path) -> Result<PathBuf> {
     if !log.is_file() {
         bail!("There is no log yet.");
     }
-    save_new(folder, &log_tail(log, COPY_BYTES)?)
-}
-
-/// The end of the log as text, from the start of a line: at most `limit` bytes of it.
-fn log_tail(file: &Path, limit: u64) -> Result<String> {
-    let read = || format!("reading {}", file.display());
-    let mut log = std::fs::File::open(file).with_context(read)?;
-    let length = log.metadata().with_context(read)?.len();
-    let start = length.saturating_sub(limit);
-    log.seek(SeekFrom::Start(start)).with_context(read)?;
-    let mut bytes = Vec::new();
-    log.take(limit).read_to_end(&mut bytes).with_context(read)?;
-    let text = String::from_utf8_lossy(&bytes);
-    // A copy that starts partway through the log starts at its first whole line.
-    let whole = if start == 0 { &text[..] } else { text.split_once('\n').map_or("", |(_, rest)| rest) };
-    Ok(whole.to_string())
+    save_new(folder, &log_tail(log, COPY_BYTES).map_err(anyhow::Error::msg)?)
 }
 
 /// Write `text` into `folder` as the copy's name, or a numbered one when that is taken.
