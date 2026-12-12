@@ -80,6 +80,7 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `h` | History: what happened |
 | `e` | References (in the side panel) |
 | `Ctrl+P` | Pull requests: the project's open ones, in the side panel |
+| `Ctrl+S` | Skills: the project's and your own, in the side panel |
 | `o` | Find a file |
 | `l` | Worktrees: new, clean up, all worktrees, merge, delete (a second step) |
 | `y` | Copy mode: select text in the pane |
@@ -428,7 +429,7 @@ over the workspace from the sidebar's side; it has a fixed width.
 | Drag its left edge | Resize it (not the Inbox) |
 | Click a pane | Type into that pane; the view stays open, unlit |
 | Click the panel | Give the view the keys again |
-| Tab, Shift+Tab | Files, Changes, Branch, References, Pull requests: the next or previous tab, for the same checkout (not while Files filters or edits, or Pull requests searches) |
+| Tab, Shift+Tab | Files, Changes, Branch, References, Pull requests, Skills: the next or previous tab, for the same checkout (not while Files filters or edits, or Pull requests searches) |
 | Click a tab | Switch to it |
 
 ## Pull requests
@@ -447,6 +448,19 @@ the pane's own machine reads them with `gh`; what needs you comes first.
 
 While reading one: Up, Down, PgUp, PgDn, Space, Home, End scroll; `f` goes to the changed files; `o` and `y` as in the
 list; `r` reads it again; Esc, Backspace or Left goes back to the list.
+
+## Skills
+
+Leader `Ctrl+S`, a pane's Project menu, Tab from another side panel tab, or Search commands (the Menu has no room for it at 80×24). The Claude Code and Codex skills of
+the project, then your own; this computer's sessions only.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, PgUp, PgDn, Home, End | Choose one |
+| Enter, Right, double-click | Read its `SKILL.md` (Up, Down, PgUp, PgDn, Space scroll; Esc, Backspace or Left goes back) |
+| `d`, Delete | Remove it: asks first, where `d` removes and Enter or Esc keeps it |
+| `r` | Read the list again |
+| Esc | Close |
 
 ## Inbox
 

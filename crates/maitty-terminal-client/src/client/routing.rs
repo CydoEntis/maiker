@@ -88,6 +88,7 @@ pub(super) enum Feature {
     Find,
     Branches,
     References,
+    Skills,
     AgentStatus,
     Worktrees,
     ResumeConversation,
@@ -101,6 +102,7 @@ impl Feature {
             Action::Find(_) => Feature::Find,
             Action::Branches => Feature::Branches,
             Action::References => Feature::References,
+            Action::Skills => Feature::Skills,
             Action::AgentStatusSetup => Feature::AgentStatus,
             Action::NewWorktree(_) | Action::RemoveWorktree => {
                 Feature::Worktrees
@@ -117,6 +119,7 @@ impl Feature {
             Feature::Find => "Find",
             Feature::Branches => "Branches",
             Feature::References => "References",
+            Feature::Skills => "Skills",
             Feature::AgentStatus => "Connecting an agent",
             Feature::Worktrees => "Worktrees",
             Feature::ResumeConversation => "Resuming a conversation",

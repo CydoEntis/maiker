@@ -262,6 +262,8 @@ pub(super) enum View {
     References(Box<screen::ReferencesSheet>),
     /// The project's open pull requests, and one read in full (in the sheet).
     Pulls(Box<screen::PullsSheet>),
+    /// The project's agent skills and your own (in the sheet).
+    Skills(Box<screen::SkillsSheet>),
 }
 
 /// Clickable chips and buttons.

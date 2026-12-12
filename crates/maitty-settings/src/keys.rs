@@ -269,6 +269,8 @@ pub enum Action {
     References,
     /// The open pull requests of the project you're in, in the side panel.
     PullRequests,
+    /// The agent skills of the project you're in and your own, in the side panel.
+    Skills,
     /// A shell in the folder of the session you're on, straight away.
     ShellHere,
     /// Scroll to the command before (or after) the one at the top of the view.
@@ -400,6 +402,7 @@ impl Action {
             Action::Branches => "Branch".into(),
             Action::References => "References".into(),
             Action::PullRequests => "Pull requests".into(),
+            Action::Skills => "Skills".into(),
             Action::ShellHere => "New shell here".into(),
             Action::PrevPrompt => "Previous command in history".into(),
             Action::NextPrompt => "Next command in history".into(),
@@ -506,6 +509,7 @@ impl Action {
             Action::Branches => "branch".into(),
             Action::References => "references".into(),
             Action::PullRequests => "pull-requests".into(),
+            Action::Skills => "skills".into(),
             Action::ShellHere => "shell-here".into(),
             Action::PrevPrompt => "prev-prompt".into(),
             Action::NextPrompt => "next-prompt".into(),
@@ -638,6 +642,7 @@ impl FromStr for Action {
             "branch" | "switch-branch" => Action::Branches,
             "references" => Action::References,
             "pull-requests" => Action::PullRequests,
+            "skills" => Action::Skills,
             // The tickets view is gone (ADR 0013); a saved binding stays loadable and does nothing.
             "tickets" => Action::None,
             "shell-here" => Action::ShellHere,
@@ -747,6 +752,7 @@ pub const DEFAULT_PREFIX_KEYS: &[(&str, &str)] = &[
     ("h", "history"),
     ("e", "references"),
     ("ctrl+p", "pull-requests"),
+    ("ctrl+s", "skills"),
     ("o", "find-file"),
     ("l", "worktrees"),
     ("y", "copy-mode"),

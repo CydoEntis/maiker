@@ -435,7 +435,7 @@ impl App {
             // Enter keeps the folder: a stray Enter right after closing must not remove it.
             Mode::Confirm(c)
                 if k.code == KeyCode::Enter
-                    && matches!(c.act, crate::client::menu::Act::RemoveKept(_)) =>
+                    && matches!(c.act, crate::client::menu::Act::RemoveKept(_) | crate::client::menu::Act::RemoveSkill(..)) =>
             {
                 self.mode = Mode::Normal;
                 self.confirm_done(None);
@@ -1138,7 +1138,7 @@ impl App {
                     return;
                 }
                 // The side panel's lists and pages move a row or a line a turn.
-                if self.screen.sheet_rect.contains(pos) && matches!(self.view, Some(View::Pulls(_))) {
+                if self.screen.sheet_rect.contains(pos) && matches!(self.view, Some(View::Pulls(_) | View::Skills(_))) {
                     self.on_view_key(&KeyEvent::new(if up { KeyCode::Up } else { KeyCode::Down }, KeyModifiers::NONE));
                     self.dirty = true;
                     return;
@@ -1477,6 +1477,12 @@ impl App {
                         }
                     }
                     Some(View::Pulls(v)) => {
+                        v.sel = i;
+                        if double {
+                            self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                    Some(View::Skills(v)) => {
                         v.sel = i;
                         if double {
                             self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
