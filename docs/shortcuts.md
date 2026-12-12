@@ -288,6 +288,21 @@ menu runs its items by letter while it is open.
 | Enter on a row of an agent a restart stopped | Types its resume command, then opens the session |
 | Esc | Return keyboard focus to the active pane |
 
+## Resume sessions
+
+After a restart stopped agents mid-turn, one window lists every one of them, by project, all picked. It is
+answered, never put off.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, Home, End | Move between projects and sessions |
+| Space | Tick or untick the session; on a project, all of it or none |
+| Left / h, Right / l | Fold the project, or open it |
+| `a` | Select all, or none |
+| `w` | Always resume after a restart (`restore.resume_without_asking`) |
+| Enter | Resume the picked ones; the rest close and wait in Recent sessions |
+| Esc | Start fresh: every one closes and waits in Recent sessions |
+
 ## Machines dialog
 
 Leader `w`, or a click on a remote machine's heading in the sidebar. These keys act inside the dialog, without the leader.

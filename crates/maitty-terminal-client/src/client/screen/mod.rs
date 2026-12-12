@@ -1578,6 +1578,14 @@ pub(super) enum ScreenHit {
     Update,
     /// Restart the daemon onto the installed version (after an update).
     Restart,
+    /// A line of a picking window (Resume sessions, Bring in sessions), by its place among the lines the cursor rests
+    /// on; and a project's box on its line.
+    PickLine(usize),
+    PickBox(usize),
+    /// The picking window's own buttons: its action, its way out, and its switch.
+    PickGo,
+    PickCancel,
+    PickAlways,
     /// A row of the worktree clean-up list (tick or untick it), and its Remove button.
     TidyRow(usize),
     TidyGo,
@@ -1717,6 +1725,9 @@ mod updates;
 pub(in crate::client) use updates::draw_updates;
 mod closing;
 mod detail_card;
+mod resume_picker;
+mod session_picker;
+pub(in crate::client) use resume_picker::{ResumeView, draw_resume};
 pub(in crate::client) use closing::{Closing, draw_banner};
 mod put_away;
 #[cfg(test)]

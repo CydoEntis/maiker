@@ -139,9 +139,9 @@ impl App {
         self.closing.banner(&undo)
     }
 
-    /// Everything the banner line can say, the most pressing first.
+    /// What the banner line says.
     pub(in crate::client) fn banner_now(&mut self) -> Option<Banner> {
-        self.closing_banner().or_else(|| self.restart_banner())
+        self.closing_banner()
     }
 }
 

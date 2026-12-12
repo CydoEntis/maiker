@@ -466,6 +466,11 @@ fn keys_holder(app: &App) -> Option<Holder> {
             &[("Tab", "complete"), ("Enter", "connect")],
             ("Esc", "close"),
         ),
+        Mode::Resume(_) => holder(
+            "RESUME",
+            &[("Space", "tick"), ("w", "always"), ("Enter", "resume")],
+            ("Esc", "start fresh"),
+        ),
         Mode::Tidy(_) => holder(
             "TIDY",
             &[

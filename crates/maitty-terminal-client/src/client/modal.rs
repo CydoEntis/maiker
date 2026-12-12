@@ -450,6 +450,13 @@ pub const SETTINGS: &[Setting] = &[
         help: "Restart agents in their last conversation (claude --resume, codex resume).",
     },
     Setting {
+        path: "restore.resume_without_asking",
+        label: "Resume without asking",
+        kind: Kind::Bool,
+        cat: Cat::Sessions,
+        help: "After a restart, resume every agent it stopped instead of asking which in Resume sessions.",
+    },
+    Setting {
         path: "restore.commands",
         label: "Re-run commands",
         kind: Kind::Bool,
