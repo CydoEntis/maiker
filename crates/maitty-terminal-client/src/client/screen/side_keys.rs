@@ -34,6 +34,7 @@ impl App {
             KeyCode::Char('m') if plain => self.sidebar_menu(),
             KeyCode::Char('n') if plain => self.act(Action::PickSession),
             KeyCode::Char('?') if plain => self.act(Action::Help),
+            KeyCode::Char(' ') if plain => return self.fold_cursor_helpers(),
             _ => return false,
         }
         true

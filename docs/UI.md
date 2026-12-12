@@ -557,7 +557,10 @@ machine, agents and shells alike; the daemon's workspaces are not shown. There i
 sessions modal) and no folder grouping. A folded heading keeps its count; a filter shows every match whatever is
 folded. Within a group rows follow the sort, so a row moves when its status changes group. Rows carry no status words
 but `limited 16:30` (`TermInfo.resume_at`, while still ahead). A session whose machine is down is drawn in `idle`. A
-helper names its starter; the starter's helper count is never a status (`mark_helpers`). Subagents come from
+helper sits one step in under the session at the top of its starters, after a line that counts them, shows the most
+urgent state among them and folds them (`Space` or a click; kept for the run); the session and its helpers sit in the
+group of the most urgent of them, so a helper that needs you is never under Idle. A helper whose starter is not listed
+is an ordinary row that names its starter; the count is never a status (`mark_helpers`, `nest_helpers`). Subagents come from
 `TermInfo::subagent_activity` and clear after `FINISHED_LINGER_SECS`; the agent's own background list outranks the
 daemon's count, so a lost stop neither leaves a row nor holds the session as working. **Put away**
 (`screen/put_away.rs`) stops and moves nothing, with a 6 s undo; a put-away session is hidden except while it needs you.

@@ -976,37 +976,82 @@ fn column_of(rows: &[String], y: usize, words: &str) -> u16 {
     rows[y][..at].chars().count() as u16
 }
 
-#[test]
-fn a_helper_names_its_starter_and_the_starter_counts_its_helpers() {
-    let mut app = world_with_helpers();
-    let plain = text(&mut reference_fixture::world(Stage::None), 140, 36);
-    let rows = text(&mut app, 140, 36);
-    show(&rows, "helpers 140x36");
-    let lead = row_of(&app, 1);
-    assert!(side(&rows, lead).contains("✓ fix-footer") && side(&rows, lead).contains("2 helpers 2m"), "{}", side(&rows, lead));
-    for helper in [2, 3] {
-        let y = row_of(&app, helper) + 1;
-        assert!(side(&rows, y).contains("↳ fix-footer  "), "the starter, then the place: {}", side(&rows, y));
-    }
-    // Nothing moves: only the three rows that gained words differ from the same list without helpers.
-    let changed: Vec<usize> = (0..rows.len()).filter(|y| side_of(&rows[*y]) != side_of(&plain[*y])).collect();
-    assert_eq!(changed, [row_of(&app, 3) + 1, row_of(&app, 2) + 1, lead], "{changed:?}");
+/// The row of the sidebar that counts a session's helpers.
+fn helper_line(rows: &[String]) -> usize {
+    rows.iter().position(|r| side_of(r).contains(" helper")).expect("the helpers line")
 }
 
 #[test]
-fn a_starters_count_is_in_the_needs_you_colour_only_while_a_helper_waits() {
+fn helpers_sit_one_step_in_under_their_starter_after_a_line_that_counts_them() {
     let mut app = world_with_helpers();
     let rows = text(&mut app, 140, 36);
+    show(&rows, "helpers 140x36");
     let lead = row_of(&app, 1);
-    let x = column_of(&rows, lead, "2 helpers");
+    let line = helper_line(&rows);
+    assert!(side(&rows, lead).contains("✓ fix-footer") && !side(&rows, lead).contains("helper"), "counted on its own line: {}", side(&rows, lead));
+    assert!(line > lead && side(&rows, line).contains("▾ 2 helpers") && side(&rows, line).contains("! 1"), "{}", side(&rows, line));
+    for helper in [2, 3] {
+        let y = row_of(&app, helper);
+        assert!(y > line, "under the line");
+        for dy in [0, 1] {
+            assert_eq!(side(&rows, y + dy).chars().nth(4), Some('│'), "a guide down their left: {}", side(&rows, y + dy));
+        }
+        assert!(!side(&rows, y + 1).contains('↳'), "the nesting says who started it: {}", side(&rows, y + 1));
+    }
+    // Session 3 waits on you, so the three sit under Needs you, whatever the starter's own state.
+    let needs = rows.iter().position(|r| side_of(r).contains("Needs you")).expect("Needs you");
+    let done = rows.iter().position(|r| side_of(r).contains("Done 1")).expect("Done");
+    assert!(needs < lead && row_of(&app, 3) < done, "{rows:#?}");
+}
+
+#[test]
+fn the_helpers_line_folds_them_and_still_says_one_needs_you() {
+    let mut app = world_with_helpers();
+    let rows = text(&mut app, 140, 36);
+    let line = helper_line(&rows);
+    click(&mut app, 8, line as u16);
+    let rows = text(&mut app, 140, 36);
+    show(&rows, "helpers folded");
+    let line = helper_line(&rows);
+    assert!(side(&rows, line).contains("▸ 2 helpers") && side(&rows, line).contains("! 1"), "{}", side(&rows, line));
+    let all = rows.iter().map(|r| side_of(r)).collect::<Vec<_>>().join("\n");
+    assert!(!all.contains("add-payments") && !all.contains("warm-finch"), "{all}");
+    assert!(!app.screen.side_items.contains(&SideItem::Sess(ClientSession::local(SessionKey::Pane(2)))), "the cursor skips a folded helper");
+    // Space on the starter brings them back; on a helper it folds them and the cursor goes to the starter.
+    app.screen_side_set(SideItem::Sess(ClientSession::local(SessionKey::Pane(1))));
+    key(&mut app, KeyCode::Char(' '));
+    let rows = text(&mut app, 140, 36);
+    assert!(side(&rows, helper_line(&rows)).contains("▾ 2 helpers"));
+    app.screen_side_set(SideItem::Sess(ClientSession::local(SessionKey::Pane(3))));
+    key(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.screen.cursor, Some(ClientSession::local(SessionKey::Pane(1))));
+    let rows = text(&mut app, 140, 36);
+    assert!(side(&rows, helper_line(&rows)).contains("▸ 2 helpers"));
+}
+
+#[test]
+fn the_helpers_line_is_in_the_needs_you_colour_only_while_a_helper_waits() {
+    let mut app = world_with_helpers();
+    let rows = text(&mut app, 140, 36);
+    let line = helper_line(&rows);
+    let x = column_of(&rows, line, "! 1") + 2;
     // Session 3 waits on you in this world.
     assert_eq!(app.snap.terms[&3].status, Status::Blocked);
-    assert_eq!(cells(&mut app, 140, 36)[(x, lead as u16)].fg, app.theme.blocked);
+    assert_eq!(cells(&mut app, 140, 36)[(x, line as u16)].fg, app.theme.blocked);
     app.snap.terms.get_mut(&3).expect("a session").started_by = None;
     let rows = text(&mut app, 140, 36);
-    let lead = row_of(&app, 1);
-    let x = column_of(&rows, lead, "1 helper ");
-    assert_eq!(cells(&mut app, 140, 36)[(x, lead as u16)].fg, app.theme.muted);
+    let line = helper_line(&rows);
+    assert!(side(&rows, line).contains("▾ 1 helper") && !side(&rows, line).contains('!'), "{}", side(&rows, line));
+}
+
+#[test]
+fn starters_that_start_each_other_are_both_listed() {
+    let mut app = reference_fixture::world(Stage::None);
+    app.snap.terms.get_mut(&1).expect("a session").started_by = Some(2);
+    app.snap.terms.get_mut(&2).expect("a session").started_by = Some(1);
+    let rows = text(&mut app, 140, 36);
+    let all = rows.iter().map(|r| side_of(r)).collect::<Vec<_>>().join("\n");
+    assert!(all.contains("fix-footer") && all.contains("add-payments"), "{all}");
 }
 
 #[test]
@@ -1019,7 +1064,7 @@ fn a_helper_whose_starter_is_gone_is_an_ordinary_row() {
 }
 
 #[test]
-fn a_helper_a_chat_started_names_the_chat_and_the_chat_counts_it() {
+fn a_helper_a_chat_started_sits_under_the_chat() {
     use crate::conversation::{ConversationId, ExecutionKind, Provider, RecoveryState};
     let mut app = reference_fixture::world(Stage::None);
     let cwd = app.snap.terms[&2].cwd.clone();
@@ -1054,8 +1099,7 @@ fn a_helper_a_chat_started_names_the_chat_and_the_chat_counts_it() {
     app.snap.terms.get_mut(&3).expect("a session").started_by_chat = Some(ConversationId(404));
     let rows = text(&mut app, 140, 40);
     show(&rows, "a chat's helper 140x40");
-    assert!(side(&rows, row_of(&app, 2) + 1).contains("↳ lead-chat  "), "{}", side(&rows, row_of(&app, 2) + 1));
-    assert!(!side(&rows, row_of(&app, 3) + 1).contains('↳'), "{}", side(&rows, row_of(&app, 3) + 1));
-    let chat = rows.iter().find(|r| side_of(r).contains("lead-chat") && !side_of(r).contains('↳')).expect("the chat's row");
-    assert!(side_of(chat).contains("1 helper"), "{chat}");
+    assert!(row_of(&app, 2) > helper_line(&rows), "under the chat's line: {rows:#?}");
+    assert!(!side(&rows, row_of(&app, 3) + 1).contains('↳') && side(&rows, row_of(&app, 3)).chars().nth(4) != Some('│'), "{}", side(&rows, row_of(&app, 3)));
+    assert!(side(&rows, helper_line(&rows)).contains("▾ 1 helper"), "the chat counts it: {rows:#?}");
 }

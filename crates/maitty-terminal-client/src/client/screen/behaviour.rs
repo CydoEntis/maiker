@@ -2002,6 +2002,7 @@ impl App {
                     self.screen.subs_opened.insert(key);
                 }
             }
+            ScreenHit::FoldHelpers(lead) => self.toggle_helpers(lead),
             ScreenHit::NoPaneNew => self.new_ship(None),
             // A shell on that machine at once.
             ScreenHit::MachinePlus(machine) => self.new_ship_on(machine),
