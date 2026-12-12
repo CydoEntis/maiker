@@ -582,7 +582,7 @@ main checkout, any other under the deepest opened folder around it, and a sessio
 the home folder) under **No project**, last, only while it has sessions; another machine's home is not known to the
 TUI, so a session there opens a project of its own. A project opened by a session stays listed after its sessions
 end only when one of them was in git; a folder you open (Open a folder…) stays until you close it. Each heading is a
-fold arrow, two letters and its name; folded, it shows its most urgent mark and its count; a
+fold arrow, two letters in the project's colour and its name; folded, it shows its most urgent mark and its count; a
 project with no session is faint. Its sessions sit under it in the order they were made, a row on a branch naming only
 the branch. With two or more machines the projects sit under a heading per machine, and rows there drop the machine
 from their place line. The sort (`s`, or the `≡` menu) is opened last first, A to Z, or by machine; **Show project…**
@@ -590,8 +590,13 @@ and **Show machine…** narrow the list for the run, and the header then says `o
 in another session's tab (`TermInfo::tab_of`) is that session's, not a row, only while that session is a row; an agent
 always has a row. A heading's click folds it, its `+` starts a shell in its folder, and its right-click (or `p` on a
 row, or **Projects…** in the `≡` menu for a project with no session) opens its menu: New terminal, New worktree and
-Open worktree… (git only), Copy path, Rename project… and **Close project…**, which asks, stops its sessions
-and takes it off the list once none of them is listed. No project has only New terminal and Copy path. Rows carry no status words
+Open worktree… (git only), Copy path, Rename project…, Colour… and **Close project…**, which asks, stops its sessions
+and takes it off the list once none of them is listed. No project has only New terminal and Copy path.
+
+**Pane colours.** The `≡` menu's Plain panes / Colour panes by project / by machine edges every pane but the focused
+one in its project's colour, or its machine's (this computer's stay plain); the focused pane keeps the focus colour.
+A project's or a remote machine's **Colour…** picks one of the theme's identity colours (`Theme::identity`,
+`theme::IDENTITY_COLOURS`) or None; absent, the colour is made from the name, never red or gray. Rows carry no status words
 but `limited 16:30` (`TermInfo.resume_at`, while still ahead). A session whose machine is down is drawn in `idle`. A
 helper sits one step in under the session at the top of its starters, after a line that counts them, shows the most
 urgent state among them and folds them (`Space` or a click; kept for the run); the session and its helpers sit in the

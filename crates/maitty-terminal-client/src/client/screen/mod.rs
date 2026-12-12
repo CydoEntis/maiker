@@ -74,6 +74,13 @@ pub(super) struct Saved {
     /// How the projects are ordered, grouped by project: `""` opened last first, `name`, or `machine`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub project_sort: String,
+    /// Colours picked for projects (`project:<name>`) and machines (`machine:<name in lower case>`): a name of
+    /// `theme::IDENTITY_COLOURS`, or `none` for one kept plain. Absent is automatic.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colours: std::collections::BTreeMap<String, String>,
+    /// What colours a pane's edge: `""` nothing, `project` or `machine`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pane_colour: String,
     pub split: Option<f32>,
     /// A task typed into + New and not started yet.
     pub draft: String,
@@ -1856,7 +1863,7 @@ mod side_projects;
 mod projects_tests;
 pub(in crate::client) use side::renames_in_place;
 pub(in crate::client) use opened_projects::OpenedProject;
-pub(in crate::client) use side_projects::HeadRef;
+pub(in crate::client) use side_projects::{HeadRef, machine_colour_key};
 mod splash;
 mod workspace;
 mod splash_wide;

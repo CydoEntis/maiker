@@ -93,8 +93,9 @@ keys (`order`, `closed`, `names`, `open_branches`) and the top-level `session_or
 configured name, and a project on another machine is keyed `<machine>\u{1f}<folder>`. A machine
 that is not connected, or no longer configured, keeps its entries; they are never pruned.
 `machines` is left out of the file while it is empty. `side_group` (`project`, `status`, `machine`; absent is by
-project, or by machine in a file whose older `group_machine` is set) and `project_sort` are left out while empty, so an
-older build reads the file as before.
+project, or by machine in a file whose older `group_machine` is set), `project_sort`, `colours` (`project:<name>` or
+`machine:<name in lower case>` to a name of `theme::IDENTITY_COLOURS` or `none`) and `pane_colour` are left out while
+empty, so an older build reads the file as before.
 
 The TUI's opened projects are `<app>-projects.json` (`maiker-projects.json`; `<app>-projects-<socket>.json` for a
 test server) in the data folder, apart from the desktop app's list: `{"version": 1, "projects": [{"machine": null, "folder": "..."}]}`, in the
