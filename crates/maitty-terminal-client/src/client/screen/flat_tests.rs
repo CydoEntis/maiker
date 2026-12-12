@@ -595,10 +595,29 @@ fn the_host_terminals_tab_title_names_the_focused_session_with_its_state_mark() 
     cells(&mut app, 140, 36);
     let title = super::window_title(&app);
     assert!(title.contains("fix-footer"), "{title}");
-    assert!(title.ends_with(crate::brand::APP_NAME), "{title}");
+    assert!(title.contains(&format!(" - {}", crate::brand::APP_NAME)), "{title}");
     assert!(!title.chars().any(char::is_control), "{title:?}");
     app.sync_window_title();
     assert_eq!(app.window_title.as_deref(), Some(title.as_str()), "written once, remembered");
+}
+
+#[test]
+fn the_tab_title_counts_the_sessions_that_need_you_in_the_desktops_words() {
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 0), "Maiker");
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 1), "Maiker · 1 needs you");
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 3), "Maiker · 3 need you");
+    let mut app = reference_fixture::world(Stage::None);
+    cells(&mut app, 140, 36);
+    let asking = app
+        .screen_model()
+        .iter()
+        .flat_map(|p| p.sessions())
+        .filter(|s| !s.down && super::check::needs_you(s))
+        .count();
+    assert!(asking > 0, "the fixture has a session that asks");
+    let title = super::window_title(&app);
+    let words = if asking == 1 { "1 needs you".to_string() } else { format!("{asking} need you") };
+    assert!(title.ends_with(&format!("{} · {words}", crate::brand::APP_NAME)), "{title}");
 }
 
 #[test]

@@ -147,20 +147,38 @@ pub(super) fn pane_title(app: &App, model: &[Proj], term: ClientTerm) -> String 
 }
 
 /// The host terminal's tab title: the focused session's state mark (the working spinner while it
-/// works) and its name, so the tab says what you are on and whether it needs you.
+/// works) and its name, so the tab says what you are on, then how many sessions need you, as the
+/// desktop's window title says it.
 pub(in crate::client) fn window_title(app: &App) -> String {
     let brand = crate::brand::APP_NAME;
-    let Some(term) = app.focused() else {
-        return brand.to_string();
-    };
-    let Some(info) = app.term_info(term) else {
-        return brand.to_string();
+    let focused = app.focused().and_then(|term| app.term_info(term).map(|info| (term, info)));
+    let Some((term, info)) = focused else {
+        return with_needs_count(brand.to_string(), needing_you(app));
     };
     let name = display_name(Some(info), "");
     let mark = app.state_mark(pane_state(app, info, term), &app.theme);
     // A name comes from the session; control characters in it would end the title early or act on the host terminal.
     let line = format!("{} {} - {brand}", mark.glyph, name);
-    line.chars().filter(|c| !c.is_control()).collect()
+    with_needs_count(line.chars().filter(|c| !c.is_control()).collect(), needing_you(app))
+}
+
+/// How many sessions wait on the person: the ones that ask, or whose check waits for approval. One
+/// whose machine is down is not counted: what it says is not live.
+fn needing_you(app: &App) -> usize {
+    app.screen_model()
+        .iter()
+        .flat_map(|p| p.sessions())
+        .filter(|s| !s.down && super::check::needs_you(s))
+        .count()
+}
+
+/// `title · 2 need you`, the desktop's words; the title alone when nobody waits.
+pub(super) fn with_needs_count(title: String, count: usize) -> String {
+    match count {
+        0 => title,
+        1 => format!("{title} · 1 needs you"),
+        n => format!("{title} · {n} need you"),
+    }
 }
 
 /// The state glyph of a pane, from the daemon's report.
