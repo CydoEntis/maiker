@@ -621,7 +621,10 @@ status setup, Worktrees) names what reads or writes a pane's files or runs git t
 computer, otherwise a toast and nothing else. Every entry point calls it. A window attached to one
 remote daemon (`--remote`) keeps its own worktrees; every other feature there is gated too. The
 message is one format, `routing::local_only_message`: "<Feature> is local-only in v1: the files
-are on <machine>, not on this computer."
+are on <machine>, not on this computer." Changes and Files are not gated for another machine's pane:
+they ask its daemon (`changes_more.rs`, `remote_files.rs`: `RepoRequest::Tree`, `FileStamped` and
+`Status`, `Command::SaveFile`) and take an answer only after `remote_repo::vet_repo_reply` or
+`vet_save_reply`.
 
 A pane's folder becomes a path on this computer only through `App::local_cwd(term)`, which is
 `None` for a pane on another machine. Git runs only in `local_git_projects`, never in a project

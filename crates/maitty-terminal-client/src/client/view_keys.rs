@@ -254,7 +254,11 @@ impl App {
                 }
                 KeyCode::Char('s') if ctrl => {
                     if let Some(job) = ed.save_job() {
-                        self.save_edit(job);
+                        if v.remote.is_some() {
+                            self.remote_save(v, job);
+                        } else {
+                            self.save_edit(job);
+                        }
                     }
                 }
                 KeyCode::Esc if ed.dirty && !ed.warned => {
@@ -328,6 +332,22 @@ impl App {
             return true;
         }
         let node = v.selected();
+        // Another machine's files are not on this computer: no editor or app here opens them,
+        // and recent files are this computer's.
+        if let Some(remote) = v.remote.as_ref()
+            && matches!(k.code, KeyCode::Char('e' | 'o' | 'r'))
+        {
+            let why = match k.code {
+                KeyCode::Char('r') => format!("Recent files are this computer's; these are on {}.", remote.machine),
+                _ => format!("The file is on {}: it opens there, not on this computer.", remote.machine),
+            };
+            self.notify(why, true);
+            return true;
+        }
+        if v.remote.is_some() && k.code == KeyCode::Char('i') {
+            self.remote_edit(v);
+            return true;
+        }
         let lines = v.shown_lines(self.screen.preview_rect.width, &self.theme, &self.cfg.theme);
         // In the preview: the arrows read the file; ← (or Esc) goes back to the tree.
         if v.in_preview {

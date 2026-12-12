@@ -66,6 +66,17 @@ impl App {
             self.open_remote_changes(term);
             return;
         }
+        // Another machine's Files are listed and read by its own daemon (ADR 0014).
+        if a == Action::Files
+            && let Some(term) = self.selected_term()
+            && !self.is_local_pane(term)
+        {
+            // As this computer's Files: the key that opened it closes it, so the view keeps the keys.
+            self.screen.cursor = None;
+            self.mode = Mode::Normal;
+            self.toggle_remote_files(term);
+            return;
+        }
         // These read or change the files of the pane they apply to, which on another machine
         // are not on this computer.
         if let Some(feature) = routing::Feature::of(&a)
@@ -634,7 +645,7 @@ impl App {
         });
     }
 
-    fn edit_saved(&mut self, path: &std::path::Path, outcome: views::SaveOutcome) {
+    pub(super) fn edit_saved(&mut self, path: &std::path::Path, outcome: views::SaveOutcome) {
         if let Some(View::Files(v)) = &mut self.view
             && let Some(ed) = v.edit.as_mut().filter(|ed| ed.path == path)
         {

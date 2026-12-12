@@ -681,6 +681,9 @@ is per pane. Menu entries that would run git in a remote pane's folder are left 
 
 - **Changes is the exception**: both clients read and commit another machine's changes through its daemon, with its git
   identity and sign-in, and discard a file's changes there; merge, throwing a worktree away and the editor stay this computer's. Files lists its folders (ADR 0014).
+- **Files is the other exception**: both clients list another machine's folders one at a time and read and save its
+  markdown documents through its daemon (ADR 0014); any other file there shows "Only Markdown documents open from
+  <machine>", and the TUI's recent files, external editor and open-outside stay this computer's.
 - **Dropping files** (`dropRoute.ts`, host `file_send.rs`, ADR 0007): local paths are typed, quoted for the shell; on
   another machine regular files are sent over ssh (100 MB each, at most 10, more refused whole), one at a time, under a
   progress toast with no close button.

@@ -475,9 +475,14 @@ pub(super) fn draw_files(
         .clone()
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-    // The panel's title chip already says `files`: the header names the folder.
+    // The panel's title chip already says `files`: the header names the folder, and the
+    // machine when it is not this computer (whose home a `~` would wrongly stand for).
+    let folder = match &v.remote {
+        Some(remote) => format!("{} on {}", v.root.display(), remote.machine),
+        None => tilde(&v.root),
+    };
     let left = vec![seg(
-        format!("{}{branch}", tilde(&v.root)),
+        format!("{folder}{branch}"),
         Style::default().fg(t.strong).add_modifier(Modifier::BOLD),
     )];
     let filter = if v.filtering || !v.filter.is_empty() {
@@ -485,7 +490,9 @@ pub(super) fn draw_files(
     } else {
         "/ filter  ".into()
     };
-    let mode = if v.recent {
+    let mode = if v.remote.is_some() {
+        ""
+    } else if v.recent {
         "r project  "
     } else {
         "r recent  "
@@ -945,7 +952,9 @@ fn draw_files_tree(
         ));
     }
     if rows.is_empty() {
-        let msg = if v.loading {
+        let msg = if v.remote.as_ref().is_some_and(|r| r.unlisted) {
+            "Could not list."
+        } else if v.loading {
             "reading files…"
         } else if v.recent {
             "Nothing new in Downloads, Desktop, Documents or here lately."

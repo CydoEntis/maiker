@@ -33,6 +33,9 @@ use maitty_machines::remote_policy;
 mod remote_policy_tests;
 #[cfg(test)]
 use maitty_machines::remote_snapshot;
+mod remote_files;
+#[cfg(test)]
+mod remote_files_tests;
 mod remote_image;
 #[cfg(test)]
 mod remote_image_tests;
@@ -1143,6 +1146,7 @@ impl App {
             self.report_focus();
             self.sync_cursor_style();
             self.request_diff();
+            self.remote_files_tick();
             self.request_files_preview();
             self.request_folder_list();
             self.clone_search_tick();
