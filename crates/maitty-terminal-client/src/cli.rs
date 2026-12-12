@@ -2887,7 +2887,7 @@ const BUNDLED_DAEMON: &str = crate::brand::DAEMON_NAME;
 /// hooks naming that path break every session once the app closes. They name a copy at a fixed
 /// path instead.
 fn this_exe() -> Result<String> {
-    let running = std::env::current_exe()?;
+    let running = crate::installed_executable::service_path(&std::env::current_exe()?);
     let program = if is_bundled_daemon(&running) {
         keep_copy(&running, &crate::config::data_dir())?
     } else {

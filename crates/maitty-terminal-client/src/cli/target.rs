@@ -5,7 +5,7 @@
 //! in (`$AGENT_TERM_ID`) belongs to the daemon on this computer, so it is only a default when
 //! the command talks to this computer.
 
-use crate::client::remote_snapshot::sanitize_snapshot;
+use maitty_machines::remote_snapshot::sanitize_snapshot;
 use crate::config::Config;
 use crate::ipc::Machine;
 use crate::link_failure::{self, Subject};

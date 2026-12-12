@@ -47,7 +47,7 @@ if ($App -eq 'tui') {
         [Environment]::SetEnvironmentVariable($socketVariable, 'dev-' + (Split-Path -Leaf $root))
     }
     Write-Host "service: $([Environment]::GetEnvironmentVariable($socketVariable))" -ForegroundColor Cyan
-    $exe = Join-Path $root "target\debug\$command.exe"
+    $exe = Join-Path $root "target\debug\$command-tui.exe"
     Write-Host "running $exe (built $((Get-Item $exe).LastWriteTime))" -ForegroundColor Cyan
     & $exe
 } else {
