@@ -513,6 +513,8 @@ the project, then your own; this computer's sessions only.
 | Click the selected file, or double-click a file, on a narrow panel | Open it in the panel |
 | f, Esc in tree | Close Files |
 
+For a pane on another machine, that machine lists each folder as you open it and reads and saves its Markdown documents (the editor's keys are the same); any other file shows only its name and path, Enter still puts its path in the prompt, and `e`, `o` and `r` say they are this computer's.
+
 ## Built-in file editor
 
 | Keys | Action |

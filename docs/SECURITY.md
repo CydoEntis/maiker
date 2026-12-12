@@ -536,7 +536,9 @@ The desktop host sends terminal output to its window over a WebSocket
   `..`, no links, not under `.git`), writes only an existing plain file, bounded, atomically, and
   refuses with `ChangedOnDisk` when the file changed. Agent clients cannot send it.
 - On another machine only markdown is saved (`remote_repo::may_save`, checked there too), and replies
-  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only.
+  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only. The terminal
+  app's Files (`remote_files.rs`) holds to the same: only markdown is read or saved there, and every
+  answer goes through `vet_repo_reply` or `vet_save_reply` before it is used.
 - The window skips the version check only after the person pressed Overwrite.
 - Not covered: a change between the last check and the rename.
 

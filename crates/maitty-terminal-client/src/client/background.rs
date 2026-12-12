@@ -382,6 +382,7 @@ impl App {
                 // The output a failure waited for may be what failed; a later reply is not its.
                 self.screen.failure_ask = None;
                 self.remote_changes_failed(machine, &e);
+                self.remote_files_failed(machine, &e);
                 self.turn_failed(machine, &e);
                 if machine == MachineId::LOCAL {
                     self.resume_failed();
@@ -475,6 +476,10 @@ impl App {
             }
             // A turn's changes: the pane's machine's snapshots, then its diff between two.
             ServerMsg::Reply(Reply::Repo { tag, reply }) if self.turn_waits(machine, tag) => self.turn_arrived(reply),
+            // Files for a pane on another machine: that machine's answers.
+            ServerMsg::Reply(Reply::Repo { tag, reply }) if self.remote_files_waits(machine, tag) => {
+                self.remote_files_arrived(tag, reply)
+            }
             // Changes for a pane on another machine: that machine's answers.
             ServerMsg::Reply(Reply::Repo { tag, reply }) if self.remote_diff_waits(machine, tag) => {
                 self.remote_diff_arrived(reply)
@@ -764,6 +769,10 @@ impl App {
         let Some(View::Files(v)) = &mut self.view else {
             return;
         };
+        // Another machine's file is not on this disk: its daemon reads it (`remote_files_tick`).
+        if v.remote.is_some() {
+            return;
+        }
         let Some(path) = v.preview_wanted.take() else {
             return;
         };
