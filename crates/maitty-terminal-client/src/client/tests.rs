@@ -11364,13 +11364,13 @@ mod drawer_tab_tests {
     fn tab_and_shift_tab_cycle_files_changes_branch_and_references() {
         let (mut app, dir) = in_repo("cycle");
         app.act(Action::Files);
-        use screen::SheetKind::{Branch, Changes, Files, Pulls, References};
-        for want in [Changes, Branch, References, Pulls, Files] {
+        use screen::SheetKind::{Branch, Changes, Files, Pulls, References, Skills};
+        for want in [Changes, Branch, References, Pulls, Skills, Files] {
             key(&mut app, KeyCode::Tab, KeyModifiers::NONE);
             assert_eq!(open(&app), Some(want), "Tab");
             assert!(app.view_has_keys(), "the new view has the keys");
         }
-        for want in [Pulls, References, Branch, Changes, Files] {
+        for want in [Skills, Pulls, References, Branch, Changes, Files] {
             key(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
             assert_eq!(open(&app), Some(want), "Shift+Tab");
         }

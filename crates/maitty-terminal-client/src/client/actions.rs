@@ -104,6 +104,7 @@ impl App {
             Action::Branches => self.toggle_branch_sheet(),
             Action::References => self.toggle_references_sheet(),
             Action::PullRequests => self.toggle_pulls_sheet(),
+            Action::Skills => self.toggle_skills_sheet(),
             Action::History => self.mode = Mode::History { sel: 0 },
             Action::Machines => self.open_machines(),
             Action::SpawnTab(c) => {
@@ -379,6 +380,7 @@ impl App {
             Action::Branches,
             Action::References,
             Action::PullRequests,
+            Action::Skills,
             Action::CopyMode,
             Action::Search,
             Action::ScrollUp,

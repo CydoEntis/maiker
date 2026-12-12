@@ -136,6 +136,7 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
                 r("History", vec![A::History], true),
                 r("References", vec![A::References], true),
                 r("Pull requests", vec![A::PullRequests], true),
+                r("Skills", vec![A::Skills], false),
                 r("Worktrees ›", vec![A::Worktrees], true),
                 r("New worktree", vec![A::NewWorktree(None)], false),
                 r("Find a file", vec![A::Find(0)], false),
@@ -200,7 +201,7 @@ fn category_of(act: Option<&Action>) -> &'static str {
             | A::Broadcast | A::ResetWidths,
         ) => "Panes",
         Some(
-            A::Files | A::Changes | A::Branches | A::History | A::References | A::PullRequests
+            A::Files | A::Changes | A::Branches | A::History | A::References | A::PullRequests | A::Skills
             | A::Worktrees
             | A::NewWorktree(_) | A::RemoveWorktree | A::TidyWorktrees | A::AllWorktrees | A::Machines
             | A::StatusLog,

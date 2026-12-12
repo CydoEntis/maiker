@@ -666,7 +666,7 @@ GitHub sign-in card (the list says to run `gh auth login` on that machine).
 
 ## Project-specific: features that need a pane's files
 
-Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees and the
+Files, Changes, Find, Branches, References, Skills, connecting an agent, worktree actions (but Clean up worktrees and the
 Worktrees view of either client, which ask the machine's daemon; their Merge and Recreate run this computer's git and
 are refused for another machine) and the
 TUI's Resume a conversation here read or change the files of their pane. For a pane on another machine they only show
@@ -718,7 +718,9 @@ Rules for `apps/gui/src/features/settings/components/DesktopSettings.tsx` (look 
 The side panel's **Skills** surface (`features/skills/`) lists the focused project's skills, then the user's own, for
 Claude Code and Codex. This computer's sessions only. It reads and removes; it installs nothing, and there is no
 plugin, MCP server or marketplace interface. A project's skill opens in the file pane; a user's, which is outside every
-project, opens read-only in a window. Removing asks first, with Cancel focused.
+project, opens read-only in a window. Removing asks first, with Cancel focused. The TUI has the same as a side panel
+tab (`screen/skills_sheet.rs`): every skill reads in the panel, and its removal question keeps the skill on Enter;
+only `d` removes it.
 
 ## Project-specific: desktop chat view
 

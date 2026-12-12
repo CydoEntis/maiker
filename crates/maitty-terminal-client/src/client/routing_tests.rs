@@ -259,6 +259,7 @@ fn every_gated_action_is_refused_on_a_remote_pane_and_none_opens_anything() {
         Action::Find(0),
         Action::Branches,
         Action::References,
+        Action::Skills,
         Action::AgentStatusSetup,
         Action::NewWorktree(None),
         Action::RemoveWorktree,

@@ -55,6 +55,11 @@ impl App {
                     self.view = Some(View::Pulls(v));
                 }
             }
+            View::Skills(mut v) => {
+                if self.on_skills_key(&mut v, k) {
+                    self.view = Some(View::Skills(v));
+                }
+            }
         }
     }
 

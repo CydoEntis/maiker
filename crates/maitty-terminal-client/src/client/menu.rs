@@ -94,6 +94,8 @@ pub enum Act {
     UndoOverride(ClientTerm),
     /// Delete a reference: (the project root, the file, its name in the references).
     RemoveReference(PathBuf, PathBuf, String),
+    /// Delete a skill's folder on this computer: (what names it, its name, where it applies).
+    RemoveSkill(maitty_shared::extensions::ExtTarget, String, String),
     /// Type the agent's own `/compact` into the session.
     Compact(ClientTerm),
     /// Interrupt what the agent is doing (as Ctrl+C would); the session stays.
@@ -685,6 +687,7 @@ impl App {
         }
         items.push(("Specialist agents…".to_string(), Act::Tool(Action::Specialists)));
         items.push(("Pull requests".to_string(), Act::Tool(Action::PullRequests)));
+        items.push(("Skills".to_string(), Act::Tool(Action::Skills)));
         if let Some(check) = self.term_info(term).and_then(|t| t.check()) {
             items.extend(super::screen::check_menu_items(term, check));
         }
@@ -876,6 +879,19 @@ impl App {
                 list: Vec::new(),
                 yes: "Remove".into(),
                 key: '\n',
+                danger: true,
+                act: a.clone(),
+            }),
+            // Enter keeps the skill (input.rs): only `d`, as you asked to remove it, deletes it.
+            Act::RemoveSkill(_, name, place) => Some(Confirm {
+                title: "Remove skill".into(),
+                sub: String::new(),
+                what: name.clone(),
+                detail: place.clone(),
+                note: "Deletes its folder and all in it for good. A linked one loses only the link.".into(),
+                list: Vec::new(),
+                yes: "Remove".into(),
+                key: 'd',
                 danger: true,
                 act: a.clone(),
             }),
@@ -1123,6 +1139,7 @@ impl App {
                 });
             }
             Act::RemoveReference(root, path, name) => self.remove_reference(root, path, name),
+            Act::RemoveSkill(target, name, _) => self.remove_skill(target, name),
             Act::Tidy(machine, items) => {
                 self.notify("Cleaning up worktrees…".into(), false);
                 self.cmd_on(

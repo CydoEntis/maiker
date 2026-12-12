@@ -674,6 +674,12 @@ fn view_holder(app: &App) -> Option<Holder> {
             &[("/", "search"), ("Enter", "read"), ("r", "refresh"), ("o", "on GitHub")],
             ("Esc", "close"),
         ),
+        View::Skills(v) if v.reader.is_some() => holder("SKILL", &[("↑↓", "scroll")], ("Esc", "back")),
+        View::Skills(_) => holder(
+            "SKILLS",
+            &[("Enter", "read"), ("d", "remove"), ("r", "refresh")],
+            ("Esc", "close"),
+        ),
         View::Check(_) => holder(
             "CHECK",
             &[("r", "re-run"), ("f", "full output"), ("i", "why")],
