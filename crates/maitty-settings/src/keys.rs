@@ -293,6 +293,8 @@ pub enum Action {
     Update,
     /// Ask now whether a newer the app is out, without waiting for the next check.
     CheckUpdate,
+    /// A cleaned report about the newest problem this window showed, saved to send yourself.
+    ReportProblem,
     /// Replace the running server and this window with the installed the app.
     Restart,
     /// Switch between the dark theme and the light one.
@@ -420,6 +422,7 @@ impl Action {
             Action::KillServer => "Kill server".into(),
             Action::Update => concat!("Update ", env!("APP_COMMAND")).into(),
             Action::CheckUpdate => "Check for updates".into(),
+            Action::ReportProblem => "Report problem".into(),
             Action::Restart => concat!("Restart ", env!("APP_COMMAND")).into(),
             Action::ToggleAppearance => "Switch dark or light theme".into(),
             Action::TidyWorktrees => "Clean up worktrees".into(),
@@ -530,6 +533,7 @@ impl Action {
             Action::KillServer => "kill-server".into(),
             Action::Update => "update".into(),
             Action::CheckUpdate => "check-update".into(),
+            Action::ReportProblem => "report-problem".into(),
             Action::Restart => "restart".into(),
             Action::ToggleAppearance => "toggle-appearance".into(),
             Action::TidyWorktrees => "tidy-worktrees".into(),
@@ -665,6 +669,7 @@ impl FromStr for Action {
             "kill-server" => Action::KillServer,
             "update" => Action::Update,
             "check-update" => Action::CheckUpdate,
+            "report-problem" => Action::ReportProblem,
             "restart" => Action::Restart,
             "toggle-appearance" => Action::ToggleAppearance,
             "tidy-worktrees" => Action::TidyWorktrees,

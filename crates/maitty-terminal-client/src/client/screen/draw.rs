@@ -878,10 +878,12 @@ pub(in crate::client) fn draw_toast(app: &mut App, buf: &mut Buffer, area: Rect,
         Style::default().fg(ink(colour, bg)),
     );
     // The kind chip carries the notice's mark, as a modal's title chip carries its title.
+    // An error's chip carries its code, the one Settings › Problems lists it under.
+    let code = app.notice_code.as_ref().filter(|_| err).map(|code| format!(" {code}")).unwrap_or_default();
     let chip = pill(
         look,
         vec![seg(
-            format!("{mark} {kind}"),
+            format!("{mark} {kind}{code}"),
             Style::default()
                 .fg(ink(t.ink_on(colour), colour))
                 .add_modifier(Modifier::BOLD),

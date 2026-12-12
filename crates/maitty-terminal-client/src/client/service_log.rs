@@ -25,26 +25,31 @@ pub(super) fn path() -> PathBuf {
 /// Save a copy of the end of the service's log in the Downloads folder and say where it went.
 /// Reads and writes files: run it off the UI thread.
 pub(super) fn save_copy() -> Result<PathBuf> {
-    let downloads = directories::UserDirs::new()
+    save_copy_in(&path(), &downloads()?)
+}
+
+/// The person's Downloads folder, where a copy to send someone goes.
+pub(super) fn downloads() -> Result<PathBuf> {
+    directories::UserDirs::new()
         .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
-        .context("There is no Downloads folder to save it in.")?;
-    save_copy_in(&path(), &downloads)
+        .context("There is no Downloads folder to save it in.")
 }
 
 fn save_copy_in(log: &Path, folder: &Path) -> Result<PathBuf> {
     if !log.is_file() {
         bail!("There is no log yet.");
     }
-    save_new(folder, &log_tail(log, COPY_BYTES).map_err(anyhow::Error::msg)?)
+    save_new(folder, COPY_STEM, &log_tail(log, COPY_BYTES).map_err(anyhow::Error::msg)?)
 }
 
-/// Write `text` into `folder` as the copy's name, or a numbered one when that is taken.
-fn save_new(folder: &Path, text: &str) -> Result<PathBuf> {
+/// Write `text` into `folder` as `<stem>.txt`, or a numbered name when that is taken: a file that is
+/// there is never written over.
+pub(super) fn save_new(folder: &Path, stem: &str, text: &str) -> Result<PathBuf> {
     for number in 1..=MAX_NUMBERED {
         let name = if number == 1 {
-            format!("{COPY_STEM}.{COPY_EXTENSION}")
+            format!("{stem}.{COPY_EXTENSION}")
         } else {
-            format!("{COPY_STEM} ({number}).{COPY_EXTENSION}")
+            format!("{stem} ({number}).{COPY_EXTENSION}")
         };
         let file = folder.join(name);
         match OpenOptions::new().write(true).create_new(true).open(&file) {
@@ -56,7 +61,7 @@ fn save_new(folder: &Path, text: &str) -> Result<PathBuf> {
             Err(e) => return Err(e).with_context(|| format!("creating {}", file.display())),
         }
     }
-    bail!("{} already holds {MAX_NUMBERED} copies of the log: remove some and save again.", folder.display())
+    bail!("{} already holds {MAX_NUMBERED} files named {stem}: remove some and save again.", folder.display())
 }
 
 #[cfg(test)]

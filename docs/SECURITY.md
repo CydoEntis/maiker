@@ -160,7 +160,9 @@ Host commands that run or write something take only the agent's name, a machine,
   (`vet_service_log`), cleaned like the rest. Diagnostics read only files the host names and never sessions, conversations, settings,
   `config.local.toml` or the environment; everything passes `maitty-diagnostics`' `redact.rs`, which the terminal app's report uses too. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
-  goes to a path from the host's own dialog; an export never replaces a file.
+  goes to a path from the host's own dialog; an export never replaces a file. The terminal app's Report problem
+  (`screen/report.rs`) builds the same report from the same files and the words of its own errors, through the same
+  `redact.rs`, and saves it in Downloads under a fixed name, numbered, never over a file; nothing is sent.
 - **Image paste** (`image_paste.rs`): bytes and paths from
   the webview are untrusted. The type comes from the first bytes, size is capped, a path is followed
   only to a regular file, the copy is owner-only in the app's cache with a cleaned name, and only the

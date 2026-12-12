@@ -351,6 +351,17 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | `r` | Read it all again |
 | Esc | Close |
 
+## Report problem
+
+Search commands' **Report problem** (`report-problem`; no default key) reports the newest problem; Enter on a row of
+Settings › Problems reports that one. The report is saved in Downloads as soon as it is built.
+
+| Keys | Action |
+| --- | --- |
+| `c` | Copy the report's text |
+| `o` | Open the saved file outside Maiker |
+| Esc, Enter, `q` | Close |
+
 ## Usage and cost
 
 | Keys | Action |
@@ -677,6 +688,7 @@ In `[keys.prefix]` its action is `references`. It has the keys while open.
 | R | Restart the daemon after an update (when the Restart now button shows) |
 | Enter on an Agents › ACCOUNTS row | Install (shows the command; Enter again runs it), sign in, or sign out (Enter again confirms); Esc takes a question back |
 | Enter, c, y, Esc while an agent signs in | Open the sign-in link, copy the code, copy the link, cancel the sign-in |
+| Enter, x on the Problems page | Report the chosen problem; clear the list |
 | Keys on the Check page | As in `PROJECT · <name>` (see Check modals); Tab, Esc and o stay Settings' |
 | Enter, Esc when editing | Save field / cancel; when capturing press the new key or Esc |
 | Type, Backspace, Ctrl+U in themes | Filter themes, clear filter |

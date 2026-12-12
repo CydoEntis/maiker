@@ -132,6 +132,7 @@ impl App {
             }
             let (name, _) = self.toast_chat(term);
             let body = format!("{name} is paused there. Nothing is lost.");
+            self.note_problem(&s.title(), &body);
             self.push_toast(Toast::for_chat(ToastKind::Failed, term, s.title(), body));
         }
     }

@@ -152,6 +152,7 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
                 r("Settings", vec![A::Settings], true),
                 r("All keys", vec![A::Help], true),
                 r("Updates", vec![A::Updates], true),
+                r("Report problem", vec![A::ReportProblem], false),
                 r("Quit, agents keep running", vec![A::Detach], true),
                 r("Machines", vec![A::Machines], true),
                 r("Reload config", vec![A::ReloadConfig], false),

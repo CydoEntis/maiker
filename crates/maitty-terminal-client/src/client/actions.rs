@@ -273,6 +273,7 @@ impl App {
             }
             Action::Update => self.ask_update(),
             Action::CheckUpdate => self.check_for_update(true),
+            Action::ReportProblem => self.report_newest_problem(),
             Action::Restart => self.restart_from_menu(),
             Action::ToggleAppearance => self.toggle_appearance(),
             Action::TidyWorktrees => self.tidy_open_here(),
@@ -408,6 +409,7 @@ impl App {
             Action::PaneInfo,
             Action::Update,
             Action::CheckUpdate,
+            Action::ReportProblem,
             Action::Restart,
             Action::ToggleAppearance,
             Action::TidyWorktrees,
