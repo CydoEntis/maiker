@@ -412,3 +412,86 @@ fn v_draws_the_diff_old_beside_new_where_the_panel_is_wide_enough() {
     let unified = raw_text(&mut app, Layout::Floating, 220, 34, "unicode");
     assert!(!unified.contains("old │ new") && !unified.lines().any(|l| l.contains("−     old();") && l.contains("+     new();")), "{unified}");
 }
+
+/// The Repo questions sent, by machine, request and tag.
+fn repo_asks(out: &[Outgoing]) -> Vec<(MachineId, RepoRequest, u64)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Query(Query::Repo { tag, request, .. }) => Some((o.machine, request.clone(), *tag)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Build's pane in the view finished one turn, from 100 s to 130 s.
+fn one_turn_ended(app: &mut App) {
+    use crate::protocol::{TurnEvent, TurnKind};
+    let term = view(app).term.expect("the view's pane");
+    let info = app.remotes.get_mut(&THERE).and_then(|r| r.snap.terms.get_mut(&term.term)).expect("build's pane");
+    info.timeline = vec![
+        TurnEvent { at: 100, kind: TurnKind::Working, detail: String::new() },
+        TurnEvent { at: 130, kind: TurnKind::Done, detail: String::new() },
+    ];
+}
+
+fn snapshot(commit: &str, at: u64) -> maitty_shared::repo::RepoSnapshot {
+    maitty_shared::repo::RepoSnapshot { commit: commit.into(), at, why: "before codex's turn".into() }
+}
+
+#[test]
+fn a_shows_what_the_last_turn_changed_between_its_snapshots_and_a_again_all_changes() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("has not finished a turn")), "{:?}", app.notice);
+    one_turn_ended(&mut app);
+    sent(&mut rx);
+    press(&mut app, KeyCode::Char('a'));
+    let asks = repo_asks(&sent(&mut rx));
+    assert_eq!(asks.iter().map(|(m, r, _)| (*m, r.clone())).collect::<Vec<_>>(), [(THERE, RepoRequest::Snapshots)]);
+    assert!(frame(&mut app, "reading a turn").contains("reading what the last turn changed…"));
+    let snapshots = vec![snapshot("later", 200), snapshot("after", 131), snapshot("before", 100)];
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: RepoReply::Snapshots(snapshots) }));
+    let range = repo_asks(&sent(&mut rx));
+    assert_eq!(
+        range.iter().map(|(m, r, _)| (*m, r.clone())).collect::<Vec<_>>(),
+        [(THERE, RepoRequest::DiffRange { from: "before".into(), to: "after".into(), path: None })]
+    );
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: range[0].2, reply: diff_of(vec![edited("src/turn.rs")]) }));
+    app.request_diff();
+    let shown = frame(&mut app, "the last turn's changes");
+    assert!(shown.contains("This turn's changes") && shown.contains("turn.rs") && shown.contains("All changes"), "{shown}");
+    assert!(!shown.contains("a.rs") && !shown.contains("[x]") && !shown.contains("Commit"), "nothing to tick or commit: {shown}");
+    assert!(shown.contains("+ new"), "the turn's diff: {shown}");
+    press(&mut app, KeyCode::Char('t'));
+    ctrl_enter(&mut app);
+    assert!(git_asks(&sent(&mut rx)).is_empty(), "nothing committed from a turn");
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("a shows all of them")));
+    press(&mut app, KeyCode::Char('a'));
+    assert!(view(&app).extra.turn.is_none());
+    let back = frame(&mut app, "all changes again");
+    assert!(back.contains("a.rs") && back.contains("b.md") && back.contains("2 of 2 in the next commit"), "{back}");
+    assert_eq!(diff_asks(&sent(&mut rx)).len(), 1, "the working tree is read again");
+}
+
+#[test]
+fn a_turn_without_its_snapshots_shows_every_change_and_says_why() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    one_turn_ended(&mut app);
+    sent(&mut rx);
+    press(&mut app, KeyCode::Char('a'));
+    let asks = repo_asks(&sent(&mut rx));
+    // Only a snapshot from before the turn: none from after it.
+    let snapshots = vec![snapshot("before", 100)];
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: RepoReply::Snapshots(snapshots) }));
+    assert!(view(&app).extra.turn.is_none() && view(&app).review.is_some());
+    assert_eq!(
+        app.notice.as_ref().map(|(m, _, _)| m.as_str()),
+        Some("showing every change: no snapshot from after this turn is kept")
+    );
+    // A refusal from that machine leaves the turn too.
+    press(&mut app, KeyCode::Char('a'));
+    sent(&mut rx);
+    app.on_machine_server(THERE, ServerMsg::Error("not a git repository".into()));
+    assert!(view(&app).extra.turn.is_none() && view(&app).review.is_some());
+    assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("not a git repository") && *e));
+}

@@ -7,6 +7,7 @@ mod branch;
 mod changes_more;
 #[cfg(test)]
 mod changes_more_tests;
+mod changes_turn;
 pub use maitty_machines::connections;
 mod copy;
 mod design;
@@ -49,6 +50,7 @@ mod spinners;
 pub mod ssh_hosts;
 mod tasks;
 mod themes;
+mod turn_range;
 mod view_keys;
 mod views;
 
