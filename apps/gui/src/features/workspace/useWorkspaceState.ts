@@ -25,7 +25,7 @@ import { useLatest } from '@/lib/useLatest'
 import { asksOutside } from './model/outsideAsks'
 import { useTrayItem } from './useTrayItem'
 import { useSystemDark, useSystemReducedMotion, useWindowNarrowerThan } from './useWindowQueries'
-import { liveAgentTerminals, ownedTerminalIds, readAgentTerminals, withTerminals, writeAgentTerminals } from '@/data/agentTerminals'
+import { liveAgentTerminals, readAgentTerminals, withTerminals, writeAgentTerminals } from '@/data/agentTerminals'
 import { useAgentExits } from './useAgentExits'
 import { useColourChoices } from '@/data/colourChoices'
 import { readMachineNicknames } from '@/data/machineNicknames'
@@ -77,7 +77,7 @@ import { useServiceStage } from './useServiceStage'
 import { sayBackOnline } from './backOnline'
 import { useImportOffer } from './model/importOffer'
 import { cutOffSessions, resumedLine } from './model/cutOff'
-import { withInsideStatus } from './model/insideStatus'
+import { listedInSidebar } from './model/sidebarSessions'
 import { useAutoResume } from './useAutoResume'
 
 /** The one toast that key and drag notes share: a newer note replaces the one showing. */
@@ -199,17 +199,10 @@ export function useWorkspaceState() {
   const agentTerminals = useMemo(() => liveAgentTerminals(savedAgentTerminals, new Set(sessionMap.keys()), (id) => Boolean(sessionMap.get(id)?.conversation.agent)), [savedAgentTerminals, sessionMap])
   // With a session's proven splits, the shells that are a session's own: none is a session to list, and each ends with it.
   const ownedShells = useMemo(() => withTerminals(agentTerminals, splitOwned), [agentTerminals, splitOwned])
-  const ownedTerminals = useMemo(() => ownedTerminalIds(ownedShells), [ownedShells])
   // The side panel's tabs, each session's own: Files, Changes and the session's terminals that are not pinned to the bottom.
   const { panelOf, changePanel, openSurface } = useSidePanel({ agentTerminals, sessionMap, setInspectOpen })
-  // A session the daemon lists a moment before its pane exists would show in the sidebar and then jump once placed.
-  const sidebarSessions = useMemo(() => {
-    // A terminal made by splitting a pane is listed like any other: hiding it left panes on screen with an empty sidebar.
-    const listed = ordered.filter((session) => !ownedTerminals.has(session.id))
-      .map((session) => withInsideStatus(session, (ownedShells.get(session.id) ?? []).flatMap((id) => sessionMap.get(id) ?? [])))
-    if (startedFrom === null) return listed
-    return listed.filter((session) => startedFrom.has(session.id) || openIds.has(session.id))
-  }, [ordered, startedFrom, openIds, ownedTerminals, ownedShells, sessionMap])
+  // A terminal made by splitting a pane is listed like any other while its owner is not: hiding it left panes on screen with an empty sidebar.
+  const sidebarSessions = useMemo(() => listedInSidebar(ordered, ownedShells, startedFrom, openIds), [ordered, ownedShells, startedFrom, openIds])
   // New sessions go to the machine of the session in front, else this computer.
   const focusedMachineNumber = focusedSession?.machine ?? LOCAL_MACHINE
   const sidebarMachineHeads = useMemo(() => (heads.length === 0 ? [LOCAL_HEAD] : heads), [heads])
