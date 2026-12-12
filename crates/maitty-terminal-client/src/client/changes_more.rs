@@ -874,6 +874,8 @@ mod tests {
         git(&["init", "-q", "-b", "main"]);
         git(&["config", "user.email", "t@t"]);
         git(&["config", "user.name", "t"]);
+        // Windows runners turn on autocrlf globally, which would check "one\n" back out as "one\r\n".
+        git(&["config", "core.autocrlf", "false"]);
         std::fs::write(repo.join("a.txt"), "one\n").unwrap();
         git(&["add", "."]);
         git(&["commit", "-qm", "one"]);
