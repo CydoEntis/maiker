@@ -1285,6 +1285,43 @@ impl App {
         }
     }
 
+    /// Another machine listed the folder shown: its folders show, and that machine is asked
+    /// whether the folder is itself a checkout, and on which branch (`Query::FolderGit`).
+    pub(in crate::client) fn folders_arrived(&mut self, machine: MachineId, tag: u64, listing: crate::protocol::FolderListing) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine || !fd.listed_remote(tag, listing) || fd.missing {
+            return;
+        }
+        let Some(folder) = fd.abs.clone() else { return };
+        fd.git_tag = next_listing_tag();
+        let request = crate::protocol::FolderGitRequest::Branches;
+        let ask = crate::protocol::ClientMsg::Query(crate::protocol::Query::FolderGit { folder, request, tag: fd.git_tag });
+        self.send(machine, ask);
+    }
+
+    /// What another machine's git says of the folder shown: a checkout shows its branch and opens
+    /// as one; anything else leaves it a plain folder.
+    pub(in crate::client) fn folder_git_arrived(
+        &mut self,
+        machine: MachineId,
+        tag: u64,
+        outcome: Result<crate::protocol::FolderGitAnswer, String>,
+    ) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine || fd.git_tag != tag {
+            return;
+        }
+        match outcome {
+            Ok(crate::protocol::FolderGitAnswer::Branches(found)) => {
+                fd.here_repo = true;
+                fd.here_branch = found.current.map(|b| crate::hidden::sanitize(&b, false)).filter(|b| !b.is_empty());
+            }
+            Ok(_) => {}
+            // Only the branch beside the folder is missing: it still opens, as a plain folder.
+            Err(why) => tracing::debug!(why, "the folder's git could not be read there"),
+        }
+    }
+
     /// Open a folder on `machine`: this computer's Finder, or another's through its daemon.
     pub(in crate::client) fn open_finder_on(&mut self, machine: MachineId) {
         if machine == MachineId::LOCAL {

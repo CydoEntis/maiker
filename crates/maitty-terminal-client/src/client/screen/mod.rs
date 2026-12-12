@@ -502,6 +502,11 @@ pub(super) struct Finder {
     pub making: Option<(u64, String)>,
     /// Why the last folder was not made, until the next key.
     pub make_failed: Option<String>,
+    /// The branch each listed checkout is on, by name, and the shown folder's own.
+    pub branches: HashMap<String, String>,
+    pub here_branch: Option<String>,
+    /// Another machine was asked whether the shown folder is a checkout (`Query::FolderGit`).
+    pub git_tag: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

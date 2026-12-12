@@ -507,13 +507,8 @@ impl App {
                 self.skill_text_arrived(tag, answer)
             }
             ServerMsg::Reply(Reply::WorktreeStanding(standing)) => self.tidy_standing_arrived(machine, standing),
-            ServerMsg::Reply(Reply::Folders { tag, listing }) => {
-                if let Mode::Finder(fd) = &mut self.mode
-                    && fd.machine == machine
-                {
-                    fd.listed_remote(tag, listing);
-                }
-            }
+            ServerMsg::Reply(Reply::Folders { tag, listing }) => self.folders_arrived(machine, tag, listing),
+            ServerMsg::Reply(Reply::FolderGit { tag, outcome }) => self.folder_git_arrived(machine, tag, outcome),
             ServerMsg::Reply(Reply::Text(folder))
                 if machine == MachineId::LOCAL && self.branch_worktree_wait.is_some() =>
             {
@@ -796,8 +791,8 @@ impl App {
             return;
         }
         self.spawn_bg(move || {
-            let (list, repo) = screen::Finder::list_folders(&dir);
-            Bg::FolderList(dir, list, repo)
+            let read = screen::Finder::list_folders(&dir);
+            Bg::FolderList(dir, read)
         });
     }
 
@@ -989,9 +984,9 @@ impl App {
                     v.refresh_preview();
                 }
             }
-            (Bg::FolderList(dir, list, repo), _) => {
+            (Bg::FolderList(dir, read), _) => {
                 if let Mode::Finder(fd) = &mut self.mode
-                    && fd.listed(&dir, list, repo)
+                    && fd.listed(&dir, read)
                 {
                     self.dirty = true;
                 }

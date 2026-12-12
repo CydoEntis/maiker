@@ -10393,10 +10393,10 @@ mod files_panel_tests {
         assert!(fd.list.is_empty(), "nothing is listed on typing");
         let names = |fd: &screen::Finder| fd.rows().into_iter().map(|(n, _, repo)| (n, repo)).collect::<Vec<_>>();
         assert_eq!(names(&fd), [(".".to_string(), false), ("..".to_string(), false)]);
-        let (elsewhere, _) = screen::Finder::list_folders(&dir.join("src"));
-        assert!(!fd.listed(&dir.join("src"), elsewhere, true), "another folder's listing");
-        let (list, repo) = screen::Finder::list_folders(&dir);
-        assert!(fd.listed(&dir, list, repo));
+        let elsewhere = screen::Finder::list_folders(&dir.join("src"));
+        assert!(!fd.listed(&dir.join("src"), elsewhere), "another folder's listing");
+        let read = screen::Finder::list_folders(&dir);
+        assert!(fd.listed(&dir, read));
         assert_eq!(
             names(&fd),
             [(".".to_string(), false), ("..".to_string(), false), ("src".to_string(), true)]
