@@ -658,6 +658,12 @@ The desktop References tab (`features/inspect/ReferencesTab.tsx`) lists `.maiker
 files are seen by every agent and kept on this computer, not in git, and only lists: adding, renaming and removing are
 the TUI's (`maitty-terminal-client/src/references.rs`). Not built: a dedicated Branches view.
 
+**Pull requests in the TUI** are a side panel tab (`screen/pulls_sheet.rs`, `pull_reader.rs`) that asks the pane's own
+machine (`Query::PullRequests`, `Query::PullRequest`), so they work on another machine too. It reads only: creating
+and merging stay in Changes. Everything from GitHub is drawn as plain text, and a read pull request is cleaned again
+on arrival (`PullDetail::cleaned`). Not built in the TUI: the desktop's Yours / Needs you / Failing filter and its
+GitHub sign-in card (the list says to run `gh auth login` on that machine).
+
 ## Project-specific: features that need a pane's files
 
 Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees and the

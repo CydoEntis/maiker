@@ -1137,6 +1137,12 @@ impl App {
                     self.dirty = true;
                     return;
                 }
+                // The side panel's lists and pages move a row or a line a turn.
+                if self.screen.sheet_rect.contains(pos) && matches!(self.view, Some(View::Pulls(_))) {
+                    self.on_view_key(&KeyEvent::new(if up { KeyCode::Up } else { KeyCode::Down }, KeyModifiers::NONE));
+                    self.dirty = true;
+                    return;
+                }
                 if self.screen.preview_rect.contains(pos)
                     && let Some(View::Files(v)) = &mut self.view
                 {
@@ -1465,6 +1471,12 @@ impl App {
                         }
                     }
                     Some(View::References(v)) => {
+                        v.sel = i;
+                        if double {
+                            self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                    Some(View::Pulls(v)) => {
                         v.sel = i;
                         if double {
                             self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));

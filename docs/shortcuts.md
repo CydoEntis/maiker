@@ -79,6 +79,7 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `g` | Branches (in the side panel; its first row switches branch) |
 | `h` | History: what happened |
 | `e` | References (in the side panel) |
+| `Ctrl+P` | Pull requests: the project's open ones, in the side panel |
 | `o` | Find a file |
 | `l` | Worktrees: new, clean up, all worktrees, merge, delete (a second step) |
 | `y` | Copy mode: select text in the pane |
@@ -427,8 +428,25 @@ over the workspace from the sidebar's side; it has a fixed width.
 | Drag its left edge | Resize it (not the Inbox) |
 | Click a pane | Type into that pane; the view stays open, unlit |
 | Click the panel | Give the view the keys again |
-| Tab, Shift+Tab | Files, Changes, Branch, References: the next or previous tab, for the same checkout (not while Files filters or edits) |
+| Tab, Shift+Tab | Files, Changes, Branch, References, Pull requests: the next or previous tab, for the same checkout (not while Files filters or edits, or Pull requests searches) |
 | Click a tab | Switch to it |
+
+## Pull requests
+
+Leader `Ctrl+P`, the Menu's TOOLS, a pane's Project menu, or Search commands. The project's open pull requests, as
+the pane's own machine reads them with `gh`; what needs you comes first.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, PgUp, PgDn, Home, End | Choose one |
+| `/` | Search by number, title, author or branch: type, Enter keeps the words, Esc clears them |
+| Enter, Right, double-click | Read it: where it stands, checks, description, comments and reviews, then the diffs |
+| `r` | Ask GitHub again |
+| `o`, `y` | Open it on GitHub, copy its address |
+| Esc | Close |
+
+While reading one: Up, Down, PgUp, PgDn, Space, Home, End scroll; `f` goes to the changed files; `o` and `y` as in the
+list; `r` reads it again; Esc, Backspace or Left goes back to the list.
 
 ## Inbox
 

@@ -260,6 +260,8 @@ pub(super) enum View {
     Branch(Box<screen::BranchSheet>),
     /// The project's reference images and design files (in the sheet).
     References(Box<screen::ReferencesSheet>),
+    /// The project's open pull requests, and one read in full (in the sheet).
+    Pulls(Box<screen::PullsSheet>),
 }
 
 /// Clickable chips and buttons.

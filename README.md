@@ -290,7 +290,7 @@ key is a single key, and only `?`, `S` and `_` need Shift. Press `?` to see them
 |---|---|
 | **Sessions** | `n` / `t` new terminal · `j` / `k` next / previous · `1`–`9` jump to session · `r` rename · `/` filter · `i` inbox |
 | **Panes** | `s` split right · `S` split down · `tab` focus next pane · `z` zoom · `Ctrl+F` focus mode · `x` close · `m` move · `Ctrl`+arrows resize |
-| **Window** | `f` files · `c` changes · `u` usage and cost · `,` settings · `b` toggle the sidebar · `?` keys help |
+| **Window** | `f` files · `c` changes · `Ctrl+P` pull requests · `u` usage and cost · `,` settings · `b` toggle the sidebar · `?` keys help |
 | **Maiker** | `Space` search commands · `.` menu · `h` history · `Ctrl+V` paste an image · `q` step away |
 
 **Desktop app.** `Ctrl+Shift+T` new terminal (`⌘T` on a Mac) · `Ctrl+Shift+N` new worktree (`⌘⇧N`).

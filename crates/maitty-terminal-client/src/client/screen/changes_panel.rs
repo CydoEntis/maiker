@@ -253,7 +253,7 @@ fn draw_file(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, (v, r): (&C
 }
 
 /// One diff line as the panel draws it: its text and the tint behind the whole row.
-fn panel_diff_line(t: &Theme, l: &str) -> (Vec<Seg>, Option<Color>) {
+pub(super) fn panel_diff_line(t: &Theme, l: &str) -> (Vec<Seg>, Option<Color>) {
     let plus = l.strip_prefix('+');
     let minus = l.strip_prefix('-');
     match (plus, minus) {
