@@ -272,7 +272,8 @@ the terminal client library for compatibility. What is specific
 to Codex (hook configuration and trust, hook events, session metadata, usage and rollout items) lives
 in `maitty-provider-codex`; what is specific to Claude Code (hook events, command-group projection and
 replacement, ownership and stale hooks, status-line config, how a tool result reads) lives in
-`maitty-provider-claude`. `maitty-provider` holds what both need to make an agent's text safe to
+`maitty-provider-claude`. `maitty-diagnostics` builds the problem report both apps save (`build`, `redact`) from files
+the service and the app wrote; it reads nothing it does not name. `maitty-provider` holds what both need to make an agent's text safe to
 show: secret masking (`redact.rs`) and tool-input cleaning (`tool_input.rs`). The daemon runs no
 provider process of its own: an agent is a program in a terminal
 ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
@@ -333,6 +334,7 @@ crates/
   maitty-host-programs/           finding a program on this computer (the PATH as it is now, the folders installers use, Windows Store aliases left out) and reading and writing the Windows user PATH without changing what is in it, and starting the service as the ordinary user from a program raised to administrator (`ordinary`). No dependency on the other crates, so the daemon, both clients and the Tauri host share it
   maitty-agent-integrations/      the agents with native status integrations, and an agent's sign-in status, sign-out and install on this computer, shared by both apps
   maitty-highlight/               syntax highlighting for file previews, shared by both apps (STACK: syntect)
+  maitty-diagnostics/             the problem report, shared by both apps: what it reads (the service's log, an app's own log), the redaction every part passes (`redact.rs`), the parts left out and why, and the text and summary; each app adds what only it knows and where the text is saved
   maitty-test-support/            test-only helpers shared across crates: building and locating the fake-ssh shim, running a command with a time limit
   adapters/                       the Codex and Claude adapters and what they share (`maitty-provider`)
 scripts/                          repository checks, e.g. `check-gui-deps.sh` (the desktop app's dependency rule)

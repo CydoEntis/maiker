@@ -158,7 +158,7 @@ Host commands that run or write something take only the agent's name, a machine,
   the words of the problem a report is about and its machine's number. A report goes nowhere by
   itself: it is shown, then the person copies or saves it. It may hold another machine's service log
   (`vet_service_log`), cleaned like the rest. Diagnostics read only files the host names and never sessions, conversations, settings,
-  `config.local.toml` or the environment; everything passes `diagnostics/redact.rs`. Redaction is
+  `config.local.toml` or the environment; everything passes `maitty-diagnostics`' `redact.rs`, which the terminal app's report uses too. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
   goes to a path from the host's own dialog; an export never replaces a file.
 - **Image paste** (`image_paste.rs`): bytes and paths from
