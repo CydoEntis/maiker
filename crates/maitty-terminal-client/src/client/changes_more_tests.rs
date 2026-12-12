@@ -100,13 +100,18 @@ fn two_files() -> RepoReply {
 
 /// Changes open on build's pane, its diff answered.
 fn open_with_diff() -> (App, mpsc::UnboundedReceiver<Outgoing>, mpsc::UnboundedReceiver<Bg>) {
+    open_with(two_files())
+}
+
+/// Changes open on build's pane, with `reply` as its diff.
+fn open_with(reply: RepoReply) -> (App, mpsc::UnboundedReceiver<Outgoing>, mpsc::UnboundedReceiver<Bg>) {
     let (mut app, mut rx, bg) = on_build();
     sent(&mut rx);
     app.act(Action::Changes);
     let asks = diff_asks(&sent(&mut rx));
     assert_eq!(asks.len(), 1, "one diff question");
     assert_eq!(asks[0].0, THERE, "asked of the pane's machine");
-    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].1, reply: two_files() }));
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].1, reply }));
     (app, rx, bg)
 }
 
@@ -342,4 +347,46 @@ fn a_files_changes_are_discarded_on_its_machine_only_after_a_yes() {
     app.on_machine_server(THERE, ServerMsg::Reply(Reply::GitDone { tag: asks[0].2, outcome: Ok("Discarded the changes to src/a.rs".into()) }));
     assert_eq!(app.notice.as_ref().map(|(m, _, e)| (m.as_str(), *e)), Some(("Discarded the changes to src/a.rs", false)));
     assert_eq!(diff_asks(&sent(&mut rx)).len(), 1, "read again after the discard");
+}
+
+fn diff_of(files: Vec<ConversationDiffFile>) -> RepoReply {
+    let total_files = files.len();
+    RepoReply::Diff(ConversationDiff { additions: 0, deletions: 0, total_files, truncated: false, files })
+}
+
+/// A one-line change to `path`.
+fn edited(path: &str) -> ConversationDiffFile {
+    file(path, &format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"))
+}
+
+#[test]
+fn files_sit_under_their_folders_and_one_tick_takes_a_whole_folder() {
+    let (mut app, _rx, _bg) = open_with(diff_of(vec![edited("src/ui/a.rs"), edited("src/ui/b.rs"), edited("README.md")]));
+    let shown = frame(&mut app, "changes grouped by folder");
+    let lines: Vec<&str> = shown.lines().collect();
+    let at = |text: &str| lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text}: {shown}"));
+    assert!(at("[x] /") < at("README.md") && at("README.md") < at("[x] src/ui/"), "the project's top first: {shown}");
+    assert!(at("[x] src/ui/") < at("M a.rs") && at("M a.rs") < at("M b.rs"), "a folder's files by name under it: {shown}");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(view(&app).picked(), ["README.md"], "g leaves the chosen file's whole folder out");
+    assert!(frame(&mut app, "a folder left out").contains("[ ] src/ui/"));
+    press(&mut app, KeyCode::Char(' '));
+    let some = frame(&mut app, "one file of the folder back in");
+    assert!(some.contains("[-] src/ui/"), "partly picked: {some}");
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(view(&app).picked().len(), 3, "a partly picked folder is picked whole");
+    // The folder's own box, clicked.
+    draw_at(&mut app, 200, 50);
+    let folder_box = app
+        .hits
+        .iter()
+        .filter_map(|(_, h)| match h {
+            Hit::Button(Btn::Tick(i)) => Some(*i),
+            _ => None,
+        })
+        .find(|i| matches!(view(&app).rows().get(*i), Some(views::ChangesRow::Dir(f, _)) if f == "src/ui"))
+        .expect("the folder's box");
+    assert!(app.on_button(Hit::Button(Btn::Tick(folder_box)), false));
+    assert_eq!(view(&app).picked(), ["README.md"], "clicking the folder's box leaves it all out");
 }

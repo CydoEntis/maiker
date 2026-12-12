@@ -1,5 +1,6 @@
-//! The Changes panel's drawing: the branch and what is to push, the changed files with a box each,
-//! the selected file's diff, the commit message and the two actions. Docs: UI.md, "Changes panel".
+//! The Changes panel's drawing: the branch and what is to push, the changed files under their
+//! folders with a box each, the selected file's diff, the commit message and the two actions.
+//! Docs: UI.md, "Changes panel".
 
 use super::*;
 use crate::client::tasks::{Changed, Review};
@@ -15,6 +16,10 @@ const MESSAGE_LINES_MAX: usize = 3;
 const DIFF_TINT: f32 = 0.09;
 const PICKED: &str = "[x]";
 const NOT_PICKED: &str = "[ ]";
+/// A folder some of whose files are picked.
+const SOME_PICKED: &str = "[-]";
+/// Columns a file's letter and name sit right of its folder's name.
+const FILE_INDENT: u16 = 2;
 /// Columns the box and the checkbox take at the left of a file row.
 const BOX_W: u16 = 4;
 
@@ -125,7 +130,8 @@ pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rec
     let foot = 1 + 2 + lines.len() as u16 + 1 + 1;
     let top = inner.y + 2;
     let room = inner.bottom().saturating_sub(top + foot);
-    let list = (r.files.len() as u16).min(room.saturating_sub(DIFF_ROWS_MIN + 1).max(1));
+    let rows = v.rows().len() as u16;
+    let list = rows.min(room.saturating_sub(DIFF_ROWS_MIN + 1).max(1));
     draw_files(app, buf, Rect { y: top, height: list, ..inner }, t, v, r);
     let diff_top = top + list;
     draw_rule(buf, inner, diff_top, t);
@@ -143,48 +149,71 @@ fn draw_rule(buf: &mut Buffer, inner: Rect, y: u16, t: &Theme) {
     put(buf, inner.x, y, &[seg(line, Style::default().fg(t.line).bg(t.bg))], inner.right());
 }
 
-/// The files that fit, the chosen one in view; a click chooses, a click on the box picks.
+/// The rows that fit, the chosen file in view: each folder's heading with a box for all its files,
+/// then its files by name. A click chooses, a click on a box picks.
 fn draw_files(app: &mut App, buf: &mut Buffer, rect: Rect, t: &Theme, v: &ChangesView, r: &Review) {
-    let rows: Vec<(usize, usize)> = v
-        .rows()
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, row)| match row {
-            ChangesRow::File(fi, _) => Some((i, fi)),
-            _ => None,
-        })
-        .collect();
+    let rows = v.rows();
     let height = usize::from(rect.height);
-    let at = rows.iter().position(|(_, fi)| *fi == r.sel).unwrap_or(0);
+    let at = rows.iter().position(|row| matches!(row, ChangesRow::File(fi, _) if *fi == r.sel)).unwrap_or(0);
     let start = at.saturating_sub(height.saturating_sub(1));
-    for (offset, (row, fi)) in rows.iter().skip(start).take(height).enumerate() {
-        let f = &r.files[*fi];
-        let y = rect.y + offset as u16;
-        let line = Rect { y, height: 1, ..rect };
-        let on = *fi == r.sel;
-        let bg = if on { t.sel_on(t.bg) } else { t.bg };
-        if on {
-            fill(buf, line, bg);
+    for (offset, (i, row)) in rows.iter().enumerate().skip(start).take(height).enumerate() {
+        let line = Rect { y: rect.y + offset as u16, height: 1, ..rect };
+        match row {
+            ChangesRow::Dir(folder, _) => draw_folder(app, buf, line, t, v, i, folder),
+            ChangesRow::File(fi, _) => draw_file(app, buf, line, t, (v, r), i, *fi),
+            ChangesRow::Reviewed(n) => {
+                put(buf, line.x, line.y, &[seg(format!("reviewed · {n}"), Style::default().fg(t.muted).bg(t.bg))], line.right());
+            }
         }
-        let base = Style::default().bg(bg);
-        let reviewed = v.reviewed.contains(&f.path);
-        let (letter, colour) = status_letter(f);
-        let counts = vec![
-            seg(format!("+{}", f.added), base.fg(t.done)),
-            seg(format!(" −{}", f.removed), base.fg(t.err)),
-        ];
-        let cw = segs_width(&counts);
-        let check = if v.is_picked(&f.path) { PICKED } else { NOT_PICKED };
-        put(buf, line.x, y, &[seg(check, base.fg(if v.is_picked(&f.path) { t.accent } else { t.muted }))], line.right());
-        put(buf, line.x + BOX_W, y, &[seg(letter, base.fg(colour(t)).add_modifier(Modifier::BOLD))], line.right());
-        let name_x = line.x + BOX_W + 2;
-        let room = usize::from(line.right().saturating_sub(name_x + cw + 1));
-        let ink = if reviewed { t.muted } else if on { t.strong } else { t.fg };
-        put(buf, name_x, y, &[seg(crate::client::render::truncate(&f.path, room), base.fg(ink))], line.right());
-        put(buf, line.right().saturating_sub(cw), y, &counts, line.right());
-        app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(*row))));
-        app.hits.push((line, Hit::Button(Btn::Row(*row))));
     }
+}
+
+/// `[-] src/ui/ … 3`: a folder's heading, its box full, partial or empty as its files are picked.
+fn draw_folder(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, v: &ChangesView, row: usize, folder: &str) {
+    let base = Style::default().bg(t.bg);
+    let files = v.folder_files(folder);
+    let picked = files.iter().filter(|p| v.is_picked(p)).count();
+    let (check, ink) = match picked {
+        0 => (NOT_PICKED, t.muted),
+        n if n == files.len() => (PICKED, t.accent),
+        _ => (SOME_PICKED, t.accent),
+    };
+    put(buf, line.x, line.y, &[seg(check, base.fg(ink))], line.right());
+    let count = files.len().to_string();
+    let name = if folder.is_empty() { "/".to_string() } else { format!("{folder}/") };
+    let name_x = line.x + BOX_W;
+    let room = usize::from(line.right().saturating_sub(name_x + count.len() as u16 + 1));
+    put(buf, name_x, line.y, &[seg(crate::client::render::truncate(&name, room), base.fg(t.fg).add_modifier(Modifier::BOLD))], line.right());
+    put(buf, line.right().saturating_sub(count.len() as u16), line.y, &[seg(count, base.fg(t.muted))], line.right());
+    app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
+    app.hits.push((line, Hit::Button(Btn::Row(row))));
+}
+
+/// A changed file under its folder: its box, its letter, its name and its counts.
+fn draw_file(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, (v, r): (&ChangesView, &Review), row: usize, fi: usize) {
+    let (f, on) = (&r.files[fi], fi == r.sel);
+    let y = line.y;
+    let bg = if on { t.sel_on(t.bg) } else { t.bg };
+    if on {
+        fill(buf, line, bg);
+    }
+    let base = Style::default().bg(bg);
+    let reviewed = v.reviewed.contains(&f.path);
+    let (letter, colour) = status_letter(f);
+    let counts = vec![seg(format!("+{}", f.added), base.fg(t.done)), seg(format!(" −{}", f.removed), base.fg(t.err))];
+    let cw = segs_width(&counts);
+    let check = if v.is_picked(&f.path) { PICKED } else { NOT_PICKED };
+    put(buf, line.x, y, &[seg(check, base.fg(if v.is_picked(&f.path) { t.accent } else { t.muted }))], line.right());
+    let letter_x = line.x + BOX_W + FILE_INDENT;
+    put(buf, letter_x, y, &[seg(letter, base.fg(colour(t)).add_modifier(Modifier::BOLD))], line.right());
+    let name_x = letter_x + 2;
+    let room = usize::from(line.right().saturating_sub(name_x + cw + 1));
+    let ink = if reviewed { t.muted } else if on { t.strong } else { t.fg };
+    let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+    put(buf, name_x, y, &[seg(crate::client::render::truncate(name, room), base.fg(ink))], line.right());
+    put(buf, line.right().saturating_sub(cw), y, &counts, line.right());
+    app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
+    app.hits.push((line, Hit::Button(Btn::Row(row))));
 }
 
 /// One diff line as the panel draws it: its text and the tint behind the whole row.

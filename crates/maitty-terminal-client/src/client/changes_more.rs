@@ -26,6 +26,8 @@ const DIFF_WAIT: Duration = Duration::from_secs(30);
 /// A fetch, pull or push may take the daemon's whole limit, and a pull request a push and `gh`.
 const GIT_WAIT: Duration = Duration::from_secs(crate::protocol::GIT_SYNC_LIMIT_SECS * 2 + 30);
 
+/// The key that ticks, or unticks, every file in the chosen file's folder.
+pub const FOLDER_TICK: char = 'g';
 /// The key that asks to discard the chosen file's changes, and the question's mark.
 const DISCARD: char = 'z';
 
@@ -235,6 +237,26 @@ impl views::ChangesView {
     fn toggle_picked(&mut self, path: &str) {
         if !self.extra.unticked.remove(path) {
             self.extra.unticked.insert(path.to_string());
+        }
+    }
+
+    /// The changed files right in `folder`, not in the folders under it.
+    pub fn folder_files(&self, folder: &str) -> Vec<String> {
+        let Some(r) = &self.review else { return Vec::new() };
+        r.files.iter().filter(|f| views::folder_of(&f.path) == folder).map(|f| f.path.clone()).collect()
+    }
+
+    /// One tick for a whole folder: every file in it goes into the next commit, or, when every
+    /// one already does, out of it.
+    fn toggle_folder(&mut self, folder: &str) {
+        let paths = self.folder_files(folder);
+        let whole = paths.iter().all(|p| self.is_picked(p));
+        for path in paths {
+            if whole {
+                self.extra.unticked.insert(path);
+            } else {
+                self.extra.unticked.remove(&path);
+            }
         }
     }
 
@@ -666,6 +688,12 @@ impl App {
                 if let Some(f) = r.files.get(r.sel) {
                     let path = f.path.clone();
                     v.toggle_picked(&path);
+                }
+            }
+            KeyCode::Char(FOLDER_TICK) => {
+                if let Some(f) = r.files.get(r.sel) {
+                    let folder = views::folder_of(&f.path).to_string();
+                    v.toggle_folder(&folder);
                 }
             }
             _ if commit_key(k) => self.commit_picked(v),
