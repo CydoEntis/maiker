@@ -1,6 +1,7 @@
-//! The sidebar grouped by project, the default: each project a heading (a fold arrow, its two letters, its name) with its sessions under it in the order they were made, under a heading per machine once there are two.
+//! The sidebar grouped by project, the default: each project a heading (a fold arrow, its two letters in its colour,
+//! its name) with its sessions under it in the order they were made, under a heading per machine once there are two.
 //! Where a session goes and what is kept are `opened_projects.rs`; the order is `project_tree.rs`. A project heading's
-//! menu and the filter are here too. Docs: UI.md, "the sidebar".
+//! menu, the Colour menu and the filter are here too. Docs: UI.md, "the sidebar".
 
 use super::opened_projects::{
     LooseFolders, OpenedProject, Placed, ProjectGrouping, SessionsRunning, close_project, group_by_project, kept_projects,
@@ -21,6 +22,9 @@ const LOOSE_BADGE: &str = "··";
 /// What a menu puts before the choice in force, and before the others.
 const TICK: &str = "\u{2713} ";
 const UNTICKED: &str = "  ";
+/// The Colour menu's two choices before the colours: the one made from the name, and none.
+const AUTOMATIC: &str = "Automatic";
+const NO_COLOUR: &str = "none";
 
 /// A project heading as drawn this frame, which a click on it names by its index in `Screen::project_heads`.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +55,26 @@ pub(super) fn badge_letters(name: &str) -> String {
     let words: Vec<Vec<char>> = name.split(['-', '_', ' ']).filter(|w| !w.is_empty()).map(|w| w.chars().collect()).collect();
     let letters: Vec<char> = if words.len() > 1 { words.iter().filter_map(|w| w.first().copied()).collect() } else { words.first().cloned().unwrap_or_default() };
     letters.into_iter().take(BADGE_LETTERS).collect::<String>().to_uppercase()
+}
+
+/// The key a project's colour is kept under: its name, so the same project on two machines is one colour.
+pub(in crate::client) fn project_colour_key(name: &str) -> String {
+    format!("project:{name}")
+}
+
+/// The key a machine's colour is kept under: its configured name, whatever its case.
+pub(in crate::client) fn machine_colour_key(name: &str) -> String {
+    format!("machine:{}", name.to_lowercase())
+}
+
+const HASH_SEED: u32 = 5381;
+const HASH_SHIFT: u32 = 5;
+
+/// The colour given out to `hashed` on its own, so a project is always the same colour (the desktop's hash).
+fn automatic_colour(hashed: &str) -> &'static str {
+    let hash = hashed.encode_utf16().fold(HASH_SEED, |h, c| (h << HASH_SHIFT).wrapping_add(h).wrapping_add(u32::from(c)));
+    let at = (hash as i32).unsigned_abs() as usize % crate::theme::AUTOMATIC_COLOURS.len();
+    crate::theme::AUTOMATIC_COLOURS[at]
 }
 
 impl App {
@@ -152,6 +176,46 @@ impl App {
         }
     }
 
+    /// The colour picked for `key` (`project_colour_key`, `machine_colour_key`): `Some(None)` for one kept plain, `None`
+    /// for the automatic one.
+    fn colour_choice(&self, key: &str) -> Option<Option<Color>> {
+        let choice = self.screen.saved.colours.get(key)?;
+        if choice == NO_COLOUR {
+            return Some(None);
+        }
+        self.theme.identity(choice).map(Some)
+    }
+
+    /// A project's colour, the one on its heading: picked, or made from its name; `None` when it is kept plain.
+    pub(super) fn project_colour(&self, name: &str) -> Option<Color> {
+        self.colour_choice(&project_colour_key(name)).unwrap_or_else(|| self.theme.identity(automatic_colour(name)))
+    }
+
+    /// Another machine's colour; `None` when it is kept plain.
+    pub(super) fn machine_colour(&self, name: &str) -> Option<Color> {
+        self.colour_choice(&machine_colour_key(name))
+            .unwrap_or_else(|| self.theme.identity(automatic_colour(&format!("machine:{name}"))))
+    }
+
+    /// The colour a pane's edge takes when panes are coloured: its project's, or its machine's (this computer's stay
+    /// plain, so only what runs elsewhere stands out). `None` for a plain edge.
+    pub(super) fn pane_colour(&self, term: ClientTerm) -> Option<Color> {
+        match self.screen.saved.pane_colour.as_str() {
+            "project" => {
+                let model = self.screen_model();
+                let key = self.session_key(term);
+                let grouping = self.project_grouping(&model);
+                let entry = grouping.machines.iter().flat_map(|m| &m.projects).find(|p| p.sessions.contains(&key))?;
+                if entry.loose {
+                    return None;
+                }
+                self.project_colour(&project_name(entry, |p| self.project_renamed(p)))
+            }
+            "machine" => self.machine_config_name(term.machine).and_then(|name| self.machine_colour(&name)),
+            _ => None,
+        }
+    }
+
     /// The project a sidebar row is under.
     fn head_of_session(&self, key: ClientSession) -> Option<HeadRef> {
         let model = self.screen_model();
@@ -193,7 +257,7 @@ impl App {
         self.menu_for_project(head, (side.x + 2, at.map_or(side.y + 3, |y| y + 1)));
     }
 
-    /// A project heading's menu: what starts there, its path, and closing it.
+    /// A project heading's menu: what starts there, its path, its colour, and closing it.
     pub(in crate::client) fn menu_for_project(&mut self, head: HeadRef, at: (u16, u16)) {
         let folder = PathBuf::from(&head.project.folder);
         let model = self.screen_model();
@@ -211,6 +275,7 @@ impl App {
         items.push(("Copy path".to_string(), Act::CopyProjectPath(head.project.folder.clone())));
         if !head.loose {
             items.push(("Rename project…".to_string(), Act::RenameProject(project_key(self.machine_name(head.machine), &folder), head.name.clone())));
+            items.push(("Colour…".to_string(), Act::ColourMenu(project_colour_key(&head.name))));
             items.push(("Close project…".to_string(), Act::CloseOpened(head.machine, head.project.clone())));
         }
         let title = match head.project.machine.as_deref() {
@@ -224,6 +289,25 @@ impl App {
     /// folder still has one.
     fn project_is_git(&self, head: &HeadRef) -> bool {
         head.machine != MachineId::LOCAL || crate::gitfs::head(Path::new(&head.project.folder)).is_some()
+    }
+
+    /// The Colour menu of a project or a machine (`key`): automatic, none, or one of the theme's colours, the one in force
+    /// ticked.
+    fn colour_menu(&mut self, key: String) {
+        let now = self.screen.saved.colours.get(&key).cloned();
+        let tick = |on: bool| if on { TICK } else { UNTICKED };
+        let mut items = vec![
+            (format!("{}{AUTOMATIC}", tick(now.is_none())), Act::Colour(key.clone(), None)),
+            (format!("{}None", tick(now.as_deref() == Some(NO_COLOUR))), Act::Colour(key.clone(), Some(NO_COLOUR.into()))),
+        ];
+        for (id, label) in crate::theme::IDENTITY_COLOURS {
+            items.push((format!("{}{label}", tick(now.as_deref() == Some(*id))), Act::Colour(key.clone(), Some((*id).to_string()))));
+        }
+        let at = match &self.mode {
+            Mode::ScreenMenu(m) => m.at,
+            _ => self.screen.group_at,
+        };
+        self.menu("Colour".into(), items, at);
     }
 
     /// The filter's projects or machines, each with how many sessions it has; picking one shows only it.
@@ -260,14 +344,14 @@ impl App {
         self.menu("Projects".into(), items, at);
     }
 
-    /// Every machine, each opening its menu.
+    /// Every machine, each opening its menu (with its Colour).
     fn machines_menu(&mut self) {
         let items = self.machine_heads().into_iter().map(|h| (h.label, Act::MachineMenu(h.id))).collect();
         let at = self.screen.group_at;
         self.menu("Machines".into(), items, at);
     }
 
-    /// The `≡` menu's rows for grouping by project: the sort, the filter and the projects.
+    /// The `≡` menu's rows for grouping by project: the sort, the filter, the projects and the pane colours.
     pub(in crate::client) fn project_group_items(&self) -> Vec<(String, Act)> {
         let sort = ProjectSort::of(&self.screen.saved.project_sort);
         let tick = |on: bool| if on { TICK } else { UNTICKED };
@@ -293,6 +377,16 @@ impl App {
             items.push((format!("{UNTICKED}Machines\u{2026}"), Act::MachinesMenu));
         }
         items
+    }
+
+    /// The `≡` menu's rows that colour panes.
+    pub(in crate::client) fn pane_colour_items(&self) -> Vec<(String, Act)> {
+        let now = self.screen.saved.pane_colour.as_str();
+        let tick = |on: bool| if on { TICK } else { UNTICKED };
+        [("", "Plain panes"), ("project", "Colour panes by project"), ("machine", "Colour panes by machine")]
+            .into_iter()
+            .map(|(by, label)| (format!("{}{label}", tick(now == by)), Act::PaneColour(by)))
+            .collect()
     }
 
     /// The project heading at `n` of this frame, clicked: fold it or open it again.
@@ -371,6 +465,20 @@ impl App {
                 self.notify(format!("Copied {folder}"), false);
             }
             Act::CloseOpened(machine, project) => self.close_opened(machine, project),
+            Act::ColourMenu(key) => self.colour_menu(key),
+            Act::Colour(key, choice) => {
+                match choice {
+                    Some(choice) => self.screen.saved.colours.insert(key, choice),
+                    None => self.screen.saved.colours.remove(&key),
+                };
+                self.screen.save();
+                self.dirty = true;
+            }
+            Act::PaneColour(by) => {
+                self.screen.saved.pane_colour = by.to_string();
+                self.screen.save();
+                self.dirty = true;
+            }
             Act::ProjectSort(sort) => {
                 self.screen.saved.project_sort = sort.to_string();
                 self.screen.save();
@@ -541,13 +649,14 @@ pub(super) fn by_project(app: &App, model: &[Proj], rows: Vec<SideRow>, query: &
     out
 }
 
-/// A project heading: a fold arrow, its two letters, its name, and at the right while folded its most
+/// A project heading: a fold arrow, its two letters in its colour, its name, and at the right while folded its most
 /// urgent mark and how many sessions are in it, then a `+` that starts a shell there. A project with no session is drawn
 /// faint. A click folds it, a right-click (or `p` on a row) opens its menu.
 pub(super) fn draw_project_head(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, head: &ProjectHead, t: &Theme) {
     let base = Style::default().bg(t.bg);
     let end = r.right().saturating_sub(2);
     let empty = head.len == 0;
+    let colour = if head.r.loose { None } else { app.project_colour(&head.r.name) };
     let badge = if head.r.loose { LOOSE_BADGE.to_string() } else { format!("{:<2}", badge_letters(&head.r.name)) };
     let name_style = if empty { base.fg(t.faint()) } else if head.state.is_some_and(|s| s != State::Idle && s != State::Unknown) {
         base.fg(t.strong).add_modifier(Modifier::BOLD)
@@ -557,7 +666,7 @@ pub(super) fn draw_project_head(app: &mut App, buf: &mut Buffer, r: Rect, y: u16
     let caret = if head.folded { FOLDED } else { OPEN };
     let segs = vec![
         seg(format!("{caret} "), base.fg(if empty { t.faint() } else { t.accent })),
-        seg(badge, base.fg(t.muted).add_modifier(Modifier::BOLD)),
+        seg(badge, base.fg(colour.unwrap_or(t.muted)).add_modifier(Modifier::BOLD)),
         seg(" ", base),
         seg(head.r.name.clone(), name_style),
     ];
@@ -598,5 +707,14 @@ mod tests {
         assert_eq!(badge_letters("my_big project"), "MB");
         assert_eq!(badge_letters("x"), "X");
         assert_eq!(badge_letters(""), "");
+    }
+
+    #[test]
+    fn a_name_is_always_given_the_same_colour_and_only_one_given_out_on_its_own() {
+        assert_eq!(automatic_colour("shop"), automatic_colour("shop"));
+        for name in ["shop", "api", "docs", "a-very-long-project-name", "машина"] {
+            assert!(crate::theme::AUTOMATIC_COLOURS.contains(&automatic_colour(name)), "{name}");
+        }
+        assert_eq!(machine_colour_key("DevBox"), machine_colour_key("devbox"));
     }
 }

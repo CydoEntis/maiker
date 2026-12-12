@@ -1,5 +1,6 @@
 //! The sidebar grouped by project, drawn: headings, what stays listed, folding, the project menu, the filter, machine
-//! headings. `AGENT_SHOW=1 cargo test projects_tests -- --nocapture` prints the frames.
+//! headings and colours. `AGENT_SHOW=1 cargo test projects_tests -- --nocapture` prints the frames.
+use super::side_projects::project_colour_key;
 use super::*;
 use crate::client::ids::Remote;
 use crate::client::link::ConnectionState;
@@ -138,7 +139,7 @@ fn p_on_a_row_opens_its_projects_menu_and_close_project_asks_then_stops_its_sess
     app.screen_side_set(SideItem::Sess(ClientSession::local(SessionKey::Pane(4))));
     app.mode = Mode::Side;
     app.on_side_key(&KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE));
-    assert_eq!(labels(&app), ["New terminal", "New worktree", "Open worktree…", "Copy path", "Rename project…", "Close project…"]);
+    assert_eq!(labels(&app), ["New terminal", "New worktree", "Open worktree…", "Copy path", "Rename project…", "Colour…", "Close project…"]);
     let close = labels(&app).len() - 1;
     app.menu_pick(close);
     let Mode::Confirm(c) = &app.mode else {
@@ -180,7 +181,7 @@ fn closing_a_project_with_no_session_takes_it_off_at_once_and_no_project_has_no_
     let pixls = app.screen.project_heads.iter().find(|h| h.name == "pixls").cloned().expect("pixls");
     let loose = HeadRef { loose: true, name: super::project_tree::NO_PROJECT.into(), ..pixls };
     app.menu_for_project(loose, (0, 0));
-    assert_eq!(labels(&app), ["New terminal", "Copy path"], "No project is no project: nothing to close");
+    assert_eq!(labels(&app), ["New terminal", "Copy path"], "No project is no project: nothing to close or colour");
 }
 
 #[test]
@@ -279,4 +280,47 @@ fn a_file_from_before_projects_keeps_its_machine_grouping() {
     saved.set_grouping(Grouping::Status);
     let back: Saved = serde_json::from_str(&serde_json::to_string(&saved).expect("written")).expect("read");
     assert_eq!(back.grouping(), Grouping::Status);
+}
+
+#[test]
+fn a_project_and_a_machine_take_the_colour_picked_for_them_and_none_keeps_them_plain() {
+    let mut app = two_machines();
+    let rows = side(&mut app, "colours");
+    let y = heading(&rows, "affiliate-site").expect("affiliate-site");
+    let x = rows[y].find("AS").expect("its letters") as u16;
+    let x = rows[y][..x as usize].chars().count() as u16;
+    app.menu_do(Act::Colour(project_colour_key("affiliate-site"), Some("red".into())));
+    assert_eq!(cells(&mut app)[(x, y as u16)].fg, app.theme.identity("red").expect("red"));
+    app.menu_do(Act::Colour(project_colour_key("affiliate-site"), Some("none".into())));
+    assert_eq!(cells(&mut app)[(x, y as u16)].fg, app.theme.muted, "none is plain");
+    app.menu_do(Act::Colour(project_colour_key("affiliate-site"), None));
+    assert!(!app.screen.saved.colours.contains_key(&project_colour_key("affiliate-site")), "automatic again");
+
+    app.menu_for_machine(MachineId(1), (0, 0));
+    let colour = labels(&app).iter().position(|l| l == "Colour…").expect("a remote machine's menu has Colour");
+    app.menu_pick(colour);
+    assert_eq!(labels(&app)[..2], ["✓ Automatic".to_string(), "  None".to_string()]);
+    app.menu_pick(2);
+    assert_eq!(app.screen.saved.colours.get(&machine_colour_key("Build")).map(String::as_str), Some("red"), "the first colour, Red");
+}
+
+#[test]
+fn panes_are_edged_in_their_projects_or_machines_colour_while_the_focused_one_keeps_the_focus_colour() {
+    let mut app = reference_fixture::world(Stage::None);
+    let focus = app.focused().expect("a focused pane");
+    let tab = app.screen.tab;
+    app.screen.tabs[tab].layout.split(focus.term, Dir::Right, 2);
+    let edge = |app: &mut App, term: u32| {
+        let buf = cells(app);
+        let r = app.pane_frames.iter().find(|(t, _)| t.term == term).map(|(_, r)| *r).expect("drawn");
+        buf[(r.x, r.y + 2)].fg
+    };
+    let plain = edge(&mut app, 2);
+    assert_eq!(plain, app.theme.line, "plain by default");
+    app.menu_do(Act::PaneColour("project"));
+    app.menu_do(Act::Colour(project_colour_key("affiliate-site"), Some("blue".into())));
+    assert_eq!(edge(&mut app, 2), app.theme.identity("blue").expect("blue"), "its project's colour");
+    assert_ne!(edge(&mut app, focus.term), app.theme.identity("blue").expect("blue"), "the focused pane keeps the focus colour");
+    app.menu_do(Act::PaneColour("machine"));
+    assert_eq!(edge(&mut app, 2), app.theme.line, "this computer's panes stay plain by machine");
 }

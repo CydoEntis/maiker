@@ -281,7 +281,7 @@ menu runs its items by letter while it is open.
 | `1`–`9` | Open that session |
 | `d` | Show the selected session's details beside it (name, state, what it is doing, who started it, folder, branch, machine, agent and model, last active, why, helpers, context); it follows the cursor, `d` or Esc hides it |
 | Space | Fold the helpers under the selected session, or bring them back; on a helper, fold the ones it sits among |
-| `p` | The selected session's project menu: New terminal, New worktree, Open worktree…, Copy path, Rename project…, Close project… |
+| `p` | The selected session's project menu: New terminal, New worktree, Open worktree…, Copy path, Rename project…, Colour…, Close project… |
 | `g` | Group by project, by status, by machine, and round again |
 | `s` | The next sort: by project, opened last first, A to Z, by machine; by status or machine, newest first, oldest first, A to Z |
 | `/` | Filter the list: type to narrow it by name, project, process, machine or branch; Enter opens the match under the cursor, Esc clears the filter |
@@ -290,7 +290,7 @@ menu runs its items by letter while it is open.
 | `+` on a machine heading | A shell on that machine at once |
 | Click, `+`, right-click a project heading | Fold it; a shell in its folder at once; its project menu |
 | `install` / `update` on a machine heading | Shown instead of `+` while the machine needs maiker installed or updated: runs it in a popup that asks first |
-| Right-click a machine heading | Install or Update Maiker (when it needs it), New shell here, Open a folder…, Clone a repository…, Details…, Reconnect, Machines… |
+| Right-click a machine heading | Install or Update Maiker (when it needs it), New shell here, Open a folder…, Clone a repository…, Details…, Colour… (another machine), Reconnect, Machines… |
 | Enter on a row of an agent a restart stopped | Types its resume command, then opens the session |
 | Esc | Return keyboard focus to the active pane |
 

@@ -96,6 +96,12 @@ pub enum Act {
     CopyProjectPath(String),
     /// Close a project: its sessions stop and it leaves the sidebar.
     CloseOpened(MachineId, super::screen::OpenedProject),
+    /// The Colour menu of a project or a machine, by its key in the saved colours.
+    ColourMenu(String),
+    /// Give a project or a machine a colour (`none` for none), or with `None` its automatic one.
+    Colour(String, Option<String>),
+    /// What colours a pane's edge: `""` nothing, `project` or `machine`.
+    PaneColour(&'static str),
     /// The filter's projects (false) or machines (true).
     FilterMenu(bool),
     /// Show only this project, or (`None`) everything.
@@ -443,6 +449,7 @@ impl App {
                 (format!("{}A\u{2013}Z", tick(sort == "az")), Act::SideSort("az")),
             ]);
         }
+        items.extend(self.pane_colour_items());
         let at = self.screen.group_at;
         self.menu("sidebar".into(), items, at);
     }
@@ -460,6 +467,7 @@ impl App {
         items.push(("Details…".to_string(), Act::MachineInfo(machine)));
         let title = match self.remotes.get(&machine) {
             Some(remote) => {
+                items.push(("Colour…".to_string(), Act::ColourMenu(super::screen::machine_colour_key(&remote.name))));
                 items.push(("Reconnect".to_string(), Act::MachineReconnect(machine)));
                 items.push(("Machines…".to_string(), Act::MachineOpen(machine)));
                 crate::hidden::sanitize(&remote.name, false)
@@ -1074,6 +1082,9 @@ impl App {
             | Act::ProjectWorktree(..)
             | Act::CopyProjectPath(_)
             | Act::CloseOpened(..)
+            | Act::ColourMenu(_)
+            | Act::Colour(..)
+            | Act::PaneColour(_)
             | Act::FilterMenu(_)
             | Act::FilterProject(_)
             | Act::FilterMachine(_)

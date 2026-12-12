@@ -586,7 +586,10 @@ fn the_sidebar_menu_button_orders_groups_and_switches_between_status_and_machine
             "  Group by machine",
             "✓ Newest first",
             "  Oldest first",
-            "  A–Z"
+            "  A–Z",
+            "✓ Plain panes",
+            "  Colour panes by project",
+            "  Colour panes by machine"
         ]
     );
     app.menu_pick(4);

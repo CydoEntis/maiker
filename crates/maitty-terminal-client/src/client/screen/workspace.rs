@@ -194,7 +194,8 @@ fn border_of(app: &mut App, term: ClientTerm, focused: bool, t: &Theme) -> Color
     let border = if closing(app, term) {
         t.err
     } else if !focused {
-        return t.line;
+        // Coloured by project or machine, a pane's edge says which; the focused one keeps the focus colour.
+        return app.pane_colour(term).unwrap_or(t.line);
     } else if armed(app) {
         // The same orange as the KEYS chip: the frame is how key mode shows now the bar is hidden in pane mode.
         t.blocked
