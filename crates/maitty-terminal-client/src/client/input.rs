@@ -951,6 +951,11 @@ impl App {
                     | screen::ScreenHit::MachineFix(machine)
                     | screen::ScreenHit::MachinePlus(machine),
                 )) => self.menu_for_machine(machine, at),
+                Some(Hit::Screen(screen::ScreenHit::ProjectHead(n) | screen::ScreenHit::ProjectPlus(n))) => {
+                    if let Some(head) = self.screen.project_heads.get(n).cloned() {
+                        self.menu_for_project(head, at);
+                    }
+                }
                 Some(Hit::Screen(screen::ScreenHit::Session(key))) => {
                     if let Some(id) = self.bare_conversation(key) {
                         self.menu_for_conversation(id, at);

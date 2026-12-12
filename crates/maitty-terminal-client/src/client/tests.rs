@@ -3039,6 +3039,7 @@ mod screen_tests {
     #[test]
     fn a_session_moves_to_the_group_of_its_state() {
         let (_, mut app) = super::design_tests::render_with(160, 45);
+        app.screen.saved.set_grouping(screen::Grouping::Status);
         let rows = |app: &mut App, codex: Status| {
             app.snap.terms.get_mut(&1).unwrap().status = Status::Idle;
             app.snap.terms.get_mut(&2).unwrap().status = codex;

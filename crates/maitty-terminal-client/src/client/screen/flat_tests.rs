@@ -95,6 +95,7 @@ fn side_of(row: &str) -> String {
 #[test]
 fn a_row_moves_to_the_group_of_its_status() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     for (status, heading) in [
         (Status::Working, "Working"),
         (Status::Blocked, "Needs you"),
@@ -294,6 +295,7 @@ fn a_machine_with_no_app_has_an_install_chip_on_its_heading_that_opens_the_popup
 #[test]
 fn hiding_the_sidebar_leaves_a_narrow_rail_that_brings_it_back() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     app.cfg.ui.motion = false;
     text(&mut app, 140, 36);
     app.act(Action::ToggleSidebar);
@@ -572,19 +574,27 @@ fn an_agent_pane_with_a_nearly_full_context_says_so_and_a_click_sends_compact() 
 #[test]
 fn the_sidebar_menu_button_orders_groups_and_switches_between_status_and_machine() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let rows = text(&mut app, 140, 36);
     let x = side(&rows, 1).chars().position(|c| c == '≡').expect("the ≡ button") as u16;
     click(&mut app, x, 1);
     assert_eq!(
         menu_labels(&app),
-        ["✓ Group by status", "  Group by machine", "✓ Newest first", "  Oldest first", "  A–Z"]
+        [
+            "  Group by project",
+            "✓ Group by status",
+            "  Group by machine",
+            "✓ Newest first",
+            "  Oldest first",
+            "  A–Z"
+        ]
     );
-    app.menu_pick(3);
+    app.menu_pick(4);
     let rows = text(&mut app, 140, 36);
     assert!(side(&rows, 1).contains("Maiker status · o") && side(&rows, 1).contains("⌕  +  ≡  «"), "the grouping words stop short of the buttons: {}", side(&rows, 1));
     assert!(row_of(&app, 4) < row_of(&app, 1), "oldest first: quick-fox (9h) before fix-footer (2m)");
     click(&mut app, x, 1);
-    app.menu_pick(1);
+    app.menu_pick(2);
     let rows = text(&mut app, 140, 36);
     assert!(rows.iter().any(|r| side_of(r).contains("This computer")), "now one section per machine");
 }
@@ -718,6 +728,7 @@ fn leaving_focus_mode_keeps_what_was_set_before_it() {
 #[test]
 fn tab_keys_step_through_the_sidebars_sessions_in_the_order_they_are_listed() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let (tx, mut rx) = mpsc::unbounded_channel();
     app.out = tx;
     text(&mut app, 140, 36);
@@ -962,8 +973,10 @@ fn clicking_a_subagent_shows_its_own_steps_from_its_record() {
 // ---- helpers: who started whom --------------------------------------------------------------
 
 /// The world with sessions 2 and 3 started by session 1's agent.
+/// The world grouped by status, where a helper sits under its starter whatever project each is in.
 fn world_with_helpers() -> App {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     for helper in [2, 3] {
         app.snap.terms.get_mut(&helper).expect("a session").started_by = Some(1);
     }
@@ -1067,6 +1080,7 @@ fn a_helper_whose_starter_is_gone_is_an_ordinary_row() {
 fn a_helper_a_chat_started_sits_under_the_chat() {
     use crate::conversation::{ConversationId, ExecutionKind, Provider, RecoveryState};
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let cwd = app.snap.terms[&2].cwd.clone();
     app.snap.conversations.push(crate::protocol::ConversationSummary {
         id: ConversationId(41),
@@ -1103,3 +1117,4 @@ fn a_helper_a_chat_started_sits_under_the_chat() {
     assert!(!side(&rows, row_of(&app, 3) + 1).contains('↳') && side(&rows, row_of(&app, 3)).chars().nth(4) != Some('│'), "{}", side(&rows, row_of(&app, 3)));
     assert!(side(&rows, helper_line(&rows)).contains("▾ 1 helper"), "the chat counts it: {rows:#?}");
 }
+

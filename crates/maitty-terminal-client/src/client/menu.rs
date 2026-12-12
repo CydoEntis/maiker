@@ -80,8 +80,32 @@ pub enum Act {
     /// Stop the daemon so the window reconnects to the installed version.
     RestartDaemon,
     InstallStatus(String),
-    /// How the sidebar lists sessions: by folder (true) or by priority (false).
-    GroupBy(bool),
+    /// How the sidebar groups sessions: `project`, `status` or `machine`.
+    GroupBy(&'static str),
+    /// How the sidebar orders projects: `""` opened last first, `name` or `machine`.
+    ProjectSort(&'static str),
+    /// A project heading's menu.
+    ProjectMenu(Box<super::screen::HeadRef>),
+    /// A machine heading's menu.
+    MachineMenu(MachineId),
+    /// A shell in a project's folder at once.
+    ProjectShell(MachineId, PathBuf),
+    /// A new worktree of a project's repository.
+    ProjectWorktree(MachineId, PathBuf),
+    /// Copy a project's folder.
+    CopyProjectPath(String),
+    /// Close a project: its sessions stop and it leaves the sidebar.
+    CloseOpened(MachineId, super::screen::OpenedProject),
+    /// The filter's projects (false) or machines (true).
+    FilterMenu(bool),
+    /// Show only this project, or (`None`) everything.
+    FilterProject(Option<String>),
+    /// Show only this machine (its `machine_key`), or every machine.
+    FilterMachine(Option<String>),
+    /// Every listed project, each opening its menu.
+    ProjectsMenu,
+    /// Every machine, each opening its menu.
+    MachinesMenu,
     /// Order a sidebar group: `""` newest change first, `oldest` or `az`.
     SideSort(&'static str),
     /// Open a session's check output in the evidence sheet.
@@ -314,7 +338,7 @@ fn closing_lines(
 fn is_danger(act: &Act) -> bool {
     matches!(
         act,
-        Act::End(_) | Act::CloseProject(_) | Act::ArchiveConversation(_) | Act::StopAgent(_)
+        Act::End(_) | Act::CloseProject(_) | Act::CloseOpened(..) | Act::ArchiveConversation(_) | Act::StopAgent(_)
     )
 }
 
@@ -402,16 +426,23 @@ impl App {
 
     /// The sidebar's `≡`: how sessions are grouped and ordered, the current choices ticked.
     pub(super) fn group_menu(&mut self) {
-        let by_machine = self.screen.saved.group_machine;
+        use super::screen::Grouping;
+        let grouping = self.screen.saved.grouping();
         let sort = self.screen.saved.side_sort.clone();
         let tick = |on: bool| if on { "\u{2713} " } else { "  " };
-        let items = vec![
-            (format!("{}Group by status", tick(!by_machine)), Act::GroupBy(false)),
-            (format!("{}Group by machine", tick(by_machine)), Act::GroupBy(true)),
-            (format!("{}Newest first", tick(sort.is_empty())), Act::SideSort("")),
-            (format!("{}Oldest first", tick(sort == "oldest")), Act::SideSort("oldest")),
-            (format!("{}A\u{2013}Z", tick(sort == "az")), Act::SideSort("az")),
-        ];
+        let mut items: Vec<(String, Act)> = [(Grouping::Project, "Group by project"), (Grouping::Status, "Group by status"), (Grouping::Machine, "Group by machine")]
+            .into_iter()
+            .map(|(g, label)| (format!("{}{label}", tick(grouping == g)), Act::GroupBy(g.saved())))
+            .collect();
+        if grouping == Grouping::Project {
+            items.extend(self.project_group_items());
+        } else {
+            items.extend([
+                (format!("{}Newest first", tick(sort.is_empty())), Act::SideSort("")),
+                (format!("{}Oldest first", tick(sort == "oldest")), Act::SideSort("oldest")),
+                (format!("{}A\u{2013}Z", tick(sort == "az")), Act::SideSort("az")),
+            ]);
+        }
         let at = self.screen.group_at;
         self.menu("sidebar".into(), items, at);
     }
@@ -911,6 +942,7 @@ impl App {
                 Some(c) => Some(c),
                 None => return,
             },
+            Act::CloseOpened(_, project) => Some(self.close_project_confirm(&a, project)),
             Act::CloseProject(pi) => model.get(*pi).map(|p| {
                 let n = p.sessions().count();
                 let away = self.put_away_in(&p.key);
@@ -1035,14 +1067,31 @@ impl App {
                 );
             }
             Act::Update => self.start_update(),
+            Act::ProjectSort(_)
+            | Act::ProjectMenu(_)
+            | Act::MachineMenu(_)
+            | Act::ProjectShell(..)
+            | Act::ProjectWorktree(..)
+            | Act::CopyProjectPath(_)
+            | Act::CloseOpened(..)
+            | Act::FilterMenu(_)
+            | Act::FilterProject(_)
+            | Act::FilterMachine(_)
+            | Act::ProjectsMenu
+            | Act::MachinesMenu => self.project_act(a),
             Act::SideSort(sort) => {
                 self.screen.saved.side_sort = sort.to_string();
                 self.screen.save();
                 self.screen.side_scroll = 0;
                 self.screen.follow = true;
             }
-            Act::GroupBy(by_machine) => {
-                self.screen.saved.group_machine = by_machine;
+            Act::GroupBy(grouping) => {
+                let grouping = match grouping {
+                    "status" => super::screen::Grouping::Status,
+                    "machine" => super::screen::Grouping::Machine,
+                    _ => super::screen::Grouping::Project,
+                };
+                self.screen.saved.set_grouping(grouping);
                 self.screen.save();
                 self.screen.side_scroll = 0;
                 self.screen.follow = true;
