@@ -202,13 +202,12 @@ export const machineFoldKey = (head: MachineHead): string => `machine\n${head.na
 
 /**
  * The sidebar's projects under a heading per machine, in the heads' own order, each keeping the order `sidebarOrder`
- * gave it. Null with one machine, which needs no heading. A filter leaves out the machines it empties.
+ * gave it. Null with one machine, which needs no heading.
  */
-export function machineSections(heads: readonly MachineHead[], projects: readonly ProjectGroup[], filtered: boolean): readonly MachineSection[] | null {
+export function machineSections(heads: readonly MachineHead[], projects: readonly ProjectGroup[]): readonly MachineSection[] | null {
   if (heads.length < MACHINES_NEEDING_HEADINGS) return null
   return heads.flatMap((head) => {
     const own = projects.filter((group) => group.head === head)
-    if (filtered && own.length === 0) return []
     const marks = own.flatMap((group) => (group.mark === null ? [] : [group.mark]))
     return [{ key: machineFoldKey(head), head, projects: own, mark: marks.length === 0 ? null : mostUrgent(marks) }]
   })
