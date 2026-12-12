@@ -1426,15 +1426,21 @@ impl App {
                 Btn::ViewChord(code, mods) => self.on_view_key(&KeyEvent::new(code, mods)),
                 Btn::Tick(i) => {
                     self.on_button(Hit::Button(Btn::Row(i)), false);
-                    self.on_view_key(&KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+                    // A folder's box ticks every file in it.
+                    let folder = matches!(&self.view, Some(View::Changes(v))
+                        if matches!(v.rows().get(i), Some(views::ChangesRow::Dir(..))));
+                    let key = if folder { super::changes_more::FOLDER_TICK } else { ' ' };
+                    self.on_view_key(&KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
                 }
                 Btn::Row(i) => match &mut self.view {
                     Some(View::Changes(v)) => {
-                        let rows = v.rows();
-                        if let (Some(views::ChangesRow::File(fi, _)), Some(r)) =
-                            (rows.get(i), v.review.as_mut())
-                        {
-                            r.sel = *fi;
+                        // A folder's heading chooses its first file.
+                        let file = v.rows().into_iter().skip(i).find_map(|row| match row {
+                            views::ChangesRow::File(fi, _) => Some(fi),
+                            _ => None,
+                        });
+                        if let (Some(fi), Some(r)) = (file, v.review.as_mut()) {
+                            r.sel = fi;
                             r.diff_sel = None;
                             r.scroll = 0;
                         }

@@ -34,7 +34,7 @@ pub struct ChangesView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChangesRow {
-    /// Folder name, depth.
+    /// A folder's heading: its path ("" for the project's top), depth.
     Dir(String, usize),
     /// Index into `review.files`, depth.
     File(usize, usize),
@@ -102,8 +102,8 @@ impl ChangesView {
             .collect()
     }
 
-    /// The changed files as a tree: folders, then their files; the ones you've reviewed
-    /// sink to the bottom.
+    /// The changed files under their folders' headings, one heading per folder (the project's
+    /// top first); the ones you've reviewed sink to the bottom.
     pub fn rows(&self) -> Vec<ChangesRow> {
         let Some(r) = &self.review else {
             return Vec::new();
@@ -123,25 +123,30 @@ impl ChangesView {
             return Vec::new();
         };
         idx.sort_by(|a, b| r.files[*a].path.cmp(&r.files[*b].path));
+        let paths: Vec<&str> = idx.iter().map(|i| r.files[*i].path.as_str()).collect();
         let mut rows = Vec::new();
-        let mut open: Vec<String> = Vec::new();
-        for i in idx {
-            let parts: Vec<&str> = r.files[i].path.split('/').collect();
-            let dirs = &parts[..parts.len().saturating_sub(1)];
-            let common = open
-                .iter()
-                .zip(dirs.iter())
-                .take_while(|(a, b)| a == *b)
-                .count();
-            open.truncate(common);
-            for (d, name) in dirs.iter().enumerate().skip(common) {
-                rows.push(ChangesRow::Dir(name.to_string(), d));
-                open.push(name.to_string());
-            }
-            rows.push(ChangesRow::File(i, dirs.len()));
+        for (folder, at) in group_by_folder(&paths) {
+            rows.push(ChangesRow::Dir(folder.to_string(), 0));
+            rows.extend(at.into_iter().map(|a| ChangesRow::File(idx[a], 1)));
         }
         rows
     }
+}
+
+/// A path's folder, without the trailing slash; "" for a file at the project's top.
+pub fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// `paths` grouped by the folder each sits in, as positions in `paths`: the project's top
+/// first, then the folders by name, each keeping the order its files were given in.
+pub fn group_by_folder<'a>(paths: &[&'a str]) -> Vec<(&'a str, Vec<usize>)> {
+    let mut groups: std::collections::BTreeMap<&str, Vec<usize>> = std::collections::BTreeMap::new();
+    for (at, path) in paths.iter().enumerate() {
+        groups.entry(folder_of(path)).or_default().push(at);
+    }
+    // "" sorts before any name, so the project's top comes first.
+    groups.into_iter().collect()
 }
 
 /// Word-wrap to `width` columns.
@@ -1554,6 +1559,22 @@ mod tests {
     }
 
     #[test]
+    fn a_files_folder_is_its_path_but_its_name_and_the_top_is_empty() {
+        assert_eq!(folder_of("src/ui/app.ts"), "src/ui");
+        assert_eq!(folder_of("README.md"), "");
+    }
+
+    #[test]
+    fn files_group_by_folder_the_top_first_each_in_the_order_given() {
+        let paths = ["src/b.ts", "docs/a.md", "README.md", "src/a.ts", "Cargo.toml"];
+        assert_eq!(
+            group_by_folder(&paths),
+            [("", vec![2, 4]), ("docs", vec![1]), ("src", vec![0, 3])]
+        );
+        assert!(group_by_folder(&[]).is_empty(), "no files, no group");
+    }
+
+    #[test]
     fn change_tree_groups_folders() {
         let mut v = ChangesView {
             extra: Default::default(),
@@ -1589,7 +1610,8 @@ mod tests {
         assert_eq!(
             shape,
             [
-                "README.md",
+                "/",
+                "  README.md",
                 "src/",
                 "  src/auth.ts",
                 "  src/rate.ts",
