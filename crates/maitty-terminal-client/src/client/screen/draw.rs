@@ -376,7 +376,7 @@ pub(in crate::client) fn draw(app: &mut App, f: &mut Frame, area: Rect, t: &Them
             draw_helpers_pop(app, f.buffer_mut(), above, g.side, helpers_ask::Asker::Chat(chat), t)
         }
         Mode::Secret { term, .. } => draw_secret_pop(app, f.buffer_mut(), above, g.side, term, t),
-        _ => {}
+        _ => detail_card::draw_detail_card(app, f.buffer_mut(), above, g.side, t),
     }
     if let Some(term) = app.popup() {
         let whole = above;

@@ -35,6 +35,7 @@ impl App {
             KeyCode::Char('n') if plain => self.act(Action::PickSession),
             KeyCode::Char('?') if plain => self.act(Action::Help),
             KeyCode::Char(' ') if plain => return self.fold_cursor_helpers(),
+            KeyCode::Char('d') if plain => self.toggle_detail_card(),
             _ => return false,
         }
         true
