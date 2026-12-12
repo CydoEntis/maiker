@@ -22,6 +22,9 @@ const SOME_PICKED: &str = "[-]";
 const FILE_INDENT: u16 = 2;
 /// Columns the box and the checkbox take at the left of a file row.
 const BOX_W: u16 = 4;
+/// Columns the diff needs before old and new stand side by side, each half wide enough to read;
+/// narrower, it stays unified.
+const SPLIT_MIN_COLS: u16 = 70;
 
 /// What the commit box holds and says under it.
 struct MessageBox {
@@ -135,8 +138,14 @@ pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rec
     draw_files(app, buf, Rect { y: top, height: list, ..inner }, t, v, r);
     let diff_top = top + list;
     draw_rule(buf, inner, diff_top, t);
+    let split = app.screen.saved.changes_split;
+    if split {
+        let label = if split_fits(split, inner.width) { " old │ new " } else { " too narrow to split " };
+        let x = inner.right().saturating_sub(label.chars().count() as u16 + 1);
+        put(buf, x, diff_top, &[seg(label, Style::default().fg(t.muted).bg(t.bg))], inner.right());
+    }
     let diff = Rect { y: diff_top + 1, height: room.saturating_sub(list + 1), ..inner };
-    draw_diff(buf, diff, t, v, r);
+    draw_diff(buf, diff, t, v, r, split);
     let foot_top = inner.bottom() - foot;
     draw_rule(buf, inner, foot_top, t);
     draw_box(app, buf, Rect { y: foot_top + 1, height: lines.len() as u16 + 2, ..inner }, t, &boxed, &lines);
@@ -228,41 +237,153 @@ fn panel_diff_line(t: &Theme, l: &str) -> (Vec<Seg>, Option<Color>) {
     }
 }
 
-/// The selected file's diff from `r.scroll`, with the comments written under their lines and the
-/// cursor's row marked while the diff has the keys.
-fn draw_diff(buf: &mut Buffer, rect: Rect, t: &Theme, v: &ChangesView, r: &Review) {
-    let path = r.files.get(r.sel).map(|f| f.path.as_str()).unwrap_or("");
-    let mut rows: Vec<(Option<usize>, Vec<Seg>, Option<Color>)> = Vec::new();
-    for (k, l) in r.diff.iter().enumerate() {
-        let (segs, tint) = panel_diff_line(t, l);
-        rows.push((Some(k), segs, tint));
-        for c in v.extra.comments.iter().filter(|c| c.path == path && c.index == k) {
-            rows.push((None, vec![seg(format!("  ✎ {}", c.comment), Style::default().fg(t.accent))], None));
+/// A row of the old-beside-new diff, as indices into the file's diff lines.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SplitRow {
+    /// The old line at the left, the new at the right; an unchanged line is both.
+    Pair(Option<usize>, Option<usize>),
+    /// A line across both: a hunk's header, or a note of git's own.
+    Across(usize),
+}
+
+impl SplitRow {
+    /// The diff lines the row shows.
+    fn lines(self) -> Vec<usize> {
+        match self {
+            SplitRow::Pair(old, new) if old == new => old.into_iter().collect(),
+            SplitRow::Pair(old, new) => old.into_iter().chain(new).collect(),
+            SplitRow::Across(i) => vec![i],
         }
     }
-    let height = usize::from(rect.height);
+}
+
+/// A diff's lines as rows of two columns. Each removed line of a run stands beside the added line
+/// in the same place of the run that replaced it; the longer run's rest stands alone.
+pub(super) fn split_rows(diff: &[String]) -> Vec<SplitRow> {
+    let mut rows = Vec::new();
+    let (mut removed, mut added): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    let end_run = |rows: &mut Vec<SplitRow>, removed: &mut Vec<usize>, added: &mut Vec<usize>| {
+        for at in 0..removed.len().max(added.len()) {
+            rows.push(SplitRow::Pair(removed.get(at).copied(), added.get(at).copied()));
+        }
+        removed.clear();
+        added.clear();
+    };
+    for (i, line) in diff.iter().enumerate() {
+        if line.starts_with('-') {
+            // A removal after an addition starts another run: the two it follows are a pair already.
+            if !added.is_empty() {
+                end_run(&mut rows, &mut removed, &mut added);
+            }
+            removed.push(i);
+        } else if line.starts_with('+') {
+            added.push(i);
+        } else {
+            end_run(&mut rows, &mut removed, &mut added);
+            if line.starts_with(' ') {
+                rows.push(SplitRow::Pair(Some(i), Some(i)));
+            } else if !line.is_empty() {
+                rows.push(SplitRow::Across(i));
+            }
+        }
+    }
+    end_run(&mut rows, &mut removed, &mut added);
+    rows
+}
+
+/// What a row of the drawn diff holds: diff lines, or a comment written under one.
+enum DiffRow<'a> {
+    Unified(usize),
+    Split(SplitRow),
+    Comment(&'a str),
+}
+
+impl DiffRow<'_> {
+    fn lines(&self) -> Vec<usize> {
+        match self {
+            DiffRow::Unified(i) => vec![*i],
+            DiffRow::Split(row) => row.lines(),
+            DiffRow::Comment(_) => Vec::new(),
+        }
+    }
+}
+
+/// The first row to draw: the one at the diff's scroll, moved so the cursor's row is in view.
+fn first_row(rows: &[DiffRow], scroll: usize, cursor: Option<usize>, height: usize) -> usize {
     let last_start = rows.len().saturating_sub(height);
     let mut start = rows
         .iter()
-        .position(|(k, ..)| k.is_some_and(|k| k >= usize::from(r.scroll)))
+        .position(|row| row.lines().iter().any(|k| *k >= scroll))
         .unwrap_or(last_start)
         .min(last_start);
-    if let Some(at) = v.extra.line.and_then(|line| rows.iter().position(|(k, ..)| *k == Some(line))) {
+    if let Some(at) = cursor.and_then(|line| rows.iter().position(|row| row.lines().contains(&line))) {
         if at < start {
             start = at;
         } else if height > 0 && at >= start + height {
             start = at + 1 - height;
         }
     }
-    for (offset, (index, segs, tint)) in rows.iter().skip(start).take(height).enumerate() {
-        let y = rect.y + offset as u16;
-        let line = Rect { y, height: 1, ..rect };
-        let on = index.is_some() && *index == v.extra.line;
-        let bg = if on { t.sel_on(t.bg) } else { tint.unwrap_or(t.bg) };
-        fill(buf, line, bg);
-        let segs: Vec<Seg> = segs.iter().map(|(s, st)| (s.clone(), st.bg(bg))).collect();
-        put(buf, line.x, y, &segs, line.right());
+    start
+}
+
+/// Whether the diff stands old beside new: asked for, and wide enough for two readable halves.
+fn split_fits(split: bool, width: u16) -> bool {
+    split && width >= SPLIT_MIN_COLS
+}
+
+/// The selected file's diff from `r.scroll`, unified or old beside new, with the comments written
+/// under their lines and the cursor's line marked while the diff has the keys.
+fn draw_diff(buf: &mut Buffer, rect: Rect, t: &Theme, v: &ChangesView, r: &Review, split: bool) {
+    let path = r.files.get(r.sel).map(|f| f.path.as_str()).unwrap_or("");
+    let comments_on = |k: usize| v.extra.comments.iter().filter(move |c| c.path == path && c.index == k).map(|c| DiffRow::Comment(&c.comment));
+    let mut rows: Vec<DiffRow> = Vec::new();
+    if split_fits(split, rect.width) {
+        for row in split_rows(&r.diff) {
+            rows.push(DiffRow::Split(row));
+            for k in row.lines() {
+                rows.extend(comments_on(k));
+            }
+        }
+    } else {
+        for k in 0..r.diff.len() {
+            rows.push(DiffRow::Unified(k));
+            rows.extend(comments_on(k));
+        }
     }
+    let height = usize::from(rect.height);
+    let start = first_row(&rows, usize::from(r.scroll), v.extra.line, height);
+    let half = rect.width.saturating_sub(2) / 2;
+    for (offset, row) in rows.iter().skip(start).take(height).enumerate() {
+        let line = Rect { y: rect.y + offset as u16, height: 1, ..rect };
+        match row {
+            DiffRow::Unified(k) | DiffRow::Split(SplitRow::Across(k)) => draw_diff_line(buf, line, t, &r.diff[*k], v.extra.line == Some(*k)),
+            DiffRow::Split(SplitRow::Pair(old, new)) => {
+                // The rule, then a column apart from it, so the new side reads as its own.
+                let left = Rect { width: half, ..line };
+                let right = Rect { x: line.x + half + 2, width: line.width.saturating_sub(half + 2), ..line };
+                for (side, k) in [(left, old), (right, new)] {
+                    match k {
+                        Some(k) => draw_diff_line(buf, side, t, &r.diff[*k], v.extra.line == Some(*k)),
+                        None => fill(buf, side, t.bg),
+                    }
+                }
+                put(buf, line.x + half, line.y, &[seg("│ ", Style::default().fg(t.line).bg(t.bg))], line.right());
+            }
+            DiffRow::Comment(text) => {
+                fill(buf, line, t.bg);
+                put(buf, line.x, line.y, &[seg(format!("  ✎ {text}"), Style::default().fg(t.accent).bg(t.bg))], line.right());
+            }
+        }
+    }
+}
+
+/// One diff line across `line`, tinted by what it did, or marked as the cursor's.
+fn draw_diff_line(buf: &mut Buffer, line: Rect, t: &Theme, text: &str, on: bool) {
+    let (segs, tint) = panel_diff_line(t, text);
+    let bg = if on { t.sel_on(t.bg) } else { tint.unwrap_or(t.bg) };
+    fill(buf, line, bg);
+    let segs: Vec<Seg> = segs.iter().map(|(s, st)| (s.clone(), st.bg(bg))).collect();
+    put(buf, line.x, line.y, &segs, line.right());
 }
 
 /// The message in a bordered box; a click on it edits.
@@ -318,6 +439,38 @@ mod tests {
         assert_eq!(box_lines(text, 40, false), ["one", "two", "three…"]);
         assert_eq!(box_lines(text, 40, true), ["three", "four", "five"]);
         assert_eq!(box_lines("one\n", 40, true), ["one", ""], "a new line is a line to type on");
+    }
+
+    #[test]
+    fn old_and_new_stand_side_by_side_each_removal_beside_the_addition_in_its_place() {
+        let diff: Vec<String> =
+            ["@@ -1,4 +1,4 @@", " same", "-old one", "-old two", "+new one", " tail", "-gone", "+a", "+b", "-later", "", "\\ No newline at end of file"]
+                .iter()
+                .map(|l| l.to_string())
+                .collect();
+        use SplitRow::{Across, Pair};
+        assert_eq!(
+            split_rows(&diff),
+            [
+                Across(0),
+                Pair(Some(1), Some(1)),
+                Pair(Some(2), Some(4)),
+                Pair(Some(3), None),
+                Pair(Some(5), Some(5)),
+                Pair(Some(6), Some(7)),
+                Pair(None, Some(8)),
+                // A removal after an addition starts a run of its own.
+                Pair(Some(9), None),
+                Across(11),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_split_diff_falls_back_to_unified_when_the_panel_is_narrow() {
+        assert!(split_fits(true, SPLIT_MIN_COLS));
+        assert!(!split_fits(true, SPLIT_MIN_COLS - 1));
+        assert!(!split_fits(false, 200), "only when asked for");
     }
 
     #[test]
