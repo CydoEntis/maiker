@@ -492,6 +492,8 @@ impl App {
             ServerMsg::Reply(Reply::GitHubRepos { tag, answer }) => self.github_repos_arrived(machine, tag, answer),
             ServerMsg::Reply(Reply::GitHubOwners { tag, answer }) => self.github_owners_arrived(machine, tag, answer),
             ServerMsg::Reply(Reply::Specialists(list)) => self.specialists_arrived(machine, list),
+            ServerMsg::Reply(Reply::PullRequests { tag, answer }) => self.pulls_arrived(machine, tag, answer),
+            ServerMsg::Reply(Reply::PullRequest { tag, answer }) => self.pull_arrived(machine, tag, answer),
             ServerMsg::Reply(Reply::WorktreeStanding(standing)) => self.tidy_standing_arrived(machine, standing),
             ServerMsg::Reply(Reply::Folders { tag, listing }) => {
                 if let Mode::Finder(fd) = &mut self.mode

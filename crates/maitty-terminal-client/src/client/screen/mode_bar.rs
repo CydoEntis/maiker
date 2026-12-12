@@ -659,6 +659,21 @@ fn view_holder(app: &App) -> Option<Holder> {
             ],
             ("Esc", "close"),
         ),
+        View::Pulls(v) if v.reader.is_some() => holder(
+            "PULL REQUEST",
+            &[("↑↓", "scroll"), ("f", "files"), ("o", "on GitHub")],
+            ("Esc", "back"),
+        ),
+        View::Pulls(v) if v.searching => holder(
+            "PULL REQUESTS",
+            &[("", "type to search"), ("Enter", "keep")],
+            ("Esc", "clear"),
+        ),
+        View::Pulls(_) => holder(
+            "PULL REQUESTS",
+            &[("/", "search"), ("Enter", "read"), ("r", "refresh"), ("o", "on GitHub")],
+            ("Esc", "close"),
+        ),
         View::Check(_) => holder(
             "CHECK",
             &[("r", "re-run"), ("f", "full output"), ("i", "why")],

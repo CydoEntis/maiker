@@ -103,6 +103,7 @@ impl App {
             Action::ReloadAgents => self.reload_agents_from_menu(),
             Action::Branches => self.toggle_branch_sheet(),
             Action::References => self.toggle_references_sheet(),
+            Action::PullRequests => self.toggle_pulls_sheet(),
             Action::History => self.mode = Mode::History { sel: 0 },
             Action::Machines => self.open_machines(),
             Action::SpawnTab(c) => {
@@ -377,6 +378,7 @@ impl App {
             Action::Changes,
             Action::Branches,
             Action::References,
+            Action::PullRequests,
             Action::CopyMode,
             Action::Search,
             Action::ScrollUp,

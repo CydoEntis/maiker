@@ -1742,6 +1742,10 @@ mod fuzzy;
 mod popover;
 mod popups;
 mod references_sheet;
+mod pull_reader;
+mod pulls_sheet;
+#[cfg(test)]
+mod pulls_tests;
 mod search;
 mod secret_ask;
 mod session_find;
@@ -1779,6 +1783,6 @@ pub(in crate::client) use self::{clone_repo::*, settings_page::draw_settings_scr
 pub(in crate::client) use self::{
     branch_sheet::*, card::*, check_actions::*, check_approve::*, check_sheet::*, dialogs::*,
     draw::*, heads::*, helpers_ask::*, keyoverlay::*, leader::*, mode_bar::*, popover::*,
-    popups::*, references_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, kept::*, usage::*,
+    popups::*, pulls_sheet::*, references_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, kept::*, usage::*,
     helper_view::*, status_log::*, workspace::*,
 };
