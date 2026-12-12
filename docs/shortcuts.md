@@ -80,7 +80,7 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `h` | History: what happened |
 | `e` | References (in the side panel) |
 | `o` | Find a file |
-| `l` | Worktrees: new, clean up, merge, delete (a second step) |
+| `l` | Worktrees: new, clean up, all worktrees, merge, delete (a second step) |
 | `y` | Copy mode: select text in the pane |
 
 ### Maiker
@@ -249,7 +249,21 @@ in a git project. Section headers (NEW, TOOLS, FIND, SIDEBAR) are not rows: the 
 | Keys | Action |
 | --- | --- |
 | n, s, m, d | New worktree, switch via Inbox, open Changes to merge, remove worktree |
+| c, a | Clean up this project's worktrees; the Worktrees view of every machine (below) |
 | Backspace, Esc | Return to the key map, or close |
+
+## Worktrees view
+
+Key mode `l` then `a`, or Search commands' **All worktrees, every machine…**. Every worktree each machine keeps in its
+worktrees folder, by repository, open here or not.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j | Choose a worktree |
+| Enter, c | Clean up its repository (the cleanup keys below); Esc there comes back here |
+| m | Merge it into the branch its main checkout has out (asks first; this computer only) |
+| r | Make its deleted folder again (this computer only) |
+| Esc | Close |
 
 ## Sidebar keyboard focus
 

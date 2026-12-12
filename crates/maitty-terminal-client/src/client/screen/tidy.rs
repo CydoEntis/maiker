@@ -74,21 +74,7 @@ impl App {
             );
             return;
         };
-        // Counted from the server's own list: a pane folded into a split has no row, and
-        // must still keep its worktree.
         let machine = p.machine;
-        let terms = self.snap_of(machine).map(|s| &s.terms);
-        let sessions = |dir: &Path| {
-            terms
-                .into_iter()
-                .flat_map(|terms| terms.values())
-                .filter(|t| {
-                    t.top
-                        .as_deref()
-                        .is_some_and(|top| path_key(top) == path_key(dir))
-                })
-                .count()
-        };
         let found: Vec<(PathBuf, String, String, usize)> = p
             .wts
             .iter()
@@ -98,15 +84,44 @@ impl App {
                     w.path.clone(),
                     w.name.clone(),
                     w.branch.clone(),
-                    sessions(&w.path),
+                    self.sessions_in(machine, &w.path),
                 )
             })
             .collect();
-        let repo = p.path.clone();
+        // Opened from the project, not from the Worktrees view: Esc closes it.
+        self.screen.kept_return = None;
+        self.tidy_start(p.path.clone(), p.name.clone(), machine, found);
+    }
+
+    /// The sessions `machine` runs in the worktree at `dir`. Counted from the server's own list:
+    /// a pane folded into a split has no row, and must still keep its worktree.
+    pub(in crate::client) fn sessions_in(&self, machine: MachineId, dir: &Path) -> usize {
+        self.snap_of(machine)
+            .map(|s| &s.terms)
+            .into_iter()
+            .flat_map(|terms| terms.values())
+            .filter(|t| {
+                t.top
+                    .as_deref()
+                    .is_some_and(|top| path_key(top) == path_key(dir))
+            })
+            .count()
+    }
+
+    /// The clean-up list of the repository at `repo` on `machine`, for these worktrees (folder,
+    /// name, branch, sessions in it): this computer's are read with git off the UI thread,
+    /// another machine's daemon is asked about each.
+    pub(in crate::client) fn tidy_start(
+        &mut self,
+        repo: PathBuf,
+        name: String,
+        machine: MachineId,
+        found: Vec<(PathBuf, String, String, usize)>,
+    ) {
         let inactive_after = self.cfg.worktree.inactive_days;
         let mut view = TidyView {
             repo: repo.clone(),
-            name: p.name.clone(),
+            name,
             rows: None,
             sel: 0,
             machine,
@@ -129,6 +144,9 @@ impl App {
         self.spawn_bg(move || {
             let mut rows: Vec<TidyRow> = found
                 .into_iter()
+                // Git still lists a worktree whose folder was deleted, but there is nothing to
+                // remove: it is left out, as another machine's daemon leaves it out.
+                .filter(|(path, ..)| path.exists())
                 .map(|(path, name, branch, sessions)| {
                     let standing = crate::tidy::standing(&path, inactive_after);
                     let ticked = comes_ticked(sessions, &standing);
@@ -231,6 +249,7 @@ impl App {
         match k.code {
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
+                self.kept_back(None);
                 return;
             }
             KeyCode::Up | KeyCode::Char('k') => v.sel = v.sel.saturating_sub(1),

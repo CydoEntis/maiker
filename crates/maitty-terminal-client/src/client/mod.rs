@@ -53,6 +53,7 @@ mod themes;
 mod turn_range;
 mod view_keys;
 mod views;
+mod worktree_ops;
 
 use crate::brand::APP_COMMAND;
 use crate::config::{Config, Keymap};
@@ -193,6 +194,8 @@ enum Mode {
     },
     /// A repo's worktrees and which to remove.
     Tidy(Box<screen::TidyView>),
+    /// Every worktree each machine keeps, by repository.
+    Kept(Box<screen::KeptView>),
     /// "Close …?" with confirm / cancel.
     Confirm(Box<menu::Confirm>),
     /// Run a repo's check command? Asked only when you open its waiting item.

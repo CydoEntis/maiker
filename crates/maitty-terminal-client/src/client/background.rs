@@ -388,6 +388,7 @@ impl App {
                     self.pane_search_failed();
                 }
                 self.tidy_failed(machine);
+                self.kept_failed(machine, &e);
                 // A listing another machine refused leaves the Finder waiting no more.
                 if let Mode::Finder(fd) = &mut self.mode
                     && fd.machine == machine
@@ -441,6 +442,10 @@ impl App {
                         || !self.snap.terms.is_empty()
                         || !self.snap.conversations.is_empty()) => {}
             ServerMsg::Bye => self.quit = Some("server exited".into()),
+            ServerMsg::Reply(Reply::Worktrees(list)) if self.kept_waits(machine) => {
+                self.kept_listed(machine, list)
+            }
+            ServerMsg::Reply(Reply::Ok) => self.kept_removed(machine),
             // Worktrees are listed for this computer's own folders only.
             ServerMsg::Reply(Reply::Worktrees(list)) if machine == MachineId::LOCAL => {
                 if let Mode::Worktrees { items, .. } = &mut self.mode {

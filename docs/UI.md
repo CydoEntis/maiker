@@ -646,7 +646,8 @@ the TUI's (`maitty-terminal-client/src/references.rs`). Not built: a dedicated B
 ## Project-specific: features that need a pane's files
 
 Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees and the
-palette's Worktrees view, which ask the machine's daemon) and the
+Worktrees view of either client, which ask the machine's daemon; their Merge and Recreate run this computer's git and
+are refused for another machine) and the
 TUI's Resume a conversation here read or change the files of their pane. For a pane on another machine they only show
 one error toast, always: "<Feature> is local-only in v1: the files are on <machine>, not on this computer." The check
 is per pane. Menu entries that would run git in a remote pane's folder are left out of its menu.

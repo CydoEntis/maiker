@@ -508,6 +508,10 @@ impl App {
     /// A confirm answered (`act` when yes): do it, and go back to the sidebar if it was
     /// asked from there.
     pub(in crate::client) fn confirm_done(&mut self, act: Option<crate::client::menu::Act>) {
+        let removing = match &act {
+            Some(crate::client::menu::Act::Tidy(machine, _)) => Some(*machine),
+            _ => None,
+        };
         let back = self.screen.side_return.take();
         let inbox = self.screen.inbox_return.take();
         let yes = act.is_some();
@@ -521,6 +525,7 @@ impl App {
         if let Some(v) = self.screen.settings_return.take() {
             self.mode = Mode::ScreenSettings(v);
         }
+        self.kept_back(removing);
         if let Some(item) = back {
             if yes {
                 self.screen_side_set(item);
@@ -2036,6 +2041,7 @@ impl App {
                 self.act(Action::Changes);
             }
             ScreenHit::TidyRow(i) => self.tidy_click(i),
+            ScreenHit::KeptRow(i) => self.kept_click(i),
             ScreenHit::ClonePick(i) => self.clone_click(i),
             ScreenHit::CloneGo => self.clone_click_go(),
             ScreenHit::SpecialistRow(i) => self.specialists_click(i),
@@ -2109,6 +2115,9 @@ impl App {
                         saving,
                         &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
                     );
+                } else if matches!(self.mode, Mode::Tidy(_)) {
+                    self.mode = Mode::Normal;
+                    self.kept_back(None);
                 } else {
                     self.mode = Mode::Normal;
                 }
