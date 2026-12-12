@@ -310,6 +310,7 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | Tab, Shift+Tab, Left, Right | Step through `now`, `today`, `7 days`, `30 days` |
 | Up, Down | Choose a session |
 | Enter | Go to the chosen session while it is open |
+| `b` | On `30 days`: set the monthly budget (Settings › Agents, its amount ready to type) |
 | Esc, `u`, `q` | Close |
 
 ## Text prompts and worktree picker

@@ -20,6 +20,8 @@ appearance = "dark"
 
 scrollback = 10000          # lines kept per pane in the client
 replay_bytes = 2097152      # output kept per pane by the daemon, replayed on reattach
+# monthly_budget = 50       # US dollars Usage and cost (leader u) measures the last 30 days' reported
+                            # cost against; 0, the default, is none. The desktop app keeps its own.
 
 # Extra environment for every pane.
 [env]

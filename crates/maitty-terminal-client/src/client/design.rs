@@ -1146,7 +1146,7 @@ impl AgentRow {
 
 /// The settings' headings in the order they come, each tab's in turn.
 /// The design's own rows come first, under no heading.
-const GROUP_ORDER: [&str; 20] = [
+const GROUP_ORDER: [&str; 21] = [
     "",
     "UPDATES",
     "STARTUP",
@@ -1166,6 +1166,7 @@ const GROUP_ORDER: [&str; 20] = [
     AGENT_STATUS_GROUP,
     "HELPERS",
     "LIMITS",
+    "USAGE",
     "AGENTS TALKING TO AGENTS",
 ];
 
@@ -1227,6 +1228,7 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
             "detection.working_window_ms" => AGENT_STATUS_GROUP,
             "sessions.helpers" | "sessions.helpers_at_once" | "ui.subagent_count" => "HELPERS",
             "auto_continue" => "LIMITS",
+            "monthly_budget" => "USAGE",
             p if p.starts_with("mcp.") => "AGENTS TALKING TO AGENTS",
             _ => "OTHER",
         },
@@ -1397,7 +1399,7 @@ pub(super) fn control(
                     ]
                 }
                 Kind::Key => keycap(t, &super::modal::display(cfg, s).replace("C-", "Ctrl+")),
-                Kind::Text | Kind::Folder | Kind::Program(_) => {
+                Kind::Text | Kind::Folder | Kind::Program(_) | Kind::Dollars => {
                     if selected && let Some(e) = &v.editing {
                         vec![
                             seg(format!(" {e}"), Style::default().bg(t.card2).fg(t.strong)),

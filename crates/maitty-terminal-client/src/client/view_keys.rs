@@ -588,11 +588,17 @@ impl App {
         if let Some(mut text) = v.editing.take() {
             match k.code {
                 KeyCode::Esc => {}
-                KeyCode::Enter => {
-                    if let Some(design::SRow::Setting(s)) = row {
-                        self.save_setting(s.path, text.trim().into());
-                    }
-                }
+                KeyCode::Enter => match row {
+                    Some(design::SRow::Setting(s)) if s.kind == Kind::Dollars => match modal::parse_dollars(&text) {
+                        Some(dollars) => self.save_setting(s.path, dollars.into()),
+                        None => {
+                            self.notify("Could not save the budget: type an amount in dollars, such as 50 or 12.50.".into(), true);
+                            v.editing = Some(text);
+                        }
+                    },
+                    Some(design::SRow::Setting(s)) => self.save_setting(s.path, text.trim().into()),
+                    _ => {}
+                },
                 KeyCode::Backspace => {
                     text.pop();
                     v.editing = Some(text);
@@ -701,6 +707,7 @@ impl App {
                         self.mode = Mode::Finder(Box::new(fd));
                         return true;
                     }
+                    Kind::Dollars => v.editing = Some(modal::dollars_text(&self.cfg, s)),
                     Kind::Text | Kind::Program(_) => {
                         let cur = modal::current(&self.cfg, s.path)
                             .and_then(|x| x.as_str().map(str::to_string))
