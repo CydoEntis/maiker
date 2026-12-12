@@ -76,6 +76,9 @@ pub(super) struct Saved {
     pub names: HashMap<String, String>,
     /// Files marked reviewed in Changes: folder key -> file -> what it was like then.
     pub reviewed: HashMap<String, HashMap<String, u64>>,
+    /// Changes draws a file's diff old beside new (where the panel is wide enough), not unified.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changes_split: bool,
     /// Commands run from the key overlay, latest first (config spelling), for its RECENT.
     pub recent: Vec<String>,
     /// The side sheet's width per kind of view (`SheetKind::key`), as you sized it.

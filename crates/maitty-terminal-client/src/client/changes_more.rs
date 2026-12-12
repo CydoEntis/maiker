@@ -28,6 +28,8 @@ const GIT_WAIT: Duration = Duration::from_secs(crate::protocol::GIT_SYNC_LIMIT_S
 
 /// The key that ticks, or unticks, every file in the chosen file's folder.
 pub const FOLDER_TICK: char = 'g';
+/// The key that draws the diff old beside new, or unified again.
+const SPLIT: char = 'v';
 /// The key that asks to discard the chosen file's changes, and the question's mark.
 const DISCARD: char = 'z';
 
@@ -629,6 +631,12 @@ impl App {
         }
         if v.confirm.is_some() {
             return None;
+        }
+        // Old beside new or unified, kept for the next time Changes opens.
+        if k.code == KeyCode::Char(SPLIT) && !ctrl {
+            self.screen.saved.changes_split = !self.screen.saved.changes_split;
+            self.screen.save();
+            return Some(true);
         }
         // The diff has the keys: a cursor on its lines.
         if let Some(line) = v.extra.line {

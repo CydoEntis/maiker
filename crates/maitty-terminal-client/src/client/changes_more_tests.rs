@@ -390,3 +390,25 @@ fn files_sit_under_their_folders_and_one_tick_takes_a_whole_folder() {
     assert!(app.on_button(Hit::Button(Btn::Tick(folder_box)), false));
     assert_eq!(view(&app).picked(), ["README.md"], "clicking the folder's box leaves it all out");
 }
+
+#[test]
+fn v_draws_the_diff_old_beside_new_where_the_panel_is_wide_enough() {
+    let (mut app, _rx, _bg) = open_with_diff();
+    press(&mut app, KeyCode::Down);
+    app.request_diff();
+    press(&mut app, KeyCode::Char('v'));
+    assert!(app.screen.saved.changes_split, "kept for the next time");
+    let narrow = frame(&mut app, "split asked for in a narrow panel");
+    assert!(narrow.contains("too narrow to split"), "{narrow}");
+    assert!(!narrow.lines().any(|l| l.contains("− ") && l.contains("+ ")), "unified: {narrow}");
+    app.screen.saved.sheet_w.insert("changes".into(), 100);
+    let wide = raw_text(&mut app, Layout::Floating, 220, 34, "unicode");
+    if maitty_shared::brand::env_var("SHOW").is_ok() {
+        println!("---- old beside new\n{wide}");
+    }
+    assert!(wide.contains("old │ new"), "{wide}");
+    assert!(wide.lines().any(|l| l.contains("−     old();") && l.contains("+     new();")), "the removal beside its addition: {wide}");
+    press(&mut app, KeyCode::Char('v'));
+    let unified = raw_text(&mut app, Layout::Floating, 220, 34, "unicode");
+    assert!(!unified.contains("old │ new") && !unified.lines().any(|l| l.contains("−     old();") && l.contains("+     new();")), "{unified}");
+}
