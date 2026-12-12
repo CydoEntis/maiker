@@ -218,6 +218,8 @@ pub(super) struct Screen {
     pub sub_ids: Vec<(String, String)>,
     /// The sessions whose finished subagents are listed instead of folded into a count.
     pub subs_opened: HashSet<ClientSession>,
+    /// The sessions whose helpers are folded away under them in the sidebar.
+    pub helpers_folded: HashSet<ClientSession>,
     /// The session of each "N done" line drawn this frame (`ScreenHit::SubagentsDone`).
     pub done_rows: Vec<ClientSession>,
     /// The session you were last on in each fleet: what picking the fleet opens.
@@ -1481,6 +1483,8 @@ pub(super) enum ScreenHit {
     /// A session's "N done" line under its subagents (its place in `Screen::done_rows`): lists or
     /// folds its finished subagents.
     SubagentsDone(usize),
+    /// The line under a session that counts its helpers: fold them away or bring them back.
+    FoldHelpers(ClientSession),
     /// The release chip on the sidebar's foot: its menu, opening upward.
     /// The `n new session` chip in a workspace with no pane open.
     NoPaneNew,

@@ -277,6 +277,7 @@ menu runs its items by letter while it is open.
 | Up / k, Down / j, Home, End | Browse the sessions, first, last; the active session stays selected |
 | Right | Enter the selected session |
 | `1`–`9` | Open that session |
+| Space | Fold the helpers under the selected session, or bring them back; on a helper, fold the ones it sits among |
 | `/` | Filter the list: type to narrow it by name, project, process, machine or branch; Enter opens the match under the cursor, Esc clears the filter |
 | Enter | Open the selected session; opening a sleeping session wakes it. On a session whose check failed, could not run, was overridden, went stale or is never run for its repo, open its evidence sheet instead; on one whose repo command waits for approval, open the approval |
 | Menu key (`.` after the prefix), right-click | The session's menu |
