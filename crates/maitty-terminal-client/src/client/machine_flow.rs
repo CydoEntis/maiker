@@ -350,7 +350,7 @@ impl App {
         let fix = self
             .machine_id_named(&def.name)
             .and_then(|id| self.machine_fix(id));
-        let program = std::env::current_exe()
+        let program = crate::installed_executable::service_executable()
             .ok()
             .and_then(|exe| exe.to_str().map(str::to_string))
             .unwrap_or_else(|| env!("APP_COMMAND").to_string());
