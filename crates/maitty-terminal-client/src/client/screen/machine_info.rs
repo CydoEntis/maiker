@@ -10,6 +10,7 @@
 
 use super::machines::MachineNotice;
 use super::*;
+use crate::client::service_log;
 use crate::hidden::sanitize;
 use crate::protocol::{
     ClientMsg, GITHUB_SIGN_IN_COMMAND, GitConfigWrite, GitHubReport, GitIdentity,
@@ -282,19 +283,43 @@ impl App {
                 }
             }
             KeyCode::Char('o') if v.machine == MachineId::LOCAL => {
-                let log = service_log();
+                let log = service_log::path();
                 self.open_outside(log, "the service log".to_string());
             }
             KeyCode::Char('y') if v.machine == MachineId::LOCAL => {
-                let log = service_log().display().to_string();
+                let log = service_log::path().display().to_string();
                 crate::client::copy::to_clipboard(&log);
                 v.notice = Some(say(format!("Copied {log}"), false));
+            }
+            KeyCode::Char('s') if v.machine == MachineId::LOCAL => {
+                v.notice = Some(say("Saving a copy of the log…", false));
+                self.spawn_bg(|| {
+                    let saved = service_log::save_copy();
+                    crate::client::Bg::Then(Box::new(move |app: &mut App| app.log_copy_saved(saved)))
+                });
             }
             _ => {
                 Self::list_move(&mut v.sel, rules, k);
             }
         }
         true
+    }
+
+    /// The copy of the log is saved, or could not be: said in the details while they are open, else
+    /// in a toast.
+    pub(in crate::client) fn log_copy_saved(&mut self, saved: anyhow::Result<PathBuf>) {
+        let notice = match saved {
+            Ok(file) => say(
+                format!("Saved {}. Look before you share it: it names your folders.", crate::client::design::tilde(&file)),
+                false,
+            ),
+            Err(e) => say(format!("Could not save the log: {e:#}"), true),
+        };
+        match &mut self.mode {
+            Mode::MachineInfo(v) if v.machine == MachineId::LOCAL => v.notice = Some(notice),
+            _ => self.notify(notice.text, notice.error),
+        }
+        self.dirty = true;
     }
 
     /// GitHub's own sign-in in a new session on the machine. False: the view closed for it.
@@ -433,11 +458,6 @@ fn form_text(form: &mut RuleForm) -> Option<&mut String> {
     }
 }
 
-/// This computer's service log, beside its other files.
-fn service_log() -> PathBuf {
-    crate::config::data_dir().join("daemon.log")
-}
-
 /// The socket this window and its service share: `AGENT_SOCKET`, else the default one.
 fn socket_label() -> String {
     maitty_shared::brand::env_var("SOCKET").unwrap_or_else(|_| "default".into())
@@ -451,7 +471,7 @@ pub(in crate::client) fn machine_info_keys(v: &MachineInfoView) -> Vec<(&'static
                 keys.extend([("x", "remove rule"), ("↑↓", "move")]);
             }
             if v.machine == MachineId::LOCAL {
-                keys.extend([("o", "open log"), ("y", "copy log path")]);
+                keys.extend([("o", "open log"), ("s", "save a copy"), ("y", "copy log path")]);
             }
             keys.extend([("r", "refresh"), ("Esc", "close")]);
             keys
@@ -538,7 +558,7 @@ fn list_lines(app: &App, v: &MachineInfoView, t: &Theme) -> Vec<Line> {
         Some(snap) if v.machine == MachineId::LOCAL => {
             let version = if snap.daemon_version.is_empty() { "unknown".to_string() } else { sanitize(&snap.daemon_version, false) };
             out.push((2, vec![seg(format!("service {version} · {sessions} session{plural} · socket {}", sanitize(&socket_label(), false)), text)]));
-            out.push((2, vec![seg("service log  ", Style::default().fg(t.muted)), seg(crate::client::design::tilde(&service_log()), text)]));
+            out.push((2, vec![seg("service log  ", Style::default().fg(t.muted)), seg(crate::client::design::tilde(&service_log::path()), text)]));
         }
         snap => {
             let target = app.cfg.machines.iter().find(|m| m.name.eq_ignore_ascii_case(app.machine_name(v.machine))).map(|m| sanitize(&m.target, false)).unwrap_or_default();

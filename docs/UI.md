@@ -616,7 +616,9 @@ Code: `client/screen/machines.rs`, `client/machine_flow.rs`, `client/machine_con
   buttons, never the state. Toasts and sounds from a machine are off until turned on; clipboard writes are on until
   turned off, and turning them on asks first.
 - **A machine's details** (`machine_info.rs`): answers carry a tag, so a stray answer is dropped. GitHub sign-in runs
-  exactly `GITHUB_SIGN_IN_COMMAND` in a session on that machine. A git rule is written only after a clean preview.
+  exactly `GITHUB_SIGN_IN_COMMAND` in a session on that machine. A git rule is written only after a clean preview. For
+  this computer `s` saves the last 4 MB of the service log, from a whole line, to Downloads as the desktop's Save a copy
+  does (`service_log.rs`), off the UI thread and never over a file that is there.
 - **Windows** shows `Windows: use ssh keys or an agent. Password prompts work in the popup but are not remembered.`
 - **Adding shows no steps** (ADR 0017). A target ssh would read as an option, or with whitespace, is refused before
   anything runs. The entry is `name` and `target` only, so ssh's own config applies, appended atomically to

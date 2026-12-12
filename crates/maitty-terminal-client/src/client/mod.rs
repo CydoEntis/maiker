@@ -44,6 +44,7 @@ mod resume;
 mod routing;
 mod screen;
 mod send_file;
+mod service_log;
 mod spinners;
 pub mod ssh_hosts;
 mod tasks;

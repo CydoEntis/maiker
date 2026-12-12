@@ -299,7 +299,7 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | `a` | Add a folder rule: Tab between Folder, Name, Email and GitHub account (Left, Right pick the account); Enter previews the lines it writes, Enter again writes them, Esc goes back |
 | Up, Down | Choose a folder rule |
 | `x` or Delete | Remove the chosen rule Maiker wrote (Enter confirms, Esc keeps it) |
-| `o`, `y` | This computer only: open the service log, copy its path |
+| `o`, `s`, `y` | This computer only: open the service log, save a copy of its end in Downloads (`maiker-log.txt`), copy its path |
 | `r` | Read it all again |
 | Esc | Close |
 
