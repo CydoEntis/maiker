@@ -566,7 +566,6 @@ pub(in crate::client) fn frame_beside_row(
     (x0, w, h): (u16, u16, u16),
     t: &Theme,
 ) -> (Rect, Rect) {
-    let ascii = app.cfg.ui.glyphs == "ascii";
     let hit_row = app.hits.iter().find_map(|(r, hit)| match hit {
         crate::client::Hit::Screen(ScreenHit::Session(t))
             if *t == row && r.right() <= x0 =>
@@ -606,6 +605,23 @@ pub(in crate::client) fn frame_beside_row(
         }
     }
 
+    popover_frame(app, buf, r, anchor, t);
+    hit(app, r, ScreenHit::Noop);
+    (r, anchor)
+}
+
+/// A popover beside the sidebar row at `anchor`, `(x0, w, h)` in size, that leaves the screen as it is: one that only
+/// tells, so the list beside it stays readable. It takes no clicks. Returns its frame.
+pub(in crate::client) fn frame_quiet_beside(app: &mut App, buf: &mut Buffer, screen: Rect, anchor: Rect, (x0, w, h): (u16, u16, u16), t: &Theme) -> Rect {
+    let top = place(screen, anchor, h).max(framed(app, screen).y);
+    let r = Rect { x: x0, y: top, width: w, height: h.min(screen.bottom().saturating_sub(top)) };
+    popover_frame(app, buf, r, anchor, t);
+    r
+}
+
+/// The popover's frame on the card colour, with a `◂` at the row it is beside.
+fn popover_frame(app: &App, buf: &mut Buffer, r: Rect, anchor: Rect, t: &Theme) {
+    let ascii = app.cfg.ui.glyphs == "ascii";
     let look = Look::of(&app.cfg.ui);
     fill(buf, r, t.card);
     let edge = Style::default().fg(t.accent).bg(t.card);
@@ -627,7 +643,6 @@ pub(in crate::client) fn frame_beside_row(
     ] {
         buf[(xx, yy)].set_symbol(s).set_style(edge);
     }
-    hit(app, r, ScreenHit::Noop);
     if anchor.y > r.y && anchor.y < r.bottom() - 1 {
         put(
             buf,
@@ -640,8 +655,6 @@ pub(in crate::client) fn frame_beside_row(
             r.x + 1,
         );
     }
-
-    (r, anchor)
 }
 
 /// The popover's top row for a session row at `anchor`: its top border a line above the row,

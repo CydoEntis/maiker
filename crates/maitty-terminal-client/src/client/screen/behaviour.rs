@@ -1012,6 +1012,7 @@ impl App {
                 self.screen.filter.clear();
                 self.screen.side_scroll = 0;
             }
+            KeyCode::Esc if self.screen.detail_card => self.screen.detail_card = false,
             KeyCode::Esc => self.screen_side_leave(),
             _ if self.keymap.is_prefix(&spec) => {
                 self.mode = Mode::Prefix {

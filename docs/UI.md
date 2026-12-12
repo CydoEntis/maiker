@@ -564,7 +564,9 @@ is an ordinary row that names its starter; the count is never a status (`mark_he
 `TermInfo::subagent_activity` and clear after `FINISHED_LINGER_SECS`; the agent's own background list outranks the
 daemon's count, so a lost stop neither leaves a row nor holds the session as working. **Put away**
 (`screen/put_away.rs`) stops and moves nothing, with a 6 s undo; a put-away session is hidden except while it needs you.
-`F2` renames in place through the shared rename. Keys are in `screen/side_keys.rs`.
+`F2` renames in place through the shared rename. The terminal has no hover: `d` shows the desktop's hover card
+(`screen/detail_card.rs`, the same facts and order as `hoverCard.ts`) beside the cursor's row without dimming, and it
+follows the cursor until `d` or Esc. Keys are in `screen/side_keys.rs`.
 
 **Status glyphs** (`screen/status_mark.rs`): by default (`ui.glyphs = "unicode"`) each state has its own shape, so
 colour is not the only cue: `!` needs you, `✓` done, `×` problem, `–` idle, `┆` unreachable machine; working is the

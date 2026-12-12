@@ -68,6 +68,8 @@ pub(super) struct Helpers {
     pub total: usize,
     /// How many of them wait on you.
     pub needs: usize,
+    /// How many of them the daemon reports working, the ones waiting for a free slot among them.
+    pub working: usize,
 }
 
 impl Helpers {
@@ -392,6 +394,7 @@ fn mark_helpers(app: &App, rows: &mut [SideRow]) {
     for (helper, by) in starters.into_iter().enumerate() {
         let Some(by) = by else { continue };
         let needs = rows[helper].state == State::Needs;
+        let working = rows[helper].state == State::Working;
         let starter = rows.iter_mut().find(|row| match &by {
             By::Pane(term) => row.term == Some(*term),
             By::Chat(key) => row.key == *key,
@@ -400,6 +403,7 @@ fn mark_helpers(app: &App, rows: &mut [SideRow]) {
             (Some(starter), _) => {
                 starter.helpers.total += 1;
                 starter.helpers.needs += usize::from(needs);
+                starter.helpers.working += usize::from(working);
                 let (key, name) = (starter.key, starter.name.clone());
                 rows[helper].starter_key = Some(key);
                 name

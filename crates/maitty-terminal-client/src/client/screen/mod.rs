@@ -218,6 +218,8 @@ pub(super) struct Screen {
     pub sub_ids: Vec<(String, String)>,
     /// The sessions whose finished subagents are listed instead of folded into a count.
     pub subs_opened: HashSet<ClientSession>,
+    /// The detail card shows beside the sidebar row the cursor is on (`d`).
+    pub detail_card: bool,
     /// The sessions whose helpers are folded away under them in the sidebar.
     pub helpers_folded: HashSet<ClientSession>,
     /// The session of each "N done" line drawn this frame (`ScreenHit::SubagentsDone`).
@@ -1714,6 +1716,7 @@ pub(in crate::client) use service::{Service, draw_service_down, service_chip};
 mod updates;
 pub(in crate::client) use updates::draw_updates;
 mod closing;
+mod detail_card;
 pub(in crate::client) use closing::{Closing, draw_banner};
 mod put_away;
 #[cfg(test)]
