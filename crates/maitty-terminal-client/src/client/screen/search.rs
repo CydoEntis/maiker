@@ -162,6 +162,8 @@ fn curated(app: &App) -> Vec<CommandRow> {
     out.push(command(app, "Settings", Action::Settings));
     let sidebar = if app.sidebar { "Collapse sidebar" } else { "Expand sidebar" };
     out.push(command(app, sidebar, Action::ToggleSidebar));
+    let focus = if app.in_focus_mode() { "Leave focus mode" } else { "Focus mode" };
+    out.push(command(app, focus, Action::FocusMode));
     let by_machine = app.screen.saved.group_machine;
     let group = if by_machine { "Group by status" } else { "Group by machine" };
     out.push(CommandRow { label: group.into(), keys: String::new(), run: Run::GroupBy(!by_machine) });

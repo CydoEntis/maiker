@@ -544,7 +544,9 @@ only when START does not fit. Cards and hints are drawn from the first frame and
 ## Project-specific: hiding the sidebar
 
 The sidebar shows or collapses (`App::sidebar`) to a narrow rail (`draw_rail`): `»`, `⌕`, `+`, one status mark per
-session and `≡`. Leader `b` or the `«` button collapses it; `»` brings it back.
+session and `≡`. Leader `b` or the `«` button collapses it; `»` brings it back. **Focus mode** (leader `Ctrl+F`, or
+Search commands) zooms the pane and collapses the sidebar in one step, and the same key puts back the zoom and the
+sidebar as they were before it (`App::focus_before`).
 
 ## Project-specific: the sidebar
 

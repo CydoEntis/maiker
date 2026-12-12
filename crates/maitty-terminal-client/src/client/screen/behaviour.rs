@@ -8,6 +8,13 @@ use crate::client::ids::ClientTerm;
 
 pub(in crate::client) use crate::gitfs::WT_NAMES;
 
+/// The zoom and the sidebar as they were when focus mode began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::client) struct FocusBefore {
+    zoom: Option<usize>,
+    sidebar: bool,
+}
+
 impl App {
     /// Where a session that just got the focus shows: beside the one it was opened from, in
     /// a new tab, in the tab that already shows it, or in place of the one you were on.
@@ -551,6 +558,38 @@ impl App {
     }
 
     /// The focused pane fills its view, or goes back to its split.
+    /// Whether the view is in focus mode now: the pane zoomed and the sidebar hidden, however
+    /// it got there.
+    pub(in crate::client) fn in_focus_mode(&self) -> bool {
+        self.screen.zoom == Some(self.screen.tab) && !self.sidebar
+    }
+
+    /// Focus mode: zoom and hide the sidebar in one step, or undo both. Leaving puts back how
+    /// the view was before, so a sidebar hidden beforehand stays hidden.
+    fn toggle_focus_mode(&mut self) {
+        if self.in_focus_mode() {
+            let before = self.focus_before.take().unwrap_or(FocusBefore { zoom: None, sidebar: true });
+            self.screen.zoom = before.zoom;
+            self.sidebar = before.sidebar;
+            self.screen.follow = true;
+            return;
+        }
+        self.focus_before = Some(FocusBefore { zoom: self.screen.zoom, sidebar: self.sidebar });
+        self.screen.zoom = Some(self.screen.tab);
+        self.sidebar = false;
+        if self.mode == Mode::Side {
+            self.screen_side_leave();
+        }
+        let again = self
+            .keymap
+            .prefixed_order
+            .iter()
+            .find(|k| self.keymap.prefixed.get(k) == Some(&Action::FocusMode))
+            .map(|k| format!(": {} {} leaves it", super::mode_bar::short_key(&self.keymap.prefix), super::mode_bar::short_key(k)))
+            .unwrap_or_default();
+        self.notify(format!("Focus mode{again}"), false);
+    }
+
     fn toggle_zoom(&mut self) {
         let tab = self.screen.tab;
         self.screen.zoom = if self.screen.zoom == Some(tab) {
@@ -684,6 +723,7 @@ impl App {
             Action::Worktrees => self.open_keymap(Some(Step::Worktrees)),
             // The tabs of the fleet you are in, one per ship, in creation order.
             Action::ZoomPane => self.toggle_zoom(),
+            Action::FocusMode => self.toggle_focus_mode(),
             Action::SwapNext => {
                 let shown: Vec<ClientTerm> =
                     self.screen.leaf_rects.iter().map(|(id, _)| *id).collect();

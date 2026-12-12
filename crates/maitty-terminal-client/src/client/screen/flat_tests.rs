@@ -661,6 +661,42 @@ fn zoom_fills_the_view_with_the_focused_pane_and_again_brings_the_split_back() {
 }
 
 #[test]
+fn focus_mode_zooms_and_hides_the_sidebar_and_again_puts_both_back() {
+    let mut app = split_world(2);
+    text(&mut app, 140, 36);
+    let key: crate::keys::KeySpec = "ctrl+f".parse().expect("a key");
+    assert_eq!(app.keymap.prefixed.get(&key), Some(&Action::FocusMode), "the leader then Ctrl+F");
+    app.act(Action::FocusMode);
+    let rows = text(&mut app, 140, 36);
+    assert!(app.in_focus_mode() && !app.sidebar);
+    show(&rows, "focus mode");
+    // The sidebar is its narrow rail; beside it one pane fills the rest.
+    let beside_rail: String = rows[0].chars().skip(6).collect();
+    assert_eq!(beside_rail.matches('╭').count(), 1, "{}", rows[0]);
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("^space ^f leaves it")));
+    app.act(Action::FocusMode);
+    let rows = text(&mut app, 140, 36);
+    assert!(app.sidebar && app.screen.zoom.is_none());
+    assert_eq!(work(&rows, 0).matches('╭').count(), 2);
+}
+
+#[test]
+fn leaving_focus_mode_keeps_what_was_set_before_it() {
+    let mut app = split_world(2);
+    app.sidebar = false;
+    app.act(Action::FocusMode);
+    assert!(app.in_focus_mode());
+    app.act(Action::FocusMode);
+    assert!(!app.sidebar, "hidden before, hidden after");
+    assert!(app.screen.zoom.is_none());
+    // Zoom and hide by hand, and the same key still leaves it.
+    app.act(Action::ZoomPane);
+    assert!(app.in_focus_mode());
+    app.act(Action::FocusMode);
+    assert!(app.sidebar && app.screen.zoom.is_none());
+}
+
+#[test]
 fn tab_keys_step_through_the_sidebars_sessions_in_the_order_they_are_listed() {
     let mut app = reference_fixture::world(Stage::None);
     let (tx, mut rx) = mpsc::unbounded_channel();

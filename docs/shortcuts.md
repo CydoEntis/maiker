@@ -55,6 +55,7 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `Tab` | Focus the next pane |
 | `←` `↓` `↑` `→` | Move to the pane that way (left past the edge: the sidebar) |
 | `z` | Zoom the pane: it fills the view until pressed again |
+| `Ctrl+F` | Focus mode: zoom the pane and collapse the sidebar in one step; again puts both back as they were |
 | `x` | Close what has the keys: the side panel (Files, Changes, Branch, a check) when it has them, else the focused pane, with an undo (a running agent asks for the same press again) |
 | `m` | Move the pane: trade places with the next one of the view |
 | `Ctrl`+arrows | Resize the pane |

@@ -190,6 +190,8 @@ pub enum Action {
     FocusNext,
     /// The focused pane fills its view, or goes back to its split.
     ZoomPane,
+    /// The focused pane fills the window with the sidebar hidden; again puts both back as they were.
+    FocusMode,
     /// The focused pane trades places with the next one of its view.
     SwapNext,
     /// Type into the sidebar's filter.
@@ -342,6 +344,7 @@ impl Action {
             Action::Focus(d) => format!("Focus the pane {}", dir(d)),
             Action::FocusNext => "Next pane".into(),
             Action::ZoomPane => "Zoom pane".into(),
+            Action::FocusMode => "Focus mode".into(),
             Action::SwapNext => "Move pane".into(),
             Action::FilterSessions => "Filter sessions".into(),
             Action::Usage => "Usage and cost".into(),
@@ -447,6 +450,7 @@ impl Action {
             Action::Focus(dir) => format!("focus-{}", d(dir)),
             Action::FocusNext => "focus-next".into(),
             Action::ZoomPane => "zoom-pane".into(),
+            Action::FocusMode => "focus-mode".into(),
             Action::SwapNext => "swap-next".into(),
             Action::FilterSessions => "filter-sessions".into(),
             Action::Usage => "usage".into(),
@@ -564,6 +568,7 @@ impl FromStr for Action {
             "focus-down" => Action::Focus(Down),
             "focus-next" => Action::FocusNext,
             "zoom-pane" => Action::ZoomPane,
+            "focus-mode" => Action::FocusMode,
             "swap-next" | "move-pane" => Action::SwapNext,
             "filter-sessions" => Action::FilterSessions,
             "usage" => Action::Usage,
@@ -700,6 +705,7 @@ pub const DEFAULT_PREFIX_KEYS: &[(&str, &str)] = &[
     ("_", "split-up"),
     ("\\", "split-left"),
     ("z", "zoom-pane"),
+    ("ctrl+f", "focus-mode"),
     ("a", "broadcast"),
     ("x", "close-pane"),
     ("m", "swap-next"),
