@@ -181,6 +181,20 @@ pub const SETTINGS: &[Setting] = &[
         help: "After this computer updates, each machine follows once its agents are idle. Off: press u on each in Machines.",
     },
     Setting {
+        path: "updates.install_when_idle",
+        label: "Install updates when idle",
+        kind: Kind::Bool,
+        cat: Cat::General,
+        help: "Never while an agent is working or waiting on you, nor within five minutes of typing, nor while this window is in front.",
+    },
+    Setting {
+        path: "updates.restart_service_when_idle",
+        label: "Restart the service when idle",
+        kind: Kind::Bool,
+        cat: Cat::General,
+        help: "After an update, an older service restarts by itself once no agent is working or waiting on you. Sessions come back.",
+    },
+    Setting {
         path: "ui.splash",
         label: "Splash screen",
         kind: Kind::Bool,

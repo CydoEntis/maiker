@@ -185,6 +185,12 @@ pattern_rows = 12
 # each machine yourself.
 # [updates]
 # machines = true
+# The terminal app installs a release it found by itself, only while no agent is
+# working or waiting on you, nobody typed for five minutes and its window is out
+# of focus; and restarts an older service once no agent is working or waiting and
+# its sessions come back.
+# install_when_idle = true
+# restart_service_when_idle = true
 
 # [[recipes]]
 # name = "feature"

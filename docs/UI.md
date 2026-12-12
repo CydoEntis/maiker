@@ -654,6 +654,13 @@ words (`window_title`), and writes it only when it changes. With **Notification 
 - **Service a release behind** (desktop, `serviceRestart.ts`): with **Restart the service when idle** on (the default)
   the window restarts it at the first quiet moment. A service that cannot say who is working, or whose sessions are not
   saved, is never restarted unasked. Whether it is behind is read from the real version mismatch.
+- **Updates when idle** (TUI, `client/idle_update.rs`, `screen/release.rs`): the desktop's rules, ported with their
+  tests. With `[updates] install_when_idle` on, a release that was found (not one skipped) is fetched and installed,
+  and the window switches to it, only while no session is working or needs you, nobody typed or pasted for five minutes
+  and the terminal reports the window out of focus (a terminal that never reports focus never installs unasked). With
+  `restart_service_when_idle` on, an older service is restarted through the usual restart once no session is working,
+  needs you or is unknown and its sessions come back (`restore.enabled`, or none), once per older version. A config
+  that cannot be read turns both off.
 - **Updates & help** (desktop, `UpdatesPage.tsx`): the repair never speaks the service's protocol. Every restart goes
   through `RestartServiceDialog` first; **Force update** without saved sessions needs its explicit confirm.
 - **No sessions**: the desktop's empty state (`EmptyStart.tsx`) shows once the service has listed its sessions, headed
