@@ -129,13 +129,13 @@ app when you're happy.
 <details open>
 <summary><strong>Terminal app</strong></summary>
 
-1. Open a terminal in your project and run `maiker`.
+1. Open a terminal in your project and run `maiker-tui` (or `maiker`, which opens it).
 2. Press `Ctrl+T` (or click a machine's **+** in the sidebar) and a shell opens at once where you
    are; type `claude` (or any agent) in it. `cd` anywhere and the
    session moves to that project.
 3. Watch the sidebar. Each machine lists its sessions with a status mark: teal spinner working,
    yellow needs you, green finished, red stopped, grey idle. Click a row to go to that session.
-4. Press `Ctrl+Space`, then `q` to step away. Your agents keep running; run `maiker` to come back.
+4. Press `Ctrl+Space`, then `q` to step away. Your agents keep running; run `maiker-tui` to come back.
 5. Run `maiker doctor` to check your setup and connect agents for exact status.
 
 </details>

@@ -204,7 +204,9 @@ monorepo split.
 
 ## Project-specific: system context
 
-The terminal `maiker` binary runs as a daemon or as a client:
+The `maiker` binary runs as the daemon or as a command-line client; the full-screen terminal UI
+is its own binary, `maiker-tui`, beside it (ADR 0025). Both come from the `apps/tui` package and
+still link the same client crate:
 
 - **Daemon (server):** called `maikerd` on screen and as the desktop app's bundled file (it is the
   `daemon` subcommand of the one binary; a service started under the older bundled name
@@ -215,7 +217,7 @@ The terminal `maiker` binary runs as a daemon or as a client:
   It starts detached from whoever started it: its own session on unix (`setsid`); on Windows a new
   process group with no console window, out of the starter's job (`CREATE_BREAKAWAY_FROM_JOB`) when
   the job allows it, since closing a job ends everything in it.
-- **Client (UI):** the full-screen TUI. Connects over a local socket (named pipe
+- **Client (UI):** the full-screen TUI, `maiker-tui` (`maiker` with no command opens it). Connects over a local socket (named pipe
   on Windows, Unix socket elsewhere), receives snapshots and pane output, sends
   commands and keystrokes. Many clients can attach; any can detach.
 - **CLI subcommands** (`maiker send`, `maiker read`, `maiker wait`, `maiker worktree`,
