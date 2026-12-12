@@ -330,6 +330,9 @@ impl Finder {
             waiting: false,
             abs: None,
             missing: false,
+            can_create: true,
+            making: None,
+            make_failed: None,
         };
         f.refresh();
         f
@@ -342,6 +345,7 @@ impl Finder {
         f.q = "~/".into();
         f.dir = PathBuf::new();
         f.wanted = None;
+        f.can_create = false;
         f.refresh();
         f
     }
@@ -387,7 +391,7 @@ impl Finder {
             return false;
         }
         (self.list, self.here_repo) = (list, repo);
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
         true
     }
 
@@ -407,8 +411,9 @@ impl Finder {
         self.here_repo = false;
         self.waiting = false;
         self.missing = !listing.exists;
+        self.can_create = listing.exists && listing.can_create;
         self.abs = Some(crate::hidden::sanitize(&listing.path, false)).filter(|p| !p.is_empty());
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
         true
     }
 
@@ -469,10 +474,36 @@ impl Finder {
             self.abs = None;
             self.missing = false;
             self.waiting = self.remote();
+            // Another machine says again, for this folder, whether it makes folders here.
+            self.can_create = !self.remote();
             self.wanted = Some(dir.clone());
             self.dir = dir;
         }
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
+    }
+
+    /// The name typed in the folder shown, when it can be made there as a new folder: a valid
+    /// name (`folder_name::problem`) that no listed folder has, on a machine that makes folders,
+    /// with no other being made. Its row comes after the folders.
+    pub fn new_folder(&self) -> Option<String> {
+        let (dir, part) = self.split();
+        let listed = dir == self.dir && !(self.remote() && (self.waiting || self.missing));
+        let taken = self.list.iter().any(|(n, _)| n.eq_ignore_ascii_case(&part));
+        let fine = maitty_shared::folder_name::problem(&part).is_none();
+        (listed && self.can_create && self.making.is_none() && !taken && fine).then_some(part)
+    }
+
+    /// How many rows can be chosen: the folders, and the new folder after them.
+    pub fn choices(&self) -> usize {
+        self.rows().len() + usize::from(self.new_folder().is_some())
+    }
+
+    /// The folder a new one is made in, as its machine's daemon reads it.
+    pub fn parent_for_new(&self) -> String {
+        match &self.abs {
+            Some(abs) if self.remote() => abs.clone(),
+            _ => self.dir.display().to_string(),
+        }
     }
 
     /// Rows shown: "." (open this folder), ".." (up), then matching subfolders.
@@ -732,7 +763,33 @@ pub(in crate::client) fn draw_finder(
             ScreenHit::FinderPick(i),
         );
     }
-    if fd.remote() && (fd.waiting || fd.missing) {
+    // A name that matches no folder here can be made as one, in the row after the folders.
+    let new_folder = fd.new_folder();
+    let making = fd.making.as_ref().map(|(_, name)| name.clone());
+    let shown = rows.len() + usize::from(new_folder.is_some() || making.is_some());
+    if let Some(name) = new_folder.clone().or(making.clone())
+        && let Some(at) = rows.len().checked_sub(start).filter(|at| *at < max)
+    {
+        let y = r.y + 6 + at as u16;
+        let sel = rows.len() == fd.sel && making.is_none();
+        let bg = sel_row(app, buf, r, y, sel, t);
+        let st = Style::default().bg(bg);
+        let mut ls = st.fg(if sel { t.strong } else { t.fg });
+        if sel {
+            ls = ls.add_modifier(Modifier::BOLD);
+        }
+        put(buf, r.x + 3, y, &[seg("+ ", st.fg(t.accent)), seg(format!("new folder {name}"), ls)], r.right() - 30);
+        let tag = if making.is_some() { "making…".to_string() } else { format!("makes it in {}", folder_name(Path::new(&fd.parent_for_new()))) };
+        let tag: String = tag.chars().take(26).collect();
+        put(buf, r.right().saturating_sub(3 + tag.width() as u16), y, &[seg(tag, st.fg(t.muted))], r.right());
+        if making.is_none() {
+            hit(app, Rect { x: r.x + 1, y, width: r.width - 2, height: 1 }, ScreenHit::FinderPick(rows.len()));
+        }
+    }
+    if let Some(why) = &fd.make_failed {
+        let y = r.y + 6 + shown.min(max) as u16;
+        put(buf, r.x + 3, y, &[seg(why.clone(), c.fg(t.err))], r.right());
+    } else if fd.remote() && (fd.waiting || fd.missing) {
         let say = if fd.waiting {
             format!("reading {}…", crate::hidden::sanitize(app.machine_name(fd.machine), false))
         } else {
@@ -746,7 +803,7 @@ pub(in crate::client) fn draw_finder(
             &[seg(say, c.fg(t.muted).add_modifier(Modifier::ITALIC))],
             r.right(),
         );
-    } else if rows.is_empty() {
+    } else if shown == 0 {
         put(
             buf,
             r.x + 3,

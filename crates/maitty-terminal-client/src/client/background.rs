@@ -400,6 +400,13 @@ impl App {
                 {
                     (fd.waiting, fd.missing) = (false, true);
                 }
+                // So does a folder that machine refused to make: the reason shows beside it.
+                if let Mode::Finder(fd) = &mut self.mode
+                    && fd.machine == machine
+                    && fd.making.take().is_some()
+                {
+                    fd.make_failed = Some(crate::hidden::sanitize(&e, false));
+                }
                 self.notify(e, true);
             }
             ServerMsg::Notice(n) if machine != MachineId::LOCAL => self.notify(n, false),
@@ -512,6 +519,7 @@ impl App {
             {
                 self.worktree_off_made(folder)
             }
+            ServerMsg::Reply(Reply::FolderCreated { tag, outcome }) => self.folder_created(machine, tag, outcome),
             ServerMsg::Reply(Reply::Text(text)) if self.check_asked_of(machine) => {
                 self.check_output_arrived(text)
             }
