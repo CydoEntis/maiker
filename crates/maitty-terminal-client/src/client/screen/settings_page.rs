@@ -17,6 +17,8 @@ const SEGMENTS_MAX_W: usize = 44;
 const SEGMENTS_MAX: usize = 4;
 /// The least room the words at the left of a row keep.
 const WORDS_MIN_W: usize = 24;
+/// The least room the search keeps in the title row before the config file's path gives way.
+const SEARCH_MIN_W: u16 = 24;
 
 impl App {
     /// The rows of a page. Machines depend on the configuration, so they are listed here and
@@ -30,6 +32,84 @@ impl App {
         std::iter::once(SRow::Machine(None))
             .chain(names.into_iter().map(|n| SRow::Machine(Some(n.to_string()))))
             .collect()
+    }
+
+    /// The rows the view shows: its page's, or while a search holds a word, every page's matches.
+    pub(in crate::client) fn settings_view_rows(&self, v: &SettingsView) -> Vec<SRow> {
+        if v.searching() {
+            return self.settings_search(&v.query).into_iter().map(|(_, row)| row).collect();
+        }
+        self.settings_page_rows(Cat::ALL[v.cat.min(Cat::ALL.len() - 1)])
+    }
+
+    /// The rows a search finds, each with its page, in page order. A page or a heading whose name
+    /// matches shows whole; otherwise a row shows when its label, its description or its config
+    /// key matches. Check is a form, not rows, so it is not searched.
+    fn settings_search(&self, query: &str) -> Vec<(Cat, SRow)> {
+        let mut found = Vec::new();
+        for cat in Cat::ALL.into_iter().filter(|c| *c != Cat::Check) {
+            let page_matched = matches_query(cat.label(), query);
+            for row in self.settings_page_rows(cat) {
+                let whole = page_matched || matches_query(design::settings_group(&row), query);
+                if whole || matches_query(&row_words(self, &row), query) {
+                    found.push((cat, row));
+                }
+            }
+        }
+        found
+    }
+
+    /// Keys while the search has them, and the few that leave it from its results. None: the key
+    /// is not the search's. Some(false) would close Settings; the search never does.
+    pub(in crate::client) fn on_settings_search_key(&mut self, v: &mut SettingsView, k: &KeyEvent) -> Option<bool> {
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        if !v.typing {
+            match k.code {
+                KeyCode::Char('/') if plain => v.typing = true,
+                // Esc empties the search before it leaves the rows, as the desktop's does.
+                KeyCode::Esc if v.searching() => {
+                    v.query.clear();
+                    v.in_rows = false;
+                    v.sel = 0;
+                }
+                // A page key leaves the results for that page.
+                KeyCode::Tab | KeyCode::BackTab if v.searching() => {
+                    v.query.clear();
+                    return None;
+                }
+                _ => return None,
+            }
+            return Some(true);
+        }
+        match k.code {
+            KeyCode::Esc => {
+                v.query.clear();
+                v.typing = false;
+                v.in_rows = false;
+                v.sel = 0;
+            }
+            KeyCode::Enter | KeyCode::Down | KeyCode::Tab => {
+                v.typing = false;
+                if v.searching() && !self.settings_view_rows(v).is_empty() {
+                    v.in_rows = true;
+                    v.sel = 0;
+                }
+            }
+            KeyCode::Backspace => {
+                v.query.pop();
+                v.sel = 0;
+            }
+            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                v.query.clear();
+                v.sel = 0;
+            }
+            KeyCode::Char(c) if plain => {
+                v.query.push(c);
+                v.sel = 0;
+            }
+            _ => {}
+        }
+        Some(true)
     }
 
     /// The machine a Machines row stands for, when it is a remote one.
@@ -92,6 +172,41 @@ impl App {
         }
         v.sel = 0;
         true
+    }
+}
+
+/// Search matches any part of the words, in any case: "dark" finds "Dark theme".
+fn matches_query(text: &str, query: &str) -> bool {
+    let wanted = query.trim().to_lowercase();
+    wanted.is_empty() || text.to_lowercase().contains(&wanted)
+}
+
+/// The words a search looks through on a row: its label, its description and, for a setting, its
+/// key in config.toml.
+fn row_words(app: &App, row: &SRow) -> String {
+    let key = match row {
+        SRow::Setting(s) => s.path,
+        _ => "",
+    };
+    format!("{} {} {key}", row_label(row), row_desc(app, row))
+}
+
+/// The heading a found row sits under: its page, then its group when it has one.
+fn search_heading(cat: Cat, row: &SRow) -> String {
+    let page = cat.label().to_uppercase();
+    match design::settings_group(row) {
+        "" => page,
+        group => format!("{page} · {group}"),
+    }
+}
+
+/// `3 settings match "dark"`, or that none does.
+fn found_line(count: usize, query: &str) -> String {
+    let query = query.trim();
+    match count {
+        0 => format!("No settings match \"{query}\"."),
+        1 => format!("1 setting matches \"{query}\""),
+        n => format!("{n} settings match \"{query}\""),
     }
 }
 
@@ -244,7 +359,7 @@ fn machine_control(app: &App, t: &Theme, name: Option<&str>) -> Vec<Seg> {
 
 /// What the screen is made of, top to bottom: a heading over a group of rows, or a row.
 enum Item {
-    Head(&'static str),
+    Head(String),
     Row(usize),
 }
 
@@ -257,13 +372,14 @@ impl Item {
     }
 }
 
-fn items(rows: &[SRow]) -> Vec<Item> {
+/// The rows under their headings: a heading before each row whose heading differs from the one
+/// above (`heads`, one per row; empty for none).
+fn items(heads: &[String]) -> Vec<Item> {
     let mut out = Vec::new();
     let mut last = "";
-    for (i, row) in rows.iter().enumerate() {
-        let g = design::settings_group(row);
+    for (i, g) in heads.iter().enumerate() {
         if g != last && !g.is_empty() {
-            out.push(Item::Head(g));
+            out.push(Item::Head(g.clone()));
         }
         last = g;
         out.push(Item::Row(i));
@@ -295,7 +411,7 @@ pub(in crate::client) fn draw_settings_screen(app: &mut App, buf: &mut Buffer, a
         put(buf, area.x + 2, area.y + 1, &[seg(msg, Style::default().fg(t.muted).bg(t.bg))], area.right());
         return;
     }
-    draw_title(buf, area, t);
+    draw_title(buf, area, t, &v);
     let body = Rect { y: area.y + 2, height: area.height - 2, ..area };
     draw_pages(app, buf, body, t, &v);
     let cat = Cat::ALL[v.cat.min(Cat::ALL.len() - 1)];
@@ -304,6 +420,9 @@ pub(in crate::client) fn draw_settings_screen(app: &mut App, buf: &mut Buffer, a
         width: body.width.saturating_sub(PAGES_W + 4),
         ..body
     };
+    if v.searching() {
+        return draw_found(app, buf, right, t, &v);
+    }
     if cat == Cat::Check {
         let page = Rect { x: right.x.saturating_sub(3), width: right.width + 3, ..body };
         return super::check_settings::draw_page(app, buf, page, right.y, t);
@@ -313,15 +432,44 @@ pub(in crate::client) fn draw_settings_screen(app: &mut App, buf: &mut Buffer, a
     draw_rows(app, buf, Rect { y: right.y + notes, height: right.height.saturating_sub(notes), ..right }, t, &v, cat);
 }
 
-fn draw_title(buf: &mut Buffer, area: Rect, t: &Theme) {
+fn draw_title(buf: &mut Buffer, area: Rect, t: &Theme, v: &SettingsView) {
     let ground = Style::default().bg(t.bg);
     put(buf, area.x + 2, area.y, &[seg("Settings", ground.fg(t.strong).add_modifier(Modifier::BOLD))], area.right());
     let saved = format!("saved to {}", tilde(&crate::config::config_path()));
-    let x = area.right().saturating_sub(2 + saved.width() as u16);
-    if x > area.x + 14 {
-        put(buf, x, area.y, &[seg(saved, ground.fg(t.muted))], area.right());
+    let saved_x = area.right().saturating_sub(2 + saved.width() as u16);
+    // The search sits after the title and gives way to the path when the window is narrow.
+    let search_x = area.x + PAGES_W + 2;
+    let search_end = if saved_x > search_x + SEARCH_MIN_W { saved_x.saturating_sub(2) } else { area.right().saturating_sub(2) };
+    let search = if v.typing || v.searching() {
+        let mut segs = vec![seg("⌕ ", ground.fg(t.accent)), seg(v.query.clone(), ground.fg(t.strong))];
+        if v.typing {
+            segs.push(seg("█", ground.fg(t.accent)));
+        }
+        segs
+    } else {
+        vec![seg("/", ground.fg(t.accent).add_modifier(Modifier::BOLD)), seg(" search", ground.fg(t.muted))]
+    };
+    put(buf, search_x, area.y, &search, search_end);
+    if saved_x > search_x + SEARCH_MIN_W {
+        put(buf, saved_x, area.y, &[seg(saved, ground.fg(t.muted))], area.right());
     }
     hline(buf, area.x, area.y + 1, area.width, t, t.bg);
+}
+
+/// The search's results in place of a page: how many matched, then the rows under their page's
+/// headings.
+fn draw_found(app: &mut App, buf: &mut Buffer, right: Rect, t: &Theme, v: &SettingsView) {
+    let found = app.settings_search(&v.query);
+    ask_agent_state(app, Cat::Agents);
+    let ground = Style::default().bg(t.bg);
+    put(buf, right.x, right.y, &[seg(found_line(found.len(), &v.query), ground.fg(t.muted))], right.right());
+    if found.is_empty() {
+        return;
+    }
+    let heads: Vec<String> = found.iter().map(|(cat, row)| search_heading(*cat, row)).collect();
+    let rows: Vec<SRow> = found.into_iter().map(|(_, row)| row).collect();
+    let below = Rect { y: right.y + 2, height: right.height.saturating_sub(2), ..right };
+    draw_listed(app, buf, below, t, v, (&rows, &heads));
 }
 
 fn draw_pages(app: &mut App, buf: &mut Buffer, body: Rect, t: &Theme, v: &SettingsView) {
@@ -336,7 +484,8 @@ fn draw_pages(app: &mut App, buf: &mut Buffer, body: Rect, t: &Theme, v: &Settin
             break;
         }
         let row = Rect { x: body.x, y, width: PAGES_W - 1, height: 1 };
-        let on = i == v.cat;
+        // Search results belong to no one page.
+        let on = i == v.cat && !v.searching();
         let bg = match (on, v.in_rows) {
             (true, false) => t.selection_bg,
             (true, true) => t.hov,
@@ -384,6 +533,14 @@ fn draw_rows(app: &mut App, buf: &mut Buffer, right: Rect, t: &Theme, v: &Settin
         put(buf, right.x, right.y, &[seg("Nothing to change here.", Style::default().fg(t.muted).bg(t.bg))], right.right());
         return;
     }
+    let heads: Vec<String> = rows.iter().map(|row| design::settings_group(row).to_string()).collect();
+    draw_listed(app, buf, right, t, v, (&rows, &heads));
+}
+
+/// Rows under their headings (`list`: the rows and each one's heading), scrolled so the chosen
+/// one is in view.
+fn draw_listed(app: &mut App, buf: &mut Buffer, right: Rect, t: &Theme, v: &SettingsView, list: (&[SRow], &[String])) {
+    let (rows, heads) = list;
     let sel = v.sel.min(rows.len() - 1);
     let controls: Vec<Control> = rows
         .iter()
@@ -400,7 +557,7 @@ fn draw_rows(app: &mut App, buf: &mut Buffer, right: Rect, t: &Theme, v: &Settin
         .collect();
     // A label, its description lines, and a blank row after.
     let heights: Vec<u16> = words.iter().map(|w| 2 + w.len() as u16).collect();
-    let list = items(&rows);
+    let list = items(heads);
     let at = list.iter().position(|i| matches!(i, Item::Row(r) if *r == sel)).unwrap_or(0);
     let mut y = right.y;
     for item in list.iter().skip(first_in_view(&list, &heights, at, right.height)) {
@@ -410,7 +567,7 @@ fn draw_rows(app: &mut App, buf: &mut Buffer, right: Rect, t: &Theme, v: &Settin
         match item {
             Item::Head(g) => {
                 let ground = Style::default().bg(t.bg);
-                let end = put(buf, right.x, y, &[seg(*g, ground.fg(t.muted).add_modifier(Modifier::BOLD)), seg(" ", ground)], right.right());
+                let end = put(buf, right.x, y, &[seg(g.clone(), ground.fg(t.muted).add_modifier(Modifier::BOLD)), seg(" ", ground)], right.right());
                 hline(buf, end, y, right.right().saturating_sub(end), t, t.bg);
             }
             Item::Row(i) => {
@@ -556,6 +713,74 @@ mod tests {
             frame(&mut app, 120, 40)
         };
         assert!(!general.contains(env!("APP_VERSION")), "{general}");
+    }
+
+    fn typed(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+    }
+
+    fn view(app: &App) -> SettingsView {
+        let Mode::ScreenSettings(v) = &app.mode else {
+            panic!("Settings is open")
+        };
+        (**v).clone()
+    }
+
+    #[test]
+    fn slash_searches_every_page_and_esc_empties_the_search_before_it_closes() {
+        let mut app = settings_on(Cat::General);
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "dark");
+        let v = view(&app);
+        assert!(v.typing && v.searching());
+        let rows = app.settings_view_rows(&v);
+        assert!(rows.iter().any(|r| matches!(r, SRow::Setting(s) if s.path == "theme_dark")), "the dark theme is on Appearance");
+        let page = frame(&mut app, 120, 40);
+        assert!(page.contains("⌕ dark") && page.contains("settings match \"dark\"") && page.contains("APPEARANCE"), "{page}");
+        press(&mut app, KeyCode::Enter);
+        let v = view(&app);
+        assert!(!v.typing && v.in_rows && v.sel == 0, "Enter goes into the results");
+        press(&mut app, KeyCode::Esc);
+        let v = view(&app);
+        assert!(!v.searching() && !v.in_rows, "Esc empties the search first");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn a_page_named_by_the_search_shows_whole_and_a_word_nowhere_says_so() {
+        let mut app = settings_on(Cat::General);
+        press(&mut app, KeyCode::Char('/'));
+        typed(&mut app, "NOTIFICATIONS");
+        let found = app.settings_view_rows(&view(&app));
+        assert_eq!(found.len(), app.settings_page_rows(Cat::Alerts).len());
+        press(&mut app, KeyCode::Char('u'));
+        assert!(view(&app).query.ends_with('u'), "letters type while the search has the keys");
+        app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        typed(&mut app, "zzqx");
+        assert!(app.settings_view_rows(&view(&app)).is_empty());
+        press(&mut app, KeyCode::Enter);
+        assert!(!view(&app).in_rows, "no result to go into");
+        assert!(frame(&mut app, 120, 40).contains("No settings match \"zzqx\"."));
+    }
+
+    #[test]
+    fn a_row_matches_on_its_description_or_config_key() {
+        let app = settings_on(Cat::General);
+        let paths = |q: &str| -> Vec<&'static str> {
+            app.settings_search(q)
+                .into_iter()
+                .filter_map(|(_, r)| match r {
+                    SRow::Setting(s) => Some(s.path),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(paths("ui.update_check").contains(&"ui.update_check"));
+        assert!(paths("every few hours").contains(&"ui.update_check"));
+        assert!(!paths("every few hours").contains(&"theme_dark"));
     }
 
     #[test]

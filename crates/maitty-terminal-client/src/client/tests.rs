@@ -4123,6 +4123,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         let o = draw(&mut app, 160, 45);
         show(&o);
@@ -4154,6 +4155,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         assert!(
             !draw(&mut app, 160, 45).contains("up to date"),
@@ -4167,6 +4169,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.update_checking = true;
         let o = draw(&mut app, 160, 45);
@@ -4326,6 +4329,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         let Mode::ScreenSettings(v) = &app.mode else { panic!("Up closed Settings: {:?}", app.mode) };
@@ -4352,6 +4356,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         let o = draw(&mut app, 160, 45);
         show(&o);
@@ -4377,6 +4382,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert!(
@@ -6170,6 +6176,7 @@ mod settings_v8_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 
@@ -7737,6 +7744,7 @@ mod check_settings_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 
@@ -8789,6 +8797,7 @@ mod check_wiring_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 

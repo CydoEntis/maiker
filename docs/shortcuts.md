@@ -585,6 +585,7 @@ In `[keys.prefix]` its action is `references`. It has the keys while open.
 | Tab, Shift+Tab, Up / k, Down / j | Change settings category; choose row |
 | Left / h, Right / l, Enter, Space | Change value; Enter edits text or captures binding; theme opens browser |
 | o | Open configuration file outside Maiker |
+| / | Search every page; type to filter the rows, Enter or Down goes into the results, Esc empties the search |
 | u | Check for updates now |
 | R | Restart the daemon after an update (when the Restart now button shows) |
 | Keys on the Check page | As in `PROJECT · <name>` (see Check modals); Tab, Esc and o stay Settings' |
