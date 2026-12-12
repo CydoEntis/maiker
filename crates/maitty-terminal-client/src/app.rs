@@ -1,6 +1,6 @@
 use crate::brand::APP_COMMAND;
 use crate::cli::target::{Choice, PaneAddress, Target, TargetError};
-use crate::{alert, cli, client, config, ipc, protocol, restart, reveal};
+use crate::{alert, cli, config, ipc, protocol, reveal};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use maitty_machines::RestartWhen;
@@ -37,7 +37,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: PrCmd,
     },
-    /// Attach to the running server (starting it if needed).
+    /// Open the terminal UI, starting the server if needed.
     Attach { path: Option<PathBuf> },
     /// Run the server in the foreground (normally started automatically).
     Daemon,
@@ -529,8 +529,8 @@ pub(crate) fn run() {
     }
     let target = command_target(&args);
     let result = match args.cmd {
-        None => open_client(args.path),
-        Some(Cmd::Attach { path }) => open_client(path),
+        None => open_tui(args.path),
+        Some(Cmd::Attach { path }) => open_tui(path),
         Some(Cmd::PaneHost) => maitty_core::pane_host::run(),
         Some(Cmd::Daemon) => maitty_core::run_daemon(|| {
             maitty_core::install_hook_tools(maitty_core::HookTools {
@@ -760,79 +760,23 @@ pub(crate) fn run() {
     }
 }
 
-/// Open the window. A server of another version is replaced on the way in: without asking
-/// when nothing is mid-turn (it says `Updating <app>…`), after one Enter when something is.
-/// When this window was told to give way to a newly installed the app, that one opens here.
-fn open_client(open: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    run_client(open)?;
-    if cli::restart::relaunch_requested() {
-        if cli::restart::server_stopping() {
-            // The old server is stopping; the installed the app starts the new one.
-            let _ = cli::restart::wait_until_server_gone();
-        }
-        eprintln!(concat!("Restarting ", env!("APP_COMMAND"), "…"));
-        cli::restart::relaunch()?;
-    }
-    Ok(())
-}
-
-fn run_client(open: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    use std::io::IsTerminal;
-    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let local = !ipc::Machine::current().is_remote();
-    // An older server of a protocol this the app speaks is replaced at once when it is idle.
-    if terminal
-        && local
-        && restart::replace_older_idle_server(restart::read().as_ref(), env!("APP_VERSION"))
-    {
-        replace_server()?;
-    }
-    let err = match client::run(client::Options { open: open.clone() }) {
-        Err(e) => e,
-        done => return done,
-    };
-    let Some(daemon) = client::restart_prompt::wanted(&err, terminal, !local) else {
-        return Err(err);
-    };
-    match restart::plan_for_mismatch(daemon, restart::read().as_ref(), restart::saved_agents()) {
-        restart::Plan::Replace => replace_server()?,
-        restart::Plan::Ask { resume, busy } => {
-            match client::restart_prompt::offer(daemon, resume, busy)? {
-                client::restart_prompt::Choice::Quit => return Err(err),
-                client::restart_prompt::Choice::Restart => {
-                    cli::kill_server(&Target::current(), false)?
-                }
-                client::restart_prompt::Choice::Update => return update_to_reach_the_server(),
-            }
-        }
-    }
-    client::run(client::Options { open })
-}
-
-/// The running server is newer than this app: install the newest release over this app and
-/// start it in this one's place. The server and its sessions are not touched.
-fn update_to_reach_the_server() -> anyhow::Result<()> {
-    if !cli::update::latest_tag().is_ok_and(|tag| cli::update::is_newer(&tag)) {
+/// The terminal UI is a program of its own beside this one: `<app>` and `<app> attach` open it,
+/// handing on the folder; `--remote` reaches it through the environment set above.
+fn open_tui(path: Option<PathBuf>) -> anyhow::Result<()> {
+    let tui = crate::installed_executable::installed_executable()?
+        .with_file_name(format!("{APP_COMMAND}-tui{}", std::env::consts::EXE_SUFFIX));
+    if !tui.is_file() {
         anyhow::bail!(
-            "this {} {} is the newest release, but an even newer copy started the server that is \
-             running. `{} doctor` lists the copies on this computer; run the newer one.",
-            env!("APP_COMMAND"),
-            env!("APP_VERSION"),
-            env!("APP_COMMAND"),
+            "the terminal UI is a program of its own, `{APP_COMMAND}-tui`, and it is not installed \
+             beside this one ({}). The install script puts both in place.",
+            tui.display()
         );
     }
-    eprintln!(concat!("Updating ", env!("APP_COMMAND"), "…"));
-    let (version, _) = cli::update::install_latest()?;
-    eprintln!("Updated to {version}.");
-    cli::restart::relaunch()
-}
-
-/// Stop this socket's server (saving its sessions first when it can be asked; one it can't
-/// talk to is stopped by its process, as `<app> kill-server` does) so the next start is
-/// this version, with the sessions restored.
-fn replace_server() -> anyhow::Result<()> {
-    eprintln!(concat!("Updating ", env!("APP_COMMAND"), "…"));
-    cli::kill_server(&Target::current(), false)
+    let status = std::process::Command::new(&tui)
+        .args(path)
+        .status()
+        .map_err(|error| anyhow::anyhow!("starting {}: {error}", tui.display()))?;
+    std::process::exit(status.code().unwrap_or(1));
 }
 
 #[cfg(test)]
