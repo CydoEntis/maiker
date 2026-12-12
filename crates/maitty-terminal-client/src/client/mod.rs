@@ -635,6 +635,8 @@ pub struct App {
     mode: Mode,
     /// The sidebar shows; hidden, a `»` chip brings it back.
     sidebar: bool,
+    /// How the view was before focus mode, while it is on: leaving puts it back.
+    focus_before: Option<screen::FocusBefore>,
     /// The last alert per agent (its status, when) and for any agent: the same news again
     /// soon doesn't ring twice.
     alerted: HashMap<ClientTerm, (Status, Instant)>,
@@ -886,6 +888,7 @@ impl App {
             reattached: None,
             theme: cfg.theme(),
             sidebar: cfg.ui.sidebar,
+            focus_before: None,
             alerted: HashMap::new(),
             last_alert: None,
             settling: HashMap::new(),

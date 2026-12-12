@@ -122,6 +122,7 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
             "SIDEBAR",
             vec![
                 r("Collapse sidebar", vec![A::ToggleSidebar], true),
+                r("Focus mode", vec![A::FocusMode], false),
                 r("Widen or narrow the sidebar", vec![A::SidebarWider, A::SidebarNarrower], false),
                 r("Hide sidebar", vec![A::HideSidebar], false),
             ],
@@ -205,7 +206,7 @@ fn category_of(act: Option<&Action>) -> &'static str {
         Some(A::Jump | A::Palette | A::Help | A::Find(_) | A::FindSessions | A::Search | A::Menu) => "Find",
         Some(
             A::ToggleSidebar | A::HideSidebar | A::BrowseTree | A::SidebarWider | A::SidebarNarrower
-            | A::SideMove(_) | A::PutAway,
+            | A::SideMove(_) | A::PutAway | A::FocusMode,
         ) => "Sidebar",
         Some(A::ToggleAppearance) => "Appearance",
         _ => "General",
