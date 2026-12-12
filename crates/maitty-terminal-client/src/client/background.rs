@@ -382,6 +382,7 @@ impl App {
                 // The output a failure waited for may be what failed; a later reply is not its.
                 self.screen.failure_ask = None;
                 self.remote_changes_failed(machine, &e);
+                self.turn_failed(machine, &e);
                 if machine == MachineId::LOCAL {
                     self.resume_failed();
                     self.pane_search_failed();
@@ -452,6 +453,8 @@ impl App {
             {
                 self.saved_conversations_arrived(tag, found)
             }
+            // A turn's changes: the pane's machine's snapshots, then its diff between two.
+            ServerMsg::Reply(Reply::Repo { tag, reply }) if self.turn_waits(machine, tag) => self.turn_arrived(reply),
             // Changes for a pane on another machine: that machine's answers.
             ServerMsg::Reply(Reply::Repo { tag, reply }) if self.remote_diff_waits(machine, tag) => {
                 self.remote_diff_arrived(reply)
@@ -709,8 +712,8 @@ impl App {
         let Some(View::Changes(v)) = &mut self.view else {
             return;
         };
-        // Another machine's diffs came with its review.
-        if Self::remote_diff_for_selection(v) {
+        // A turn's diffs, or another machine's, came with its review.
+        if Self::held_diff_for_selection(v) {
             return;
         }
         let Some(r) = v.review.as_mut() else { return };
@@ -850,8 +853,10 @@ impl App {
         };
         match (b, &mut self.mode) {
             (Bg::Changes(dir, r, now), _) => {
+                // While a turn's changes show, the working tree is read again when it is left.
                 if let Some(View::Changes(v)) = &mut self.view
                     && v.dir == dir
+                    && v.extra.turn.is_none()
                 {
                     match r {
                         Ok(r) => {
@@ -885,6 +890,7 @@ impl App {
             (Bg::Diff(dir, sel, lines), _) => {
                 if let Some(View::Changes(v)) = &mut self.view
                     && v.dir == dir
+                    && v.extra.turn.is_none()
                     && let Some(r) = v.review.as_mut()
                     && r.sel == sel
                 {

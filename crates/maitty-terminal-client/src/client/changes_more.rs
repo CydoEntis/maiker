@@ -36,7 +36,7 @@ const DISCARD: char = 'z';
 /// Tags of this view's questions, apart from any other feature's.
 static NEXT_TAG: AtomicU64 = AtomicU64::new(0x4348_0000_0000);
 
-fn next_tag() -> u64 {
+pub(super) fn next_tag() -> u64 {
     NEXT_TAG.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -59,6 +59,8 @@ pub struct ChangesExtra {
     pub busy: Option<String>,
     /// Some for a pane on another machine.
     pub remote: Option<RemoteChanges>,
+    /// Some while the view shows the agent's last turn's changes, not the working tree's.
+    pub turn: Option<super::changes_turn::TurnChanges>,
 }
 
 /// A comment on one line of a file's diff.
@@ -287,6 +289,23 @@ fn patch_lines(patch: &str, binary: bool) -> Vec<String> {
         .collect()
 }
 
+/// A daemon's diff as the view's files and each file's diff lines, in the same order.
+pub(super) fn diff_review_files(diff: &crate::conversation::ConversationDiff) -> (Vec<tasks::Changed>, Vec<Vec<String>>) {
+    let patches = diff.files.iter().map(|f| patch_lines(&f.patch, f.binary)).collect();
+    let files = diff
+        .files
+        .iter()
+        .map(|f| tasks::Changed {
+            path: f.path.clone(),
+            added: i64::try_from(f.additions).unwrap_or(i64::MAX),
+            removed: i64::try_from(f.deletions).unwrap_or(i64::MAX),
+            untracked: f.patch.contains("\nnew file mode") || f.patch.starts_with("new file mode"),
+            deleted: f.patch.contains("\ndeleted file mode") || f.patch.starts_with("deleted file mode"),
+        })
+        .collect();
+    (files, patches)
+}
+
 impl App {
     /// Changes for a pane on another machine: its daemon reads the checkout.
     pub(super) fn open_remote_changes(&mut self, term: ClientTerm) {
@@ -347,8 +366,14 @@ impl App {
 
     /// Ask the pane's machine for its uncommitted changes, every file with its diff.
     fn ask_remote_diff(&mut self) {
+        let Some(View::Changes(mut v)) = self.view.take() else { return };
+        self.ask_remote_diff_of(&mut v);
+        self.view = Some(View::Changes(v));
+    }
+
+    /// `ask_remote_diff` for a view held out of `self.view` while its keys are handled.
+    pub(super) fn ask_remote_diff_of(&mut self, v: &mut views::ChangesView) {
         let tag = next_tag();
-        let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         remote.asked = Some((tag, Instant::now()));
         let term = remote.term;
@@ -381,22 +406,16 @@ impl App {
         let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         remote.asked = None;
+        // The working tree is read again when the turn is left.
+        if v.extra.turn.is_some() {
+            return;
+        }
         let RepoReply::Diff(diff) = reply else {
             v.error = Some("the other machine answered something else".into());
             return;
         };
-        remote.patches = diff.files.iter().map(|f| patch_lines(&f.patch, f.binary)).collect();
-        let files: Vec<tasks::Changed> = diff
-            .files
-            .iter()
-            .map(|f| tasks::Changed {
-                path: f.path.clone(),
-                added: i64::try_from(f.additions).unwrap_or(i64::MAX),
-                removed: i64::try_from(f.deletions).unwrap_or(i64::MAX),
-                untracked: f.patch.contains("\nnew file mode") || f.patch.starts_with("new file mode"),
-                deleted: f.patch.contains("\ndeleted file mode") || f.patch.starts_with("deleted file mode"),
-            })
-            .collect();
+        let (files, patches) = diff_review_files(&diff);
+        remote.patches = patches;
         let keep = v.review.as_ref().map(|r| r.sel);
         let task = remote.task.clone();
         // Ticks and marks of files no longer changed go.
@@ -422,7 +441,7 @@ impl App {
         if let Some(r) = v.review.as_mut() {
             r.sel = sel;
         }
-        Self::remote_diff_for_selection(v);
+        Self::held_diff_for_selection(v);
         v.error = None;
         if diff.truncated {
             self.notify(
@@ -432,15 +451,18 @@ impl App {
         }
     }
 
-    /// The other machine's diff for the file now chosen, held since the review arrived.
-    pub(super) fn remote_diff_for_selection(v: &mut views::ChangesView) -> bool {
-        let Some(remote) = &v.extra.remote else {
-            return false;
+    /// The diff for the file now chosen, when the view holds every file's since its review
+    /// arrived: a turn's, or another machine's. False when it is read here, file by file.
+    pub(super) fn held_diff_for_selection(v: &mut views::ChangesView) -> bool {
+        let patches = match (&v.extra.turn, &v.extra.remote) {
+            (Some(turn), _) => &turn.patches,
+            (None, Some(remote)) => &remote.patches,
+            (None, None) => return false,
         };
         if let Some(r) = v.review.as_mut()
             && r.diff_sel != Some(r.sel)
         {
-            r.diff = remote.patches.get(r.sel).cloned().unwrap_or_default();
+            r.diff = patches.get(r.sel).cloned().unwrap_or_default();
             r.diff_sel = Some(r.sel);
         }
         true
@@ -478,6 +500,7 @@ impl App {
     /// Called after every event: a question another machine has not answered in time is given
     /// up, since a daemon older than it never answers.
     pub(super) fn changes_tick(&mut self) {
+        self.turn_tick();
         let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         let late = |at: Option<(u64, Instant)>, wait| at.is_some_and(|(_, at)| at.elapsed() >= wait);
@@ -631,6 +654,18 @@ impl App {
         }
         if v.confirm.is_some() {
             return None;
+        }
+        if k.code == KeyCode::Char(super::changes_turn::TURN) && !ctrl {
+            self.toggle_turn(v);
+            return Some(true);
+        }
+        // One turn's changes are read, not committed: what changes the checkout waits for all of them.
+        if v.extra.turn.is_some()
+            && (commit_key(k)
+                || matches!(k.code, KeyCode::Char(' ' | 't' | FOLDER_TICK | 'm' | DISCARD | 'f' | 'u' | 'P' | 'p' | 'M' | 'B' | 'd')))
+        {
+            self.notify("showing the last turn's changes: a shows all of them to commit".into(), false);
+            return Some(true);
         }
         // Old beside new or unified, kept for the next time Changes opens.
         if k.code == KeyCode::Char(SPLIT) && !ctrl {

@@ -602,6 +602,11 @@ fn view_holder(app: &App) -> Option<Holder> {
             &[("↑↓", "line"), ("Enter", "comment"), ("s", "send comments")],
             ("Esc", "files"),
         ),
+        View::Changes(v) if v.extra.turn.is_some() => holder(
+            "CHANGES · THIS TURN",
+            &[("↑↓", "file"), ("l", "diff"), ("v", "split")],
+            ("a", "all changes"),
+        ),
         View::Changes(_) => holder(
             "CHANGES",
             &[

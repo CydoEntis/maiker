@@ -108,8 +108,10 @@ fn box_lines(text: &str, width: usize, editing: bool) -> Vec<String> {
 
 pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rect, t: &Theme, v: &ChangesView) {
     fill(buf, area, t.bg);
+    let turn = v.extra.turn.is_some();
     let Some(r) = &v.review else {
         let msg = v.error.clone().unwrap_or_else(|| match &v.extra.remote {
+            _ if turn => "reading what the last turn changed…".into(),
             Some(remote) => format!("reading the changes on {}…", remote.machine),
             None => "reading changes…".into(),
         });
@@ -119,18 +121,29 @@ pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rec
     let inner = Rect { x: area.x + 1, width: area.width.saturating_sub(2), ..area };
     let dim = Style::default().fg(t.muted).bg(t.bg);
     put(buf, inner.x, inner.y, &[seg(branch_line(r, v.extra.remote.as_ref().map(|m| m.machine.as_str())), Style::default().fg(t.strong).bg(t.bg))], inner.right());
+    if turn {
+        let scope = [seg("This turn's changes", Style::default().fg(t.accent).bg(t.bg).add_modifier(Modifier::BOLD)), seg(" · a all changes", dim)];
+        put(buf, inner.x, inner.y + 1, &scope, inner.right());
+    }
     if r.files.is_empty() {
-        let none = vec![seg("No changes on ", dim), seg(r.task.branch.clone(), Style::default().fg(t.strong).bg(t.bg)), seg(".", dim)];
+        let none = if turn {
+            vec![seg("This turn left the files as they were.", dim)]
+        } else {
+            vec![seg("No changes on ", dim), seg(r.task.branch.clone(), Style::default().fg(t.strong).bg(t.bg)), seg(".", dim)]
+        };
         put(buf, inner.x, inner.y + 2, &none, inner.right());
         return;
     }
-    put(buf, inner.x, inner.y + 1, &[seg(picked_line(v.picked().len(), r.files.len(), v.extra.comments.len()), dim)], inner.right());
+    if !turn {
+        put(buf, inner.x, inner.y + 1, &[seg(picked_line(v.picked().len(), r.files.len(), v.extra.comments.len()), dim)], inner.right());
+    }
     let who = if v.agent.is_empty() { "the agent".to_string() } else { v.agent.clone() };
     let path = r.files.get(r.sel).map(|f| f.path.as_str()).unwrap_or_default();
     let boxed = commit_box(v, path, &who);
     let lines = box_lines(&boxed.text, usize::from(inner.width.saturating_sub(4)), boxed.editing);
-    // The rows under the diff: a rule, the box and its borders, the line under it, the actions.
-    let foot = 1 + 2 + lines.len() as u16 + 1 + 1;
+    // The rows under the diff: a rule, the box and its borders, the line under it, the actions;
+    // under one turn's changes, which are not committed, a rule and the way back.
+    let foot = if turn { 1 + 1 } else { 1 + 2 + lines.len() as u16 + 1 + 1 };
     let top = inner.y + 2;
     let room = inner.bottom().saturating_sub(top + foot);
     let rows = v.rows().len() as u16;
@@ -148,6 +161,13 @@ pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rec
     draw_diff(buf, diff, t, v, r, split);
     let foot_top = inner.bottom() - foot;
     draw_rule(buf, inner, foot_top, t);
+    if turn {
+        let back = [chip("a", Style::default().bg(t.btn).fg(t.accent).add_modifier(Modifier::BOLD)), vec![seg(" All changes", Style::default().fg(t.strong).bg(t.bg))]].concat();
+        let y = inner.bottom() - 1;
+        let end = put(buf, inner.x, y, &back, inner.right());
+        app.hits.push((Rect { y, height: 1, width: end.saturating_sub(inner.x), ..inner }, Hit::Button(Btn::ViewKey('a'))));
+        return;
+    }
     draw_box(app, buf, Rect { y: foot_top + 1, height: lines.len() as u16 + 2, ..inner }, t, &boxed, &lines);
     put(buf, inner.x, inner.bottom() - 2, &[seg(boxed.caption, dim)], inner.right());
     draw_actions(app, buf, Rect { y: inner.bottom() - 1, height: 1, ..inner }, t, v, r);
@@ -181,20 +201,23 @@ fn draw_files(app: &mut App, buf: &mut Buffer, rect: Rect, t: &Theme, v: &Change
 fn draw_folder(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, v: &ChangesView, row: usize, folder: &str) {
     let base = Style::default().bg(t.bg);
     let files = v.folder_files(folder);
-    let picked = files.iter().filter(|p| v.is_picked(p)).count();
-    let (check, ink) = match picked {
-        0 => (NOT_PICKED, t.muted),
-        n if n == files.len() => (PICKED, t.accent),
-        _ => (SOME_PICKED, t.accent),
-    };
-    put(buf, line.x, line.y, &[seg(check, base.fg(ink))], line.right());
+    let ticking = v.extra.turn.is_none();
+    if ticking {
+        let picked = files.iter().filter(|p| v.is_picked(p)).count();
+        let (check, ink) = match picked {
+            0 => (NOT_PICKED, t.muted),
+            n if n == files.len() => (PICKED, t.accent),
+            _ => (SOME_PICKED, t.accent),
+        };
+        put(buf, line.x, line.y, &[seg(check, base.fg(ink))], line.right());
+        app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
+    }
     let count = files.len().to_string();
     let name = if folder.is_empty() { "/".to_string() } else { format!("{folder}/") };
     let name_x = line.x + BOX_W;
     let room = usize::from(line.right().saturating_sub(name_x + count.len() as u16 + 1));
     put(buf, name_x, line.y, &[seg(crate::client::render::truncate(&name, room), base.fg(t.fg).add_modifier(Modifier::BOLD))], line.right());
     put(buf, line.right().saturating_sub(count.len() as u16), line.y, &[seg(count, base.fg(t.muted))], line.right());
-    app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
     app.hits.push((line, Hit::Button(Btn::Row(row))));
 }
 
@@ -211,8 +234,13 @@ fn draw_file(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, (v, r): (&C
     let (letter, colour) = status_letter(f);
     let counts = vec![seg(format!("+{}", f.added), base.fg(t.done)), seg(format!(" −{}", f.removed), base.fg(t.err))];
     let cw = segs_width(&counts);
-    let check = if v.is_picked(&f.path) { PICKED } else { NOT_PICKED };
-    put(buf, line.x, y, &[seg(check, base.fg(if v.is_picked(&f.path) { t.accent } else { t.muted }))], line.right());
+    // One turn's changes are read, not committed: no boxes.
+    let ticking = v.extra.turn.is_none();
+    if ticking {
+        let check = if v.is_picked(&f.path) { PICKED } else { NOT_PICKED };
+        put(buf, line.x, y, &[seg(check, base.fg(if v.is_picked(&f.path) { t.accent } else { t.muted }))], line.right());
+        app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
+    }
     let letter_x = line.x + BOX_W + FILE_INDENT;
     put(buf, letter_x, y, &[seg(letter, base.fg(colour(t)).add_modifier(Modifier::BOLD))], line.right());
     let name_x = letter_x + 2;
@@ -221,7 +249,6 @@ fn draw_file(app: &mut App, buf: &mut Buffer, line: Rect, t: &Theme, (v, r): (&C
     let name = f.path.rsplit('/').next().unwrap_or(&f.path);
     put(buf, name_x, y, &[seg(crate::client::render::truncate(name, room), base.fg(ink))], line.right());
     put(buf, line.right().saturating_sub(cw), y, &counts, line.right());
-    app.hits.push((Rect { width: BOX_W - 1, ..line }, Hit::Button(Btn::Tick(row))));
     app.hits.push((line, Hit::Button(Btn::Row(row))));
 }
 
