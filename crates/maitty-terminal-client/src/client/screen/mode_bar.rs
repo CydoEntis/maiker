@@ -252,6 +252,16 @@ fn keys_holder(app: &App) -> Option<Holder> {
             &[("", "type"), ("Enter", "save")],
             ("Esc", "cancel"),
         ),
+        Mode::ScreenSettings(v) if v.typing => holder(
+            "SETTINGS",
+            &[("", "type to search"), ("Enter", "results")],
+            ("Esc", "clear"),
+        ),
+        Mode::ScreenSettings(v) if v.searching() && v.in_rows => holder(
+            "SETTINGS",
+            &[("↑↓", "move"), ("←→", "change"), ("/", "search")],
+            ("Esc", "clear search"),
+        ),
         Mode::ScreenSettings(v)
             if v.in_rows
                 && crate::client::modal::Cat::ALL.get(v.cat)
@@ -261,7 +271,7 @@ fn keys_holder(app: &App) -> Option<Holder> {
         }
         Mode::ScreenSettings(v) if !v.in_rows => holder(
             "SETTINGS",
-            &[("↑↓", "page"), ("Enter", "open")],
+            &[("↑↓", "page"), ("Enter", "open"), ("/", "search")],
             ("Esc", "close"),
         ),
         Mode::ScreenSettings(_) => holder(

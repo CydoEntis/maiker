@@ -530,8 +530,7 @@ impl App {
         k: &KeyEvent,
     ) -> bool {
         use modal::{Cat, Kind};
-        let cat = Cat::ALL[v.cat.min(Cat::ALL.len() - 1)];
-        let rows = self.settings_page_rows(cat);
+        let rows = self.settings_view_rows(v);
         let row = rows.get(v.sel).cloned();
         // Waiting for a key: the new leader, or a new key for a shortcut.
         if v.capturing {
@@ -605,6 +604,9 @@ impl App {
                 _ => v.editing = Some(text),
             }
             return true;
+        }
+        if let Some(open) = self.on_settings_search_key(v, k) {
+            return open;
         }
         if !v.in_rows {
             return self.on_settings_page_key(v, k);

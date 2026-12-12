@@ -311,7 +311,9 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
 - Prefer Maiker's retained history; when an agent has none, pass wheel and Page Up/Down to the agent.
 - Terminal bells add no sidebar indicator or history entry. **Update <version>** shows only when one is available.
 - **Settings** is a full window (`screen/settings_page.rs`) in which every setting is reachable. Values outside a
-  setting's list are refused when the config loads.
+  setting's list are refused when the config loads. `/` searches every page but Check with the desktop's rule: a page
+  or heading whose name matches shows whole, otherwise the rows whose label, description or config key match. Esc
+  empties the search before it leaves the rows.
 - **Status log** explains the status from the daemon's reason and timeline; it never sets one (ADR 0003).
 - A daemon older than a request is not asked (`ClientMsg::introduced_in`); a toast says to restart it. A resume id that
   is not letters, digits, `-` and `_` is refused.

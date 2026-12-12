@@ -1291,7 +1291,7 @@ pub(super) fn settings_rows(cat: super::modal::Cat) -> Vec<SRow> {
     rows
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct SettingsView {
     pub cat: usize,
     pub sel: usize,
@@ -1301,6 +1301,18 @@ pub(crate) struct SettingsView {
     pub scroll: u16,
     /// The keys are in the page's rows; false while they are on the list of pages.
     pub in_rows: bool,
+    /// What was typed in the search; while it holds a word the rows are every page's matches,
+    /// not one page's.
+    pub query: String,
+    /// The keys are in the search box.
+    pub typing: bool,
+}
+
+impl SettingsView {
+    /// A search holds a word: the rows are its matches from every page.
+    pub fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
 }
 
 pub(super) fn control(

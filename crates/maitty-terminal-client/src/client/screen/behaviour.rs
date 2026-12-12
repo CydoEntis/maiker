@@ -461,6 +461,7 @@ impl App {
             capturing: false,
             scroll: 0,
             in_rows: false,
+            ..SView::default()
         }));
     }
 
@@ -1126,6 +1127,7 @@ impl App {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..SView::default()
         }));
     }
 
@@ -2159,6 +2161,8 @@ impl App {
                     v.in_rows = false;
                     v.editing = None;
                     v.capturing = false;
+                    v.query.clear();
+                    v.typing = false;
                 }
             }
             ScreenHit::SpinnerPick(i) => self.spinner_pick(i),
@@ -2190,9 +2194,9 @@ impl App {
                 let again = v.in_rows && v.sel == i;
                 v.sel = i;
                 v.in_rows = true;
-                let cat = crate::client::modal::Cat::ALL
-                    [v.cat.min(crate::client::modal::Cat::ALL.len() - 1)];
-                let row = self.settings_page_rows(cat).get(i).cloned();
+                v.typing = false;
+                let view = (**v).clone();
+                let row = self.settings_view_rows(&view).get(i).cloned();
                 let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
                 match (h, row) {
                     (ScreenHit::SetVal(_, vi), Some(row @ SRow::Setting(_)))
