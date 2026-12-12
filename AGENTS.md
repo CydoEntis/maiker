@@ -131,7 +131,8 @@ has to be right, and sessions survive the UI closing.
    cross-checks in the gate are not optional (ADR 0008).
 4. **Preserve the TUI alongside the optional desktop app.** Both clients show the
    daemon's sessions as the agents' own terminals; there is no chat view (ADR 0023).
-   Keep terminal-only installation supported (ADR 0004).
+   Keep terminal-only installation supported (ADR 0004). The TUI is its own program,
+   `maiker-tui`, beside the service and command-line tools in `maiker` (ADR 0025).
 5. **Trust status only from the owning runtime, and let one writer decide it.** Pane reports need
    its process tree or `AGENT_PANE_TOKEN`; structured provider events need the daemon-owned
    connection and current conversation generation. Clients display status; they never derive it.
@@ -167,8 +168,8 @@ runs a nested server with `AGENT_SOCKET=<name> maiker`. What to look at is the
 - **Branches:** work lands on `dev` at https://github.com/CydoEntis/maiker; one
   commit per logical change, pushed after the gate passes.
 - **Run the current worktree:** `.\scripts\dev.ps1 tui` or `gui` builds and runs this folder's code, never an old install, and stops if the build fails; the TUI runs on its own service (`AGENT_SOCKET=dev-<folder>` unless set), apart from your installed one. The TUI's sidebar foot shows `v<version> <commit>[*] <age>` for any build that is not a clean release tag (`*` = uncommitted changes), so a stale build is visible at a glance.
-- **Install locally:** `cargo install --path apps/tui` (stop a running `maiker` first on
-  Windows, or the binary is locked).
+- **Install locally:** `cargo install --path apps/tui` installs both `maiker` and `maiker-tui`
+  (stop a running `maiker` first on Windows, or the binary is locked).
 - **Releases:** run `scripts/release.sh X.Y.Z` (`--dry-run` prints what it would do). It refuses
   unless `dev`'s head passed CI, then sets the version in `apps/tui/Cargo.toml` and
   `apps/gui/src-tauri/tauri.conf.json`, brings `main` up to `dev`, tags `vX.Y.Z` on `main` and
