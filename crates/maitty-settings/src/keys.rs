@@ -319,6 +319,8 @@ pub enum Action {
     StatusLog,
     /// Agent sessions that closed lately, each to reopen with its conversation.
     RecentSessions,
+    /// Claude and Codex sessions on this computer that Maiker does not run, from any tool, each to resume here.
+    BringInSessions,
     /// Type into every pane of this tab at once, or stop.
     Broadcast,
     /// Give the panes of this tab equal room again.
@@ -426,6 +428,7 @@ impl Action {
             Action::Specialists => "Specialist agents…".into(),
             Action::StatusLog => "Status log".into(),
             Action::RecentSessions => "Recent sessions…".into(),
+            Action::BringInSessions => "Bring in sessions…".into(),
             Action::Broadcast => "Broadcast typing to this tab".into(),
             Action::ResetWidths => "Reset pane widths".into(),
             Action::None => "Unbound".into(),
@@ -533,6 +536,7 @@ impl Action {
             Action::Specialists => "specialists".into(),
             Action::StatusLog => "status-log".into(),
             Action::RecentSessions => "recent-sessions".into(),
+            Action::BringInSessions => "bring-in-sessions".into(),
             Action::Broadcast => "broadcast".into(),
             Action::ResetWidths => "reset-widths".into(),
             Action::None => return None,
@@ -665,6 +669,7 @@ impl FromStr for Action {
             "specialists" => Action::Specialists,
             "status-log" => Action::StatusLog,
             "recent-sessions" => Action::RecentSessions,
+            "bring-in-sessions" => Action::BringInSessions,
             "broadcast" => Action::Broadcast,
             "reset-widths" => Action::ResetWidths,
             // The fleet, the why popover and the Work board are gone; a binding written for one

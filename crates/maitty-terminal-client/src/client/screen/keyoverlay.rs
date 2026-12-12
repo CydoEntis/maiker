@@ -169,7 +169,7 @@ fn group_of(a: &Action) -> &'static str {
     }
     match a {
         A::NewWorkspace | A::CloseWorkspace | A::NewSession | A::AgentStatusSetup | A::ResumeConversation
-        | A::PutAway | A::RecentSessions => {
+        | A::PutAway | A::RecentSessions | A::BringInSessions => {
             "SESSIONS"
         }
         A::SplitLeft

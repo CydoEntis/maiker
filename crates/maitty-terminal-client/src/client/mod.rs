@@ -198,6 +198,8 @@ enum Mode {
     Kept(Box<screen::KeptView>),
     /// Resume sessions: which agents a restart stopped come back, and which close.
     Resume(Box<screen::ResumeView>),
+    /// Bring in sessions: Claude and Codex conversations this computer's daemon does not run, each to resume here.
+    Import(Box<screen::ImportView>),
     /// "Close …?" with confirm / cancel.
     Confirm(Box<menu::Confirm>),
     /// Run a repo's check command? Asked only when you open its waiting item.
@@ -275,6 +277,8 @@ pub(super) enum Btn {
 }
 
 pub(super) enum Bg {
+    /// Sessions to bring in, each with whether stopping it where it ran held (`Ok` for one that ran nowhere).
+    Stopped(Vec<(crate::protocol::ImportableChat, Result<(), String>)>),
     /// A review, and what its marked files were like when it was read (`views::still_reviewed`).
     Changes(
         PathBuf,

@@ -186,12 +186,16 @@ impl App {
     pub(in crate::client) fn picker_mut(&mut self) -> Option<&mut Picker> {
         match &mut self.mode {
             Mode::Resume(v) => Some(&mut v.picker),
+            Mode::Import(v) if !v.asking => Some(&mut v.picker),
             _ => None,
         }
     }
 
     /// A button of the open picking window.
     pub(in crate::client) fn pick_button(&mut self, button: ScreenHit) {
+        if let Mode::Import(v) = self.mode.clone() {
+            return self.import_button(*v, button);
+        }
         let Mode::Resume(v) = self.mode.clone() else {
             return;
         };
