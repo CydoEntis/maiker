@@ -23,7 +23,7 @@ struct Plan {
 
 impl Plan {
     fn here(purge: bool) -> Result<Plan> {
-        let program = maitty_core::installed_executable::installed_executable()?;
+        let program = maitty_core::installed_executable::service_executable()?;
         let config = maitty_core::config::config_path();
         Ok(Plan {
             program: (!is_build_folder(program.parent())).then_some(program),
@@ -54,7 +54,7 @@ impl Plan {
             ));
         }
         lines.push(match &self.program {
-            Some(program) => format!("  - removes {}", program.display()),
+            Some(program) => format!("  - removes {} and the terminal UI beside it", program.display()),
             None => "  - leaves this build where it is (it runs from its build folder)".to_string(),
         });
         let kept = format!(
@@ -140,6 +140,20 @@ fn path_without(path: &str, dir: &str) -> String {
         .join(";")
 }
 
+/// Remove a program beside the service. A running one on Windows is moved aside, and the sweep
+/// after the service's removal deletes it.
+fn remove_beside(program: &Path) -> Result<()> {
+    match std::fs::remove_file(program) {
+        Ok(()) => Ok(()),
+        Err(_) if cfg!(windows) => {
+            let aside = crate::cli::update::free_old_path(program);
+            std::fs::rename(program, &aside)
+                .with_context(|| format!("moving {} aside", program.display()))
+        }
+        Err(error) => Err(error).with_context(|| format!("removing {}", program.display())),
+    }
+}
+
 #[cfg(not(windows))]
 fn remove_program(program: &Path) -> Result<()> {
     std::fs::remove_file(program).with_context(|| format!("removing {}", program.display()))
@@ -173,10 +187,10 @@ fn remove_program(program: &Path) -> Result<()> {
 /// Whether a program an update or this uninstall moved aside is still in `dir`.
 #[cfg(windows)]
 fn moved_aside_in(dir: &Path) -> bool {
-    let old = format!("{APP_COMMAND}.old");
+    let old = [format!("{APP_COMMAND}.old"), format!("{APP_COMMAND}-tui.old")];
     std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        name.starts_with(&old) && name.ends_with(".exe")
+        old.iter().any(|old| name.starts_with(old)) && name.ends_with(".exe")
     })
 }
 
@@ -267,6 +281,11 @@ pub fn run(yes: bool, purge: bool) -> Result<()> {
         delete_owned(&plan.config, placed)?;
     }
     if let Some(program) = &plan.program {
+        // The terminal UI beside it goes first: the service's removal may sweep the folder.
+        let tui = program.with_file_name(format!("{APP_COMMAND}-tui{}", std::env::consts::EXE_SUFFIX));
+        if tui.exists() {
+            remove_beside(&tui)?;
+        }
         remove_program(program)?;
     }
     println!("{APP_NAME} is removed.");
