@@ -3,7 +3,7 @@
 //! private (your sign-in), and straight from GitHub once it's public.
 
 use crate::brand::{APP_COMMAND, APP_NAME};
-use crate::installed_executable::installed_executable;
+use crate::installed_executable::service_executable;
 use crate::version::{newer_than, parse as version};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -66,7 +66,7 @@ pub fn is_newer(tag: &str) -> bool {
 }
 
 pub fn installed_version() -> Result<String, String> {
-    let exe = installed_executable().map_err(|e| format!("finding installed {APP_NAME}: {e}"))?;
+    let exe = service_executable().map_err(|e| format!("finding installed {APP_NAME}: {e}"))?;
     let text = crate::proc::run(Command::new(exe).arg("--version"))?;
     let value = text
         .trim()
@@ -505,10 +505,22 @@ fn install(tag: &str, target: &str, asset: &str, tmp: &Path, say: bool) -> Resul
     }
     runs_as(&new, tag)?;
     // Not `current_exe`: on Linux that names "… (deleted)" once another update replaced the file.
-    let exe = installed_executable().context(concat!("finding this ", env!("APP_COMMAND")))?;
+    // The service, also when the terminal UI beside it asked for the update.
+    let exe = service_executable().context(concat!("finding this ", env!("APP_COMMAND")))?;
     at_step(4);
     replace_exe(&new, &exe)?;
+    // The terminal UI goes with it, so the two never run different versions. An archive from
+    // before it was its own program has none.
+    let tui = new.with_file_name(tui_file_name());
+    if tui.is_file() {
+        replace_exe(&tui, &exe.with_file_name(tui_file_name()))?;
+    }
     Ok(exe)
+}
+
+/// The terminal UI's file name, beside the service.
+fn tui_file_name() -> String {
+    format!("{APP_COMMAND}-tui{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// Run the downloaded program before it replaces this one: a build that does not start here (the
@@ -536,6 +548,7 @@ fn says_version(said: &str, tag: &str) -> Result<()> {
 /// Put `new` where `exe` is. Windows won't overwrite a running program but lets it be
 /// renamed, so the old one steps aside (and is cleaned up on a later start).
 fn replace_exe(new: &Path, exe: &Path) -> Result<()> {
+    let program = program_of(exe);
     if cfg!(windows) {
         tidy_beside(exe);
         let old = free_old_path(exe);
@@ -543,37 +556,39 @@ fn replace_exe(new: &Path, exe: &Path) -> Result<()> {
             .with_context(|| format!("moving the old {} aside", exe.display()))?;
         if let Err(e) = std::fs::copy(new, exe) {
             let _ = std::fs::rename(&old, exe);
-            return Err(e).context(concat!(
-                "putting the new ",
-                env!("APP_COMMAND"),
-                " in place"
-            ));
+            return Err(e).with_context(|| format!("putting the new {program} in place"));
         }
     } else {
-        let staged = exe.with_file_name(concat!(".", env!("APP_COMMAND"), ".new"));
-        std::fs::copy(new, &staged).context(concat!("staging the new ", env!("APP_COMMAND")))?;
+        let staged = exe.with_file_name(format!(".{program}.new"));
+        std::fs::copy(new, &staged).with_context(|| format!("staging the new {program}"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
         }
-        std::fs::rename(&staged, exe).context(concat!(
-            "putting the new ",
-            env!("APP_COMMAND"),
-            " in place"
-        ))?;
+        std::fs::rename(&staged, exe)
+            .with_context(|| format!("putting the new {program} in place"))?;
     }
     Ok(())
+}
+
+/// The program `exe` is (`<app>` or `<app>-tui`), from its file name.
+fn program_of(exe: &Path) -> String {
+    exe.file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(APP_COMMAND)
+        .to_string()
 }
 
 /// A name for the old program that's free. An older one moved aside can still be running
 /// (an agent's `<app> mcp` keeps going until its session ends), so it can't always be
 /// removed; the next one gets a number.
 pub(crate) fn free_old_path(exe: &Path) -> PathBuf {
-    std::iter::once(exe.with_file_name(concat!(env!("APP_COMMAND"), ".old.exe")))
-        .chain((2..).map(|n| exe.with_file_name(format!("{APP_COMMAND}.old-{n}.exe"))))
+    let program = program_of(exe);
+    std::iter::once(exe.with_file_name(format!("{program}.old.exe")))
+        .chain((2..).map(|n| exe.with_file_name(format!("{program}.old-{n}.exe"))))
         .find(|p| !p.exists())
-        .unwrap_or_else(|| exe.with_file_name(concat!(env!("APP_COMMAND"), ".old.exe")))
+        .unwrap_or_else(|| exe.with_file_name(format!("{program}.old.exe")))
 }
 
 /// Remove the old programs updates moved aside beside `exe`, the ones nothing runs any more.
@@ -581,7 +596,10 @@ fn tidy_beside(exe: &Path) {
     let Some(dir) = exe.parent() else { return };
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
-        if name.starts_with(concat!(env!("APP_COMMAND"), ".old")) && name.ends_with(".exe") {
+        let moved_aside = [APP_COMMAND.to_string(), format!("{APP_COMMAND}-tui")]
+            .iter()
+            .any(|program| name.starts_with(&format!("{program}.old")));
+        if moved_aside && name.ends_with(".exe") {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -662,6 +680,21 @@ fn changes_in(json: &str, current: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::installed_executable::installed_path;
+
+    #[test]
+    fn each_program_steps_aside_under_its_own_name() {
+        let dir = std::env::temp_dir().join(format!("{APP_COMMAND}-aside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let service = dir.join(format!("{APP_COMMAND}.exe"));
+        let tui = dir.join(tui_file_name());
+        assert_eq!(free_old_path(&service), dir.join(format!("{APP_COMMAND}.old.exe")));
+        assert_eq!(free_old_path(&tui), dir.join(format!("{APP_COMMAND}-tui.old.exe")));
+        std::fs::write(dir.join(format!("{APP_COMMAND}-tui.old.exe")), b"").unwrap();
+        assert_eq!(free_old_path(&tui), dir.join(format!("{APP_COMMAND}-tui.old-2.exe")));
+        tidy_beside(&service);
+        assert!(!dir.join(format!("{APP_COMMAND}-tui.old.exe")).exists(), "a tidy removes both programs' old copies");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_test_build_reaches_no_release_and_replaces_no_program() {

@@ -105,13 +105,19 @@ verify "$asset"
 tar -xzf "$tmp/$asset" -C "$tmp"
 mkdir -p "$DIR"
 # A running copy keeps working: the new file replaces the old one in one step.
-cp "$tmp/$APP-$target/$APP" "$DIR/.$APP.new"
-chmod 755 "$DIR/.$APP.new"
-mv -f "$DIR/.$APP.new" "$DIR/$APP"
-if [ "$(uname -s)" = Darwin ]; then
-  xattr -d com.apple.quarantine "$DIR/$APP" 2>/dev/null || true
-fi
+# The service and command-line tools ($APP), and the terminal UI ($APP-tui) beside it. An archive
+# from before the terminal UI was its own program has only the first.
+for program in "$APP" "$APP-tui"; do
+  [ -f "$tmp/$APP-$target/$program" ] || continue
+  cp "$tmp/$APP-$target/$program" "$DIR/.$program.new"
+  chmod 755 "$DIR/.$program.new"
+  mv -f "$DIR/.$program.new" "$DIR/$program"
+  if [ "$(uname -s)" = Darwin ]; then
+    xattr -d com.apple.quarantine "$DIR/$program" 2>/dev/null || true
+  fi
+done
 say "Installed $("$DIR/$APP" --version) to $DIR/$APP"
+[ -f "$DIR/$APP-tui" ] && say "and its terminal UI to $DIR/$APP-tui"
 
 # The desktop app as an AppImage, which a browser would save without the right to run, and an entry in the
 # launcher so it opens from a search. A failure ends the install: it was asked for.
@@ -188,5 +194,5 @@ case ":$PATH:" in
 esac
 
 say ""
-say "Next: run '$APP'. Agents that were already running load the hooks when restarted: '$APP reload-agents' does it for the idle ones. '$APP doctor' checks your setup."
-say "If $APP was already running, just run $APP: it restarts itself onto the new version (agents resume)."
+say "Next: run '$APP-tui' for the terminal UI. Agents that were already running load the hooks when restarted: '$APP reload-agents' does it for the idle ones. '$APP doctor' checks your setup."
+say "If $APP was already running, just run $APP-tui: it restarts the service onto the new version (agents resume)."

@@ -294,6 +294,38 @@ mod machine_details {
     }
 
     #[test]
+    fn this_computer_saves_a_copy_of_its_log_and_says_where_or_why_not() {
+        let (mut app, _rx) = with_build();
+        app.open_machine_info(MachineId::LOCAL);
+        let text = frame(&mut app, "this computer", 100, 30);
+        assert!(text.contains("save a copy"), "{text}");
+        let home = directories::BaseDirs::new().expect("a home").home_dir().to_path_buf();
+        app.log_copy_saved(Ok(home.join("Downloads").join("maiker-log.txt")));
+        let text = frame(&mut app, "this computer · saved", 100, 30);
+        assert!(text.contains("Saved ~/Downloads/maiker-log.txt.") || text.contains("Saved ~\\Downloads\\maiker-log.txt."), "{text}");
+        assert!(text.contains("Look before you share it: it names your folders."), "{text}");
+        app.log_copy_saved(Err(anyhow::anyhow!("There is no log yet.")));
+        let Mode::MachineInfo(v) = &app.mode else { panic!("{:?}", app.mode) };
+        assert!(v.notice.as_ref().is_some_and(|n| n.error && n.text == "Could not save the log: There is no log yet."));
+        // Closed before the copy was saved: the answer is a toast.
+        key(&mut app, KeyCode::Esc);
+        app.log_copy_saved(Err(anyhow::anyhow!("There is no log yet.")));
+        assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("Could not save the log")));
+    }
+
+    #[test]
+    fn another_machine_has_no_log_here_to_save() {
+        let (mut app, mut rx) = with_build();
+        app.open_machine_info(BUILD);
+        let tags = asked(&sent(&mut rx), BUILD);
+        reports(&mut app, BUILD, tags);
+        assert!(!frame(&mut app, "machine · build", 100, 30).contains("save a copy"));
+        key(&mut app, KeyCode::Char('s'));
+        let Mode::MachineInfo(v) = &app.mode else { panic!("{:?}", app.mode) };
+        assert_eq!(v.notice, None);
+    }
+
+    #[test]
     fn removing_asks_first_and_a_rule_set_outside_maitty_is_not_touched() {
         let (mut app, mut rx) = with_build();
         app.open_machine_info(BUILD);

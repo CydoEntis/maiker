@@ -1,0 +1,10 @@
+[package]
+name = "maitty-diagnostics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+maitty-shared = { path = "../maitty-shared" }
+serde = { version = "1", features = ["derive"] }
+sysinfo = "0.37"

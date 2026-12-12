@@ -12,6 +12,7 @@ impl App {
             Some(View::Changes(v)) => {
                 v.confirm.is_some() || v.extra.message.is_some() || v.extra.commenting.is_some()
             }
+            Some(View::Pulls(v)) => v.searching,
             _ => false,
         };
         if !typing && (self.sheet_size_key(k) || self.drawer_tab_key(k)) {
@@ -47,6 +48,16 @@ impl App {
             View::References(mut v) => {
                 if self.on_references_key(&mut v, k) {
                     self.view = Some(View::References(v));
+                }
+            }
+            View::Pulls(mut v) => {
+                if self.on_pulls_key(&mut v, k) {
+                    self.view = Some(View::Pulls(v));
+                }
+            }
+            View::Skills(mut v) => {
+                if self.on_skills_key(&mut v, k) {
+                    self.view = Some(View::Skills(v));
                 }
             }
         }
@@ -243,7 +254,11 @@ impl App {
                 }
                 KeyCode::Char('s') if ctrl => {
                     if let Some(job) = ed.save_job() {
-                        self.save_edit(job);
+                        if v.remote.is_some() {
+                            self.remote_save(v, job);
+                        } else {
+                            self.save_edit(job);
+                        }
                     }
                 }
                 KeyCode::Esc if ed.dirty && !ed.warned => {
@@ -317,6 +332,22 @@ impl App {
             return true;
         }
         let node = v.selected();
+        // Another machine's files are not on this computer: no editor or app here opens them,
+        // and recent files are this computer's.
+        if let Some(remote) = v.remote.as_ref()
+            && matches!(k.code, KeyCode::Char('e' | 'o' | 'r'))
+        {
+            let why = match k.code {
+                KeyCode::Char('r') => format!("Recent files are this computer's; these are on {}.", remote.machine),
+                _ => format!("The file is on {}: it opens there, not on this computer.", remote.machine),
+            };
+            self.notify(why, true);
+            return true;
+        }
+        if v.remote.is_some() && k.code == KeyCode::Char('i') {
+            self.remote_edit(v);
+            return true;
+        }
         let lines = v.shown_lines(self.screen.preview_rect.width, &self.theme, &self.cfg.theme);
         // In the preview: the arrows read the file; ← (or Esc) goes back to the tree.
         if v.in_preview {
@@ -530,8 +561,7 @@ impl App {
         k: &KeyEvent,
     ) -> bool {
         use modal::{Cat, Kind};
-        let cat = Cat::ALL[v.cat.min(Cat::ALL.len() - 1)];
-        let rows = self.settings_page_rows(cat);
+        let rows = self.settings_view_rows(v);
         let row = rows.get(v.sel).cloned();
         // Waiting for a key: the new leader, or a new key for a shortcut.
         if v.capturing {
@@ -589,11 +619,17 @@ impl App {
         if let Some(mut text) = v.editing.take() {
             match k.code {
                 KeyCode::Esc => {}
-                KeyCode::Enter => {
-                    if let Some(design::SRow::Setting(s)) = row {
-                        self.save_setting(s.path, text.trim().into());
-                    }
-                }
+                KeyCode::Enter => match row {
+                    Some(design::SRow::Setting(s)) if s.kind == Kind::Dollars => match modal::parse_dollars(&text) {
+                        Some(dollars) => self.save_setting(s.path, dollars.into()),
+                        None => {
+                            self.notify("Could not save the budget: type an amount in dollars, such as 50 or 12.50.".into(), true);
+                            v.editing = Some(text);
+                        }
+                    },
+                    Some(design::SRow::Setting(s)) => self.save_setting(s.path, text.trim().into()),
+                    _ => {}
+                },
                 KeyCode::Backspace => {
                     text.pop();
                     v.editing = Some(text);
@@ -606,8 +642,16 @@ impl App {
             }
             return true;
         }
+        if let Some(open) = self.on_settings_search_key(v, k) {
+            return open;
+        }
         if !v.in_rows {
             return self.on_settings_page_key(v, k);
+        }
+        if let Some(design::SRow::Agent(design::AgentRow::Account(agent))) = &row
+            && self.on_account_key(*agent, k)
+        {
+            return true;
         }
         if self.settings_update_key(k) {
             return true;
@@ -683,6 +727,12 @@ impl App {
                 _ => self.act(Action::CheckUpdate),
             },
             KeyCode::Char('R') => self.ask_restart(),
+            // Clear the Problems page's list.
+            KeyCode::Char('x') if matches!(row, Some(design::SRow::Problem(_))) => {
+                self.screen.saved.problems.clear();
+                self.screen.save();
+                v.sel = 0;
+            }
             KeyCode::Enter | KeyCode::Char(' ') => match &row {
                 Some(design::SRow::Setting(s)) => match s.kind {
                     // A folder: pick it in the folder browser (Esc comes back here).
@@ -699,6 +749,7 @@ impl App {
                         self.mode = Mode::Finder(Box::new(fd));
                         return true;
                     }
+                    Kind::Dollars => v.editing = Some(modal::dollars_text(&self.cfg, s)),
                     Kind::Text | Kind::Program(_) => {
                         let cur = modal::current(&self.cfg, s.path)
                             .and_then(|x| x.as_str().map(str::to_string))
@@ -723,6 +774,11 @@ impl App {
                 }
                 Some(design::SRow::Version) => self.act(Action::CheckUpdate),
                 Some(design::SRow::Agent(_)) | None => {}
+                Some(design::SRow::Problem(id)) => {
+                    if let Some(problem) = id.and_then(|id| self.problem(id)).cloned() {
+                        self.report_problem(problem);
+                    }
+                }
                 // A machine's connection is managed in the Machines dialog.
                 Some(design::SRow::Machine(name)) => match name.as_deref().and_then(|n| self.machine_named(n)) {
                     Some(id) => self.open_machines_on(id),
@@ -823,6 +879,15 @@ impl App {
                 .cloned()
                 .map(WtRow::Branch),
         );
+        // A detached checkout's "(abc1234)" is no branch to cut one from.
+        rows.extend(
+            items
+                .iter()
+                .filter(|w| !w.branch.starts_with('('))
+                .filter(|w| q.is_empty() || w.branch.to_lowercase().contains(&q))
+                .cloned()
+                .map(WtRow::Off),
+        );
         let first = q.split_whitespace().next().unwrap_or("");
         if !first.is_empty()
             && !items.iter().any(|w| w.branch.to_lowercase() == first)
@@ -858,6 +923,31 @@ impl App {
                 }
             }))
         });
+    }
+
+    /// A worktree off `from`'s branch, which `from` has checked out: this computer's daemon cuts a
+    /// new branch from it (`Command::BranchWorktree`) and answers with the folder, where a
+    /// workspace then opens. `main` is the repository's main checkout, when the picker has it.
+    pub(super) fn worktree_off(&mut self, from: &WorktreeEntry, main: Option<PathBuf>, cmd: Option<String>) {
+        let ask = Command::BranchWorktree { project: main.unwrap_or_else(|| from.path.clone()), branch: from.branch.clone(), base: None };
+        // An older daemon passes over a command it cannot read and never answers.
+        if ClientMsg::Command(ask.clone()).introduced_in() > self.local_protocol {
+            return self.notify("restart the service to make a worktree off a branch in use".into(), true);
+        }
+        self.leave_shortcut_mode();
+        self.notify(format!("making a new worktree off {}…", from.branch), false);
+        self.branch_worktree_wait = Some((cmd, from.repo.clone()));
+        self.cmd(ask);
+    }
+
+    /// The folder of the worktree asked for off a branch in use: a workspace opens there.
+    pub(super) fn worktree_off_made(&mut self, folder: String) {
+        let Some((cmd, repo)) = self.branch_worktree_wait.take() else {
+            return;
+        };
+        let cwd = PathBuf::from(folder);
+        let name = cwd.file_name().map(|n| format!("{repo}:{}", n.to_string_lossy()));
+        self.cmd(Command::NewWorkspace { cwd: Some(cwd), name, cmd });
     }
 
     /// Switch to the workspace already open on this worktree, or open one.

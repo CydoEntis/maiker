@@ -475,9 +475,14 @@ pub(super) fn draw_files(
         .clone()
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-    // The panel's title chip already says `files`: the header names the folder.
+    // The panel's title chip already says `files`: the header names the folder, and the
+    // machine when it is not this computer (whose home a `~` would wrongly stand for).
+    let folder = match &v.remote {
+        Some(remote) => format!("{} on {}", v.root.display(), remote.machine),
+        None => tilde(&v.root),
+    };
     let left = vec![seg(
-        format!("{}{branch}", tilde(&v.root)),
+        format!("{folder}{branch}"),
         Style::default().fg(t.strong).add_modifier(Modifier::BOLD),
     )];
     let filter = if v.filtering || !v.filter.is_empty() {
@@ -485,7 +490,9 @@ pub(super) fn draw_files(
     } else {
         "/ filter  ".into()
     };
-    let mode = if v.recent {
+    let mode = if v.remote.is_some() {
+        ""
+    } else if v.recent {
         "r project  "
     } else {
         "r recent  "
@@ -945,7 +952,9 @@ fn draw_files_tree(
         ));
     }
     if rows.is_empty() {
-        let msg = if v.loading {
+        let msg = if v.remote.as_ref().is_some_and(|r| r.unlisted) {
+            "Could not list."
+        } else if v.loading {
             "reading files…"
         } else if v.recent {
             "Nothing new in Downloads, Desktop, Documents or here lately."
@@ -1103,6 +1112,8 @@ pub(super) enum SRow {
     Version,
     /// A line of the Machines page: a configured machine by name, or `None` for this computer.
     Machine(Option<String>),
+    /// A line of the Problems page: a problem by its id, or `None` when there is none.
+    Problem(Option<u64>),
 }
 
 /// The AGENT STATUS rows of Settings > Agents.
@@ -1112,6 +1123,8 @@ pub(super) enum AgentRow {
     Codex,
     /// Opens the Connect agents popup.
     SetUp,
+    /// An agent on this computer: installed or not, signed in or not (`screen::agent_accounts`).
+    Account(maitty_agent_integrations::install::InstallAgent),
 }
 
 pub(super) const AGENT_STATUS_GROUP: &str = "AGENT STATUS";
@@ -1122,6 +1135,7 @@ impl AgentRow {
             AgentRow::Claude => "Claude Code",
             AgentRow::Codex => "Codex",
             AgentRow::SetUp => "Connect agents…",
+            AgentRow::Account(agent) => super::screen::agent_accounts::label(agent),
         }
     }
 
@@ -1140,13 +1154,15 @@ impl AgentRow {
             AgentRow::SetUp => {
                 "Connect an agent so it reports working, needs you and done itself. Enter opens the list."
             }
+            // Its words depend on what the agent said: `agent_accounts::desc`.
+            AgentRow::Account(_) => "",
         }
     }
 }
 
 /// The settings' headings in the order they come, each tab's in turn.
 /// The design's own rows come first, under no heading.
-const GROUP_ORDER: [&str; 20] = [
+const GROUP_ORDER: [&str; 22] = [
     "",
     "UPDATES",
     "STARTUP",
@@ -1164,8 +1180,10 @@ const GROUP_ORDER: [&str; 20] = [
     "SOUND",
     "PHONE",
     AGENT_STATUS_GROUP,
+    super::screen::agent_accounts::ACCOUNTS_GROUP,
     "HELPERS",
     "LIMITS",
+    "USAGE",
     "AGENTS TALKING TO AGENTS",
 ];
 
@@ -1199,17 +1217,18 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
         return "";
     }
     match row {
-        SRow::Machine(_) => "",
+        SRow::Machine(_) | SRow::Problem(_) => "",
         SRow::Bind { direct: true, .. } => DIRECT_GROUP,
         SRow::Bind { label, .. } => key_rows()
             .into_iter()
             .find(|(_, items)| items.iter().any(|(l, _)| l == label))
             .map(|(g, _)| g)
             .unwrap_or("KEYS"),
+        SRow::Agent(AgentRow::Account(_)) => super::screen::agent_accounts::ACCOUNTS_GROUP,
         SRow::Agent(_) => AGENT_STATUS_GROUP,
         SRow::Version => "",
         SRow::Setting(s) => match s.path {
-            "ui.update_check" | "updates.machines" => "UPDATES",
+            "ui.update_check" | "updates.machines" | "updates.install_when_idle" | "updates.restart_service_when_idle" => "UPDATES",
             "ui.splash" | "ui.splash_animation" => "STARTUP",
             "prefix" | "ui.mouse" | "ui.which_key" | "ui.alt_keys" | "ui.alt_arrows" => "INPUT",
             "shell" | "editor" | "shell_integration" | "ui.start_dir" => "SHELL",
@@ -1227,6 +1246,7 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
             "detection.working_window_ms" => AGENT_STATUS_GROUP,
             "sessions.helpers" | "sessions.helpers_at_once" | "ui.subagent_count" => "HELPERS",
             "auto_continue" => "LIMITS",
+            "monthly_budget" => "USAGE",
             p if p.starts_with("mcp.") => "AGENTS TALKING TO AGENTS",
             _ => "OTHER",
         },
@@ -1254,6 +1274,7 @@ pub(super) fn settings_rows(cat: super::modal::Cat) -> Vec<SRow> {
     let mut rows: Vec<SRow> = Vec::new();
     if cat == super::modal::Cat::Agents {
         rows.extend([AgentRow::Claude, AgentRow::Codex, AgentRow::SetUp].map(SRow::Agent));
+        rows.extend(maitty_agent_integrations::install::InstallAgent::ALL.map(|agent| SRow::Agent(AgentRow::Account(agent))));
     }
     if cat == super::modal::Cat::About {
         rows.push(SRow::Version);
@@ -1291,7 +1312,7 @@ pub(super) fn settings_rows(cat: super::modal::Cat) -> Vec<SRow> {
     rows
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct SettingsView {
     pub cat: usize,
     pub sel: usize,
@@ -1301,6 +1322,18 @@ pub(crate) struct SettingsView {
     pub scroll: u16,
     /// The keys are in the page's rows; false while they are on the list of pages.
     pub in_rows: bool,
+    /// What was typed in the search; while it holds a word the rows are every page's matches,
+    /// not one page's.
+    pub query: String,
+    /// The keys are in the search box.
+    pub typing: bool,
+}
+
+impl SettingsView {
+    /// A search holds a word: the rows are its matches from every page.
+    pub fn searching(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
 }
 
 pub(super) fn control(
@@ -1336,8 +1369,8 @@ pub(super) fn control(
         }
         SRow::Agent(row) => agent_control(app, t, *row),
         SRow::Version => version_control(app, t),
-        // The Machines page draws its own rows (screen/settings_page.rs).
-        SRow::Machine(_) => Vec::new(),
+        // The Machines and Problems pages draw their own rows (screen/settings_page.rs).
+        SRow::Machine(_) | SRow::Problem(_) => Vec::new(),
         SRow::Setting(s) => {
             if super::modal::is_theme_row(s.path) {
                 let name = if s.path == "theme_light" {
@@ -1385,7 +1418,7 @@ pub(super) fn control(
                     ]
                 }
                 Kind::Key => keycap(t, &super::modal::display(cfg, s).replace("C-", "Ctrl+")),
-                Kind::Text | Kind::Folder | Kind::Program(_) => {
+                Kind::Text | Kind::Folder | Kind::Program(_) | Kind::Dollars => {
                     if selected && let Some(e) = &v.editing {
                         vec![
                             seg(format!(" {e}"), Style::default().bg(t.card2).fg(t.strong)),
@@ -1519,6 +1552,7 @@ fn agent_control(app: &App, t: &Theme, row: AgentRow) -> Vec<Seg> {
             }
         },
         AgentRow::SetUp => vec![seg("Enter", Style::default().fg(t.accent))],
+        AgentRow::Account(agent) => super::screen::agent_accounts::control(app, t, agent),
     }
 }
 

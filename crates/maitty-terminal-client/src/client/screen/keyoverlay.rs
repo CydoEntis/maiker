@@ -122,6 +122,7 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
             "SIDEBAR",
             vec![
                 r("Collapse sidebar", vec![A::ToggleSidebar], true),
+                r("Focus mode", vec![A::FocusMode], false),
                 r("Widen or narrow the sidebar", vec![A::SidebarWider, A::SidebarNarrower], false),
                 r("Hide sidebar", vec![A::HideSidebar], false),
             ],
@@ -134,6 +135,8 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
                 r("Branches", vec![A::Branches], true),
                 r("History", vec![A::History], true),
                 r("References", vec![A::References], true),
+                r("Pull requests", vec![A::PullRequests], true),
+                r("Skills", vec![A::Skills], false),
                 r("Worktrees ›", vec![A::Worktrees], true),
                 r("New worktree", vec![A::NewWorktree(None)], false),
                 r("Find a file", vec![A::Find(0)], false),
@@ -149,6 +152,7 @@ pub(in crate::client) fn key_groups() -> Vec<(&'static str, Vec<KeyRow>)> {
                 r("Settings", vec![A::Settings], true),
                 r("All keys", vec![A::Help], true),
                 r("Updates", vec![A::Updates], true),
+                r("Report problem", vec![A::ReportProblem], false),
                 r("Quit, agents keep running", vec![A::Detach], true),
                 r("Machines", vec![A::Machines], true),
                 r("Reload config", vec![A::ReloadConfig], false),
@@ -168,7 +172,7 @@ fn group_of(a: &Action) -> &'static str {
     }
     match a {
         A::NewWorkspace | A::CloseWorkspace | A::NewSession | A::AgentStatusSetup | A::ResumeConversation
-        | A::PutAway | A::RecentSessions => {
+        | A::PutAway | A::RecentSessions | A::BringInSessions => {
             "SESSIONS"
         }
         A::SplitLeft
@@ -181,7 +185,7 @@ fn group_of(a: &Action) -> &'static str {
         | A::Spawn(..)
         | A::SideMove(_) => "PANES",
         A::NewTab | A::NextTab | A::PrevTab | A::CloseTab | A::RenameTab | A::SpawnTab(_) | A::SelectTab(_) => "PANES",
-        A::RemoveWorktree | A::TidyWorktrees | A::NewWorktree(_) => "TOOLS",
+        A::RemoveWorktree | A::TidyWorktrees | A::AllWorktrees | A::NewWorktree(_) => "TOOLS",
         _ => crate::brand::APP_HEADING,
     }
 }
@@ -198,14 +202,15 @@ fn category_of(act: Option<&Action>) -> &'static str {
             | A::Broadcast | A::ResetWidths,
         ) => "Panes",
         Some(
-            A::Files | A::Changes | A::Branches | A::History | A::References | A::Worktrees
-            | A::NewWorktree(_) | A::RemoveWorktree | A::TidyWorktrees | A::Machines
+            A::Files | A::Changes | A::Branches | A::History | A::References | A::PullRequests | A::Skills
+            | A::Worktrees
+            | A::NewWorktree(_) | A::RemoveWorktree | A::TidyWorktrees | A::AllWorktrees | A::Machines
             | A::StatusLog,
         ) => "Tools",
         Some(A::Jump | A::Palette | A::Help | A::Find(_) | A::FindSessions | A::Search | A::Menu) => "Find",
         Some(
             A::ToggleSidebar | A::HideSidebar | A::BrowseTree | A::SidebarWider | A::SidebarNarrower
-            | A::SideMove(_) | A::PutAway,
+            | A::SideMove(_) | A::PutAway | A::FocusMode,
         ) => "Sidebar",
         Some(A::ToggleAppearance) => "Appearance",
         _ => "General",
@@ -628,6 +633,12 @@ fn step_items(app: &App, step: Step) -> Vec<(char, &'static str, String, Action)
                     "Clean up…",
                     format!("{n} worktree{}", if n == 1 { "" } else { "s" }),
                     Action::TidyWorktrees,
+                ),
+                (
+                    'a',
+                    "All worktrees…",
+                    "every project, every machine".into(),
+                    Action::AllWorktrees,
                 ),
                 // Merging is a key of the Changes view this opens (m there, then y to confirm).
                 ('m', "Merge into main", format!("opens Changes, B merges · {branch}"), Action::Changes),
@@ -1083,7 +1094,9 @@ pub(super) fn fuzzy_segs(label: &str, needle: &str, plain: Style, lit: Style) ->
 fn draw_step(app: &mut App, buf: &mut Buffer, area: Rect, t: &Theme, km: &KeyMap, step: Step) {
     let look = Look::of(&app.cfg.ui);
     let lead = long_key(&app.keymap.prefix);
-    let (r, inside) = frame(app, buf, area, t, &lead, 16);
+    // Each choice takes two rows; the rest is the typing row, the heading and the path.
+    let tall = 11 + 2 * step_items(app, step).len() as u16;
+    let (r, inside) = frame(app, buf, area, t, &lead, tall);
     let cs = Style::default().bg(t.card);
     let ps = Style::default().bg(t.card2);
     let typed = vec![

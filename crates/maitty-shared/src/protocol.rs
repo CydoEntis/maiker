@@ -2353,7 +2353,8 @@ pub enum RemovalReason {
     Exited,
     /// Hidden from every list, still running in the daemon.
     PutAway,
-    /// It belongs to another surface now.
+    /// It belongs to another surface now. No longer sent, since every surface lists every pane
+    /// (ADR 0004); kept so a peer that still sends it decodes.
     Moved,
     /// It ended after the daemon was told to stop. Best-effort: a stopping daemon sends `Bye`
     /// and no further update, so only a pane that ended before `Bye` is ever named this way.

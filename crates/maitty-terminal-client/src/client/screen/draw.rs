@@ -376,7 +376,7 @@ pub(in crate::client) fn draw(app: &mut App, f: &mut Frame, area: Rect, t: &Them
             draw_helpers_pop(app, f.buffer_mut(), above, g.side, helpers_ask::Asker::Chat(chat), t)
         }
         Mode::Secret { term, .. } => draw_secret_pop(app, f.buffer_mut(), above, g.side, term, t),
-        _ => {}
+        _ => detail_card::draw_detail_card(app, f.buffer_mut(), above, g.side, t),
     }
     if let Some(term) = app.popup() {
         let whole = above;
@@ -878,10 +878,12 @@ pub(in crate::client) fn draw_toast(app: &mut App, buf: &mut Buffer, area: Rect,
         Style::default().fg(ink(colour, bg)),
     );
     // The kind chip carries the notice's mark, as a modal's title chip carries its title.
+    // An error's chip carries its code, the one Settings › Problems lists it under.
+    let code = app.notice_code.as_ref().filter(|_| err).map(|code| format!(" {code}")).unwrap_or_default();
     let chip = pill(
         look,
         vec![seg(
-            format!("{mark} {kind}"),
+            format!("{mark} {kind}{code}"),
             Style::default()
                 .fg(ink(t.ink_on(colour), colour))
                 .add_modifier(Modifier::BOLD),

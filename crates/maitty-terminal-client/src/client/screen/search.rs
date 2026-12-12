@@ -26,7 +26,7 @@ const AGE_W: u16 = 4;
 enum Run {
     Chat(ClientTerm),
     Act(Action),
-    GroupBy(bool),
+    GroupBy(&'static str),
     Compact(ClientTerm),
     /// A line a session printed: that session, at the line.
     Printed(ClientTerm),
@@ -162,9 +162,14 @@ fn curated(app: &App) -> Vec<CommandRow> {
     out.push(command(app, "Settings", Action::Settings));
     let sidebar = if app.sidebar { "Collapse sidebar" } else { "Expand sidebar" };
     out.push(command(app, sidebar, Action::ToggleSidebar));
-    let by_machine = app.screen.saved.group_machine;
-    let group = if by_machine { "Group by status" } else { "Group by machine" };
-    out.push(CommandRow { label: group.into(), keys: String::new(), run: Run::GroupBy(!by_machine) });
+    let focus = if app.in_focus_mode() { "Leave focus mode" } else { "Focus mode" };
+    out.push(command(app, focus, Action::FocusMode));
+    let grouping = app.screen.saved.grouping();
+    for (other, label) in [(Grouping::Project, "Group by project"), (Grouping::Status, "Group by status"), (Grouping::Machine, "Group by machine")] {
+        if other != grouping {
+            out.push(CommandRow { label: label.into(), keys: String::new(), run: Run::GroupBy(other.saved()) });
+        }
+    }
     let theme = if app.cfg.appearance == "light" { "Dark theme" } else { "Light theme" };
     out.push(command(app, theme, Action::ToggleAppearance));
     if app.update_available.is_some() && !app.updating {

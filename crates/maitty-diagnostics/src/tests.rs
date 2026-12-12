@@ -1,6 +1,13 @@
 use super::redact::Context;
-use super::{Facts, LOG_FILE, RemoteLog, Reported, build};
-use std::path::PathBuf;
+use super::{AppLog, Facts, LOG_FILE, Preview, RemoteLog, Reported};
+use std::path::{Path, PathBuf};
+
+/// An app log as the desktop app keeps it.
+const APP_LOG: AppLog = AppLog { title: "Desktop app log", file: "app.log", missing: "there is no app log yet" };
+
+fn build(facts: &Facts, reported: Option<&Reported>, remote_log: Option<RemoteLog>, data_dir: &Path, context: &Context) -> Preview {
+    super::build(facts, reported, remote_log, Some(&APP_LOG), data_dir, context)
+}
 
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("maitty-diagnostics-{name}-{}", std::process::id()));
@@ -102,7 +109,7 @@ fn nothing_that_is_not_named_is_read_from_the_data_folder() {
 fn a_report_about_one_problem_starts_with_it_and_holds_both_logs_and_the_other_machines_cleaned() {
     let data = folder("report");
     std::fs::write(data.join(LOG_FILE), "service line\n").unwrap();
-    std::fs::write(data.join(crate::app_log::LOG_FILE), "app line in /home/tester/proj\n").unwrap();
+    std::fs::write(data.join(APP_LOG.file), "app line in /home/tester/proj\n").unwrap();
     let reported = Reported {
         problem: "Your message did not send: Claude Code ended in /home/tester/proj (E-7F3A)".into(),
         before: (0..40).map(|n| format!("earlier {n} token=FAKESECRETVALUE")).collect(),
@@ -121,5 +128,15 @@ fn a_report_about_one_problem_starts_with_it_and_holds_both_logs_and_the_other_m
 
     let refused = build(&facts(), Some(&Reported::default()), Some(RemoteLog(Err("it did not answer".into()))), &data, &context());
     assert!(refused.parts.iter().any(|part| !part.included && part.note.contains("it did not answer")));
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn an_app_with_no_log_of_its_own_has_no_part_for_one() {
+    let data = folder("no-app-log");
+    let preview = super::build(&facts(), None, None, None, &data, &context());
+
+    assert!(preview.parts.iter().all(|p| p.title != APP_LOG.title));
+    assert!(preview.text.starts_with(&format!("{} problem report\nThis was made", maitty_shared::brand::APP_NAME)), "{}", preview.text);
     std::fs::remove_dir_all(&data).unwrap();
 }

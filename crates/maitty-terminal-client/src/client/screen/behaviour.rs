@@ -8,6 +8,13 @@ use crate::client::ids::ClientTerm;
 
 pub(in crate::client) use crate::gitfs::WT_NAMES;
 
+/// The zoom and the sidebar as they were when focus mode began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::client) struct FocusBefore {
+    zoom: Option<usize>,
+    sidebar: bool,
+}
+
 impl App {
     /// Where a session that just got the focus shows: beside the one it was opened from, in
     /// a new tab, in the tab that already shows it, or in place of the one you were on.
@@ -385,6 +392,7 @@ impl App {
         let root = crate::gitfs::head(&path)
             .map(|h| h.main_root)
             .unwrap_or_else(|| path.clone());
+        self.open_by_person(MachineId::LOCAL, &root);
         let key = path_key(&root);
         let model = self.screen_model();
         let existing = model.iter().find(|p| p.key == key);
@@ -461,6 +469,7 @@ impl App {
             capturing: false,
             scroll: 0,
             in_rows: false,
+            ..SView::default()
         }));
     }
 
@@ -500,6 +509,10 @@ impl App {
     /// A confirm answered (`act` when yes): do it, and go back to the sidebar if it was
     /// asked from there.
     pub(in crate::client) fn confirm_done(&mut self, act: Option<crate::client::menu::Act>) {
+        let removing = match &act {
+            Some(crate::client::menu::Act::Tidy(machine, _)) => Some(*machine),
+            _ => None,
+        };
         let back = self.screen.side_return.take();
         let inbox = self.screen.inbox_return.take();
         let yes = act.is_some();
@@ -513,6 +526,7 @@ impl App {
         if let Some(v) = self.screen.settings_return.take() {
             self.mode = Mode::ScreenSettings(v);
         }
+        self.kept_back(removing);
         if let Some(item) = back {
             if yes {
                 self.screen_side_set(item);
@@ -550,6 +564,38 @@ impl App {
     }
 
     /// The focused pane fills its view, or goes back to its split.
+    /// Whether the view is in focus mode now: the pane zoomed and the sidebar hidden, however
+    /// it got there.
+    pub(in crate::client) fn in_focus_mode(&self) -> bool {
+        self.screen.zoom == Some(self.screen.tab) && !self.sidebar
+    }
+
+    /// Focus mode: zoom and hide the sidebar in one step, or undo both. Leaving puts back how
+    /// the view was before, so a sidebar hidden beforehand stays hidden.
+    fn toggle_focus_mode(&mut self) {
+        if self.in_focus_mode() {
+            let before = self.focus_before.take().unwrap_or(FocusBefore { zoom: None, sidebar: true });
+            self.screen.zoom = before.zoom;
+            self.sidebar = before.sidebar;
+            self.screen.follow = true;
+            return;
+        }
+        self.focus_before = Some(FocusBefore { zoom: self.screen.zoom, sidebar: self.sidebar });
+        self.screen.zoom = Some(self.screen.tab);
+        self.sidebar = false;
+        if self.mode == Mode::Side {
+            self.screen_side_leave();
+        }
+        let again = self
+            .keymap
+            .prefixed_order
+            .iter()
+            .find(|k| self.keymap.prefixed.get(k) == Some(&Action::FocusMode))
+            .map(|k| format!(": {} {} leaves it", super::mode_bar::short_key(&self.keymap.prefix), super::mode_bar::short_key(k)))
+            .unwrap_or_default();
+        self.notify(format!("Focus mode{again}"), false);
+    }
+
     fn toggle_zoom(&mut self) {
         let tab = self.screen.tab;
         self.screen.zoom = if self.screen.zoom == Some(tab) {
@@ -683,6 +729,7 @@ impl App {
             Action::Worktrees => self.open_keymap(Some(Step::Worktrees)),
             // The tabs of the fleet you are in, one per ship, in creation order.
             Action::ZoomPane => self.toggle_zoom(),
+            Action::FocusMode => self.toggle_focus_mode(),
             Action::SwapNext => {
                 let shown: Vec<ClientTerm> =
                     self.screen.leaf_rects.iter().map(|(id, _)| *id).collect();
@@ -966,6 +1013,7 @@ impl App {
                 self.screen.filter.clear();
                 self.screen.side_scroll = 0;
             }
+            KeyCode::Esc if self.screen.detail_card => self.screen.detail_card = false,
             KeyCode::Esc => self.screen_side_leave(),
             _ if self.keymap.is_prefix(&spec) => {
                 self.mode = Mode::Prefix {
@@ -1126,6 +1174,7 @@ impl App {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..SView::default()
         }));
     }
 
@@ -1138,12 +1187,15 @@ impl App {
         match rows.get(fd.sel).cloned() {
             None => {
                 let (dir, part) = fd.split();
-                let p = dir.join(part);
+                let p = dir.join(&part);
+                // A folder the list leaves out (a hidden one) still opens by its name.
                 if p.is_dir() {
                     if self.finder_chose(&fd, p.clone()) {
                         return;
                     }
                     self.screen_open_project(p);
+                } else if let Some(name) = fd.new_folder() {
+                    self.finder_make_folder(fd, name);
                 } else {
                     self.notify(format!("no folder {}", tilde(&p)), true);
                     self.mode = Mode::Finder(Box::new(fd));
@@ -1168,6 +1220,9 @@ impl App {
     fn finder_enter_remote(&mut self, mut fd: Finder) {
         match fd.rows().get(fd.sel).cloned() {
             None => {
+                if let Some(name) = fd.new_folder() {
+                    return self.finder_make_folder(fd, name);
+                }
                 let (dir, part) = fd.split();
                 self.notify(format!("no folder {part} in {}", fd.spelled(&dir)), true);
                 self.mode = Mode::Finder(Box::new(fd));
@@ -1180,6 +1235,7 @@ impl App {
                 }
                 let machine = fd.machine;
                 let name = folder_name(&p);
+                self.open_by_person(machine, &p);
                 self.screen_new_session_on(machine, p, None, false);
                 self.notify(format!("Opened {name} on {} with a shell", self.machine_name(machine)), false);
             }
@@ -1189,6 +1245,82 @@ impl App {
                 fd.refresh();
                 self.mode = Mode::Finder(Box::new(fd));
             }
+        }
+    }
+
+    /// Ask the folder's machine to make `name` in the folder shown (`Query::CreateFolder`); its
+    /// answer goes into the new folder or says why not (`folder_created`).
+    fn finder_make_folder(&mut self, mut fd: Finder, name: String) {
+        let tag = next_listing_tag();
+        let parent = fd.parent_for_new();
+        fd.making = Some((tag, name.clone()));
+        fd.make_failed = None;
+        let ask = crate::protocol::ClientMsg::Query(crate::protocol::Query::CreateFolder { parent, name, tag });
+        self.send(fd.machine, ask);
+        self.mode = Mode::Finder(Box::new(fd));
+    }
+
+    /// How making a folder ended on `machine`: into the new folder, or the reason beside the row.
+    pub(in crate::client) fn folder_created(&mut self, machine: MachineId, tag: u64, outcome: crate::protocol::FolderCreated) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine {
+            return;
+        }
+        let Some((_, name)) = fd.making.take_if(|(asked, _)| *asked == tag) else {
+            return;
+        };
+        use crate::protocol::FolderCreated;
+        match outcome {
+            FolderCreated::Created { path } => {
+                let sep = fd.sep();
+                // This computer's new folder is the one asked for; another machine's is as it says.
+                let made = if fd.remote() { crate::hidden::sanitize(&path, false) } else { tilde(&fd.dir.join(&name)) };
+                fd.q = format!("{}{sep}", made.trim_end_matches(sep));
+                fd.sel = 0;
+                fd.refresh();
+                self.notify(format!("made the folder {name}"), false);
+            }
+            FolderCreated::Exists => fd.make_failed = Some(format!("A folder called {name} is already here.")),
+            FolderCreated::NotAllowed { reason } | FolderCreated::Failed { reason } => {
+                fd.make_failed = Some(crate::hidden::sanitize(&reason, false))
+            }
+        }
+    }
+
+    /// Another machine listed the folder shown: its folders show, and that machine is asked
+    /// whether the folder is itself a checkout, and on which branch (`Query::FolderGit`).
+    pub(in crate::client) fn folders_arrived(&mut self, machine: MachineId, tag: u64, listing: crate::protocol::FolderListing) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine || !fd.listed_remote(tag, listing) || fd.missing {
+            return;
+        }
+        let Some(folder) = fd.abs.clone() else { return };
+        fd.git_tag = next_listing_tag();
+        let request = crate::protocol::FolderGitRequest::Branches;
+        let ask = crate::protocol::ClientMsg::Query(crate::protocol::Query::FolderGit { folder, request, tag: fd.git_tag });
+        self.send(machine, ask);
+    }
+
+    /// What another machine's git says of the folder shown: a checkout shows its branch and opens
+    /// as one; anything else leaves it a plain folder.
+    pub(in crate::client) fn folder_git_arrived(
+        &mut self,
+        machine: MachineId,
+        tag: u64,
+        outcome: Result<crate::protocol::FolderGitAnswer, String>,
+    ) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine || fd.git_tag != tag {
+            return;
+        }
+        match outcome {
+            Ok(crate::protocol::FolderGitAnswer::Branches(found)) => {
+                fd.here_repo = true;
+                fd.here_branch = found.current.map(|b| crate::hidden::sanitize(&b, false)).filter(|b| !b.is_empty());
+            }
+            Ok(_) => {}
+            // Only the branch beside the folder is missing: it still opens, as a plain folder.
+            Err(why) => tracing::debug!(why, "the folder's git could not be read there"),
         }
     }
 
@@ -1232,6 +1364,7 @@ impl App {
     pub(in crate::client) fn on_finder_key(&mut self, mut fd: Finder, k: &KeyEvent) {
         let sep = fd.sep();
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        fd.make_failed = None;
         match k.code {
             KeyCode::Esc => {
                 match fd.for_setting {
@@ -1249,8 +1382,10 @@ impl App {
                     fd.sel = 0;
                 }
             }
-            KeyCode::Down => fd.sel = (fd.sel + 1).min(fd.rows().len().saturating_sub(1)),
+            KeyCode::Down => fd.sel = (fd.sel + 1).min(fd.choices().saturating_sub(1)),
             KeyCode::Up => fd.sel = fd.sel.saturating_sub(1),
+            // A folder being made keeps the text it was asked with until the machine answers.
+            KeyCode::Backspace | KeyCode::Char(_) if fd.making.is_some() => {}
             KeyCode::Backspace => {
                 fd.q.pop();
                 fd.sel = 0;
@@ -1955,6 +2090,13 @@ impl App {
                     self.screen.subs_opened.insert(key);
                 }
             }
+            ScreenHit::FoldHelpers(lead) => self.toggle_helpers(lead),
+            ScreenHit::PickLine(i) | ScreenHit::PickBox(i) => {
+                if let Some(picker) = self.picker_mut() {
+                    picker.click(i, matches!(h, ScreenHit::PickBox(_)));
+                }
+            }
+            ScreenHit::PickGo | ScreenHit::PickCancel | ScreenHit::PickAlways => self.pick_button(h),
             ScreenHit::NoPaneNew => self.new_ship(None),
             // A shell on that machine at once.
             ScreenHit::MachinePlus(machine) => self.new_ship_on(machine),
@@ -1969,6 +2111,12 @@ impl App {
                     }
                     self.screen.save();
                     self.dirty = true;
+                }
+            }
+            ScreenHit::ProjectHead(n) => self.fold_project(n),
+            ScreenHit::ProjectPlus(n) => {
+                if let Some(head) = self.screen.project_heads.get(n).cloned() {
+                    self.project_act(crate::client::menu::Act::ProjectShell(head.machine, PathBuf::from(head.project.folder)));
                 }
             }
             ScreenHit::MachineHead(MachineId::LOCAL) => self.act(Action::BrowseTree),
@@ -1994,6 +2142,7 @@ impl App {
                 self.act(Action::Changes);
             }
             ScreenHit::TidyRow(i) => self.tidy_click(i),
+            ScreenHit::KeptRow(i) => self.kept_click(i),
             ScreenHit::ClonePick(i) => self.clone_click(i),
             ScreenHit::CloneGo => self.clone_click_go(),
             ScreenHit::SpecialistRow(i) => self.specialists_click(i),
@@ -2060,6 +2209,8 @@ impl App {
                         return;
                     }
                     self.back_to_setting("ui.spinner");
+                } else if matches!(self.mode, Mode::Resume(_)) {
+                    // Resume sessions is answered, never put off: a click outside does nothing.
                 } else if let Mode::Themes { query, sel, saving } = self.mode.clone() {
                     self.on_theme_key(
                         query,
@@ -2067,6 +2218,9 @@ impl App {
                         saving,
                         &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
                     );
+                } else if matches!(self.mode, Mode::Tidy(_)) {
+                    self.mode = Mode::Normal;
+                    self.kept_back(None);
                 } else {
                     self.mode = Mode::Normal;
                 }
@@ -2159,6 +2313,8 @@ impl App {
                     v.in_rows = false;
                     v.editing = None;
                     v.capturing = false;
+                    v.query.clear();
+                    v.typing = false;
                 }
             }
             ScreenHit::SpinnerPick(i) => self.spinner_pick(i),
@@ -2190,9 +2346,9 @@ impl App {
                 let again = v.in_rows && v.sel == i;
                 v.sel = i;
                 v.in_rows = true;
-                let cat = crate::client::modal::Cat::ALL
-                    [v.cat.min(crate::client::modal::Cat::ALL.len() - 1)];
-                let row = self.settings_page_rows(cat).get(i).cloned();
+                v.typing = false;
+                let view = (**v).clone();
+                let row = self.settings_view_rows(&view).get(i).cloned();
                 let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
                 match (h, row) {
                     (ScreenHit::SetVal(_, vi), Some(row @ SRow::Setting(_)))

@@ -1,4 +1,5 @@
 mod app;
+mod tui_main;
 mod cli;
 mod client;
 pub use client::connections;
@@ -17,4 +18,9 @@ pub use conversation::{ApprovalDecision, ProviderRequestId};
 
 pub fn run() {
     app::run();
+}
+
+/// The terminal UI's own program.
+pub fn run_tui() {
+    tui_main::run();
 }

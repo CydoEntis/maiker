@@ -2,7 +2,8 @@
 //! address, picked from that machine's GitHub account or pasted, and the folder the clone goes
 //! inside. The machine's daemon runs git and `gh` (`Query::CloneRepo`, `Query::GitHubRepos`,
 //! `Query::GitHubOwners`), so the address is judged and the sign-in found there; what it says
-//! when it will not clone is shown as it said it. Docs: UI.md, "Clone a repository".
+//! when it will not clone is shown as it said it. A running clone is cancelled there too
+//! (`Command::CancelClone`). Docs: UI.md, "Clone a repository".
 
 use super::*;
 use crate::protocol::{ClientMsg, GitHubAnswer, GitHubRepo, GitHubRepoList, Query};
@@ -20,6 +21,18 @@ const SEARCH_DELAY: Duration = Duration::from_millis(300);
 const CLONE_W: u16 = 96;
 /// Where GitHub gives out its command line.
 const GH_SITE: &str = "cli.github.com";
+/// How long a cancelled clone is given to end. Another machine's service older than
+/// `CLONE_CANCEL_SINCE` passes the cancel over, and this window cannot know its version first.
+const CANCEL_WAIT: Duration = Duration::from_secs(20);
+
+/// How cancelling the running clone stands.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::client) enum Cancel {
+    /// Asked of the machine at this moment; its `Cloned` answer ends it.
+    Asked(Instant),
+    /// It could not be cancelled, in words; the clone goes on.
+    Refused(String),
+}
 
 /// Tags for this window's clone and GitHub questions; each answer names the one it answers.
 static NEXT_TAG: AtomicU64 = AtomicU64::new(1);
@@ -71,6 +84,8 @@ pub(in crate::client) struct CloneView {
     pub sel: usize,
     /// The clone asked for, while it runs.
     clone_tag: Option<u64>,
+    /// Cancelling it, once asked.
+    pub cancel: Option<Cancel>,
     pub failure: Option<String>,
 }
 
@@ -178,6 +193,7 @@ impl App {
             repos: None,
             sel: 0,
             clone_tag: None,
+            cancel: None,
             failure: None,
         };
         self.send(machine, ClientMsg::Query(Query::GitHubOwners { tag: v.owners_tag }));
@@ -215,8 +231,19 @@ impl App {
         self.send(v.machine, ClientMsg::Query(Query::GitHubRepos { owner: v.owner_name(), search, tag: v.repos_tag }));
     }
 
-    /// Asks again once typing in the search has paused.
+    /// Asks again once typing in the search has paused, and gives up on a cancel the machine
+    /// has not acted on in time.
     pub(in crate::client) fn clone_search_tick(&mut self) {
+        if let Mode::Clone(v) = &mut self.mode
+            && v.cloning()
+            && matches!(v.cancel, Some(Cancel::Asked(at)) if at.elapsed() >= CANCEL_WAIT)
+        {
+            v.cancel = Some(Cancel::Refused(format!(
+                "{} did not stop it. Update {APP_COMMAND} there to cancel a clone; this one goes on.",
+                v.place
+            )));
+            self.dirty = true;
+        }
         let due = matches!(&self.mode, Mode::Clone(v) if v.search_due.is_some_and(|at| Instant::now() >= at));
         if !due {
             return;
@@ -261,7 +288,16 @@ impl App {
     /// How a clone ended. One whose dialog was closed still says so in a toast.
     pub(in crate::client) fn cloned_arrived(&mut self, machine: MachineId, tag: u64, outcome: Result<String, String>) {
         let open = matches!(&self.mode, Mode::Clone(v) if v.machine == machine && v.clone_tag == Some(tag));
+        let cancelled = matches!(&self.mode, Mode::Clone(v) if matches!(v.cancel, Some(Cancel::Asked(_))));
         match outcome {
+            // Stopped as asked: back to the address, with nothing to call a failure.
+            Err(_) if open && cancelled => {
+                if let Mode::Clone(v) = &mut self.mode {
+                    (v.clone_tag, v.cancel, v.failure) = (None, None, None);
+                    v.field = CloneField::Address;
+                }
+                self.notify("The clone was cancelled".into(), false);
+            }
             Err(why) if open => {
                 if let Mode::Clone(v) = &mut self.mode {
                     v.clone_tag = None;
@@ -300,6 +336,7 @@ impl App {
         match &mut self.mode {
             Mode::Clone(v) if v.machine == machine && v.cloning() => {
                 v.clone_tag = None;
+                v.cancel = None;
                 v.failure = Some(plain(why));
                 true
             }
@@ -311,7 +348,27 @@ impl App {
         }
     }
 
+    /// Ask the clone's machine to stop it. This computer's service too old to read the request is
+    /// refused in words instead, and the clone runs on.
+    fn clone_cancel(&mut self, mut v: CloneView) {
+        let Some(tag) = v.clone_tag.filter(|_| v.cancel.is_none()) else {
+            self.mode = Mode::Clone(Box::new(v));
+            return;
+        };
+        let ask = ClientMsg::Command(Command::CancelClone { tag });
+        v.cancel = if v.machine == MachineId::LOCAL && ask.introduced_in() > self.local_protocol {
+            Some(Cancel::Refused("The service running is older than this app: restart it to cancel a clone. This one goes on.".into()))
+        } else {
+            self.send(v.machine, ask);
+            Some(Cancel::Asked(Instant::now()))
+        };
+        self.mode = Mode::Clone(Box::new(v));
+    }
+
     fn clone_go(&mut self, mut v: CloneView) {
+        if v.cloning() {
+            return self.clone_cancel(v);
+        }
         if !v.ready() {
             if !v.cloning() {
                 v.failure = Some("Type the repository's address and the folder it goes in.".into());
@@ -359,8 +416,9 @@ impl App {
     pub(in crate::client) fn on_clone_key(&mut self, mut v: CloneView, k: &KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
+            // A running clone is cancelled first; once that was asked, Esc closes and it ends in a toast.
+            KeyCode::Esc | KeyCode::Enter if v.cloning() && v.cancel.is_none() => return self.clone_cancel(v),
             KeyCode::Esc => {
-                // A clone that has started cannot be taken back; it goes on and ends in a toast.
                 if v.cloning() {
                     self.notify("The clone goes on; a note says when it ends".into(), false);
                 }
@@ -502,15 +560,28 @@ pub(in crate::client) fn draw_clone(app: &mut App, f: &mut Frame, area: Rect, t:
     y += 1;
     field_line(buf, r, y, t, &v.parent, "a folder on that machine", v.field == CloneField::Parent);
     y += 2;
-    if v.cloning() {
-        put(buf, r.x + 3, y, &[seg("Cloning… A large repository can take a few minutes.", quiet)], end);
-    } else if let Some(why) = &v.failure {
+    match (&v.cancel, v.cloning()) {
+        (Some(Cancel::Asked(_)), true) => put(buf, r.x + 3, y, &[seg(format!("Cancelling the clone on {}…", v.place), quiet)], end),
+        (Some(Cancel::Refused(why)), true) => put(buf, r.x + 3, y, &[seg(format!("Could not cancel: {why}"), c.fg(t.err))], end),
+        (None, true) => put(buf, r.x + 3, y, &[seg("Cloning… A large repository can take a few minutes.", quiet)], end),
+        _ => 0,
+    };
+    if let (false, Some(why)) = (v.cloning(), &v.failure) {
         put(buf, r.x + 3, y, &[seg(why.clone(), c.fg(t.err))], end);
     }
     let by = r.bottom().saturating_sub(3);
-    let label = if v.cloning() { "Cloning…" } else { "Clone" };
-    let kind = if v.ready() { BtnKind::Primary } else { BtnKind::Ghost };
-    btn(app, buf, r.x + 3, by, label, "Enter", kind, ScreenHit::CloneGo, r.right());
+    // While it runs the one button cancels it.
+    let (label, key) = match (&v.cancel, v.cloning()) {
+        (None, true) => ("Cancel", "Esc"),
+        (Some(_), true) => ("Cloning…", ""),
+        _ => ("Clone", "Enter"),
+    };
+    let kind = if v.ready() || (v.cloning() && v.cancel.is_none()) { BtnKind::Primary } else { BtnKind::Ghost };
+    btn(app, buf, r.x + 3, by, label, key, kind, ScreenHit::CloneGo, r.right());
+    if v.cloning() {
+        let keys: &[(&str, &str)] = if v.cancel.is_none() { &[("Esc", "cancel the clone")] } else { &[("Esc", "close; it ends in a note")] };
+        return panel_bar(buf, r, t, keys);
+    }
     let mut keys = vec![("Tab", "next line")];
     if v.field == CloneField::Search {
         keys.push(("↑↓", "pick"));
@@ -550,6 +621,7 @@ mod tests {
             repos: None,
             sel: 0,
             clone_tag: None,
+            cancel: None,
             failure: None,
         }
     }

@@ -66,6 +66,17 @@ impl App {
             self.open_remote_changes(term);
             return;
         }
+        // Another machine's Files are listed and read by its own daemon (ADR 0014).
+        if a == Action::Files
+            && let Some(term) = self.selected_term()
+            && !self.is_local_pane(term)
+        {
+            // As this computer's Files: the key that opened it closes it, so the view keeps the keys.
+            self.screen.cursor = None;
+            self.mode = Mode::Normal;
+            self.toggle_remote_files(term);
+            return;
+        }
         // These read or change the files of the pane they apply to, which on another machine
         // are not on this computer.
         if let Some(feature) = routing::Feature::of(&a)
@@ -103,6 +114,8 @@ impl App {
             Action::ReloadAgents => self.reload_agents_from_menu(),
             Action::Branches => self.toggle_branch_sheet(),
             Action::References => self.toggle_references_sheet(),
+            Action::PullRequests => self.toggle_pulls_sheet(),
+            Action::Skills => self.toggle_skills_sheet(),
             Action::History => self.mode = Mode::History { sel: 0 },
             Action::Machines => self.open_machines(),
             Action::SpawnTab(c) => {
@@ -260,9 +273,11 @@ impl App {
             }
             Action::Update => self.ask_update(),
             Action::CheckUpdate => self.check_for_update(true),
+            Action::ReportProblem => self.report_newest_problem(),
             Action::Restart => self.restart_from_menu(),
             Action::ToggleAppearance => self.toggle_appearance(),
             Action::TidyWorktrees => self.tidy_open_here(),
+            Action::AllWorktrees => self.open_kept_worktrees(),
             Action::ResumeConversation => self.ask_saved_conversations(),
             Action::PutAway => self.put_away_list(),
             Action::CloneRepo => self.open_clone_repo(),
@@ -270,6 +285,7 @@ impl App {
             Action::Specialists => self.open_specialists(),
             Action::StatusLog => self.open_status_log(),
             Action::RecentSessions => self.ask_closed_sessions(),
+            Action::BringInSessions => self.open_import(),
             Action::Broadcast => self.toggle_broadcast(),
             Action::ResetWidths => self.reset_widths(),
             Action::None => {}
@@ -355,6 +371,7 @@ impl App {
             Action::NewSession,
             Action::ResumeConversation,
             Action::RecentSessions,
+            Action::BringInSessions,
             Action::PutAway,
             Action::CloneRepo,
             Action::OpenFolderOn,
@@ -374,6 +391,8 @@ impl App {
             Action::Changes,
             Action::Branches,
             Action::References,
+            Action::PullRequests,
+            Action::Skills,
             Action::CopyMode,
             Action::Search,
             Action::ScrollUp,
@@ -390,9 +409,11 @@ impl App {
             Action::PaneInfo,
             Action::Update,
             Action::CheckUpdate,
+            Action::ReportProblem,
             Action::Restart,
             Action::ToggleAppearance,
             Action::TidyWorktrees,
+            Action::AllWorktrees,
             Action::Detach,
             Action::SendPrefix,
         ];
@@ -626,7 +647,7 @@ impl App {
         });
     }
 
-    fn edit_saved(&mut self, path: &std::path::Path, outcome: views::SaveOutcome) {
+    pub(super) fn edit_saved(&mut self, path: &std::path::Path, outcome: views::SaveOutcome) {
         if let Some(View::Files(v)) = &mut self.view
             && let Some(ed) = v.edit.as_mut().filter(|ed| ed.path == path)
         {

@@ -242,9 +242,9 @@ fn focus_moving_between_a_local_and_a_remote_pane_toggles_the_gate() {
     focus(&app, THERE);
     assert!(verdict(&app).is_err());
     app.notice = None;
-    app.act(Action::Files);
+    app.act(Action::Branches);
     let (text, _, error) = app.notice.clone().expect("a toast");
-    assert_eq!(text, local_only_message(Feature::Files, "build"));
+    assert_eq!(text, local_only_message(Feature::Branches, "build"));
     assert!(error && app.view.is_none());
 
     focus(&app, MachineId::LOCAL);
@@ -254,11 +254,12 @@ fn focus_moving_between_a_local_and_a_remote_pane_toggles_the_gate() {
 
 #[test]
 fn every_gated_action_is_refused_on_a_remote_pane_and_none_opens_anything() {
+    // Files and Changes ask that machine's daemon instead (`remote_files_tests`, `changes_more_tests`).
     for action in [
-        Action::Files,
         Action::Find(0),
         Action::Branches,
         Action::References,
+        Action::Skills,
         Action::AgentStatusSetup,
         Action::NewWorktree(None),
         Action::RemoveWorktree,
@@ -364,12 +365,15 @@ fn a_remote_cwd_that_exists_here_is_never_read_as_a_local_folder() {
         "kept as the other machine's path, not checked here"
     );
 
-    for action in [Action::Files, Action::Find(1)] {
-        app.notice = None;
-        app.act(action);
-        assert!(app.notice.is_some());
-        assert!(app.view.is_none() && matches!(app.mode, Mode::Normal));
-    }
+    app.notice = None;
+    app.act(Action::Find(1));
+    assert!(app.notice.is_some());
+    assert!(app.view.is_none() && matches!(app.mode, Mode::Normal));
+    // Files asks that machine's daemon for its folder; nothing is read from this disk.
+    app.act(Action::Files);
+    assert!(matches!(&app.view, Some(View::Files(v)) if v.remote.is_some() && v.all.is_empty()));
+    assert!(sent(&mut rx).iter().all(|o| o.machine == THERE));
+    app.view = None;
     app.notice = None;
     app.open_path_from(remote, ".", None);
     assert!(app.notice.is_some() && app.view.is_none());

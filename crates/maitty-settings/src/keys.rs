@@ -190,6 +190,8 @@ pub enum Action {
     FocusNext,
     /// The focused pane fills its view, or goes back to its split.
     ZoomPane,
+    /// The focused pane fills the window with the sidebar hidden; again puts both back as they were.
+    FocusMode,
     /// The focused pane trades places with the next one of its view.
     SwapNext,
     /// Type into the sidebar's filter.
@@ -265,6 +267,10 @@ pub enum Action {
     Branches,
     /// The project's reference images and design files, in the side panel.
     References,
+    /// The open pull requests of the project you're in, in the side panel.
+    PullRequests,
+    /// The agent skills of the project you're in and your own, in the side panel.
+    Skills,
     /// A shell in the folder of the session you're on, straight away.
     ShellHere,
     /// Scroll to the command before (or after) the one at the top of the view.
@@ -287,12 +293,17 @@ pub enum Action {
     Update,
     /// Ask now whether a newer the app is out, without waiting for the next check.
     CheckUpdate,
+    /// A cleaned report about the newest problem this window showed, saved to send yourself.
+    ReportProblem,
     /// Replace the running server and this window with the installed the app.
     Restart,
     /// Switch between the dark theme and the light one.
     ToggleAppearance,
     /// The clean-up list for the worktrees of the project you're in.
     TidyWorktrees,
+    /// Every worktree each machine keeps in its worktrees folder, open here or not, each
+    /// repository with its clean-up.
+    AllWorktrees,
     /// The menu: the common commands as a list (the sidebar's "menu").
     Menu,
     /// The worktrees step of the key map: new, switch, merge, delete.
@@ -314,6 +325,8 @@ pub enum Action {
     StatusLog,
     /// Agent sessions that closed lately, each to reopen with its conversation.
     RecentSessions,
+    /// Claude and Codex sessions on this computer that Maiker does not run, from any tool, each to resume here.
+    BringInSessions,
     /// Type into every pane of this tab at once, or stop.
     Broadcast,
     /// Give the panes of this tab equal room again.
@@ -342,6 +355,7 @@ impl Action {
             Action::Focus(d) => format!("Focus the pane {}", dir(d)),
             Action::FocusNext => "Next pane".into(),
             Action::ZoomPane => "Zoom pane".into(),
+            Action::FocusMode => "Focus mode".into(),
             Action::SwapNext => "Move pane".into(),
             Action::FilterSessions => "Filter sessions".into(),
             Action::Usage => "Usage and cost".into(),
@@ -389,6 +403,8 @@ impl Action {
             Action::ReloadAgents => "Reload agents that missed their hooks".into(),
             Action::Branches => "Branch".into(),
             Action::References => "References".into(),
+            Action::PullRequests => "Pull requests".into(),
+            Action::Skills => "Skills".into(),
             Action::ShellHere => "New shell here".into(),
             Action::PrevPrompt => "Previous command in history".into(),
             Action::NextPrompt => "Next command in history".into(),
@@ -406,9 +422,11 @@ impl Action {
             Action::KillServer => "Kill server".into(),
             Action::Update => concat!("Update ", env!("APP_COMMAND")).into(),
             Action::CheckUpdate => "Check for updates".into(),
+            Action::ReportProblem => "Report problem".into(),
             Action::Restart => concat!("Restart ", env!("APP_COMMAND")).into(),
             Action::ToggleAppearance => "Switch dark or light theme".into(),
             Action::TidyWorktrees => "Clean up worktrees".into(),
+            Action::AllWorktrees => "All worktrees, every machine…".into(),
             Action::Menu => "Menu".into(),
             Action::Worktrees => "Worktrees…".into(),
             Action::ResumeConversation => "Resume a conversation here".into(),
@@ -419,6 +437,7 @@ impl Action {
             Action::Specialists => "Specialist agents…".into(),
             Action::StatusLog => "Status log".into(),
             Action::RecentSessions => "Recent sessions…".into(),
+            Action::BringInSessions => "Bring in sessions…".into(),
             Action::Broadcast => "Broadcast typing to this tab".into(),
             Action::ResetWidths => "Reset pane widths".into(),
             Action::None => "Unbound".into(),
@@ -447,6 +466,7 @@ impl Action {
             Action::Focus(dir) => format!("focus-{}", d(dir)),
             Action::FocusNext => "focus-next".into(),
             Action::ZoomPane => "zoom-pane".into(),
+            Action::FocusMode => "focus-mode".into(),
             Action::SwapNext => "swap-next".into(),
             Action::FilterSessions => "filter-sessions".into(),
             Action::Usage => "usage".into(),
@@ -491,6 +511,8 @@ impl Action {
             Action::ReloadAgents => "reload-agents".into(),
             Action::Branches => "branch".into(),
             Action::References => "references".into(),
+            Action::PullRequests => "pull-requests".into(),
+            Action::Skills => "skills".into(),
             Action::ShellHere => "shell-here".into(),
             Action::PrevPrompt => "prev-prompt".into(),
             Action::NextPrompt => "next-prompt".into(),
@@ -511,9 +533,11 @@ impl Action {
             Action::KillServer => "kill-server".into(),
             Action::Update => "update".into(),
             Action::CheckUpdate => "check-update".into(),
+            Action::ReportProblem => "report-problem".into(),
             Action::Restart => "restart".into(),
             Action::ToggleAppearance => "toggle-appearance".into(),
             Action::TidyWorktrees => "tidy-worktrees".into(),
+            Action::AllWorktrees => "all-worktrees".into(),
             Action::Menu => "menu".into(),
             Action::Worktrees => "worktrees".into(),
             Action::ResumeConversation => "resume-conversation".into(),
@@ -524,6 +548,7 @@ impl Action {
             Action::Specialists => "specialists".into(),
             Action::StatusLog => "status-log".into(),
             Action::RecentSessions => "recent-sessions".into(),
+            Action::BringInSessions => "bring-in-sessions".into(),
             Action::Broadcast => "broadcast".into(),
             Action::ResetWidths => "reset-widths".into(),
             Action::None => return None,
@@ -564,6 +589,7 @@ impl FromStr for Action {
             "focus-down" => Action::Focus(Down),
             "focus-next" => Action::FocusNext,
             "zoom-pane" => Action::ZoomPane,
+            "focus-mode" => Action::FocusMode,
             "swap-next" | "move-pane" => Action::SwapNext,
             "filter-sessions" => Action::FilterSessions,
             "usage" => Action::Usage,
@@ -619,6 +645,8 @@ impl FromStr for Action {
             "reload-agents" => Action::ReloadAgents,
             "branch" | "switch-branch" => Action::Branches,
             "references" => Action::References,
+            "pull-requests" => Action::PullRequests,
+            "skills" => Action::Skills,
             // The tickets view is gone (ADR 0013); a saved binding stays loadable and does nothing.
             "tickets" => Action::None,
             "shell-here" => Action::ShellHere,
@@ -641,9 +669,11 @@ impl FromStr for Action {
             "kill-server" => Action::KillServer,
             "update" => Action::Update,
             "check-update" => Action::CheckUpdate,
+            "report-problem" => Action::ReportProblem,
             "restart" => Action::Restart,
             "toggle-appearance" => Action::ToggleAppearance,
             "tidy-worktrees" => Action::TidyWorktrees,
+            "all-worktrees" => Action::AllWorktrees,
             "menu" | "actions" => Action::Menu,
             "worktrees" => Action::Worktrees,
             "resume-conversation" => Action::ResumeConversation,
@@ -654,6 +684,7 @@ impl FromStr for Action {
             "specialists" => Action::Specialists,
             "status-log" => Action::StatusLog,
             "recent-sessions" => Action::RecentSessions,
+            "bring-in-sessions" => Action::BringInSessions,
             "broadcast" => Action::Broadcast,
             "reset-widths" => Action::ResetWidths,
             // The fleet, the why popover and the Work board are gone; a binding written for one
@@ -700,6 +731,7 @@ pub const DEFAULT_PREFIX_KEYS: &[(&str, &str)] = &[
     ("_", "split-up"),
     ("\\", "split-left"),
     ("z", "zoom-pane"),
+    ("ctrl+f", "focus-mode"),
     ("a", "broadcast"),
     ("x", "close-pane"),
     ("m", "swap-next"),
@@ -724,6 +756,8 @@ pub const DEFAULT_PREFIX_KEYS: &[(&str, &str)] = &[
     ("v", "branch"),
     ("h", "history"),
     ("e", "references"),
+    ("ctrl+p", "pull-requests"),
+    ("ctrl+s", "skills"),
     ("o", "find-file"),
     ("l", "worktrees"),
     ("y", "copy-mode"),

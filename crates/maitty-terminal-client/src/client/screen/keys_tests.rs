@@ -134,7 +134,7 @@ fn the_menu_has_the_v26_sections_and_skips_their_headers() {
         labels,
         [
             "Shell here", "Pane beside this", "Clone a repository…", "Files", "Changes", "Branches", "History",
-            "References", "Inbox", "Search commands", "All keys", "Collapse sidebar", "Settings",
+            "References", "Pull requests", "Inbox", "Search commands", "All keys", "Collapse sidebar", "Settings",
         ]
     );
     let (mut app, _rx) = app_with_channel();
@@ -193,17 +193,20 @@ fn info_context(app: &mut App, used: f32) {
 #[test]
 fn group_by_names_what_it_will_do_and_enter_does_it() {
     let (mut app, _rx) = app_with_channel();
-    assert!(!app.screen.saved.group_machine);
+    assert_eq!(app.screen.saved.grouping(), Grouping::Project, "by project at first");
     open_search(&mut app);
     type_text(&mut app, "group");
     let shown = frame(&mut app, 140, 40);
-    assert!(shown.contains("Group by machine") && !shown.contains("Group by status"), "{shown}");
+    assert!(shown.contains("Group by machine") && shown.contains("Group by status") && !shown.contains("Group by project"), "{shown}");
+    app.mode = Mode::Normal;
+    open_search(&mut app);
+    type_text(&mut app, "group by machine");
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
-    assert!(app.screen.saved.group_machine, "grouped by machine now");
+    assert_eq!(app.screen.saved.grouping(), Grouping::Machine, "grouped by machine now");
     app.mode = Mode::Normal;
     open_search(&mut app);
     type_text(&mut app, "group");
-    assert!(frame(&mut app, 140, 40).contains("Group by status"), "the other way is offered next");
+    assert!(frame(&mut app, 140, 40).contains("Group by project"), "the other ways are offered next");
 }
 
 #[test]

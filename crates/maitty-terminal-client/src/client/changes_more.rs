@@ -1,5 +1,6 @@
 //! Changes beyond the local review: picking the files a commit takes and writing its message,
-//! comments on lines of the diff for the agent, fetch, pull and push, and the same view for a
+//! comments on lines of the diff for the agent, discarding one file's changes, fetch, pull and
+//! push, and the same view for a
 //! pane on another machine, whose checkout that machine's daemon reads (`Query::Repo`) and
 //! changes (`Query::Git`). Every git step runs off the UI thread: here in `spawn_bg`, there on
 //! the daemon, the answer coming back as a message.
@@ -25,10 +26,17 @@ const DIFF_WAIT: Duration = Duration::from_secs(30);
 /// A fetch, pull or push may take the daemon's whole limit, and a pull request a push and `gh`.
 const GIT_WAIT: Duration = Duration::from_secs(crate::protocol::GIT_SYNC_LIMIT_SECS * 2 + 30);
 
+/// The key that ticks, or unticks, every file in the chosen file's folder.
+pub const FOLDER_TICK: char = 'g';
+/// The key that draws the diff old beside new, or unified again.
+const SPLIT: char = 'v';
+/// The key that asks to discard the chosen file's changes, and the question's mark.
+const DISCARD: char = 'z';
+
 /// Tags of this view's questions, apart from any other feature's.
 static NEXT_TAG: AtomicU64 = AtomicU64::new(0x4348_0000_0000);
 
-fn next_tag() -> u64 {
+pub(super) fn next_tag() -> u64 {
     NEXT_TAG.fetch_add(1, Ordering::Relaxed)
 }
 
@@ -51,6 +59,8 @@ pub struct ChangesExtra {
     pub busy: Option<String>,
     /// Some for a pane on another machine.
     pub remote: Option<RemoteChanges>,
+    /// Some while the view shows the agent's last turn's changes, not the working tree's.
+    pub turn: Option<super::changes_turn::TurnChanges>,
 }
 
 /// A comment on one line of a file's diff.
@@ -159,6 +169,58 @@ pub fn suggested_message(summary: &str, paths: &[&str]) -> String {
     }
 }
 
+/// What is asked before a file's changes are discarded: a new file goes for good, a deleted one
+/// comes back. git decides what is done; the question only says it the way git will see it.
+/// Short, since it shares the actions row with its two answers.
+pub fn discard_question(f: &tasks::Changed) -> String {
+    let name = f.path.rsplit('/').next().unwrap_or(&f.path);
+    if f.untracked {
+        format!("Delete new {name} for good?")
+    } else if f.deleted {
+        format!("Bring back deleted {name}?")
+    } else {
+        format!("Discard {name} changes for good?")
+    }
+}
+
+/// This computer's git, each run stopped at the discard's limit, and its disk: what a discard of
+/// a checkout here runs against. The rules are `maitty_shared::discard`'s, which the daemon
+/// follows for another machine's checkout.
+struct Here;
+
+impl maitty_shared::discard::Checkout for Here {
+    fn git(&self, folder: &std::path::Path, args: &[&str]) -> Result<String, String> {
+        let limit = Duration::from_secs(maitty_shared::discard::DISCARD_LIMIT_SECS);
+        crate::proc::run_bounded(
+            std::process::Command::new("git").arg("-C").arg(folder).args(args).env("LC_ALL", "C"),
+            limit,
+        )
+    }
+
+    fn on_disk(&self, path: &std::path::Path) -> maitty_shared::discard::OnDisk {
+        use maitty_shared::discard::OnDisk;
+        // `symlink_metadata` does not follow a link, so a link is seen as one wherever it points.
+        match std::fs::symlink_metadata(path) {
+            Err(_) => OnDisk::Missing,
+            Ok(found) if found.file_type().is_symlink() => OnDisk::Link,
+            Ok(found) if found.is_dir() => OnDisk::Folder,
+            Ok(_) => OnDisk::File,
+        }
+    }
+
+    fn remove_file(&self, path: &std::path::Path) -> Result<(), String> {
+        std::fs::remove_file(path).map_err(|error| format!("could not delete the file: {error}"))
+    }
+}
+
+/// Discards the changes of `path` in the checkout at `folder`, here. One line saying what was
+/// done, or one saying why nothing was. Blocks, so it runs off the UI thread.
+pub fn discard_here(folder: &std::path::Path, path: &str) -> Result<String, String> {
+    maitty_shared::discard::discard_file(&Here, folder, path)
+        .map(|done| done.to_string())
+        .map_err(|why| why.to_string())
+}
+
 /// Ctrl+Enter, which a terminal that cannot tell it from Enter sends as Ctrl+J.
 fn commit_key(k: &KeyEvent) -> bool {
     k.modifiers.contains(KeyModifiers::CONTROL) && matches!(k.code, KeyCode::Enter | KeyCode::Char('j'))
@@ -179,6 +241,26 @@ impl views::ChangesView {
     fn toggle_picked(&mut self, path: &str) {
         if !self.extra.unticked.remove(path) {
             self.extra.unticked.insert(path.to_string());
+        }
+    }
+
+    /// The changed files right in `folder`, not in the folders under it.
+    pub fn folder_files(&self, folder: &str) -> Vec<String> {
+        let Some(r) = &self.review else { return Vec::new() };
+        r.files.iter().filter(|f| views::folder_of(&f.path) == folder).map(|f| f.path.clone()).collect()
+    }
+
+    /// One tick for a whole folder: every file in it goes into the next commit, or, when every
+    /// one already does, out of it.
+    fn toggle_folder(&mut self, folder: &str) {
+        let paths = self.folder_files(folder);
+        let whole = paths.iter().all(|p| self.is_picked(p));
+        for path in paths {
+            if whole {
+                self.extra.unticked.insert(path);
+            } else {
+                self.extra.unticked.remove(&path);
+            }
         }
     }
 
@@ -205,6 +287,23 @@ fn patch_lines(patch: &str, binary: bool) -> Vec<String> {
         .take(4000)
         .map(|l| l.replace('\t', "    "))
         .collect()
+}
+
+/// A daemon's diff as the view's files and each file's diff lines, in the same order.
+pub(super) fn diff_review_files(diff: &crate::conversation::ConversationDiff) -> (Vec<tasks::Changed>, Vec<Vec<String>>) {
+    let patches = diff.files.iter().map(|f| patch_lines(&f.patch, f.binary)).collect();
+    let files = diff
+        .files
+        .iter()
+        .map(|f| tasks::Changed {
+            path: f.path.clone(),
+            added: i64::try_from(f.additions).unwrap_or(i64::MAX),
+            removed: i64::try_from(f.deletions).unwrap_or(i64::MAX),
+            untracked: f.patch.contains("\nnew file mode") || f.patch.starts_with("new file mode"),
+            deleted: f.patch.contains("\ndeleted file mode") || f.patch.starts_with("deleted file mode"),
+        })
+        .collect();
+    (files, patches)
 }
 
 impl App {
@@ -267,8 +366,14 @@ impl App {
 
     /// Ask the pane's machine for its uncommitted changes, every file with its diff.
     fn ask_remote_diff(&mut self) {
+        let Some(View::Changes(mut v)) = self.view.take() else { return };
+        self.ask_remote_diff_of(&mut v);
+        self.view = Some(View::Changes(v));
+    }
+
+    /// `ask_remote_diff` for a view held out of `self.view` while its keys are handled.
+    pub(super) fn ask_remote_diff_of(&mut self, v: &mut views::ChangesView) {
         let tag = next_tag();
-        let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         remote.asked = Some((tag, Instant::now()));
         let term = remote.term;
@@ -301,22 +406,16 @@ impl App {
         let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         remote.asked = None;
+        // The working tree is read again when the turn is left.
+        if v.extra.turn.is_some() {
+            return;
+        }
         let RepoReply::Diff(diff) = reply else {
             v.error = Some("the other machine answered something else".into());
             return;
         };
-        remote.patches = diff.files.iter().map(|f| patch_lines(&f.patch, f.binary)).collect();
-        let files: Vec<tasks::Changed> = diff
-            .files
-            .iter()
-            .map(|f| tasks::Changed {
-                path: f.path.clone(),
-                added: i64::try_from(f.additions).unwrap_or(i64::MAX),
-                removed: i64::try_from(f.deletions).unwrap_or(i64::MAX),
-                untracked: f.patch.contains("\nnew file mode") || f.patch.starts_with("new file mode"),
-                deleted: f.patch.contains("\ndeleted file mode") || f.patch.starts_with("deleted file mode"),
-            })
-            .collect();
+        let (files, patches) = diff_review_files(&diff);
+        remote.patches = patches;
         let keep = v.review.as_ref().map(|r| r.sel);
         let task = remote.task.clone();
         // Ticks and marks of files no longer changed go.
@@ -342,7 +441,7 @@ impl App {
         if let Some(r) = v.review.as_mut() {
             r.sel = sel;
         }
-        Self::remote_diff_for_selection(v);
+        Self::held_diff_for_selection(v);
         v.error = None;
         if diff.truncated {
             self.notify(
@@ -352,15 +451,18 @@ impl App {
         }
     }
 
-    /// The other machine's diff for the file now chosen, held since the review arrived.
-    pub(super) fn remote_diff_for_selection(v: &mut views::ChangesView) -> bool {
-        let Some(remote) = &v.extra.remote else {
-            return false;
+    /// The diff for the file now chosen, when the view holds every file's since its review
+    /// arrived: a turn's, or another machine's. False when it is read here, file by file.
+    pub(super) fn held_diff_for_selection(v: &mut views::ChangesView) -> bool {
+        let patches = match (&v.extra.turn, &v.extra.remote) {
+            (Some(turn), _) => &turn.patches,
+            (None, Some(remote)) => &remote.patches,
+            (None, None) => return false,
         };
         if let Some(r) = v.review.as_mut()
             && r.diff_sel != Some(r.sel)
         {
-            r.diff = remote.patches.get(r.sel).cloned().unwrap_or_default();
+            r.diff = patches.get(r.sel).cloned().unwrap_or_default();
             r.diff_sel = Some(r.sel);
         }
         true
@@ -398,6 +500,7 @@ impl App {
     /// Called after every event: a question another machine has not answered in time is given
     /// up, since a daemon older than it never answers.
     pub(super) fn changes_tick(&mut self) {
+        self.turn_tick();
         let Some(v) = self.remote_view() else { return };
         let Some(remote) = v.extra.remote.as_mut() else { return };
         let late = |at: Option<(u64, Instant)>, wait| at.is_some_and(|(_, at)| at.elapsed() >= wait);
@@ -470,6 +573,29 @@ impl App {
         self.changes_git(v, GitRequest::Commit { message, paths: Some(paths) }, "committing…");
     }
 
+    /// Discard the chosen file's changes, asked first: here off the UI thread, or by the pane's
+    /// own machine. The review is read again when it ends.
+    fn discard_chosen(&mut self, v: &mut views::ChangesView) {
+        let Some(path) = v.review.as_ref().and_then(|r| r.files.get(r.sel)).map(|f| f.path.clone()) else {
+            return;
+        };
+        if let Some(busy) = &v.extra.busy {
+            return self.notify(format!("still {busy}"), false);
+        }
+        let doing = "discarding…";
+        self.notify(doing.to_string(), false);
+        if let Some(remote) = v.extra.remote.as_mut() {
+            let tag = next_tag();
+            remote.git = Some((tag, Instant::now()));
+            let term = remote.term;
+            v.extra.busy = Some(doing.to_string());
+            self.send(term.machine, ClientMsg::Query(Query::DiscardFile { term: term.term, path, tag }));
+            return;
+        }
+        let dir = v.dir.clone();
+        self.spawn_bg(move || Bg::Done(discard_here(&dir, &path), true));
+    }
+
     /// The keys this file adds to Changes, ahead of the review's own. None: not one of them.
     pub(super) fn changes_more_key(&mut self, v: &mut views::ChangesView, k: &KeyEvent) -> Option<bool> {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
@@ -509,6 +635,14 @@ impl App {
             }
             return Some(true);
         }
+        // Discarding a file's changes, asked first: only yes discards.
+        if v.confirm.as_ref().is_some_and(|(_, action)| *action == DISCARD) {
+            v.confirm = None;
+            if matches!(k.code, KeyCode::Enter | KeyCode::Char('y')) {
+                self.discard_chosen(v);
+            }
+            return Some(true);
+        }
         // Another machine's pull request: asked first, then its daemon pushes and opens it.
         if let (Some(_), Some((_, action))) = (&v.extra.remote, &v.confirm) {
             let action = *action;
@@ -520,6 +654,24 @@ impl App {
         }
         if v.confirm.is_some() {
             return None;
+        }
+        if k.code == KeyCode::Char(super::changes_turn::TURN) && !ctrl {
+            self.toggle_turn(v);
+            return Some(true);
+        }
+        // One turn's changes are read, not committed: what changes the checkout waits for all of them.
+        if v.extra.turn.is_some()
+            && (commit_key(k)
+                || matches!(k.code, KeyCode::Char(' ' | 't' | FOLDER_TICK | 'm' | DISCARD | 'f' | 'u' | 'P' | 'p' | 'M' | 'B' | 'd')))
+        {
+            self.notify("showing the last turn's changes: a shows all of them to commit".into(), false);
+            return Some(true);
+        }
+        // Old beside new or unified, kept for the next time Changes opens.
+        if k.code == KeyCode::Char(SPLIT) && !ctrl {
+            self.screen.saved.changes_split = !self.screen.saved.changes_split;
+            self.screen.save();
+            return Some(true);
         }
         // The diff has the keys: a cursor on its lines.
         if let Some(line) = v.extra.line {
@@ -581,8 +733,19 @@ impl App {
                     v.toggle_picked(&path);
                 }
             }
+            KeyCode::Char(FOLDER_TICK) => {
+                if let Some(f) = r.files.get(r.sel) {
+                    let folder = views::folder_of(&f.path).to_string();
+                    v.toggle_folder(&folder);
+                }
+            }
             _ if commit_key(k) => self.commit_picked(v),
             KeyCode::Char('m') => v.extra.message = Some(v.message_text()),
+            KeyCode::Char(DISCARD) => {
+                if let Some(f) = r.files.get(r.sel) {
+                    v.confirm = Some((discard_question(f), DISCARD));
+                }
+            }
             KeyCode::Char('s') => self.send_line_comments(v),
             KeyCode::Char('f') => self.changes_git(v, GitRequest::Fetch, "fetching…"),
             KeyCode::Char('u') => self.changes_git(v, GitRequest::Pull, "pulling…"),
@@ -692,6 +855,38 @@ mod tests {
             message,
             "About src/a.rs, line 4:\n> let x = 1;\n\nWhy one?\n\nAbout src/b.rs, line 9 (removed):\n> old()\n\nKeep this"
         );
+    }
+
+    #[test]
+    fn the_discard_question_says_a_new_file_goes_and_a_deleted_one_comes_back() {
+        let file = |untracked, deleted| tasks::Changed { path: "src/a.rs".into(), added: 1, removed: 0, untracked, deleted };
+        assert_eq!(discard_question(&file(false, false)), "Discard a.rs changes for good?");
+        assert_eq!(discard_question(&file(true, false)), "Delete new a.rs for good?");
+        assert_eq!(discard_question(&file(false, true)), "Bring back deleted a.rs?");
+    }
+
+    #[test]
+    fn a_discard_here_puts_a_changed_file_back_and_deletes_a_new_one() {
+        let repo = std::env::temp_dir().join(format!("{}-discard-{}", crate::brand::APP_COMMAND, std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| crate::proc::git(&repo, args).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@t"]);
+        git(&["config", "user.name", "t"]);
+        // Windows runners turn on autocrlf globally, which would check "one\n" back out as "one\r\n".
+        git(&["config", "core.autocrlf", "false"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "one"]);
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        std::fs::write(repo.join("new.txt"), "new\n").unwrap();
+        assert_eq!(discard_here(&repo, "a.txt"), Ok("Discarded the changes to a.txt".into()));
+        assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "one\n");
+        assert_eq!(discard_here(&repo, "new.txt"), Ok("Deleted new.txt".into()));
+        assert!(!repo.join("new.txt").exists());
+        assert!(discard_here(&repo, "../outside.txt").is_err(), "nothing outside the checkout");
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]

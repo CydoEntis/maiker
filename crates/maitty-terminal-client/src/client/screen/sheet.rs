@@ -21,6 +21,10 @@ pub(in crate::client) enum SheetKind {
     Branch,
     /// The project's reference images and design files.
     References,
+    /// The project's open pull requests.
+    Pulls,
+    /// The project's agent skills and your own.
+    Skills,
 }
 
 /// Its width beside the panes, before you size it.
@@ -58,6 +62,8 @@ impl SheetKind {
             SheetKind::Files => "files",
             SheetKind::Branch => "branch",
             SheetKind::References => "references",
+            SheetKind::Pulls => "pulls",
+            SheetKind::Skills => "skills",
         }
     }
 
@@ -126,7 +132,7 @@ pub(in crate::client) fn drawer_cap(kind: SheetKind, col: Rect) -> u16 {
 /// The side panel's tabs, in Tab's order: the view, its name, its name where room is short and
 /// the action that opens it.
 /// The Inbox and the check sheets are not among them.
-pub(super) const DRAWER_TABS: [(SheetKind, &str, &str, Action); 4] = [
+pub(super) const DRAWER_TABS: [(SheetKind, &str, &str, Action); 6] = [
     (SheetKind::Files, "Files", "Files", Action::Files),
     (SheetKind::Changes, "Changes", "Chg", Action::Changes),
     (SheetKind::Branch, "Branch", "Br", Action::Branches),
@@ -136,6 +142,8 @@ pub(super) const DRAWER_TABS: [(SheetKind, &str, &str, Action); 4] = [
         "Refs",
         Action::References,
     ),
+    (SheetKind::Pulls, "Pull requests", "PRs", Action::PullRequests),
+    (SheetKind::Skills, "Skills", "Skills", Action::Skills),
 ];
 
 /// Where `kind` sits in the tab strip, if it has a tab.
@@ -239,6 +247,10 @@ pub(in crate::client) fn open_sheet(app: &App) -> Option<SheetKind> {
         Some(SheetKind::Branch)
     } else if matches!(app.view, Some(crate::client::View::References(_))) {
         Some(SheetKind::References)
+    } else if matches!(app.view, Some(crate::client::View::Pulls(_))) {
+        Some(SheetKind::Pulls)
+    } else if matches!(app.view, Some(crate::client::View::Skills(_))) {
+        Some(SheetKind::Skills)
     } else {
         None
     }
@@ -336,7 +348,9 @@ pub(in crate::client) fn draw_sheet(
         SheetKind::Changes
         | SheetKind::Files
         | SheetKind::Branch
-        | SheetKind::References => (String::new(), String::new(), ScreenHit::ViewClose),
+        | SheetKind::References
+        | SheetKind::Pulls
+        | SheetKind::Skills => (String::new(), String::new(), ScreenHit::ViewClose),
         SheetKind::Check => ("CHECK".to_string(), check_title(app), ScreenHit::ViewClose),
     };
     // Lit while it has the keys; a click into a pane sets it aside, unlit, still open.
@@ -374,7 +388,9 @@ pub(in crate::client) fn draw_sheet(
         SheetKind::Changes
         | SheetKind::Files
         | SheetKind::Branch
-        | SheetKind::References => {}
+        | SheetKind::References
+        | SheetKind::Pulls
+        | SheetKind::Skills => {}
     }
 }
 
@@ -400,6 +416,8 @@ fn draw_panel_frame(app: &mut App, buf: &mut Buffer, r: Rect, kind: SheetKind, t
         },
         SheetKind::Files => "files".into(),
         SheetKind::Branch => "branch".into(),
+        SheetKind::Pulls => "pull requests".into(),
+        SheetKind::Skills => "skills".into(),
         _ => "references".into(),
     };
     let lit = sheet_has_keys(app);
@@ -437,6 +455,14 @@ fn draw_panel_body(app: &mut App, buf: &mut Buffer, body: Rect, kind: SheetKind,
         (SheetKind::References, Some(crate::client::View::References(mut v))) => {
             draw_references(app, buf, body, ground, t, &mut v);
             app.view = Some(crate::client::View::References(v));
+        }
+        (SheetKind::Pulls, Some(crate::client::View::Pulls(mut v))) => {
+            draw_pulls(app, buf, body, ground, t, &mut v);
+            app.view = Some(crate::client::View::Pulls(v));
+        }
+        (SheetKind::Skills, Some(crate::client::View::Skills(mut v))) => {
+            draw_skills(app, buf, body, ground, t, &mut v);
+            app.view = Some(crate::client::View::Skills(v));
         }
         (_, view) => app.view = view,
     }

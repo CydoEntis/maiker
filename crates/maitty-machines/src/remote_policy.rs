@@ -274,8 +274,22 @@ pub fn vet(opts: &MachineOpts, asked: bool, machine: &str, msg: ServerMsg) -> Op
         }),
         // Another machine's folder names: paths and branches cleaned, the list capped.
         ServerMsg::Reply(Reply::Repositories { tag, found }) => ServerMsg::Reply(Reply::Repositories { tag, found: found.cleaned() }),
+        // Folders the window may name back to that machine: one that is not plain refuses the whole
+        // answer, said as that machine's error so the view waiting for it stops waiting.
+        ServerMsg::Reply(reply @ Reply::Worktrees(_)) => refused_as_error(machine, crate::remote_worktrees::vet_kept_worktrees(reply)),
+        ServerMsg::Reply(reply @ Reply::WorktreeStanding(_)) => {
+            refused_as_error(machine, crate::remote_worktrees::vet_worktree_standing(reply))
+        }
         other => other,
     })
+}
+
+/// A vetted answer as it is, or its refusal as an error from that machine.
+fn refused_as_error(machine: &str, vetted: Result<Reply, String>) -> ServerMsg {
+    match vetted {
+        Ok(reply) => ServerMsg::Reply(reply),
+        Err(why) => ServerMsg::Error(tagged(machine, &format!("Its answer was refused: {why}."))),
+    }
 }
 
 /// The answer to "who commits on that machine" made safe, or why it is refused: only that report
@@ -676,6 +690,30 @@ mod tests {
     fn a_remote_pane_delta_with_too_many_reasons_is_refused() {
         let too_many = (0..=ITEMS_MAX as u32).collect();
         assert!(vet(&nothing_on(), false, "box", removal_delta(vec![3], too_many)).is_none());
+    }
+
+    #[test]
+    fn kept_worktrees_from_another_machine_are_vetted_and_a_bad_folder_refuses_the_list() {
+        use maitty_shared::protocol::WorktreeEntry;
+        let entry = |path: &str| WorktreeEntry { path: path.into(), branch: "fix\x1b[2J".into(), main: false, repo: "shop".into() };
+        let Some(ServerMsg::Reply(Reply::Worktrees(list))) =
+            vet(&nothing_on(), true, "box", ServerMsg::Reply(Reply::Worktrees(vec![entry("/srv/shop-fix")])))
+        else {
+            panic!("a plain list that was asked for is passed on");
+        };
+        assert!(!list[0].branch.contains('\x1b'), "{:?}", list[0].branch);
+        let refused = vet(&nothing_on(), true, "box", ServerMsg::Reply(Reply::Worktrees(vec![entry("/srv/\u{202e}fix")])));
+        assert!(
+            matches!(&refused, Some(ServerMsg::Error(e)) if e.starts_with("[box]")),
+            "a folder that is not plain refuses the list as that machine's error: {refused:?}"
+        );
+        let standing = maitty_shared::protocol::WorktreeStanding { last_commit: "now\x07".into(), ..Default::default() };
+        let Some(ServerMsg::Reply(Reply::WorktreeStanding(Some(read)))) =
+            vet(&nothing_on(), true, "box", ServerMsg::Reply(Reply::WorktreeStanding(Some(standing))))
+        else {
+            panic!("a standing that was asked for is passed on");
+        };
+        assert!(!read.last_commit.contains('\x07'));
     }
 
     #[test]

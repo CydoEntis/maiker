@@ -132,12 +132,13 @@ describe('the list', () => {
     expect(onShowSession).toHaveBeenCalledWith('t1')
   })
 
-  it('says it is looking until the service has listed its sessions, then that there are none', () => {
+  it('says it is looking until the service has listed its sessions, then nothing', () => {
     const { again } = show([], { listed: false })
     expect(screen.getByText(/Looking for your sessions/)).toBeTruthy()
     again({ listed: true })
     expect(screen.queryByText(/Looking for your sessions/)).toBeNull()
-    expect(screen.getByText('No sessions yet')).toBeTruthy()
+    // The main area says the window is empty; the sidebar adds no card of its own.
+    expect(screen.queryByText('No sessions yet')).toBeNull()
   })
 
   it('tells the window which row the pointer or the keyboard is on, and when it leaves', async () => {
@@ -496,16 +497,13 @@ describe('the header and the foot', () => {
     expect(calls.onOpenSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('searches the session titles, and closing the search shows everything again', async () => {
+  it('opens the command palette from Search, with no search field of its own', async () => {
     const user = userEvent.setup()
-    show([session(1, 'Cart total', { status: 'working' }), session(2, 'Docs pass', { status: 'working', cwd: '/home/me/docs' })])
-    const shown = () => screen.getAllByRole('list').map((list) => list.getAttribute('aria-label'))
+    const onSearch = vi.fn()
+    show([session(1, 'Cart total', { status: 'working' })], { onSearch })
     await user.click(screen.getByRole('button', { name: 'Search' }))
-    await user.type(screen.getByRole('textbox', { name: 'Search sessions' }), 'docs')
-    expect(shown()).toEqual(['docs'])
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(screen.queryByRole('textbox', { name: 'Search sessions' })).toBeNull()
-    expect(shown()).toHaveLength(2)
+    expect(onSearch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 })
 

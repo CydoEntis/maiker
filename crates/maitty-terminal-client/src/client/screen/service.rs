@@ -3,7 +3,6 @@
 //! the box again. The daemon owns every session, so nothing here stops one; the window only keeps asking. Docs:
 //! UI.md, "Service and update states".
 
-use super::closing::Banner;
 use super::*;
 use crate::client::connections::Connections;
 use crate::ipc;
@@ -237,11 +236,9 @@ impl App {
     }
 }
 
-/// How long the note about agents a restart stopped stays up.
-const STOPPED_NOTE_FOR: Duration = Duration::from_secs(30);
-
 impl App {
-    /// The agents the daemon's last restart stopped, with the command that brings each back.
+    /// The agents the daemon's last restart stopped, with the command that brings each back. Resume sessions
+    /// (`resume_picker.rs`) asks which come back.
     pub(in crate::client) fn stopped_agents(&self) -> Vec<(ClientTerm, String, String)> {
         self.all_terms()
             .into_iter()
@@ -252,32 +249,22 @@ impl App {
             .collect()
     }
 
-    /// The note under the header after a restart: what came back and what did not. Resuming is
-    /// never automatic: Enter on the agent's row types its resume command.
-    pub(in crate::client) fn restart_banner(&mut self) -> Option<Banner> {
-        let stopped = self.stopped_agents().len();
-        if stopped == 0 {
-            self.stopped_since = None;
-            return None;
-        }
-        let since = *self.stopped_since.get_or_insert_with(Instant::now);
-        (since.elapsed() < STOPPED_NOTE_FOR).then(|| Banner {
-            text: format!(
-                "{} restarted · {stopped} agent{} stopped · Enter on its row resumes",
-                daemon_name(),
-                if stopped == 1 { "" } else { "s" }
-            ),
-            warn: false,
-        })
+    /// Type an interrupted agent's resume command into its session, and say so. True when it had one.
+    pub(in crate::client) fn resume_stopped_agent(&mut self, term: ClientTerm) -> bool {
+        let Some((_, agent, _)) = self.stopped_agents().into_iter().find(|(t, ..)| *t == term) else {
+            return false;
+        };
+        self.type_resume(term);
+        self.notify(format!("Resuming {agent}"), false);
+        true
     }
 
     /// Type an interrupted agent's resume command into its session. True when it had one.
-    pub(in crate::client) fn resume_stopped_agent(&mut self, term: ClientTerm) -> bool {
-        let Some((_, agent, resume)) = self.stopped_agents().into_iter().find(|(t, ..)| *t == term) else {
+    pub(in crate::client) fn type_resume(&mut self, term: ClientTerm) -> bool {
+        let Some((_, _, resume)) = self.stopped_agents().into_iter().find(|(t, ..)| *t == term) else {
             return false;
         };
         self.send_input(term, format!("{resume}\r").into_bytes());
-        self.notify(format!("Resuming {agent}"), false);
         true
     }
 }
@@ -498,13 +485,11 @@ mod tests {
     }
 
     #[test]
-    fn agents_a_restart_stopped_are_named_and_enter_on_one_types_its_resume_command() {
+    fn enter_on_an_agent_a_restart_stopped_types_its_resume_command() {
         let mut app = world(Stage::None);
         let id = *app.snap.terms.keys().next().unwrap();
         app.snap.terms.get_mut(&id).unwrap().interrupted =
             Some(Interrupted { agent: "codex".into(), resume: "codex resume --last".into() });
-        let note = app.restart_banner().expect("the note").text;
-        assert!(note.contains("1 agent stopped") && note.contains("Enter"), "{note}");
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         app.out = tx;
         assert!(app.resume_stopped_agent(ClientTerm::local(id)));

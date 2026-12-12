@@ -100,13 +100,18 @@ fn two_files() -> RepoReply {
 
 /// Changes open on build's pane, its diff answered.
 fn open_with_diff() -> (App, mpsc::UnboundedReceiver<Outgoing>, mpsc::UnboundedReceiver<Bg>) {
+    open_with(two_files())
+}
+
+/// Changes open on build's pane, with `reply` as its diff.
+fn open_with(reply: RepoReply) -> (App, mpsc::UnboundedReceiver<Outgoing>, mpsc::UnboundedReceiver<Bg>) {
     let (mut app, mut rx, bg) = on_build();
     sent(&mut rx);
     app.act(Action::Changes);
     let asks = diff_asks(&sent(&mut rx));
     assert_eq!(asks.len(), 1, "one diff question");
     assert_eq!(asks[0].0, THERE, "asked of the pane's machine");
-    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].1, reply: two_files() }));
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].1, reply }));
     (app, rx, bg)
 }
 
@@ -309,4 +314,184 @@ fn a_click_on_a_files_box_picks_or_unpicks_it() {
     draw_at(&mut app, 200, 50);
     assert!(app.on_button(tick, false));
     assert_eq!(view(&app).picked().len(), 2, "clicking again puts it back");
+}
+
+/// The discards sent, by machine, path and tag.
+fn discard_asks(out: &[Outgoing]) -> Vec<(MachineId, String, u64)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Query(Query::DiscardFile { path, tag, .. }) => Some((o.machine, path.clone(), *tag)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_files_changes_are_discarded_on_its_machine_only_after_a_yes() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    sent(&mut rx);
+    // The list is in path order, so the chosen file is docs/b.md, which is new.
+    press(&mut app, KeyCode::Char('z'));
+    let asked = frame(&mut app, "the discard question");
+    assert!(asked.contains("Delete new b.md for good?"), "{asked}");
+    press(&mut app, KeyCode::Char('n'));
+    assert!(discard_asks(&sent(&mut rx)).is_empty(), "no says no");
+    assert!(view(&app).confirm.is_none());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('z'));
+    assert!(frame(&mut app, "discarding a changed file").contains("Discard a.rs changes for good?"));
+    press(&mut app, KeyCode::Char('y'));
+    let asks = discard_asks(&sent(&mut rx));
+    assert_eq!(asks.iter().map(|(m, p, _)| (*m, p.as_str())).collect::<Vec<_>>(), [(THERE, "src/a.rs")]);
+    assert!(view(&app).extra.busy.is_some());
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::GitDone { tag: asks[0].2, outcome: Ok("Discarded the changes to src/a.rs".into()) }));
+    assert_eq!(app.notice.as_ref().map(|(m, _, e)| (m.as_str(), *e)), Some(("Discarded the changes to src/a.rs", false)));
+    assert_eq!(diff_asks(&sent(&mut rx)).len(), 1, "read again after the discard");
+}
+
+fn diff_of(files: Vec<ConversationDiffFile>) -> RepoReply {
+    let total_files = files.len();
+    RepoReply::Diff(ConversationDiff { additions: 0, deletions: 0, total_files, truncated: false, files })
+}
+
+/// A one-line change to `path`.
+fn edited(path: &str) -> ConversationDiffFile {
+    file(path, &format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"))
+}
+
+#[test]
+fn files_sit_under_their_folders_and_one_tick_takes_a_whole_folder() {
+    let (mut app, _rx, _bg) = open_with(diff_of(vec![edited("src/ui/a.rs"), edited("src/ui/b.rs"), edited("README.md")]));
+    let shown = frame(&mut app, "changes grouped by folder");
+    let lines: Vec<&str> = shown.lines().collect();
+    let at = |text: &str| lines.iter().position(|l| l.contains(text)).unwrap_or_else(|| panic!("no {text}: {shown}"));
+    assert!(at("[x] /") < at("README.md") && at("README.md") < at("[x] src/ui/"), "the project's top first: {shown}");
+    assert!(at("[x] src/ui/") < at("M a.rs") && at("M a.rs") < at("M b.rs"), "a folder's files by name under it: {shown}");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(view(&app).picked(), ["README.md"], "g leaves the chosen file's whole folder out");
+    assert!(frame(&mut app, "a folder left out").contains("[ ] src/ui/"));
+    press(&mut app, KeyCode::Char(' '));
+    let some = frame(&mut app, "one file of the folder back in");
+    assert!(some.contains("[-] src/ui/"), "partly picked: {some}");
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(view(&app).picked().len(), 3, "a partly picked folder is picked whole");
+    // The folder's own box, clicked.
+    draw_at(&mut app, 200, 50);
+    let folder_box = app
+        .hits
+        .iter()
+        .filter_map(|(_, h)| match h {
+            Hit::Button(Btn::Tick(i)) => Some(*i),
+            _ => None,
+        })
+        .find(|i| matches!(view(&app).rows().get(*i), Some(views::ChangesRow::Dir(f, _)) if f == "src/ui"))
+        .expect("the folder's box");
+    assert!(app.on_button(Hit::Button(Btn::Tick(folder_box)), false));
+    assert_eq!(view(&app).picked(), ["README.md"], "clicking the folder's box leaves it all out");
+}
+
+#[test]
+fn v_draws_the_diff_old_beside_new_where_the_panel_is_wide_enough() {
+    let (mut app, _rx, _bg) = open_with_diff();
+    press(&mut app, KeyCode::Down);
+    app.request_diff();
+    press(&mut app, KeyCode::Char('v'));
+    assert!(app.screen.saved.changes_split, "kept for the next time");
+    let narrow = frame(&mut app, "split asked for in a narrow panel");
+    assert!(narrow.contains("too narrow to split"), "{narrow}");
+    assert!(!narrow.lines().any(|l| l.contains("− ") && l.contains("+ ")), "unified: {narrow}");
+    app.screen.saved.sheet_w.insert("changes".into(), 100);
+    let wide = raw_text(&mut app, Layout::Floating, 220, 34, "unicode");
+    if maitty_shared::brand::env_var("SHOW").is_ok() {
+        println!("---- old beside new\n{wide}");
+    }
+    assert!(wide.contains("old │ new"), "{wide}");
+    assert!(wide.lines().any(|l| l.contains("−     old();") && l.contains("+     new();")), "the removal beside its addition: {wide}");
+    press(&mut app, KeyCode::Char('v'));
+    let unified = raw_text(&mut app, Layout::Floating, 220, 34, "unicode");
+    assert!(!unified.contains("old │ new") && !unified.lines().any(|l| l.contains("−     old();") && l.contains("+     new();")), "{unified}");
+}
+
+/// The Repo questions sent, by machine, request and tag.
+fn repo_asks(out: &[Outgoing]) -> Vec<(MachineId, RepoRequest, u64)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Query(Query::Repo { tag, request, .. }) => Some((o.machine, request.clone(), *tag)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Build's pane in the view finished one turn, from 100 s to 130 s.
+fn one_turn_ended(app: &mut App) {
+    use crate::protocol::{TurnEvent, TurnKind};
+    let term = view(app).term.expect("the view's pane");
+    let info = app.remotes.get_mut(&THERE).and_then(|r| r.snap.terms.get_mut(&term.term)).expect("build's pane");
+    info.timeline = vec![
+        TurnEvent { at: 100, kind: TurnKind::Working, detail: String::new() },
+        TurnEvent { at: 130, kind: TurnKind::Done, detail: String::new() },
+    ];
+}
+
+fn snapshot(commit: &str, at: u64) -> maitty_shared::repo::RepoSnapshot {
+    maitty_shared::repo::RepoSnapshot { commit: commit.into(), at, why: "before codex's turn".into() }
+}
+
+#[test]
+fn a_shows_what_the_last_turn_changed_between_its_snapshots_and_a_again_all_changes() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    press(&mut app, KeyCode::Char('a'));
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("has not finished a turn")), "{:?}", app.notice);
+    one_turn_ended(&mut app);
+    sent(&mut rx);
+    press(&mut app, KeyCode::Char('a'));
+    let asks = repo_asks(&sent(&mut rx));
+    assert_eq!(asks.iter().map(|(m, r, _)| (*m, r.clone())).collect::<Vec<_>>(), [(THERE, RepoRequest::Snapshots)]);
+    assert!(frame(&mut app, "reading a turn").contains("reading what the last turn changed…"));
+    let snapshots = vec![snapshot("later", 200), snapshot("after", 131), snapshot("before", 100)];
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: RepoReply::Snapshots(snapshots) }));
+    let range = repo_asks(&sent(&mut rx));
+    assert_eq!(
+        range.iter().map(|(m, r, _)| (*m, r.clone())).collect::<Vec<_>>(),
+        [(THERE, RepoRequest::DiffRange { from: "before".into(), to: "after".into(), path: None })]
+    );
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: range[0].2, reply: diff_of(vec![edited("src/turn.rs")]) }));
+    app.request_diff();
+    let shown = frame(&mut app, "the last turn's changes");
+    assert!(shown.contains("This turn's changes") && shown.contains("turn.rs") && shown.contains("All changes"), "{shown}");
+    assert!(!shown.contains("a.rs") && !shown.contains("[x]") && !shown.contains("Commit"), "nothing to tick or commit: {shown}");
+    assert!(shown.contains("+ new"), "the turn's diff: {shown}");
+    press(&mut app, KeyCode::Char('t'));
+    ctrl_enter(&mut app);
+    assert!(git_asks(&sent(&mut rx)).is_empty(), "nothing committed from a turn");
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("a shows all of them")));
+    press(&mut app, KeyCode::Char('a'));
+    assert!(view(&app).extra.turn.is_none());
+    let back = frame(&mut app, "all changes again");
+    assert!(back.contains("a.rs") && back.contains("b.md") && back.contains("2 of 2 in the next commit"), "{back}");
+    assert_eq!(diff_asks(&sent(&mut rx)).len(), 1, "the working tree is read again");
+}
+
+#[test]
+fn a_turn_without_its_snapshots_shows_every_change_and_says_why() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    one_turn_ended(&mut app);
+    sent(&mut rx);
+    press(&mut app, KeyCode::Char('a'));
+    let asks = repo_asks(&sent(&mut rx));
+    // Only a snapshot from before the turn: none from after it.
+    let snapshots = vec![snapshot("before", 100)];
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: RepoReply::Snapshots(snapshots) }));
+    assert!(view(&app).extra.turn.is_none() && view(&app).review.is_some());
+    assert_eq!(
+        app.notice.as_ref().map(|(m, _, _)| m.as_str()),
+        Some("showing every change: no snapshot from after this turn is kept")
+    );
+    // A refusal from that machine leaves the turn too.
+    press(&mut app, KeyCode::Char('a'));
+    sent(&mut rx);
+    app.on_machine_server(THERE, ServerMsg::Error("not a git repository".into()));
+    assert!(view(&app).extra.turn.is_none() && view(&app).review.is_some());
+    assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("not a git repository") && *e));
 }
