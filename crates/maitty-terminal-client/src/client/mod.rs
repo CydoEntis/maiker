@@ -319,7 +319,7 @@ pub(super) enum Bg {
     /// The finder's preview of one row: (folder, row, lines).
     FindPreview(PathBuf, find::Target, Vec<String>),
     /// The folder picker's listing of one folder: (folder, subfolders, the folder is a repo).
-    FolderList(PathBuf, Vec<(String, bool)>, bool),
+    FolderList(PathBuf, screen::FolderRead),
     /// The Files view's preview of one file: (the view's root, file, lines).
     FilesPreview(PathBuf, PathBuf, Vec<String>),
     /// A file's diff for the Changes view: (folder, which file, lines).

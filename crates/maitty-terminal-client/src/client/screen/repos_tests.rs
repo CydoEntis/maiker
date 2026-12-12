@@ -7,7 +7,7 @@ use crate::client::{Outgoing, WtRow};
 use crate::client::ids::Remote;
 use crate::client::link::ConnectionState;
 use crate::client::reference_fixture::{Stage, world};
-use crate::protocol::{ClientMsg, WorktreeEntry, FolderCreated, FolderEntry, FolderListing, GitHubAnswer, GitHubRepo, GitHubRepoList, Query, Reply, ServerMsg};
+use crate::protocol::{ClientMsg, WorktreeEntry, FolderBranches, FolderCreated, FolderEntry, FolderGitAnswer, FolderGitRequest, FolderListing, GitHubAnswer, GitHubRepo, GitHubRepoList, Query, Reply, ServerMsg};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use maitty_shared::specialists::{SpecialistFile, SpecialistList, SpecialistScope, SpecialistTool};
 use ratatui::Terminal;
@@ -578,4 +578,51 @@ fn this_computers_new_folder_is_made_by_its_own_daemon_where_the_picker_is() {
     app.on_machine_server(MachineId::LOCAL, ServerMsg::Reply(Reply::FolderCreated { tag, outcome: FolderCreated::Created { path: "ignored".into() } }));
     let Mode::Finder(fd) = &app.mode else { panic!("still browsing") };
     assert_eq!(fd.dir, dir.path().join("fresh"), "the folder asked for, not the words that came back");
+}
+
+fn asked_folder_git(rx: &mut mpsc::UnboundedReceiver<Outgoing>) -> Option<(MachineId, String, u64)> {
+    sent(rx).iter().find_map(|o| match &o.msg {
+        ClientMsg::Query(Query::FolderGit { folder, request: FolderGitRequest::Branches, tag }) => Some((o.machine, folder.clone(), *tag)),
+        _ => None,
+    })
+}
+
+#[test]
+fn another_machines_checkouts_show_their_branch_and_its_git_says_whether_the_folder_is_one() {
+    let (mut app, mut rx) = two_machines();
+    app.open_finder_on(THERE);
+    app.request_folder_list();
+    let (_, _, tag) = asked_listing(&mut rx);
+    let mut shown = listing("/home/dev/shop-api", &[("docs", false)]);
+    shown.entries.push(FolderEntry { name: "web".into(), git: Some("feature/very-long-branch-name-here\u{1b}[31m".into()), has_children: false });
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Folders { tag, listing: shown }));
+    let (machine, folder, git_tag) = asked_folder_git(&mut rx).expect("its git asked about the folder");
+    assert_eq!((machine, folder.as_str()), (THERE, "/home/dev/shop-api"));
+    let before = frame(&mut app);
+    assert!(before.contains("git · feature/very-long-br…"), "a long branch is cut: {before}");
+    assert!(!before.contains("\u{1b}"), "and drawn without its control characters");
+    assert!(before.contains("opens as a project") && !before.contains("git · main"), "{before}");
+
+    let branches = FolderBranches { current: Some("main".into()), branches: Vec::new(), worktrees: Vec::new() };
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::FolderGit { tag: git_tag, outcome: Ok(FolderGitAnswer::Branches(branches)) }));
+    let Mode::Finder(fd) = &app.mode else { panic!("still browsing") };
+    assert!(fd.here_repo, "the folder itself is a checkout");
+    assert!(frame(&mut app).contains("git · main"));
+}
+
+#[test]
+fn this_computers_checkouts_show_the_branch_they_are_on() {
+    let dir = maitty_test_support::TempFolder::new("finder-branches");
+    std::fs::create_dir_all(dir.path().join("app/.git")).unwrap();
+    std::fs::write(dir.path().join("app/.git/HEAD"), "ref: refs/heads/fixes/one\n").unwrap();
+    std::fs::create_dir_all(dir.path().join("plain")).unwrap();
+    let read = Finder::list_folders(dir.path());
+    assert_eq!(read.branches.get("app").map(String::as_str), Some("fixes/one"));
+    assert!(!read.branches.contains_key("plain") && read.here_branch.is_none(), "{read:?}");
+    let (mut app, _rx) = two_machines();
+    let mut fd = Finder::new(dir.path());
+    assert!(fd.listed(dir.path(), read));
+    fd.sel = 2;
+    app.mode = Mode::Finder(Box::new(fd));
+    assert!(frame(&mut app).contains("git · fixes/one"));
 }

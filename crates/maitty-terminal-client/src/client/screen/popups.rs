@@ -314,6 +314,18 @@ pub(in crate::client) fn jump_list(model: &[Proj]) -> Vec<(Session, String, Stri
 
 // Open a folder ------------------------------------------------------------------------------
 
+/// One folder as this computer's disk shows it, for the folder picker.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FolderRead {
+    /// Its subfolders as (name, is a git checkout), by name.
+    pub list: Vec<(String, bool)>,
+    /// It is a checkout itself.
+    pub repo: bool,
+    /// The branch each subfolder that is a checkout is on, by name.
+    pub branches: HashMap<String, String>,
+    pub here_branch: Option<String>,
+}
+
 impl Finder {
     pub fn new(start: &Path) -> Finder {
         let sep = std::path::MAIN_SEPARATOR;
@@ -333,6 +345,9 @@ impl Finder {
             can_create: true,
             making: None,
             make_failed: None,
+            branches: HashMap::new(),
+            here_branch: None,
+            git_tag: 0,
         };
         f.refresh();
         f
@@ -365,9 +380,9 @@ impl Finder {
         if self.remote() { p.display().to_string() } else { tilde(p) }
     }
 
-    /// The subfolders of `dir` as (name, is a git repo), and whether `dir` is one. Reads the
-    /// disk: run it off the UI thread.
-    pub(in crate::client) fn list_folders(dir: &Path) -> (Vec<(String, bool)>, bool) {
+    /// The subfolders of `dir` as (name, is a git repo), whether `dir` is one, and the branch
+    /// each checkout is on. Reads the disk: run it off the UI thread.
+    pub(in crate::client) fn list_folders(dir: &Path) -> FolderRead {
         let mut list: Vec<(String, bool)> = std::fs::read_dir(dir)
             .map(|rd| {
                 rd.flatten()
@@ -382,17 +397,35 @@ impl Finder {
             })
             .unwrap_or_default();
         list.sort_by_key(|(n, _)| n.to_lowercase());
-        (list, dir.join(".git").exists())
+        // Only a folder with its own `.git` is asked: `head` would otherwise find the checkout above it.
+        let branch_of = |folder: &Path| crate::gitfs::head(folder).map(|h| h.branch);
+        let branches = list
+            .iter()
+            .filter(|(_, repo)| *repo)
+            .filter_map(|(n, _)| Some((n.clone(), branch_of(&dir.join(n))?)))
+            .collect();
+        let repo = dir.join(".git").exists();
+        let here_branch = if repo { branch_of(dir) } else { None };
+        FolderRead { list, repo, branches, here_branch }
     }
 
     /// The listing read for `dir`, unless another folder was typed while it was read.
-    pub(in crate::client) fn listed(&mut self, dir: &Path, list: Vec<(String, bool)>, repo: bool) -> bool {
+    pub(in crate::client) fn listed(&mut self, dir: &Path, read: FolderRead) -> bool {
         if self.dir != dir {
             return false;
         }
-        (self.list, self.here_repo) = (list, repo);
+        (self.list, self.here_repo) = (read.list, read.repo);
+        (self.branches, self.here_branch) = (read.branches, read.here_branch);
         self.sel = self.sel.min(self.choices().saturating_sub(1));
         true
+    }
+
+    /// The branch a checkout listed here is on, or the folder's own for `.`, when known.
+    pub fn branch_of(&self, name: &str) -> Option<&str> {
+        match name {
+            "." => self.here_branch.as_deref(),
+            _ => self.branches.get(name).map(String::as_str),
+        }
     }
 
     /// Another machine's answer to listing `tag`, unless a later folder was asked for since.
@@ -400,15 +433,19 @@ impl Finder {
         if !self.remote() || tag != self.tag {
             return false;
         }
-        let mut list: Vec<(String, bool)> = listing
+        let entries: Vec<(String, Option<String>)> = listing
             .entries
             .into_iter()
-            .map(|e| (crate::hidden::sanitize(&e.name, false), e.git.is_some()))
+            .map(|e| (crate::hidden::sanitize(&e.name, false), e.git.map(|b| crate::hidden::sanitize(&b, false))))
             .filter(|(n, _)| !n.is_empty() && !n.contains(['/', '\\']))
             .collect();
+        let mut list: Vec<(String, bool)> = entries.iter().map(|(n, git)| (n.clone(), git.is_some())).collect();
         list.sort_by_key(|(n, _)| n.to_lowercase());
         self.list = list;
+        self.branches = entries.into_iter().filter_map(|(n, git)| Some((n, git.filter(|b| !b.is_empty())?))).collect();
+        // Whether the folder itself is a checkout is its machine's to say (`folder_git_arrived`).
         self.here_repo = false;
+        self.here_branch = None;
         self.waiting = false;
         self.missing = !listing.exists;
         self.can_create = listing.exists && listing.can_create;
@@ -470,6 +507,8 @@ impl Finder {
         let (dir, _) = self.split();
         if dir != self.dir {
             self.list.clear();
+            self.branches.clear();
+            self.here_branch = None;
             self.here_repo = false;
             self.abs = None;
             self.missing = false;
@@ -618,6 +657,9 @@ pub(in crate::client) fn normalize(p: &Path) -> PathBuf {
     out
 }
 
+/// The most of a branch's name the folder picker shows beside a checkout.
+const BRANCH_SHOWN_CHARS: usize = 20;
+
 pub(in crate::client) fn draw_finder(
     app: &mut App,
     f: &mut Frame,
@@ -700,6 +742,8 @@ pub(in crate::client) fn draw_finder(
     );
     let model = app.screen_model();
     let rows = fd.rows();
+    // The shown folder's own branch is only its own once its listing is the one shown.
+    let dir_listed = fd.split().0 == fd.dir;
     let max = (r.height.saturating_sub(9)) as usize;
     let start = fd.sel.saturating_sub(max.saturating_sub(1));
     for (i, (n, path, repo)) in rows.iter().enumerate().skip(start).take(max) {
@@ -730,20 +774,19 @@ pub(in crate::client) fn draw_finder(
             ],
             r.right() - 30,
         );
+        let branch = fd.branch_of(n).filter(|_| *repo && (n != "." || dir_listed));
         let tag = if open {
-            "has sessions"
-        } else if n == "." {
-            if *repo {
-                "git repo · opens as a project"
-            } else {
-                "opens as a project"
-            }
-        } else if *repo {
-            "git repo · opens as a project"
+            "has sessions".to_string()
+        } else if let Some(branch) = branch {
+            let short: String = branch.chars().take(BRANCH_SHOWN_CHARS).collect();
+            let cut = if short.len() < branch.len() { "…" } else { "" };
+            format!("git · {short}{cut}")
+        } else if *repo || n == "." {
+            if *repo { "git repo · opens as a project" } else { "opens as a project" }.to_string()
         } else if n == ".." {
-            ""
+            String::new()
         } else {
-            "folder"
+            "folder".to_string()
         };
         put(
             buf,
