@@ -30,7 +30,8 @@ mod recipes;
 use maitty_machines::remote_policy;
 #[cfg(test)]
 mod remote_policy_tests;
-pub(crate) use maitty_machines::remote_snapshot;
+#[cfg(test)]
+use maitty_machines::remote_snapshot;
 mod remote_image;
 #[cfg(test)]
 mod remote_image_tests;
