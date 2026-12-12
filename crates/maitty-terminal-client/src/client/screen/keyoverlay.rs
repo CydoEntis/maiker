@@ -182,7 +182,7 @@ fn group_of(a: &Action) -> &'static str {
         | A::Spawn(..)
         | A::SideMove(_) => "PANES",
         A::NewTab | A::NextTab | A::PrevTab | A::CloseTab | A::RenameTab | A::SpawnTab(_) | A::SelectTab(_) => "PANES",
-        A::RemoveWorktree | A::TidyWorktrees | A::NewWorktree(_) => "TOOLS",
+        A::RemoveWorktree | A::TidyWorktrees | A::AllWorktrees | A::NewWorktree(_) => "TOOLS",
         _ => crate::brand::APP_HEADING,
     }
 }
@@ -200,7 +200,7 @@ fn category_of(act: Option<&Action>) -> &'static str {
         ) => "Panes",
         Some(
             A::Files | A::Changes | A::Branches | A::History | A::References | A::Worktrees
-            | A::NewWorktree(_) | A::RemoveWorktree | A::TidyWorktrees | A::Machines
+            | A::NewWorktree(_) | A::RemoveWorktree | A::TidyWorktrees | A::AllWorktrees | A::Machines
             | A::StatusLog,
         ) => "Tools",
         Some(A::Jump | A::Palette | A::Help | A::Find(_) | A::FindSessions | A::Search | A::Menu) => "Find",
@@ -629,6 +629,12 @@ fn step_items(app: &App, step: Step) -> Vec<(char, &'static str, String, Action)
                     "Clean up…",
                     format!("{n} worktree{}", if n == 1 { "" } else { "s" }),
                     Action::TidyWorktrees,
+                ),
+                (
+                    'a',
+                    "All worktrees…",
+                    "every project, every machine".into(),
+                    Action::AllWorktrees,
                 ),
                 // Merging is a key of the Changes view this opens (m there, then y to confirm).
                 ('m', "Merge into main", format!("opens Changes, B merges · {branch}"), Action::Changes),
@@ -1084,7 +1090,9 @@ pub(super) fn fuzzy_segs(label: &str, needle: &str, plain: Style, lit: Style) ->
 fn draw_step(app: &mut App, buf: &mut Buffer, area: Rect, t: &Theme, km: &KeyMap, step: Step) {
     let look = Look::of(&app.cfg.ui);
     let lead = long_key(&app.keymap.prefix);
-    let (r, inside) = frame(app, buf, area, t, &lead, 16);
+    // Each choice takes two rows; the rest is the typing row, the heading and the path.
+    let tall = 11 + 2 * step_items(app, step).len() as u16;
+    let (r, inside) = frame(app, buf, area, t, &lead, tall);
     let cs = Style::default().bg(t.card);
     let ps = Style::default().bg(t.card2);
     let typed = vec![

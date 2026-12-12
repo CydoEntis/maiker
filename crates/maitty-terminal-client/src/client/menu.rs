@@ -73,6 +73,8 @@ pub enum Act {
     /// Remove the folder of a worktree you just closed, which holds commits found nowhere
     /// else; its branch stays.
     RemoveKept(PathBuf),
+    /// Merge this computer's worktree at this folder into its main checkout's branch.
+    MergeWorktree(PathBuf),
     /// Install the newest the app without interrupting the running sessions.
     Update,
     /// Stop the daemon so the window reconnects to the installed version.
@@ -1130,6 +1132,7 @@ impl App {
                     },
                 );
             }
+            Act::MergeWorktree(folder) => self.kept_merge(folder),
             Act::RemoveKept(path) => {
                 self.notify("Removing the worktree's folder…".into(), false);
                 self.cmd(Command::TidyWorktrees {

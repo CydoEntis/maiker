@@ -298,7 +298,7 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Attention` | apply | sound only with `sounds`, toast only with `notices` |
 | `Clipboard` | gated by `clipboard` (on unless `false`) | bounded; the toast names the machine |
 | `Notice`, `Raise` | gated by `notices` | a cleaned toast, never this computer's undo hint |
-| `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` reply never fills this computer's picker |
+| `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` or `WorktreeStanding` reply passes `remote_worktrees`, and one it refuses becomes that machine's error; a `Worktrees` reply never fills this computer's picker |
 | `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
 | `Reply::WorktreesTidied` | ignore on the attached line | taken only on a request line of the Worktrees view, through `remote_worktrees::vet_worktrees_tidied` |
@@ -431,7 +431,7 @@ follows the closed-session rules. The file is owner-only. Another machine's answ
 - On another machine only `BranchWorktree` and a bare `NewWorktree` make a worktree; both need that
   daemon's `Start` grant and take back only a plain folder or a cleaned `List`
   (`vet_worktree_reply`, `vet_new_worktree_reply`).
-- The Worktrees view asks another machine's daemon for the worktrees it keeps, where one stands, and to remove some
+- The Worktrees view (both clients) asks another machine's daemon for the worktrees it keeps, where one stands, and to remove some
   (`Query::KeptWorktrees` and `WorktreeStanding` are human-only; that daemon checks each folder is a worktree its
   repository lists). An answer naming a folder that is not one plain absolute path is refused whole, never cleaned
   into another folder (`remote_worktrees`). Merge and Recreate are never sent: they run this computer's git.

@@ -475,6 +475,11 @@ fn keys_holder(app: &App) -> Option<Holder> {
             ],
             ("Esc", "close"),
         ),
+        Mode::Kept(_) => holder(
+            "WORKTREES",
+            &[("↑↓", "move"), ("Enter", "clean up"), ("m", "merge"), ("r", "recreate")],
+            ("Esc", "close"),
+        ),
         Mode::Worktrees { .. } => holder(
             "WORKTREES",
             &[("", "type a branch"), ("↑↓", "move"), ("Enter", "open")],

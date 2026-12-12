@@ -605,6 +605,7 @@ focus never takes the keys.
 | `Query::CheckOutput` | `term.machine`; the reply is taken only for an open sheet or waiting failure on that machine |
 | `Hook`, `Usage` | sent by the CLI, never the window |
 | `Query::Worktrees` | focus machine (worktrees are local-only for other machines) |
+| `Query::KeptWorktrees`, `Query::WorktreeStanding`, and `TidyWorktrees` from a clean-up | the machine whose Worktrees section or clean-up list it is; merging and recreating run this computer's git, for this computer's worktrees only |
 | `NewWorkspace` from new session, shell here, split, recipes, new-agent dialog | `target_machine()`, or `Proj.machine` for a project's own |
 | `NewWorkspace` from a split menu | `term.machine` of the pane split |
 | `NewTab` (`SpawnTab`) | `target_machine()` with that machine's active workspace |

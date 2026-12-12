@@ -281,6 +281,9 @@ pub(super) struct Screen {
     /// Where the Inbox was (query, row) when the override or approval open over it came from
     /// it: Esc goes back there.
     pub inbox_return: Option<(String, usize)>,
+    /// The Worktrees view a repository's clean-up was opened from: closing the clean-up, or
+    /// answering what it asked, goes back there.
+    pub kept_return: Option<Box<KeptView>>,
     pub overlap_at: HashMap<PathBuf, Instant>,
     /// Each checkout's lines added and removed and not committed (`+N −N` on its rows), and
     /// when they were last counted.
@@ -1572,6 +1575,8 @@ pub(super) enum ScreenHit {
     /// A row of the worktree clean-up list (tick or untick it), and its Remove button.
     TidyRow(usize),
     TidyGo,
+    /// A worktree row of the Worktrees view: choose it.
+    KeptRow(usize),
     /// The sidebar's "menu".
     Actions,
     /// The sidebar's group-by chip: a menu to list sessions by priority or by folder.
@@ -1739,6 +1744,7 @@ mod splash_wide;
 mod usage;
 pub(in crate::client) mod machine_info;
 mod tidy;
+mod kept;
 mod broadcast;
 mod even_widths;
 mod status_log;
@@ -1751,6 +1757,6 @@ pub(in crate::client) use self::{clone_repo::*, settings_page::draw_settings_scr
 pub(in crate::client) use self::{
     branch_sheet::*, card::*, check_actions::*, check_approve::*, check_sheet::*, dialogs::*,
     draw::*, heads::*, helpers_ask::*, keyoverlay::*, leader::*, mode_bar::*, popover::*,
-    popups::*, references_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, usage::*,
+    popups::*, references_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, kept::*, usage::*,
     helper_view::*, status_log::*, workspace::*,
 };

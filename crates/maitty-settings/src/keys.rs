@@ -295,6 +295,9 @@ pub enum Action {
     ToggleAppearance,
     /// The clean-up list for the worktrees of the project you're in.
     TidyWorktrees,
+    /// Every worktree each machine keeps in its worktrees folder, open here or not, each
+    /// repository with its clean-up.
+    AllWorktrees,
     /// The menu: the common commands as a list (the sidebar's "menu").
     Menu,
     /// The worktrees step of the key map: new, switch, merge, delete.
@@ -412,6 +415,7 @@ impl Action {
             Action::Restart => concat!("Restart ", env!("APP_COMMAND")).into(),
             Action::ToggleAppearance => "Switch dark or light theme".into(),
             Action::TidyWorktrees => "Clean up worktrees".into(),
+            Action::AllWorktrees => "All worktrees, every machine…".into(),
             Action::Menu => "Menu".into(),
             Action::Worktrees => "Worktrees…".into(),
             Action::ResumeConversation => "Resume a conversation here".into(),
@@ -518,6 +522,7 @@ impl Action {
             Action::Restart => "restart".into(),
             Action::ToggleAppearance => "toggle-appearance".into(),
             Action::TidyWorktrees => "tidy-worktrees".into(),
+            Action::AllWorktrees => "all-worktrees".into(),
             Action::Menu => "menu".into(),
             Action::Worktrees => "worktrees".into(),
             Action::ResumeConversation => "resume-conversation".into(),
@@ -649,6 +654,7 @@ impl FromStr for Action {
             "restart" => Action::Restart,
             "toggle-appearance" => Action::ToggleAppearance,
             "tidy-worktrees" => Action::TidyWorktrees,
+            "all-worktrees" => Action::AllWorktrees,
             "menu" | "actions" => Action::Menu,
             "worktrees" => Action::Worktrees,
             "resume-conversation" => Action::ResumeConversation,

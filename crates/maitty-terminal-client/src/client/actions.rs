@@ -263,6 +263,7 @@ impl App {
             Action::Restart => self.restart_from_menu(),
             Action::ToggleAppearance => self.toggle_appearance(),
             Action::TidyWorktrees => self.tidy_open_here(),
+            Action::AllWorktrees => self.open_kept_worktrees(),
             Action::ResumeConversation => self.ask_saved_conversations(),
             Action::PutAway => self.put_away_list(),
             Action::CloneRepo => self.open_clone_repo(),
@@ -393,6 +394,7 @@ impl App {
             Action::Restart,
             Action::ToggleAppearance,
             Action::TidyWorktrees,
+            Action::AllWorktrees,
             Action::Detach,
             Action::SendPrefix,
         ];
