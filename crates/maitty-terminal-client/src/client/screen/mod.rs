@@ -1816,7 +1816,7 @@ pub(in crate::client) use release::release_chip;
 pub(in crate::client) use behaviour::FocusBefore;
 pub(in crate::client) use toasts::{Toast, draw_live_toast};
 pub(in crate::client) use service::{Service, draw_service_down, service_chip};
-mod updates;
+pub(in crate::client) mod updates;
 pub(in crate::client) use updates::draw_updates;
 mod closing;
 mod detail_card;

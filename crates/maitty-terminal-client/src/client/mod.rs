@@ -14,6 +14,7 @@ mod design;
 mod files;
 mod find;
 mod ids;
+mod idle_update;
 mod input;
 pub use maitty_machines::link;
 mod machine_config;
@@ -737,6 +738,10 @@ pub struct App {
     screen: screen::Screen,
     /// The terminal window has focus (for alerts about the session you're looking at).
     window_focused: bool,
+    /// When a key was last pressed or text pasted here: an idle update waits for quiet.
+    last_input: Instant,
+    /// The older service version an idle restart was tried for, so a failed one is not tried again.
+    service_restart_tried: Option<String>,
     /// The background we told the terminal to use (OSC 11), so its padding matches.
     osc_bg: Option<ratatui::style::Color>,
     /// The first frame has set the sidebar for the window's width (`start_for_width`).
@@ -1003,6 +1008,8 @@ impl App {
             splash: false,
             screen: screen::Screen::load(),
             window_focused: true,
+            last_input: Instant::now(),
+            service_restart_tried: None,
             osc_bg: None,
             // Tests draw at every size and expect the sidebar they set up, so they begin with
             // both window-size rules off; the rules have tests of their own that switch them on.
@@ -1115,6 +1122,7 @@ impl App {
                         self.dirty = true;
                     }
                     self.release_tick();
+                    self.idle_tick();
                     self.ask_lists_again();
                     if frame != last_frame && ((self.motion_on() && (self.any_working() || self.any_checking() || self.any_calling() || self.adding_machine())) || matches!(self.mode, Mode::Spinners(_))) {
                         last_frame = frame;

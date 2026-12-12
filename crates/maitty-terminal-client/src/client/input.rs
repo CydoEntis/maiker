@@ -73,6 +73,7 @@ impl App {
         match paste_from_burst(&keys, self.files_has_the_keys()) {
             Some(text) => {
                 self.dirty = true;
+                self.last_input = Instant::now();
                 self.on_paste(text);
                 rest.into_iter().for_each(|ev| self.on_event(ev));
             }
@@ -90,6 +91,9 @@ impl App {
 
     pub(super) fn on_event(&mut self, ev: Event) {
         self.dirty = true;
+        if matches!(&ev, Event::Key(_) | Event::Paste(_)) {
+            self.last_input = Instant::now();
+        }
         match ev {
             Event::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
             Event::Paste(s) => self.on_paste(s),

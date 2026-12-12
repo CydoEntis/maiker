@@ -732,11 +732,21 @@ pub struct Updates {
     /// After this computer updates, each `[[machines]]` entry that is behind is updated too, once no agent there is
     /// working or waiting. Off: each machine waits for its Update click.
     pub machines: bool,
+    /// The terminal app fetches a release it found and switches to it by itself, only while no
+    /// agent works or waits on you, nobody typed for five minutes and its window is out of sight.
+    pub install_when_idle: bool,
+    /// The terminal app restarts an older service by itself once no agent is working or waiting
+    /// on you, when its sessions come back after the restart.
+    pub restart_service_when_idle: bool,
 }
 
 impl Default for Updates {
     fn default() -> Self {
-        Updates { machines: true }
+        Updates {
+            machines: true,
+            install_when_idle: true,
+            restart_service_when_idle: true,
+        }
     }
 }
 

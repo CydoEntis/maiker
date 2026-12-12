@@ -1131,7 +1131,7 @@ impl Config {
 
     /// What stands in for a config that could not be used. The defaults, except that nothing the
     /// person may have switched off is on: agents ask before they act, agents are granted nothing
-    /// through the app, and no machine is updated.
+    /// through the app, and no machine, window or service is updated or restarted unasked.
     pub fn fallback(problem: String) -> Config {
         let mut cfg = Config { problem: Some(problem), ..Config::default() };
         cfg.turn_nothing_on();
@@ -1143,7 +1143,11 @@ impl Config {
             self.permissions.bypass.insert(agent.to_owned(), false);
         }
         self.mcp = Mcp { grants: Vec::new(), ..Mcp::default() };
-        self.updates.machines = false;
+        self.updates = Updates {
+            machines: false,
+            install_when_idle: false,
+            restart_service_when_idle: false,
+        };
     }
 
     /// The start folder (`ui.start_dir`), if it's set and there.
@@ -1669,6 +1673,7 @@ mod tests {
         assert_eq!(cfg.problem.as_deref(), Some("parsing config.toml: what"));
         assert!(bypass_agents().all(|agent| !cfg.permissions.bypasses(agent)));
         assert!(cfg.mcp.grants.is_empty() && !cfg.updates.machines);
+        assert!(!cfg.updates.install_when_idle && !cfg.updates.restart_service_when_idle);
         let shared = crate::shared_settings::read(&cfg);
         assert_eq!(shared.config_problem, "parsing config.toml: what");
     }

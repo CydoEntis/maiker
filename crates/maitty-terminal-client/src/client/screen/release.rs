@@ -4,6 +4,10 @@
 
 use super::toasts::{Toast, ToastKind};
 use super::*;
+use crate::client::idle_update::{
+    IdleReading, IdleStep, ServiceReport, ServiceRestartReading, ServiceRestartStep, idle_update_step, is_idle_for_update,
+    service_restart_step,
+};
 use std::time::Duration;
 
 /// How long "Updated to" stays on the bar.
@@ -53,6 +57,53 @@ impl App {
             self.ask_restart();
         }
         self.dirty = true;
+    }
+
+    /// Once a tick: with `[updates] restart_service_when_idle` on, an older service is restarted once
+    /// nothing holds it (once for each older version, so a restart that failed is not looped; this
+    /// window follows it when it is older too); with `install_when_idle` on, an idle window fetches
+    /// a release it found and switches to it.
+    pub(in crate::client) fn idle_tick(&mut self) {
+        let restarting = self.daemon_restart_requested || self.daemon_restart_reconnect || self.relaunch;
+        let statuses: Vec<Status> = self.snap.terms.values().map(|t| t.status).collect();
+        let mid_turn = statuses.iter().filter(|s| matches!(s, Status::Working | Status::Blocked)).count();
+        if let Some(older) = self.daemon_restartable().then(|| self.snap.daemon_version.clone())
+            && self.service_restart_tried.as_ref() != Some(&older)
+        {
+            let step = service_restart_step(&ServiceRestartReading {
+                enabled: self.cfg.updates.restart_service_when_idle,
+                restarting,
+                // A session started here is one command the daemon answers with the pane in its
+                // next snapshot, already counted in `statuses`: the window holds no start of its own.
+                starting: false,
+                service: Some(ServiceReport {
+                    can_restart: self.cfg.restore.enabled || self.snap.terms.is_empty(),
+                    active_turns: Some(mid_turn),
+                }),
+                statuses: Some(&statuses),
+            });
+            if step == ServiceRestartStep::Restart {
+                self.service_restart_tried = Some(older);
+                return self.request_daemon_restart(
+                    "No agent is working: restarting the service to finish the update. Sessions come back.",
+                );
+            }
+        }
+        if !self.cfg.updates.install_when_idle || restarting {
+            return;
+        }
+        let idle = is_idle_for_update(&IdleReading {
+            now: Instant::now(),
+            last_input: self.last_input,
+            window_active: self.window_focused,
+            agent_busy: mid_turn > 0,
+        });
+        match idle_update_step(idle, &self.update_phase()) {
+            Some(IdleStep::Download) => self.start_update(),
+            // An older service waits for the rule above; this window can switch on its own.
+            Some(IdleStep::Install) if self.window_stale() => self.relaunch_window(),
+            _ => {}
+        }
     }
 
     /// The window came back on the new version: say so on the bar for a few seconds.
@@ -114,6 +165,62 @@ mod tests {
         app.announce_update("v0.46.0");
         app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         assert!(app.toasts.is_empty() && app.update_available.is_some());
+    }
+
+    fn all_quiet(app: &mut App) {
+        for t in app.snap.terms.values_mut() {
+            t.status = Status::Idle;
+        }
+    }
+
+    #[test]
+    fn an_idle_window_fetches_a_release_but_never_in_front_after_typing_or_mid_turn() {
+        let mut app = world(Stage::None);
+        app.update_available = Some("9.9.9".into());
+        app.last_input = Instant::now().checked_sub(Duration::from_secs(6 * 60)).expect("a clock that far back");
+        app.window_focused = false;
+        app.idle_tick();
+        assert!(!app.updating, "a chat is working");
+        all_quiet(&mut app);
+        app.window_focused = true;
+        app.idle_tick();
+        assert!(!app.updating, "the window is in front");
+        app.window_focused = false;
+        app.last_input = Instant::now();
+        app.idle_tick();
+        assert!(!app.updating, "someone typed lately");
+        app.last_input = Instant::now().checked_sub(Duration::from_secs(6 * 60)).expect("a clock that far back");
+        app.cfg.updates.install_when_idle = false;
+        app.idle_tick();
+        assert!(!app.updating, "the setting is off");
+        app.cfg.updates.install_when_idle = true;
+        app.idle_tick();
+        assert!(app.updating);
+    }
+
+    #[test]
+    fn an_older_service_restarts_once_nothing_holds_it_and_is_not_tried_twice() {
+        let mut app = world(Stage::None);
+        app.snap.daemon_version = "0.1.0".into();
+        app.installed_version = Some(Ok(env!("APP_VERSION").into()));
+        app.cfg.restore.enabled = true;
+        app.idle_tick();
+        assert!(!app.daemon_restart_requested, "a chat is working");
+        all_quiet(&mut app);
+        app.cfg.restore.enabled = false;
+        app.idle_tick();
+        assert!(!app.daemon_restart_requested, "its sessions would not come back");
+        app.cfg.restore.enabled = true;
+        app.cfg.updates.restart_service_when_idle = false;
+        app.idle_tick();
+        assert!(!app.daemon_restart_requested, "the setting is off");
+        app.cfg.updates.restart_service_when_idle = true;
+        app.idle_tick();
+        assert!(app.daemon_restart_requested);
+        // The restart failed and the service is still the older one: it waits for a click now.
+        app.daemon_restart_requested = false;
+        app.idle_tick();
+        assert!(!app.daemon_restart_requested);
     }
 
     #[test]
