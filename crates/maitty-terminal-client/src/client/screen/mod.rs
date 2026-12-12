@@ -63,10 +63,17 @@ pub(super) struct Saved {
     pub open_branches: Vec<String>,
     /// Sidebar width you dragged it to, and the split's share for the left (or top) half.
     pub side_w: Option<u16>,
-    /// The sidebar groups sessions by machine instead of by status.
+    /// The sidebar groups sessions by machine instead of by status. Read for a file written before `side_group`.
     pub group_machine: bool,
+    /// How the sidebar groups sessions: `project`, `status` or `machine`; `""` is by project, or by machine in a file
+    /// from before projects whose `group_machine` is set (`Saved::grouping`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub side_group: String,
     /// How a group's sessions are ordered: `""` newest change first, `oldest`, or `az`.
     pub side_sort: String,
+    /// How the projects are ordered, grouped by project: `""` opened last first, `name`, or `machine`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub project_sort: String,
     pub split: Option<f32>,
     /// A task typed into + New and not started yet.
     pub draft: String,
@@ -100,7 +107,40 @@ pub(super) struct MachineSaved {
     pub placed: Vec<(SessionKey, PathBuf, bool)>,
 }
 
+/// How the sidebar groups sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Grouping {
+    Project,
+    Status,
+    Machine,
+}
+
+impl Grouping {
+    pub fn saved(self) -> &'static str {
+        match self {
+            Grouping::Project => "project",
+            Grouping::Status => "status",
+            Grouping::Machine => "machine",
+        }
+    }
+}
+
 impl Saved {
+    pub fn grouping(&self) -> Grouping {
+        match self.side_group.as_str() {
+            "status" => Grouping::Status,
+            "machine" => Grouping::Machine,
+            "project" => Grouping::Project,
+            _ if self.group_machine => Grouping::Machine,
+            _ => Grouping::Project,
+        }
+    }
+
+    pub fn set_grouping(&mut self, grouping: Grouping) {
+        self.side_group = grouping.saved().to_string();
+        self.group_machine = grouping == Grouping::Machine;
+    }
+
     pub fn session_order_of(&self, machine: &str) -> &[SessionKey] {
         if machine.is_empty() {
             return &self.session_order;
@@ -275,6 +315,14 @@ pub(super) struct Screen {
     pub branch_keys: Vec<(PathBuf, String)>,
     /// The sidebar model, built once per event / frame (see `screen_fresh`).
     pub model_cache: std::cell::RefCell<Option<Vec<Proj>>>,
+    /// The projects you or a session opened, in the order they were opened (`opened_projects`), as saved.
+    pub opened: Vec<opened_projects::OpenedProject>,
+    /// Projects being closed: each leaves `opened` once no listed session is in it.
+    pub closing: Vec<opened_projects::OpenedProject>,
+    /// The sidebar's project and machine filter, for this run only.
+    pub side_filter: project_tree::SidebarFilter,
+    /// The project headings drawn this frame, which their clicks name by index.
+    pub project_heads: Vec<side_projects::HeadRef>,
     /// A recipe's worktree being made: (branch, the commands to start there, since).
     pub pending_recipe: Option<(String, Vec<String>, Instant)>,
     /// Files changed in more than one checkout, per repo folder, and when each repo was
@@ -446,6 +494,11 @@ fn saved_path() -> PathBuf {
     crate::config::data_dir().join(name)
 }
 
+fn opened_path() -> PathBuf {
+    let socket = maitty_shared::brand::env_var("SOCKET").ok();
+    opened_projects::opened_path(&crate::config::data_dir(), socket.as_deref())
+}
+
 impl Screen {
     pub fn load() -> Screen {
         if cfg!(test) {
@@ -454,7 +507,19 @@ impl Screen {
         let saved = crate::config::read_state(&saved_path());
         Screen {
             saved,
+            opened: opened_projects::read_opened(&opened_path()),
             ..Default::default()
+        }
+    }
+
+    /// Save the opened projects, and forget the sidebar's model so it is built with them.
+    pub fn save_opened(&self) {
+        *self.model_cache.borrow_mut() = None;
+        if cfg!(test) {
+            return;
+        }
+        if let Err(e) = opened_projects::write_opened(&opened_path(), &self.opened) {
+            tracing::warn!("couldn't save {APP_COMMAND}'s projects: {e}");
         }
     }
 
@@ -1215,6 +1280,7 @@ impl App {
 
     pub(super) fn screen_sync(&mut self) {
         self.settle_saved_keys();
+        self.settle_opened_projects();
         // The daemon owns pane topology and restores it across client restarts. Rebuild the
         // visible tabs from that snapshot before handling focus changes, which otherwise
         // turns the first focused restored pane into a one-leaf tab and strands its siblings.
@@ -1514,6 +1580,10 @@ pub(super) enum ScreenHit {
     MachinePlus(MachineId),
     /// A machine heading in the sidebar: a click opens Machines on it, a right-click its menu.
     MachineHead(MachineId),
+    /// A project heading (its place in `Screen::project_heads`): a click folds it, a right-click opens its menu.
+    ProjectHead(usize),
+    /// The `+` on a project heading: a shell in its folder at once.
+    ProjectPlus(usize),
     /// The `install` or `update` chip on a machine heading: `machine update` in a popup.
     MachineFix(MachineId),
     /// A pane's folder and branch on its bottom border: its Project menu (Files, Changes, Branches, …).
@@ -1779,7 +1849,14 @@ mod panes_apart_tests;
 mod reference;
 mod sheet;
 mod side;
+mod opened_projects;
+mod project_tree;
+mod side_projects;
+#[cfg(test)]
+mod projects_tests;
 pub(in crate::client) use side::renames_in_place;
+pub(in crate::client) use opened_projects::OpenedProject;
+pub(in crate::client) use side_projects::HeadRef;
 mod splash;
 mod workspace;
 mod splash_wide;

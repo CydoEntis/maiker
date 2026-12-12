@@ -92,7 +92,15 @@ keys (`order`, `closed`, `names`, `open_branches`) and the top-level `session_or
 `machines` holds the same `session_order` and `placed` for each other machine by its
 configured name, and a project on another machine is keyed `<machine>\u{1f}<folder>`. A machine
 that is not connected, or no longer configured, keeps its entries; they are never pruned.
-`machines` is left out of the file while it is empty.
+`machines` is left out of the file while it is empty. `side_group` (`project`, `status`, `machine`; absent is by
+project, or by machine in a file whose older `group_machine` is set) and `project_sort` are left out while empty, so an
+older build reads the file as before.
+
+The TUI's opened projects are `<app>-projects.json` (`maiker-projects.json`; `<app>-projects-<socket>.json` for a
+test server) in the data folder, apart from the desktop app's list: `{"version": 1, "projects": [{"machine": null, "folder": "..."}]}`, in the
+order they were opened, `machine` the other machine's configured name (`client/screen/opened_projects.rs`). It is
+written atomically, only when the list changed; unknown fields are ignored and missing ones default. A file that does
+not parse, or whose `version` is newer, is kept as `<file>.bak` and the list starts empty.
 
 ## Project-specific: conventions
 

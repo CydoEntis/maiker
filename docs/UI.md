@@ -568,10 +568,30 @@ sidebar as they were before it (`App::focus_before`).
 
 ## Project-specific: the sidebar
 
-(`client/screen/side.rs`.) Sessions grouped by status (`Needs you`, `Working`, `Done`, `Idle`; the default) or by
-machine, agents and shells alike; the daemon's workspaces are not shown. There is no filter field (`/` opens a Filter
-sessions modal) and no folder grouping. A folded heading keeps its count; a filter shows every match whatever is
-folded. Within a group rows follow the sort, so a row moves when its status changes group. Rows carry no status words
+(`client/screen/side.rs`.) Sessions grouped by project (the default), by status (`Needs you`, `Working`, `Done`,
+`Idle`) or by machine, agents and shells alike (`Saved::grouping`; `g` or the `≡` menu); the daemon's workspaces are
+not shown. There is no filter field (`/` opens a Filter sessions modal). A folded heading keeps its count; a filter
+shows every match whatever is folded. Grouped by status or machine, rows follow the sort within a group, so a row moves
+when its status changes group.
+
+**By project** (`screen/side_projects.rs`) the TUI keeps the desktop's rules, ported with their tests: where a session
+goes and which projects are kept are `screen/opened_projects.rs` (`groupByProject`, `closeProject`), the order, the
+machine headings and the filter's choices `screen/project_tree.rs` (`sidebarOrder`, `machineSections`,
+`filterChoices`, `listedInSidebar`). A project is a folder on a machine; a git session sits under its repository's
+main checkout, any other under the deepest opened folder around it, and a session in the start folder (Settings, else
+the home folder) under **No project**, last, only while it has sessions; another machine's home is not known to the
+TUI, so a session there opens a project of its own. A project opened by a session stays listed after its sessions
+end only when one of them was in git; a folder you open (Open a folder…) stays until you close it. Each heading is a
+fold arrow, two letters and its name; folded, it shows its most urgent mark and its count; a
+project with no session is faint. Its sessions sit under it in the order they were made, a row on a branch naming only
+the branch. With two or more machines the projects sit under a heading per machine, and rows there drop the machine
+from their place line. The sort (`s`, or the `≡` menu) is opened last first, A to Z, or by machine; **Show project…**
+and **Show machine…** narrow the list for the run, and the header then says `only <name>`. A shell the daemon keeps
+in another session's tab (`TermInfo::tab_of`) is that session's, not a row, only while that session is a row; an agent
+always has a row. A heading's click folds it, its `+` starts a shell in its folder, and its right-click (or `p` on a
+row, or **Projects…** in the `≡` menu for a project with no session) opens its menu: New terminal, New worktree and
+Open worktree… (git only), Copy path, Rename project… and **Close project…**, which asks, stops its sessions
+and takes it off the list once none of them is listed. No project has only New terminal and Copy path. Rows carry no status words
 but `limited 16:30` (`TermInfo.resume_at`, while still ahead). A session whose machine is down is drawn in `idle`. A
 helper sits one step in under the session at the top of its starters, after a line that counts them, shows the most
 urgent state among them and folds them (`Space` or a click; kept for the run); the session and its helpers sit in the

@@ -6,11 +6,26 @@ use crate::client::menu::Act;
 
 /// What `s` steps through: newest first, oldest first, A to Z, and round again.
 const SORT_CYCLE: [&str; 3] = ["", "oldest", "az"];
+/// What `s` steps through grouped by project: opened last first, A to Z, by machine.
+const PROJECT_SORT_CYCLE: [&str; 3] = ["", "name", "machine"];
+/// What `g` steps through: by project, by status, by machine.
+const GROUP_CYCLE: [Grouping; 3] = [Grouping::Project, Grouping::Status, Grouping::Machine];
 
 /// The sort that follows `current` in `SORT_CYCLE` (an unknown one starts the cycle again).
 fn next_sort(current: &str) -> &'static str {
-    let at = SORT_CYCLE.iter().position(|s| *s == current);
-    SORT_CYCLE[at.map_or(0, |i| (i + 1) % SORT_CYCLE.len())]
+    next_word(&SORT_CYCLE, current)
+}
+
+/// What follows `current` in `cycle`: the first one after the last, and for one it does not hold.
+fn next_word(cycle: &[&'static str], current: &str) -> &'static str {
+    let at = cycle.iter().position(|s| *s == current);
+    cycle[at.map_or(0, |i| (i + 1) % cycle.len())]
+}
+
+/// The grouping after `current` in `GROUP_CYCLE`.
+fn next_grouping(current: Grouping) -> Grouping {
+    let at = GROUP_CYCLE.iter().position(|g| *g == current);
+    GROUP_CYCLE[at.map_or(0, |i| (i + 1) % GROUP_CYCLE.len())]
 }
 
 impl App {
@@ -23,13 +38,18 @@ impl App {
             KeyCode::Menu => self.act(Action::Menu),
             KeyCode::F(10) if k.modifiers.contains(KeyModifiers::SHIFT) => self.act(Action::Menu),
             KeyCode::Char('g') if plain => {
-                let by_machine = self.screen.saved.group_machine;
-                self.menu_do(Act::GroupBy(!by_machine));
+                let next = next_grouping(self.screen.saved.grouping());
+                self.menu_do(Act::GroupBy(next.saved()));
+            }
+            KeyCode::Char('s') if plain && self.screen.saved.grouping() == Grouping::Project => {
+                let next = next_word(&PROJECT_SORT_CYCLE, &self.screen.saved.project_sort);
+                self.menu_do(Act::ProjectSort(next));
             }
             KeyCode::Char('s') if plain => {
                 let next = next_sort(&self.screen.saved.side_sort);
                 self.menu_do(Act::SideSort(next));
             }
+            KeyCode::Char('p') if plain => self.cursor_project_menu(),
             KeyCode::Char('f') if plain => self.group_menu(),
             KeyCode::Char('m') if plain => self.sidebar_menu(),
             KeyCode::Char('n') if plain => self.act(Action::PickSession),
@@ -82,13 +102,19 @@ mod tests {
     }
 
     #[test]
-    fn g_flips_the_grouping_and_s_steps_the_sort() {
+    fn g_steps_the_grouping_and_s_steps_the_sort_of_the_grouping_in_force() {
         let mut app = on_a_row();
-        let before = app.screen.saved.group_machine;
+        assert_eq!(app.screen.saved.grouping(), Grouping::Project);
+        press(&mut app, KeyCode::Char('s'), KeyModifiers::NONE);
+        assert_eq!(app.screen.saved.project_sort, "name", "by project, s orders the projects");
         press(&mut app, KeyCode::Char('g'), KeyModifiers::NONE);
-        assert_ne!(app.screen.saved.group_machine, before);
+        assert_eq!(app.screen.saved.grouping(), Grouping::Status);
         press(&mut app, KeyCode::Char('s'), KeyModifiers::NONE);
         assert_eq!(app.screen.saved.side_sort, "oldest");
+        press(&mut app, KeyCode::Char('g'), KeyModifiers::NONE);
+        assert_eq!(app.screen.saved.grouping(), Grouping::Machine);
+        press(&mut app, KeyCode::Char('g'), KeyModifiers::NONE);
+        assert_eq!(app.screen.saved.grouping(), Grouping::Project, "and round again");
     }
 
     #[test]

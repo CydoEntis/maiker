@@ -392,6 +392,7 @@ impl App {
         let root = crate::gitfs::head(&path)
             .map(|h| h.main_root)
             .unwrap_or_else(|| path.clone());
+        self.open_by_person(MachineId::LOCAL, &root);
         let key = path_key(&root);
         let model = self.screen_model();
         let existing = model.iter().find(|p| p.key == key);
@@ -1234,6 +1235,7 @@ impl App {
                 }
                 let machine = fd.machine;
                 let name = folder_name(&p);
+                self.open_by_person(machine, &p);
                 self.screen_new_session_on(machine, p, None, false);
                 self.notify(format!("Opened {name} on {} with a shell", self.machine_name(machine)), false);
             }
@@ -2109,6 +2111,12 @@ impl App {
                     }
                     self.screen.save();
                     self.dirty = true;
+                }
+            }
+            ScreenHit::ProjectHead(n) => self.fold_project(n),
+            ScreenHit::ProjectPlus(n) => {
+                if let Some(head) = self.screen.project_heads.get(n).cloned() {
+                    self.project_act(crate::client::menu::Act::ProjectShell(head.machine, PathBuf::from(head.project.folder)));
                 }
             }
             ScreenHit::MachineHead(MachineId::LOCAL) => self.act(Action::BrowseTree),

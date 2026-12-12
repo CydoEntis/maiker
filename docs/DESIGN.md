@@ -71,8 +71,8 @@ accent fill. See UI › *UI conventions*.
 
 ## Sidebar
 
-Sessions grouped by status (or by machine), each group a bold heading with its count; **Needs you** holds failed
-sessions too. A session is two lines: mark, name (bold while working, needing you or failed) and age; then, dim,
+Sessions grouped by project (or by status, or by machine), each group a bold heading; a project heading carries two
+letters, by status **Needs you** holds failed sessions too. A session is two lines: mark, name (bold while working, needing you or failed) and age; then, dim,
 `project / branch`. The open session has the row ground, a `▎` bar and a third line.  See UI › *the sidebar*.
 
 ## Pane titles
