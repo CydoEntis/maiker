@@ -123,10 +123,12 @@ pub enum Cat {
     Sessions,
     Check,
     Keys,
+    /// The errors this window showed, each with its report: not a list of settings.
+    Problems,
 }
 
 impl Cat {
-    pub const ALL: [Cat; 9] = [
+    pub const ALL: [Cat; 10] = [
         Cat::General,
         Cat::Appearance,
         Cat::Alerts,
@@ -136,6 +138,7 @@ impl Cat {
         Cat::Sessions,
         Cat::Check,
         Cat::Keys,
+        Cat::Problems,
     ];
 
     /// How many pages the design lists; the rest follow under a rule.
@@ -152,6 +155,7 @@ impl Cat {
             Cat::About => "About",
             Cat::Check => "Check",
             Cat::Keys => "Keys",
+            Cat::Problems => "Problems",
         }
     }
 }

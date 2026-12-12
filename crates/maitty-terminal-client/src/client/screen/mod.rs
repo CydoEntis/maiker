@@ -105,6 +105,9 @@ pub(super) struct Saved {
     /// The folder a clone last went in, by machine name ("" for this computer).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub clone_into: HashMap<String, String>,
+    /// The errors this window showed, newest first (Settings › Problems).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<crate::client::problems::Problem>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1869,6 +1872,7 @@ mod workspace;
 mod splash_wide;
 mod usage;
 pub(in crate::client) mod machine_info;
+pub(in crate::client) mod report;
 mod tidy;
 mod kept;
 mod broadcast;

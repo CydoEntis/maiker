@@ -5,6 +5,7 @@
 use super::*;
 use crate::client::design::{self, control, segmented, switch};
 use crate::client::modal::{Cat, Kind};
+use crate::hidden::sanitize;
 
 /// The page list's width, its rule included.
 const PAGES_W: u16 = 20;
@@ -21,9 +22,16 @@ const WORDS_MIN_W: usize = 24;
 const SEARCH_MIN_W: u16 = 24;
 
 impl App {
-    /// The rows of a page. Machines depend on the configuration, so they are listed here and
-    /// not in `design::settings_rows`.
+    /// The rows of a page. Machines depend on the configuration and problems on what went wrong,
+    /// so they are listed here and not in `design::settings_rows`.
     pub(in crate::client) fn settings_page_rows(&self, cat: Cat) -> Vec<SRow> {
+        if cat == Cat::Problems {
+            let problems = &self.screen.saved.problems;
+            if problems.is_empty() {
+                return vec![SRow::Problem(None)];
+            }
+            return problems.iter().map(|p| SRow::Problem(Some(p.id))).collect();
+        }
         if cat != Cat::Machines {
             return design::settings_rows(cat);
         }
@@ -188,7 +196,7 @@ fn row_words(app: &App, row: &SRow) -> String {
         SRow::Setting(s) => s.path,
         _ => "",
     };
-    format!("{} {} {key}", row_label(row), row_desc(app, row))
+    format!("{} {} {key}", row_label(app, row), row_desc(app, row))
 }
 
 /// The heading a found row sits under: its page, then its group when it has one.
@@ -230,8 +238,13 @@ fn capitalised(word: &str) -> String {
         .unwrap_or_default()
 }
 
-fn row_label(row: &SRow) -> String {
+fn row_label(app: &App, row: &SRow) -> String {
     match row {
+        SRow::Problem(id) => match id.and_then(|id| app.problem(id)) {
+            Some(p) if p.count > 1 => format!("{} ×{}", sanitize(&p.title, false), p.count),
+            Some(p) => sanitize(&p.title, false),
+            None => "Nothing has gone wrong lately.".to_string(),
+        },
         SRow::Setting(s) => s.label.to_string(),
         SRow::Bind { label, .. } => label.to_string(),
         SRow::Agent(row) => row.label().to_string(),
@@ -256,6 +269,14 @@ fn row_desc(app: &App, row: &SRow) -> String {
         SRow::Version => concat!("u looks for a newer ", env!("APP_COMMAND"), " now; i installs one that was found; r restarts to finish.").into(),
         SRow::Machine(None) => format!("{} {}", env!("APP_NAME"), env!("APP_VERSION")),
         SRow::Machine(Some(name)) => machine_desc(app, name),
+        SRow::Problem(id) => match id.and_then(|id| app.problem(id)) {
+            Some(p) => {
+                let ago = age(p.at);
+                let reason = if p.reason.is_empty() { String::new() } else { format!("{} · ", sanitize(&p.reason, false)) };
+                format!("{reason}{} · {ago} ago", p.code)
+            }
+            None => "Errors this window shows are listed here, each with a report you can save and send.".to_string(),
+        },
     }
 }
 
@@ -299,6 +320,13 @@ impl Control {
 fn row_control(app: &App, t: &Theme, row: &SRow, v: &SettingsView, selected: bool) -> Control {
     if let SRow::Machine(m) = row {
         return Control::whole(machine_control(app, t, m.as_deref()), usize::MAX);
+    }
+    if let SRow::Problem(id) = row {
+        let report = id.is_some().then(|| {
+            let key = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
+            vec![seg("Enter", key), seg(" report", Style::default().fg(t.muted))]
+        });
+        return Control::whole(report.unwrap_or_default(), usize::MAX);
     }
     let editing = selected && v.editing.is_some();
     if let (SRow::Setting(s), Some((opts, cur)), false) = (row, chips_for(app, row), editing) {
@@ -593,7 +621,7 @@ fn draw_row(app: &mut App, buf: &mut Buffer, r: Rect, t: &Theme, line: (&SRow, &
     let wide = Rect { x: r.x.saturating_sub(1), width: r.width + 2, ..r };
     fill(buf, wide, bg);
     let label = if focused { ground.fg(t.strong).add_modifier(Modifier::BOLD) } else { ground.fg(t.text) };
-    put(buf, r.x, r.y, &[seg(row_label(row), label)], r.right());
+    put(buf, r.x, r.y, &[seg(row_label(app, row), label)], r.right());
     for (k, line) in words.iter().enumerate() {
         put(buf, r.x, r.y + 1 + k as u16, &[seg(line.clone(), ground.fg(t.muted))], r.right());
     }
@@ -665,6 +693,35 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Esc);
         assert_eq!(app.mode, Mode::Normal);
+    }
+
+    #[test]
+    fn problems_lists_each_error_with_its_code_reports_it_on_enter_and_x_clears_the_list() {
+        let mut app = settings_on(Cat::Problems);
+        press(&mut app, KeyCode::Enter);
+        let empty = frame(&mut app, 120, 30);
+        assert!(empty.contains("Nothing has gone wrong lately."), "{empty}");
+
+        app.notify("Could not save the worktree".into(), true);
+        app.notify("Could not save the worktree".into(), true);
+        app.notify("Saved".into(), false);
+        let code = app.screen.saved.problems[0].code.clone();
+        let listed = frame(&mut app, 120, 30);
+        assert!(listed.contains("Could not save the worktree ×2"), "{listed}");
+        assert!(listed.contains(&code) && listed.contains("Enter report"), "{listed}");
+        assert!(!listed.contains("Saved"), "only errors are problems: {listed}");
+
+        press(&mut app, KeyCode::Enter);
+        let Mode::Report(v) = &app.mode else { panic!("{:?}", app.mode) };
+        assert_eq!(v.problem.code, code);
+        press(&mut app, KeyCode::Esc);
+
+        app.act(Action::Settings);
+        let Mode::ScreenSettings(v) = &mut app.mode else { panic!("Settings is open") };
+        v.cat = Cat::ALL.iter().position(|c| *c == Cat::Problems).expect("a page");
+        v.in_rows = true;
+        press(&mut app, KeyCode::Char('x'));
+        assert!(app.screen.saved.problems.is_empty());
     }
 
     #[test]

@@ -1112,6 +1112,8 @@ pub(super) enum SRow {
     Version,
     /// A line of the Machines page: a configured machine by name, or `None` for this computer.
     Machine(Option<String>),
+    /// A line of the Problems page: a problem by its id, or `None` when there is none.
+    Problem(Option<u64>),
 }
 
 /// The AGENT STATUS rows of Settings > Agents.
@@ -1215,7 +1217,7 @@ pub(super) fn settings_group(row: &SRow) -> &'static str {
         return "";
     }
     match row {
-        SRow::Machine(_) => "",
+        SRow::Machine(_) | SRow::Problem(_) => "",
         SRow::Bind { direct: true, .. } => DIRECT_GROUP,
         SRow::Bind { label, .. } => key_rows()
             .into_iter()
@@ -1367,8 +1369,8 @@ pub(super) fn control(
         }
         SRow::Agent(row) => agent_control(app, t, *row),
         SRow::Version => version_control(app, t),
-        // The Machines page draws its own rows (screen/settings_page.rs).
-        SRow::Machine(_) => Vec::new(),
+        // The Machines and Problems pages draw their own rows (screen/settings_page.rs).
+        SRow::Machine(_) | SRow::Problem(_) => Vec::new(),
         SRow::Setting(s) => {
             if super::modal::is_theme_row(s.path) {
                 let name = if s.path == "theme_light" {

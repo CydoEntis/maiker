@@ -727,6 +727,12 @@ impl App {
                 _ => self.act(Action::CheckUpdate),
             },
             KeyCode::Char('R') => self.ask_restart(),
+            // Clear the Problems page's list.
+            KeyCode::Char('x') if matches!(row, Some(design::SRow::Problem(_))) => {
+                self.screen.saved.problems.clear();
+                self.screen.save();
+                v.sel = 0;
+            }
             KeyCode::Enter | KeyCode::Char(' ') => match &row {
                 Some(design::SRow::Setting(s)) => match s.kind {
                     // A folder: pick it in the folder browser (Esc comes back here).
@@ -768,6 +774,11 @@ impl App {
                 }
                 Some(design::SRow::Version) => self.act(Action::CheckUpdate),
                 Some(design::SRow::Agent(_)) | None => {}
+                Some(design::SRow::Problem(id)) => {
+                    if let Some(problem) = id.and_then(|id| self.problem(id)).cloned() {
+                        self.report_problem(problem);
+                    }
+                }
                 // A machine's connection is managed in the Machines dialog.
                 Some(design::SRow::Machine(name)) => match name.as_deref().and_then(|n| self.machine_named(n)) {
                     Some(id) => self.open_machines_on(id),

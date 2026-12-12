@@ -196,6 +196,15 @@ Settings › Updates & help with its code, and has **Report** (`ReportButton`), 
 code never caught is recorded too. Words that promise a retry must be true: a message that may have arrived offers **Send
 anyway**, never a plain retry. `src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
 
+**Errors in the TUI** (`client/problems.rs`, `client/screen/report.rs`) follow the same rules: every error notice
+(`App::notify` with an error) and every session-stopped toast is recorded with the desktop's code, count and ten-minute
+merge, the last 100 kept with the window's state; an error notice's chip shows its code. Settings › Problems lists them
+(Enter reports one, `x` clears the list), and **Report problem** in Search commands reports the newest. A report is
+built by `maitty-diagnostics` like the desktop's, saved at once in Downloads as `maiker-report.txt` (numbered, never
+over a file that is there), and its box lists each part, what was left out and why, and where the file went; `c`
+copies the text, `o` opens the file. The terminal app keeps no log of its own, so a report has no app-log part, and it
+does not ask another machine for its log, since its errors do not say which machine they came from.
+
 **The TUI** (ratatui). Colours come only from the theme (`theme.rs`) slots: `bg`, `card`, `card2`, `hov`,
 `accent`/`acc_ink`, `text`/`strong`/`muted`, and status `working`, `blocked` (needs you), `done`, `idle`, `err`. Needs
 you is amber and failed red in every theme (`with_distinct_needs`); the audit in `theme.rs` asserts needs you looks

@@ -27,6 +27,7 @@ mod modal;
 mod motion;
 mod overlap;
 mod pick;
+mod problems;
 mod recipes;
 use maitty_machines::remote_policy;
 #[cfg(test)]
@@ -185,6 +186,8 @@ enum Mode {
     Usage,
     /// A machine's details: its service, GitHub sign-in and git identity rules.
     MachineInfo(Box<screen::machine_info::MachineInfoView>),
+    /// Report problem: a cleaned report about one problem, saved to send yourself.
+    Report(Box<screen::report::ReportView>),
     /// A subagent's own steps, from its record (ADR 0010).
     Helper(Box<screen::HelperView>),
     /// Why a session's status changed, newest first, scrolled `top` lines down.
@@ -582,6 +585,8 @@ pub struct App {
     theme: Theme,
     keymap: Keymap,
     notice: Option<(String, Instant, bool)>,
+    /// The code of the problem an error notice shows (Settings › Problems).
+    notice_code: Option<String>,
     /// The session the note is about (an agent finished or needs you): clicking it goes there.
     notice_term: Option<ClientTerm>,
     /// News about chats you are not looking at, and the update; the newest shows (`screen::toasts`).
@@ -927,6 +932,7 @@ impl App {
             keymap,
             cfg,
             notice: None,
+            notice_code: None,
             notice_term: None,
             toasts: Vec::new(),
             failed_told: HashSet::new(),
@@ -1348,6 +1354,7 @@ impl App {
 
     fn notify(&mut self, msg: String, error: bool) {
         self.remember(None, if error { 'x' } else { 'i' }, msg.clone());
+        self.notice_code = error.then(|| self.note_problem(&msg, ""));
         self.notice = Some((msg, Instant::now(), error));
         self.notice_term = None;
         self.notice_restart = false;

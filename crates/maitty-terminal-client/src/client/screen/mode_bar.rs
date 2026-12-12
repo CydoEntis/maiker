@@ -269,6 +269,14 @@ fn keys_holder(app: &App) -> Option<Holder> {
         {
             check_page_holder(app)
         }
+        Mode::ScreenSettings(v)
+            if v.in_rows
+                && !v.searching()
+                && crate::client::modal::Cat::ALL.get(v.cat)
+                    == Some(&crate::client::modal::Cat::Problems) =>
+        {
+            holder("SETTINGS", &[("↑↓", "move"), ("Enter", "report"), ("x", "clear all")], ("Esc", "back"))
+        }
         Mode::ScreenSettings(v) if !v.in_rows => holder(
             "SETTINGS",
             &[("↑↓", "page"), ("Enter", "open"), ("/", "search")],
@@ -446,6 +454,7 @@ fn keys_holder(app: &App) -> Option<Holder> {
             ),
         },
         Mode::MachineInfo(_) => holder("MACHINE", &[("g", "GitHub"), ("a", "add rule")], ("Esc", "close")),
+        Mode::Report(_) => holder("REPORT PROBLEM", &[("c", "copy"), ("o", "open")], ("Esc", "close")),
         Mode::Usage => holder("USAGE", &[("Tab", "period"), ("Enter", "open")], ("Esc", "close")),
         Mode::StatusLog { .. } => holder("STATUS LOG", &[], ("Esc", "close")),
         Mode::Helper(_) => holder("SUBAGENT", &[("Enter", "its pane")], ("Esc", "close")),
