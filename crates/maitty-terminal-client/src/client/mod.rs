@@ -463,6 +463,9 @@ enum WtRow {
     Existing(WorktreeEntry),
     /// A branch that has no worktree yet: picking it makes one on it.
     Branch(String),
+    /// A branch a worktree has checked out, which git checks out in one place only: picking it
+    /// makes a worktree on a new branch cut from it.
+    Off(WorktreeEntry),
     Create(String),
 }
 
@@ -673,6 +676,9 @@ pub struct App {
     /// When each machine was last asked for its whole list and has not answered yet, so a run
     /// of deltas after one missed update asks once.
     list_asked: std::collections::HashMap<MachineId, Instant>,
+    /// A worktree asked of this computer's daemon off a branch checked out elsewhere
+    /// (`Command::BranchWorktree`), waiting for its folder: what to run there and the repo's name.
+    branch_worktree_wait: Option<(Option<String>, String)>,
     /// The panes drawn at the last `sync_sizes`, to see which have just come into view.
     shown_panes: std::collections::HashSet<ClientTerm>,
     out: mpsc::UnboundedSender<Outgoing>,
@@ -951,6 +957,7 @@ impl App {
             paged_up: std::collections::HashMap::new(),
             copy_refusal_told: None,
             list_asked: std::collections::HashMap::new(),
+            branch_worktree_wait: None,
             shown_panes: std::collections::HashSet::new(),
             out,
             quit: None,

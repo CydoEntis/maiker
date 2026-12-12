@@ -832,6 +832,15 @@ impl App {
                 .cloned()
                 .map(WtRow::Branch),
         );
+        // A detached checkout's "(abc1234)" is no branch to cut one from.
+        rows.extend(
+            items
+                .iter()
+                .filter(|w| !w.branch.starts_with('('))
+                .filter(|w| q.is_empty() || w.branch.to_lowercase().contains(&q))
+                .cloned()
+                .map(WtRow::Off),
+        );
         let first = q.split_whitespace().next().unwrap_or("");
         if !first.is_empty()
             && !items.iter().any(|w| w.branch.to_lowercase() == first)
@@ -867,6 +876,31 @@ impl App {
                 }
             }))
         });
+    }
+
+    /// A worktree off `from`'s branch, which `from` has checked out: this computer's daemon cuts a
+    /// new branch from it (`Command::BranchWorktree`) and answers with the folder, where a
+    /// workspace then opens. `main` is the repository's main checkout, when the picker has it.
+    pub(super) fn worktree_off(&mut self, from: &WorktreeEntry, main: Option<PathBuf>, cmd: Option<String>) {
+        let ask = Command::BranchWorktree { project: main.unwrap_or_else(|| from.path.clone()), branch: from.branch.clone(), base: None };
+        // An older daemon passes over a command it cannot read and never answers.
+        if ClientMsg::Command(ask.clone()).introduced_in() > self.local_protocol {
+            return self.notify("restart the service to make a worktree off a branch in use".into(), true);
+        }
+        self.leave_shortcut_mode();
+        self.notify(format!("making a new worktree off {}…", from.branch), false);
+        self.branch_worktree_wait = Some((cmd, from.repo.clone()));
+        self.cmd(ask);
+    }
+
+    /// The folder of the worktree asked for off a branch in use: a workspace opens there.
+    pub(super) fn worktree_off_made(&mut self, folder: String) {
+        let Some((cmd, repo)) = self.branch_worktree_wait.take() else {
+            return;
+        };
+        let cwd = PathBuf::from(folder);
+        let name = cwd.file_name().map(|n| format!("{repo}:{}", n.to_string_lossy()));
+        self.cmd(Command::NewWorkspace { cwd: Some(cwd), name, cmd });
     }
 
     /// Switch to the workspace already open on this worktree, or open one.

@@ -521,6 +521,10 @@ impl App {
                         self.mode = Mode::Normal;
                         match rows.get(sel) {
                             Some(WtRow::Existing(w)) => self.open_worktree(w, cmd),
+                            Some(WtRow::Off(w)) => {
+                                let main = items.iter().flatten().find(|i| i.main).map(|i| i.path.clone());
+                                self.worktree_off(w, main, cmd);
+                            }
                             Some(WtRow::Branch(branch)) => {
                                 self.leave_shortcut_mode();
                                 self.notify(format!("adding a worktree on {branch}…"), false);

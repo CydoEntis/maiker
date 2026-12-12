@@ -734,6 +734,18 @@ fn draw_worktrees(
                 seg("add a worktree on ", st.fg(t.text)),
                 seg(truncate(name, 40), st.fg(if on { t.strong } else { t.text }).add_modifier(Modifier::BOLD)),
             ],
+            super::WtRow::Off(w) => vec![
+                seg("+ ", st.fg(t.accent)),
+                seg("new worktree off ", st.fg(t.text)),
+                seg(truncate(&w.branch, 40), st.fg(if on { t.strong } else { t.text }).add_modifier(Modifier::BOLD)),
+                seg(
+                    format!(
+                        "   in use in {}",
+                        w.path.file_name().map_or_else(|| w.path.display().to_string(), |n| n.to_string_lossy().into_owned())
+                    ),
+                    st.fg(t.muted),
+                ),
+            ],
             super::WtRow::Create(text) => vec![
                 seg("+ ", st.fg(t.done)),
                 seg("new worktree ", st.fg(t.text)),

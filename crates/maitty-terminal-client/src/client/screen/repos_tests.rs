@@ -406,10 +406,11 @@ fn the_worktree_picker_offers_each_branch_without_a_worktree_and_adds_one_on_it(
         .map(|r| match r {
             WtRow::Existing(w) => format!("wt {}", w.branch),
             WtRow::Branch(b) => format!("branch {b}"),
+            WtRow::Off(w) => format!("off {}", w.branch),
             WtRow::Create(t) => format!("new {t}"),
         })
         .collect();
-    assert_eq!(names, ["wt main", "wt feature", "branch fix-login", "branch spike"]);
+    assert_eq!(names, ["wt main", "wt feature", "branch fix-login", "branch spike", "off main", "off feature"]);
     let typed = app.worktree_rows(Some(&items), Some(&branches), "fix-login");
     assert!(matches!(typed.as_slice(), [WtRow::Branch(b)] if b == "fix-login"), "an existing branch is not offered as new too");
 
@@ -424,6 +425,47 @@ fn the_worktree_picker_offers_each_branch_without_a_worktree_and_adds_one_on_it(
         out.iter().any(|o| matches!(&o.msg, ClientMsg::Command(Command::NewWorktree { branch, base: None, .. }) if branch == "spike")),
         "{out:?}"
     );
+}
+
+#[test]
+fn a_branch_checked_out_elsewhere_gets_a_new_worktree_cut_from_it_and_a_workspace_there() {
+    let (mut app, mut rx) = two_machines();
+    let items = vec![entry("main", true), entry("feature", false), entry("(abc1234)", false)];
+    let offered: Vec<String> = app
+        .worktree_rows(Some(&items), Some(&[]), "")
+        .iter()
+        .filter_map(|r| match r {
+            WtRow::Off(w) => Some(w.branch.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(offered, ["main", "feature"], "a detached checkout has no branch to cut one from");
+
+    let ws = app.snap.active_ws.expect("a workspace");
+    app.mode = Mode::Worktrees { ws, cmd: Some("claude".into()), items: Some(items), branches: Some(Vec::new()), query: "feature".into(), sel: 1 };
+    let shown = frame(&mut app);
+    assert!(shown.contains("new worktree off feature"), "{shown}");
+    sent(&mut rx);
+    press(&mut app, KeyCode::Enter);
+    let out = sent(&mut rx);
+    assert!(
+        out.iter().any(|o| o.machine == MachineId::LOCAL
+            && matches!(&o.msg, ClientMsg::Command(Command::BranchWorktree { project, branch, base: None })
+                if project == Path::new("/code/app-main") && branch == "feature")),
+        "this computer's daemon is asked, from the main checkout: {out:?}"
+    );
+    app.on_server(ServerMsg::Reply(Reply::Text("/home/me/.maiker/worktrees/app/keen-otter".into())));
+    let out = sent(&mut rx);
+    assert!(
+        out.iter().any(|o| matches!(&o.msg, ClientMsg::Command(Command::NewWorkspace { cwd, name, cmd })
+            if cwd.as_deref() == Some(Path::new("/home/me/.maiker/worktrees/app/keen-otter"))
+                && name.as_deref() == Some("app:keen-otter")
+                && cmd.as_deref() == Some("claude"))),
+        "{out:?}"
+    );
+    // Only the answer it waited for opens a workspace.
+    app.on_server(ServerMsg::Reply(Reply::Text("/elsewhere".into())));
+    assert!(!sent(&mut rx).iter().any(|o| matches!(&o.msg, ClientMsg::Command(Command::NewWorkspace { .. }))));
 }
 
 #[test]

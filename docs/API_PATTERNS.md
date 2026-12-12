@@ -186,7 +186,9 @@ repository the app shows, or from a person's own window any folder the person pi
 (`may_name_checkout`). It uses `create_trusted_worktree`, runs the repo's `on_create` and lists the
 folder in `made_worktrees`. Structured runtimes may not ask. With `base`, `branch` is always a new
 branch cut from `base`, never the base branch itself. Another machine's reply passes
-`remote_chat::vet_worktree_reply` (one plain absolute path).
+`remote_chat::vet_worktree_reply` (one plain absolute path). The terminal app's worktree picker
+sends it, with no `base`, to this computer's daemon for a branch a worktree already has, then opens
+a workspace in the folder the `Text` reply names; only the one reply it waits for is taken.
 `NewWorktree`'s `agent` and `prompt` are checked by the daemon (`daemon/branch_agent.rs`), and
 the prompt is quoted for the pane's shell (`Config::agent_command`), never interpolated.
 
