@@ -8760,55 +8760,42 @@ fn terminal_requests_with_nothing_to_do_or_nowhere_to_go_are_refused() {
 }
 
 #[test]
-fn a_terminal_session_belongs_to_and_is_shown_only_to_the_app_that_started_it() {
-    let (mut d, _rx) = daemon();
-    let t = pane(&mut d);
-    d.terms.get_mut(&t).expect("the pane").owner = Surface::Desktop;
-    let (tx, _) = mpsc::channel::<ServerMsg>(8);
-    d.clients.insert(
-        1,
-        Client {
-            tx,
-            attach: false,
-            surface: Surface::Terminal,
-            from: None,
-            rejected: false,
-            behind: std::cell::Cell::new(false),
-        },
-    );
-    assert!(
-        d.may_use_terminal(1, t).is_err(),
-        "the terminal app cannot use a desktop session"
-    );
-    d.clients.get_mut(&1).expect("the client").surface = Surface::Desktop;
-    assert!(
-        d.may_use_terminal(1, t).is_ok(),
-        "the app that started it can use it"
-    );
-    d.clients.get_mut(&1).expect("the client").from = Some(t);
-    d.clients.get_mut(&1).expect("the client").surface = Surface::Terminal;
-    assert!(
-        d.may_use_terminal(1, t).is_ok(),
-        "an agent acting from a pane goes by the pane's own grants"
-    );
-    close(&mut d, &[t]);
-
-    // Each app is shown only its own terminal sessions.
+fn both_apps_are_shown_every_session_and_only_the_app_drawing_it_resizes_it() {
+    // ADR 0004: either app lists every session; the app that started one keeps its size while it
+    // has a window attached.
     let (mut d, _rx) = daemon();
     let terminal = pane(&mut d);
     let desktop = pane(&mut d);
     d.terms.get_mut(&desktop).expect("the pane").owner = Surface::Desktop;
-    let terminal_view = d.snapshot_for(Surface::Terminal);
-    let desktop_view = d.snapshot_for(Surface::Desktop);
-    assert!(terminal_view.terms.contains_key(&terminal));
-    assert!(!terminal_view.terms.contains_key(&desktop));
-    assert!(desktop_view.terms.contains_key(&desktop));
-    assert!(!desktop_view.terms.contains_key(&terminal));
+    for surface in [Surface::Terminal, Surface::Desktop] {
+        let view = d.snapshot_for(surface);
+        assert!(view.terms.contains_key(&terminal), "{surface:?} is shown the terminal app's session");
+        assert!(view.terms.contains_key(&desktop), "{surface:?} is shown the desktop app's session");
+    }
+
+    d.clients.insert(1, test_client(Surface::Terminal));
+    assert!(
+        d.may_resize(1, desktop),
+        "with no desktop window attached, the terminal app may size the pane it shows"
+    );
+    let mut window = test_client(Surface::Desktop);
+    window.attach = true;
+    d.clients.insert(2, window);
+    assert!(!d.may_resize(1, desktop), "the desktop window draws it, so its size stands");
+    assert!(d.may_resize(2, desktop), "the app that started it sizes it");
+    let size = (d.terms[&desktop].cols, d.terms[&desktop].rows);
+    d.pane_resize(1, desktop, 100, 40)
+        .expect("a resize the other app owns is no error");
+    assert_eq!((d.terms[&desktop].cols, d.terms[&desktop].rows), size);
+    d.pane_input(1, desktop, b"x".to_vec())
+        .expect("either app types into any session");
+    d.clients.get_mut(&1).expect("the client").from = Some(desktop);
+    assert!(d.may_resize(1, desktop), "an agent acting from a pane is not an app");
     close(&mut d, &[terminal, desktop]);
 }
 
 #[test]
-fn the_terminal_app_cannot_close_a_desktop_tab_or_workspace() {
+fn either_app_may_close_a_tab_or_workspace_the_other_started() {
     let (mut d, _rx) = daemon();
     d.clients.insert(1, test_client(Surface::Desktop));
     d.clients.insert(2, test_client(Surface::Terminal));
@@ -8826,10 +8813,10 @@ fn the_terminal_app_cannot_close_a_desktop_tab_or_workspace() {
     let term = d.workspaces[0].tabs[0].focus;
     assert_eq!(d.terms[&term].owner, Surface::Desktop);
 
-    assert!(d.may_command(2, &Command::CloseTab { ws, tab }).is_err());
-    assert!(d.may_command(2, &Command::CloseWorkspace { ws }).is_err());
-    assert!(d.may_command(1, &Command::CloseTab { ws, tab }).is_ok());
-    assert!(d.may_command(1, &Command::CloseWorkspace { ws }).is_ok());
+    for client in [1, 2] {
+        assert!(d.may_command(client, &Command::CloseTab { ws, tab }).is_ok());
+        assert!(d.may_command(client, &Command::CloseWorkspace { ws }).is_ok());
+    }
     close(&mut d, &[term]);
 }
 
@@ -9650,7 +9637,7 @@ fn a_whole_state_after_a_removal_says_what_left_since_the_last_message() {
 }
 
 #[test]
-fn a_pane_that_left_while_still_running_says_whether_it_was_closed_hidden_or_moved() {
+fn a_pane_that_left_while_still_running_says_whether_it_was_closed_or_hidden() {
     let (mut d, _rx) = daemon();
     let (kept, closing, spare, moved) = (pane(&mut d), pane(&mut d), pane(&mut d), pane(&mut d));
     let surface = crate::protocol::Surface::Terminal;
@@ -9665,8 +9652,11 @@ fn a_pane_that_left_while_still_running_says_whether_it_was_closed_hidden_or_mov
         BTreeMap::from([
             (closing, RemovalReason::Closed),
             (spare, RemovalReason::PutAway),
-            (moved, RemovalReason::Moved),
         ])
+    );
+    assert!(
+        d.snapshot_for(surface).terms.contains_key(&moved),
+        "a pane the other app owns is still listed (ADR 0004)"
     );
     close(&mut d, &[kept, closing, spare, moved]);
 }

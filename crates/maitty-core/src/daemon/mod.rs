@@ -1031,7 +1031,6 @@ impl Daemon {
             Command::ClosePane { term }
             | Command::CloseSession { term }
             | Command::UndoClose { term } => {
-                self.may_use_terminal(client, *term)?;
                 self.may(client, Grant::Admin, Some(*term)).or_else(|e| {
                     // Closing itself is fine.
                     if self.clients.get(&client).and_then(|c| c.from) == Some(*term) {
@@ -1041,30 +1040,13 @@ impl Daemon {
                     }
                 })
             }
-            Command::CloseWorkspace { ws } => {
-                for term in self.workspace_panes(*ws) {
-                    self.may_use_terminal(client, term)?;
-                }
-                self.may(client, Grant::Admin, None)
-            }
-            Command::CloseTab { ws, tab } => {
-                let panes: Vec<TermId> = self
-                    .workspaces
-                    .iter()
-                    .filter(|w| w.id == *ws)
-                    .flat_map(|w| w.tabs.iter().filter(|t| t.id == *tab))
-                    .flat_map(|t| t.layout.leaves())
-                    .collect();
-                for term in panes {
-                    self.may_use_terminal(client, term)?;
-                }
+            Command::CloseWorkspace { .. } | Command::CloseTab { .. } => {
                 self.may(client, Grant::Admin, None)
             }
             Command::RestoreSnapshot { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("restoring a snapshot is yours to do, not a pane's")
             }
             Command::RestoreSnapshot { term, .. } => {
-                self.may_use_terminal(client, *term)?;
                 self.may(client, Grant::Write, Some(*term))
             }
             // An agent edits its own files itself; a file the person edits in the window is theirs.
@@ -1072,7 +1054,6 @@ impl Daemon {
                 anyhow::bail!("editing a file is yours to do, not a pane's")
             }
             Command::WriteFile { term, .. } | Command::SaveFile { term, .. } => {
-                self.may_use_terminal(client, *term)?;
                 self.may(client, Grant::Write, Some(*term))
             }
             Command::RemoveWorktree { .. }
@@ -1086,7 +1067,6 @@ impl Daemon {
                 self.may(client, Grant::Write, Some(*term))
             }
             Command::SendWhenReady { term, .. } => {
-                self.may_use_terminal(client, *term)?;
                 self.may(client, Grant::Write, Some(*term))
             }
             Command::RerunCheck { term, .. } => self.may(client, Grant::Write, Some(*term)),
@@ -1154,7 +1134,6 @@ impl Daemon {
             // Both kill the agent in the pane and start it again, so another pane's takes the
             // grant that closing it would.
             Command::ReloadAgent { term } | Command::MoveToWorktree { term, .. } => {
-                self.may_use_terminal(client, *term)?;
                 if self.clients.get(&client).and_then(|c| c.from) == Some(*term) {
                     Ok(())
                 } else {
@@ -1563,16 +1542,15 @@ impl Daemon {
             .into_iter()
             .flatten()
             .filter(|id| !snap.terms.contains_key(id))
-            .map(|id| (*id, self.removal_reason(*id, surface)))
+            .map(|id| (*id, self.removal_reason(*id)))
             .collect()
     }
 
     /// Why a pane is not in `surface`'s list. `Unknown` for one that ended with no reason
     /// recorded, or that is hidden by nothing named here: said, never guessed.
-    fn removal_reason(&self, term: TermId, surface: Surface) -> RemovalReason {
+    fn removal_reason(&self, term: TermId) -> RemovalReason {
         match self.terms.get(&term) {
             None => self.ended.get(&term).copied().unwrap_or(RemovalReason::Unknown),
-            Some(t) if t.owner != surface => RemovalReason::Moved,
             Some(t) if t.closing.is_some() => RemovalReason::Closed,
             Some(t) if t.spare => RemovalReason::PutAway,
             Some(_) => RemovalReason::Unknown,
@@ -1772,7 +1750,7 @@ impl Daemon {
                     // could skip something this client's snapshot has not got.
                     self.sent_state.remove(&surface);
                     if replays {
-                        for t in self.terms.values().filter(|t| self.shown_to(t.id, surface)) {
+                        for t in self.terms.values() {
                             c.push(ServerMsg::Replay {
                                 term: t.id,
                                 cols: t.cols,
@@ -1869,7 +1847,7 @@ impl Daemon {
                     }
                 }
                 self.broadcast(
-                    |c| c.attach && self.shown_to(tid, c.surface),
+                    |c| c.attach,
                     ServerMsg::Output { term: tid, data },
                 );
             }
@@ -2509,7 +2487,7 @@ impl Daemon {
                     self.send(client, ServerMsg::Error(format!("{error:#}")));
                     return;
                 }
-                if let Some(t) = self.terms.get(&term).filter(|t| t.owner == surface) {
+                if let Some(t) = self.terms.get(&term) {
                     let replay = ServerMsg::Replay {
                         term,
                         cols: t.cols,
@@ -2526,8 +2504,7 @@ impl Daemon {
                     .get(&term)
                     .is_some_and(|t| t.status == Status::Blocked);
                 if let Err(e) = self
-                    .may_use_terminal(client, term)
-                    .and_then(|_| self.may(client, Grant::Write, Some(term)))
+                    .may(client, Grant::Write, Some(term))
                     .and_then(|_| {
                         if asking {
                             self.may(client, Grant::Respond, Some(term))
@@ -2565,11 +2542,12 @@ impl Daemon {
                 }
             }
             ClientMsg::Resize { term, cols, rows } => {
-                if let Err(e) = self
-                    .may_use_terminal(client, term)
-                    .and_then(|()| self.may(client, Grant::Write, Some(term)))
-                {
+                if let Err(e) = self.may(client, Grant::Write, Some(term)) {
                     self.send(client, ServerMsg::Error(format!("{e:#}")));
+                    return;
+                }
+                // The other app's size stands while it draws the pane (ADR 0004).
+                if !self.may_resize(client, term) {
                     return;
                 }
                 if let Some(t) = self.terms.get_mut(&term)
@@ -2649,16 +2627,14 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can view a terminal this way".into())
                     }
                     Query::TerminalScreen { term } => match self
-                        .may_use_terminal(client, term)
-                        .and_then(|()| self.may(client, Grant::Read, Some(term)))
+                        .may(client, Grant::Read, Some(term))
                         .and_then(|()| self.pane_screen(term))
                     {
                         Ok(screen) => ServerMsg::Reply(Reply::Text(screen)),
                         Err(error) => ServerMsg::Error(format!("{error:#}")),
                     },
                     Query::TerminalReplay { term } => match self
-                        .may_use_terminal(client, term)
-                        .and_then(|()| self.may(client, Grant::Read, Some(term)))
+                        .may(client, Grant::Read, Some(term))
                         .and_then(|()| self.pane_replay(term))
                     {
                         Ok(replay) => ServerMsg::Reply(Reply::TerminalReplay(replay)),
@@ -2783,7 +2759,7 @@ impl Daemon {
                         ServerMsg::Error("Only a human client can read a helper's record".into())
                     }
                     Query::HelperRead { term, helper } => {
-                        match self.helper_file(client, term, &helper) {
+                        match self.helper_file(term, &helper) {
                             Ok(file) => {
                                 let tx = self.tx.clone();
                                 tokio::task::spawn_blocking(move || {
@@ -3133,8 +3109,7 @@ impl Daemon {
                             .keys()
                             .copied()
                             .filter(|term| {
-                                self.may_use_terminal(client, *term).is_ok()
-                                    && self.may(client, Grant::Read, Some(*term)).is_ok()
+                                self.may(client, Grant::Read, Some(*term)).is_ok()
                             })
                             .collect();
                         ids.sort_unstable();
@@ -3297,17 +3272,15 @@ impl Daemon {
 
 
     /// Where a pane's helper keeps its record, from the pane's own verified reports: the helper
-    /// must be one they named, in a pane this client is shown.
+    /// must be one they named.
     fn helper_file(
         &self,
-        client: ClientId,
         term: TermId,
         helper: &str,
     ) -> Result<transcripts::helper::HelperFile, &'static str> {
         let t = self
             .terms
             .get(&term)
-            .filter(|_| self.shown_to(term, self.surface_of(client)))
             .ok_or("No such pane")?;
         if !t.subagent_activity.iter().any(|a| a.id == helper) {
             return Err("The pane's agent reported no such helper");
@@ -3327,10 +3300,6 @@ impl Daemon {
         }
     }
 
-    fn shown_to(&self, term: TermId, surface: Surface) -> bool {
-        self.terms.get(&term).is_none_or(|t| t.owner == surface)
-    }
-
     /// The app a client is. Clients that never said are terminal clients.
     fn surface_of(&self, client: ClientId) -> Surface {
         self.clients
@@ -3348,26 +3317,11 @@ impl Daemon {
             .collect()
     }
 
-    /// The state one app is shown: its own terminal sessions, the workspaces made of them, and
-    /// its own native conversation terminals (ADR 0004).
+    /// The state one app is shown: every session, whichever app started it (ADR 0004), at that
+    /// app's own revision.
     fn snapshot_for(&self, surface: Surface) -> Snapshot {
         let mut snap = self.snapshot();
         snap.revision = self.revision_of(surface);
-        snap.terms.retain(|id, _| self.shown_to(*id, surface));
-        snap.workspaces.retain(|ws| {
-            ws.tabs.iter().all(|tab| {
-                tab.layout
-                    .leaves()
-                    .iter()
-                    .all(|t| self.shown_to(*t, surface))
-            })
-        });
-        if snap
-            .active_ws
-            .is_some_and(|id| !snap.workspaces.iter().any(|ws| ws.id == id))
-        {
-            snap.active_ws = snap.workspaces.first().map(|ws| ws.id);
-        }
         snap
     }
 
