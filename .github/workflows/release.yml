@@ -103,9 +103,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release --locked --target ${{ matrix.target }} -p maiker --bin maiker
+            cross build --release --locked --target ${{ matrix.target }} -p maiker --bin maiker --bin maiker-tui
           else
-            cargo build --release --locked --target ${{ matrix.target }} -p maiker --bin maiker
+            cargo build --release --locked --target ${{ matrix.target }} -p maiker --bin maiker --bin maiker-tui
           fi
 
       - name: Package
@@ -118,10 +118,10 @@ jobs:
           cp vendor/herdr-detection/LICENSE dist/$name/HERDR-LICENSE.txt
           cp vendor/herdr-detection/NOTICE.md dist/$name/HERDR-NOTICES.md
           if [ "${{ matrix.archive }}" = "zip" ]; then
-            cp target/${{ matrix.target }}/release/$APP.exe dist/$name/
+            cp target/${{ matrix.target }}/release/$APP.exe target/${{ matrix.target }}/release/$APP-tui.exe dist/$name/
             (cd dist && 7z a -tzip $name.zip $name >/dev/null)
           else
-            cp target/${{ matrix.target }}/release/$APP dist/$name/
+            cp target/${{ matrix.target }}/release/$APP target/${{ matrix.target }}/release/$APP-tui dist/$name/
             (cd dist && tar -czf $name.tar.gz $name)
           fi
 
@@ -385,6 +385,7 @@ jobs:
         run: |
           sh ./install.sh
           ~/.local/bin/$APP --version
+          ~/.local/bin/$APP-tui --version
           ~/.local/bin/$APP verify-release release-files/sha256sums.txt
       - name: install.ps1
         if: matrix.shell != 'sh'
@@ -393,6 +394,8 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\$env:APP\$env:APP.exe"
           & $exe --version
           if ($LASTEXITCODE -ne 0) { throw "the installed program did not run" }
+          & "$env:LOCALAPPDATA\Programs\$env:APP\$env:APP-tui.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "the installed terminal UI did not run" }
           & $exe verify-release release-files\sha256sums.txt
           if ($LASTEXITCODE -ne 0) { throw "the installed program refused the release" }
 
