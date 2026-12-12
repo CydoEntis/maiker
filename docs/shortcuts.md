@@ -735,4 +735,4 @@ Leader `z` is Zoom, not a sidebar key.
 | r, n, o, comma, ? in splash | Resume if available, new session, open a project, Settings, All keys |
 | Enter / y / shown confirm key | Confirm action; closing panes also accepts x or Delete |
 | Esc / n / q in standard confirmation | Cancel action |
-| Tab in folder picker | Complete current directory; arrows choose; Enter opens; Esc goes back |
+| Tab in folder picker | Complete current directory; arrows choose; Enter opens; Esc goes back; a typed name no folder has is the last row, and Enter on it makes that folder and goes into it |

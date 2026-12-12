@@ -495,6 +495,13 @@ pub(super) struct Finder {
     pub abs: Option<String>,
     /// That machine has no such folder, or could not read it.
     pub missing: bool,
+    /// Its machine's daemon makes a new folder here (`Query::CreateFolder`): this computer's
+    /// always does; another machine's says so in its listing.
+    pub can_create: bool,
+    /// The folder asked to be made: the question's tag and its name, until the machine answers.
+    pub making: Option<(u64, String)>,
+    /// Why the last folder was not made, until the next key.
+    pub make_failed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

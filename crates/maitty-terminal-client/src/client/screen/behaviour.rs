@@ -1186,12 +1186,15 @@ impl App {
         match rows.get(fd.sel).cloned() {
             None => {
                 let (dir, part) = fd.split();
-                let p = dir.join(part);
+                let p = dir.join(&part);
+                // A folder the list leaves out (a hidden one) still opens by its name.
                 if p.is_dir() {
                     if self.finder_chose(&fd, p.clone()) {
                         return;
                     }
                     self.screen_open_project(p);
+                } else if let Some(name) = fd.new_folder() {
+                    self.finder_make_folder(fd, name);
                 } else {
                     self.notify(format!("no folder {}", tilde(&p)), true);
                     self.mode = Mode::Finder(Box::new(fd));
@@ -1216,6 +1219,9 @@ impl App {
     fn finder_enter_remote(&mut self, mut fd: Finder) {
         match fd.rows().get(fd.sel).cloned() {
             None => {
+                if let Some(name) = fd.new_folder() {
+                    return self.finder_make_folder(fd, name);
+                }
                 let (dir, part) = fd.split();
                 self.notify(format!("no folder {part} in {}", fd.spelled(&dir)), true);
                 self.mode = Mode::Finder(Box::new(fd));
@@ -1236,6 +1242,45 @@ impl App {
                 fd.sel = 0;
                 fd.refresh();
                 self.mode = Mode::Finder(Box::new(fd));
+            }
+        }
+    }
+
+    /// Ask the folder's machine to make `name` in the folder shown (`Query::CreateFolder`); its
+    /// answer goes into the new folder or says why not (`folder_created`).
+    fn finder_make_folder(&mut self, mut fd: Finder, name: String) {
+        let tag = next_listing_tag();
+        let parent = fd.parent_for_new();
+        fd.making = Some((tag, name.clone()));
+        fd.make_failed = None;
+        let ask = crate::protocol::ClientMsg::Query(crate::protocol::Query::CreateFolder { parent, name, tag });
+        self.send(fd.machine, ask);
+        self.mode = Mode::Finder(Box::new(fd));
+    }
+
+    /// How making a folder ended on `machine`: into the new folder, or the reason beside the row.
+    pub(in crate::client) fn folder_created(&mut self, machine: MachineId, tag: u64, outcome: crate::protocol::FolderCreated) {
+        let Mode::Finder(fd) = &mut self.mode else { return };
+        if fd.machine != machine {
+            return;
+        }
+        let Some((_, name)) = fd.making.take_if(|(asked, _)| *asked == tag) else {
+            return;
+        };
+        use crate::protocol::FolderCreated;
+        match outcome {
+            FolderCreated::Created { path } => {
+                let sep = fd.sep();
+                // This computer's new folder is the one asked for; another machine's is as it says.
+                let made = if fd.remote() { crate::hidden::sanitize(&path, false) } else { tilde(&fd.dir.join(&name)) };
+                fd.q = format!("{}{sep}", made.trim_end_matches(sep));
+                fd.sel = 0;
+                fd.refresh();
+                self.notify(format!("made the folder {name}"), false);
+            }
+            FolderCreated::Exists => fd.make_failed = Some(format!("A folder called {name} is already here.")),
+            FolderCreated::NotAllowed { reason } | FolderCreated::Failed { reason } => {
+                fd.make_failed = Some(crate::hidden::sanitize(&reason, false))
             }
         }
     }
@@ -1280,6 +1325,7 @@ impl App {
     pub(in crate::client) fn on_finder_key(&mut self, mut fd: Finder, k: &KeyEvent) {
         let sep = fd.sep();
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        fd.make_failed = None;
         match k.code {
             KeyCode::Esc => {
                 match fd.for_setting {
@@ -1297,8 +1343,10 @@ impl App {
                     fd.sel = 0;
                 }
             }
-            KeyCode::Down => fd.sel = (fd.sel + 1).min(fd.rows().len().saturating_sub(1)),
+            KeyCode::Down => fd.sel = (fd.sel + 1).min(fd.choices().saturating_sub(1)),
             KeyCode::Up => fd.sel = fd.sel.saturating_sub(1),
+            // A folder being made keeps the text it was asked with until the machine answers.
+            KeyCode::Backspace | KeyCode::Char(_) if fd.making.is_some() => {}
             KeyCode::Backspace => {
                 fd.q.pop();
                 fd.sel = 0;

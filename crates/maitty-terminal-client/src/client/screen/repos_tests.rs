@@ -7,7 +7,7 @@ use crate::client::{Outgoing, WtRow};
 use crate::client::ids::Remote;
 use crate::client::link::ConnectionState;
 use crate::client::reference_fixture::{Stage, world};
-use crate::protocol::{ClientMsg, WorktreeEntry, FolderEntry, FolderListing, GitHubAnswer, GitHubRepo, GitHubRepoList, Query, Reply, ServerMsg};
+use crate::protocol::{ClientMsg, WorktreeEntry, FolderCreated, FolderEntry, FolderListing, GitHubAnswer, GitHubRepo, GitHubRepoList, Query, Reply, ServerMsg};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use maitty_shared::specialists::{SpecialistFile, SpecialistList, SpecialistScope, SpecialistTool};
 use ratatui::Terminal;
@@ -486,4 +486,96 @@ fn another_machines_paths_work_out_dots_in_the_text() {
     assert_eq!(remote_parent("/home/dev"), Some("/home".into()));
     assert_eq!(remote_parent("/home"), Some("/".into()));
     assert_eq!(remote_parent("~"), None);
+}
+
+/// The folder-making question sent, by machine.
+fn asked_to_make(rx: &mut mpsc::UnboundedReceiver<Outgoing>) -> Option<(MachineId, String, String, u64)> {
+    sent(rx).iter().find_map(|o| match &o.msg {
+        ClientMsg::Query(Query::CreateFolder { parent, name, tag }) => Some((o.machine, parent.clone(), name.clone(), *tag)),
+        _ => None,
+    })
+}
+
+/// build's folder picker at /home/dev, its daemon saying whether it makes folders there.
+fn browsing_build(can_create: bool) -> (App, mpsc::UnboundedReceiver<Outgoing>) {
+    let (mut app, mut rx) = two_machines();
+    app.open_finder_on(THERE);
+    app.request_folder_list();
+    let (_, _, tag) = asked_listing(&mut rx);
+    let mut shown = listing("/home/dev", &[("shop-api", true), ("docs", false)]);
+    shown.can_create = can_create;
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Folders { tag, listing: shown }));
+    (app, rx)
+}
+
+#[test]
+fn a_name_no_folder_has_is_made_by_that_machine_and_gone_into() {
+    let (mut app, mut rx) = browsing_build(true);
+    type_in(&mut app, "notes");
+    let offered = frame(&mut app);
+    assert!(offered.contains("+ new folder notes") && offered.contains("makes it in dev"), "{offered}");
+    press(&mut app, KeyCode::Enter);
+    let (machine, parent, name, tag) = asked_to_make(&mut rx).expect("asked to make it");
+    assert_eq!((machine, parent.as_str(), name.as_str()), (THERE, "/home/dev", "notes"));
+    assert!(frame(&mut app).contains("making…"));
+    type_in(&mut app, "x");
+    let Mode::Finder(fd) = &app.mode else { panic!("still browsing") };
+    assert_eq!(fd.q, "~/notes", "the text stays as asked until the answer");
+
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::FolderCreated { tag, outcome: FolderCreated::Created { path: "/home/dev/notes".into() } }));
+    let Mode::Finder(fd) = &app.mode else { panic!("still browsing") };
+    assert_eq!(fd.q, "/home/dev/notes/", "into the new folder");
+    app.request_folder_list();
+    assert_eq!(asked_listing(&mut rx).1, "/home/dev/notes");
+}
+
+#[test]
+fn a_folder_that_is_there_already_or_refused_says_why_and_a_fuzzy_match_still_offers_it() {
+    let (mut app, mut rx) = browsing_build(true);
+    // "do" matches docs, so the new folder waits below it.
+    type_in(&mut app, "do");
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let (_, _, name, tag) = asked_to_make(&mut rx).expect("asked to make it");
+    assert_eq!(name, "do");
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::FolderCreated { tag, outcome: FolderCreated::Exists }));
+    assert!(frame(&mut app).contains("A folder called do is already here."));
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let (_, _, _, tag) = asked_to_make(&mut rx).expect("asked again");
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::FolderCreated { tag, outcome: FolderCreated::Failed { reason: "This disk is read-only.".into() } }));
+    assert!(frame(&mut app).contains("This disk is read-only."));
+    // A name a folder already has, or one no system takes, is not offered.
+    for typed in ["\u{8}\u{8}docs", "\u{8}\u{8}\u{8}\u{8}a:b"] {
+        for c in typed.chars() {
+            press(&mut app, if c == '\u{8}' { KeyCode::Backspace } else { KeyCode::Char(c) });
+        }
+        assert!(!frame(&mut app).contains("+ new folder"), "{typed}");
+    }
+}
+
+#[test]
+fn a_machine_that_does_not_make_folders_is_not_asked_to() {
+    let (mut app, mut rx) = browsing_build(false);
+    type_in(&mut app, "notes");
+    assert!(!frame(&mut app).contains("+ new folder"));
+    press(&mut app, KeyCode::Enter);
+    assert!(asked_to_make(&mut rx).is_none());
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("no folder notes")));
+}
+
+#[test]
+fn this_computers_new_folder_is_made_by_its_own_daemon_where_the_picker_is() {
+    let dir = maitty_test_support::TempFolder::new("finder-new-folder");
+    let (mut app, mut rx) = two_machines();
+    app.mode = Mode::Finder(Box::new(Finder::new(dir.path())));
+    app.request_folder_list();
+    type_in(&mut app, "fresh");
+    press(&mut app, KeyCode::Enter);
+    let (machine, parent, name, tag) = asked_to_make(&mut rx).expect("asked to make it");
+    assert_eq!((machine, Path::new(&parent), name.as_str()), (MachineId::LOCAL, dir.path(), "fresh"));
+    app.on_machine_server(MachineId::LOCAL, ServerMsg::Reply(Reply::FolderCreated { tag, outcome: FolderCreated::Created { path: "ignored".into() } }));
+    let Mode::Finder(fd) = &app.mode else { panic!("still browsing") };
+    assert_eq!(fd.dir, dir.path().join("fresh"), "the folder asked for, not the words that came back");
 }
