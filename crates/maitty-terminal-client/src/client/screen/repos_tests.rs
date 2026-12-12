@@ -178,6 +178,8 @@ fn a_clone_whose_dialog_was_closed_still_says_how_it_ended() {
         Query::CloneRepo { tag, .. } => Some(*tag),
         _ => None,
     });
+    // The first Esc asks to cancel it, the second closes the dialog with the clone still running.
+    press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.mode, Mode::Normal));
     app.on_machine_server(MachineId::LOCAL, ServerMsg::Reply(Reply::Cloned { tag, outcome: Ok("/home/me/x".into()) }));
@@ -625,4 +627,71 @@ fn this_computers_checkouts_show_the_branch_they_are_on() {
     fd.sel = 2;
     app.mode = Mode::Finder(Box::new(fd));
     assert!(frame(&mut app).contains("git · fixes/one"));
+}
+
+/// A clone running on `machine` from the dialog, and its tag.
+fn cloning_on(machine: MachineId) -> (App, mpsc::UnboundedReceiver<Outgoing>, u64) {
+    let (mut app, mut rx) = two_machines();
+    app.open_clone_repo_on(machine);
+    app.on_paste("https://github.com/me/x.git".into());
+    press(&mut app, KeyCode::Enter);
+    let tag = tag_of(&sent(&mut rx), machine, |q| match q {
+        Query::CloneRepo { tag, .. } => Some(*tag),
+        _ => None,
+    });
+    (app, rx, tag)
+}
+
+fn cancels_sent(out: &[Outgoing]) -> Vec<(MachineId, u64)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Command(Command::CancelClone { tag }) => Some((o.machine, *tag)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn esc_cancels_a_running_clone_and_its_machine_ending_it_goes_back_to_the_address() {
+    let (mut app, mut rx, tag) = cloning_on(MachineId::LOCAL);
+    let running = frame(&mut app);
+    assert!(running.contains("cancel the clone") && running.contains("Cancel"), "{running}");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(cancels_sent(&sent(&mut rx)), [(MachineId::LOCAL, tag)]);
+    assert!(frame(&mut app).contains("Cancelling the clone on this computer…"));
+    press(&mut app, KeyCode::Enter);
+    assert!(cancels_sent(&sent(&mut rx)).is_empty(), "asked once");
+    app.on_machine_server(MachineId::LOCAL, ServerMsg::Reply(Reply::Cloned { tag, outcome: Err("The clone was cancelled".into()) }));
+    let Mode::Clone(v) = &app.mode else { panic!("still the dialog") };
+    assert!(!v.cloning() && v.failure.is_none() && v.cancel.is_none(), "{v:?}");
+    assert_eq!(v.address, "https://github.com/me/x.git", "the address stays to try again");
+    assert!(!frame(&mut app).contains("Could not"));
+}
+
+#[test]
+fn an_older_service_here_is_not_asked_to_cancel_and_says_so() {
+    let (mut app, mut rx, _) = cloning_on(MachineId::LOCAL);
+    app.local_protocol = crate::protocol::CLONE_CANCEL_SINCE - 1;
+    press(&mut app, KeyCode::Esc);
+    assert!(cancels_sent(&sent(&mut rx)).is_empty());
+    let shown = frame(&mut app);
+    assert!(shown.contains("Could not cancel: The service running is older than this app"), "{shown}");
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::Normal), "Esc then closes, the clone going on");
+}
+
+#[test]
+fn another_machine_that_does_not_stop_the_clone_in_time_is_said_to_need_an_update() {
+    let (mut app, mut rx, tag) = cloning_on(THERE);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(cancels_sent(&sent(&mut rx)), [(THERE, tag)]);
+    if let Mode::Clone(v) = &mut app.mode {
+        v.cancel = Some(Cancel::Asked(std::time::Instant::now() - std::time::Duration::from_secs(21)));
+    }
+    app.clone_search_tick();
+    let shown = frame(&mut app);
+    assert!(shown.contains("Could not cancel: build did not stop it."), "{shown}");
+    // A clone that ends after all still opens.
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Cloned { tag, outcome: Ok("/home/dev/x".into()) }));
+    assert!(!matches!(app.mode, Mode::Clone(_)));
 }
