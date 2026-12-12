@@ -303,6 +303,17 @@ answered, never put off.
 | Enter | Resume the picked ones; the rest close and wait in Recent sessions |
 | Esc | Start fresh: every one closes and waits in Recent sessions |
 
+## Bring in sessions
+
+Search commands › *Bring in sessions…* (`bring-in-sessions`; no default key).
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, Home, End, Space, Left / h, Right / l, `a` | As in Resume sessions; Space on *Show older* shows the rest |
+| Enter | Bring in the picked ones; with one running elsewhere, first asks whether to stop it there |
+| Enter, in that question | Stop them there and bring them in |
+| Esc | Not now (in the question: back to the list) |
+
 ## Machines dialog
 
 Leader `w`, or a click on a remote machine's heading in the sidebar. These keys act inside the dialog, without the leader.

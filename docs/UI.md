@@ -337,6 +337,10 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
   closes the rest (`CloseSession`; the daemon keeps them in Recent sessions); Esc is Start fresh; there is no cross and
   a click outside does nothing. Its switch, and Settings › Sessions › *Resume without asking*, skip it. Enter on a
   stopped agent's sidebar row still resumes it alone.
+- **Bring in sessions** (`screen/import_sessions.rs`, the palette's *Bring in sessions…*) follows the desktop window of
+  that name, in the same picker: Running now (picked), Last 24 hours, and Older behind *Show older*. Bring in with one
+  running elsewhere asks once in the window, naming them all, then stops each through its own connection
+  (`StopElsewhere`) off the UI thread and starts only those whose stop held. It is not offered by itself at launch.
 - A new `maiker` replaces an older idle server, prompts before replacing one that holds sessions, and never replaces a
   newer one. Without a terminal, or with `--remote`, there is no automatic step.
 

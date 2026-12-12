@@ -237,6 +237,13 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
             let v = (**v).clone();
             super::screen::draw_kept(app, f, area, &t, &v);
         }
+        Mode::Import(v) => {
+            let mut v = (**v).clone();
+            super::screen::draw_import(app, f, area, &t, &mut v);
+            if let Mode::Import(shown) = &mut app.mode {
+                shown.picker.scroll = v.picker.scroll;
+            }
+        }
         Mode::Resume(v) => {
             let mut v = (**v).clone();
             super::screen::draw_resume(app, f, area, &t, &mut v);

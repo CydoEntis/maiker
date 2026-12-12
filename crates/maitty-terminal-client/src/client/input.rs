@@ -420,6 +420,7 @@ impl App {
             Mode::Tidy(v) => self.on_tidy_key(*v, &k),
             Mode::Kept(v) => self.on_kept_key(*v, &k),
             Mode::Resume(v) => self.on_resume_key(*v, &k),
+            Mode::Import(v) => self.on_import_key(*v, &k),
             Mode::Machines(v) => self.on_machines_key(*v, &k),
             Mode::GoTo { query, sel } => self.on_goto_key(query, sel, &k),
             Mode::Compose(c) => self.on_compose_key(*c, &k),

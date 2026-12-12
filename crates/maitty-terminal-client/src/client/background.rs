@@ -385,6 +385,7 @@ impl App {
                 self.turn_failed(machine, &e);
                 if machine == MachineId::LOCAL {
                     self.resume_failed();
+                    self.import_failed();
                     self.pane_search_failed();
                 }
                 self.tidy_failed(machine);
@@ -454,6 +455,10 @@ impl App {
                 if let Mode::Worktrees { items, .. } = &mut self.mode {
                     *items = Some(list);
                 }
+            }
+            // Sessions are brought in from this computer only.
+            ServerMsg::Reply(Reply::ImportableChats { tag, chats }) if machine == MachineId::LOCAL => {
+                self.importable_chats_arrived(tag, chats)
             }
             // Saved conversations are listed for this computer's own folders only.
             ServerMsg::Reply(Reply::SavedConversations { tag, found })
@@ -815,6 +820,7 @@ impl App {
                 self.dirty = true;
                 return;
             }
+            Bg::Stopped(done) => return self.start_brought(done),
             Bg::Switched(r) => {
                 match r {
                     Ok(m) => self.notify(m, false),

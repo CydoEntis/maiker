@@ -271,6 +271,7 @@ impl App {
             Action::Specialists => self.open_specialists(),
             Action::StatusLog => self.open_status_log(),
             Action::RecentSessions => self.ask_closed_sessions(),
+            Action::BringInSessions => self.open_import(),
             Action::Broadcast => self.toggle_broadcast(),
             Action::ResetWidths => self.reset_widths(),
             Action::None => {}
@@ -356,6 +357,7 @@ impl App {
             Action::NewSession,
             Action::ResumeConversation,
             Action::RecentSessions,
+            Action::BringInSessions,
             Action::PutAway,
             Action::CloneRepo,
             Action::OpenFolderOn,

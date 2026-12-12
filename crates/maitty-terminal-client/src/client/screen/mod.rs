@@ -222,6 +222,8 @@ pub(super) struct Screen {
     pub detail_card: bool,
     /// The sessions whose helpers are folded away under them in the sidebar.
     pub helpers_folded: HashSet<ClientSession>,
+    /// The tag of the last Bring in sessions ask, so a late answer to an earlier one is not taken for it.
+    pub import_tag: u64,
     /// The session of each "N done" line drawn this frame (`ScreenHit::SubagentsDone`).
     pub done_rows: Vec<ClientSession>,
     /// The session you were last on in each fleet: what picking the fleet opens.
@@ -1725,8 +1727,10 @@ mod updates;
 pub(in crate::client) use updates::draw_updates;
 mod closing;
 mod detail_card;
+mod import_sessions;
 mod resume_picker;
 mod session_picker;
+pub(in crate::client) use import_sessions::{ImportView, draw_import};
 pub(in crate::client) use resume_picker::{ResumeView, draw_resume};
 pub(in crate::client) use closing::{Closing, draw_banner};
 mod put_away;
