@@ -237,6 +237,14 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
             let v = (**v).clone();
             super::screen::draw_kept(app, f, area, &t, &v);
         }
+        Mode::Resume(v) => {
+            let mut v = (**v).clone();
+            super::screen::draw_resume(app, f, area, &t, &mut v);
+            // The list scrolled to keep the cursor in view.
+            if let Mode::Resume(shown) = &mut app.mode {
+                shown.picker.scroll = v.picker.scroll;
+            }
+        }
         Mode::Machines(v) => {
             let v = (**v).clone();
             super::screen::machines::draw_machines(app, f, area, &t, &v);

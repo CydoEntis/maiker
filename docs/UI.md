@@ -330,7 +330,13 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
   leader key or is search only. `docs/shortcuts.md` documents the other screens' keys.
 - **Restart now** restarts the server and replaces this window in one step; it asks only when a session is working or
   waiting (or `restore.enabled` is off). Installing never stops sessions. Nothing resumes on its own unless
-  `restore.continue_turn` is on.
+  `restore.continue_turn` or `restore.resume_without_asking` is on.
+- **Resume sessions** (`screen/resume_picker.rs`, drawn as the desktop's `ResumeDialog.tsx` through the shared
+  `screen/session_picker.rs`): agents a restart stopped (`TermInfo.interrupted`), on every machine, by project, all
+  picked, in one window that opens once nothing else holds the keys. Enter types each picked one's resume command and
+  closes the rest (`CloseSession`; the daemon keeps them in Recent sessions); Esc is Start fresh; there is no cross and
+  a click outside does nothing. Its switch, and Settings › Sessions › *Resume without asking*, skip it. Enter on a
+  stopped agent's sidebar row still resumes it alone.
 - A new `maiker` replaces an older idle server, prompts before replacing one that holds sessions, and never replaces a
   newer one. Without a terminal, or with `--remote`, there is no automatic step.
 

@@ -393,6 +393,13 @@ forgets every saved set.
 
 Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
 
+## Project-specific: resuming after a restart
+
+`restore.resume_without_asking` (default `false`; Settings › Sessions › *Resume without asking*, or *Always resume
+after a restart* in the terminal app's Resume sessions window) has the terminal app resume every agent a restart
+stopped instead of asking which. It is read by the terminal app only; the daemon never resumes an agent by itself. It
+adds no environment variable.
+
 ## Project-specific: keeping panes running through a restart
 
 `restore.keep_running` (default `false`; Settings › Sessions › *Keep panes running*) starts panes

@@ -2004,6 +2004,12 @@ impl App {
                 }
             }
             ScreenHit::FoldHelpers(lead) => self.toggle_helpers(lead),
+            ScreenHit::PickLine(i) | ScreenHit::PickBox(i) => {
+                if let Some(picker) = self.picker_mut() {
+                    picker.click(i, matches!(h, ScreenHit::PickBox(_)));
+                }
+            }
+            ScreenHit::PickGo | ScreenHit::PickCancel | ScreenHit::PickAlways => self.pick_button(h),
             ScreenHit::NoPaneNew => self.new_ship(None),
             // A shell on that machine at once.
             ScreenHit::MachinePlus(machine) => self.new_ship_on(machine),
@@ -2110,6 +2116,8 @@ impl App {
                         return;
                     }
                     self.back_to_setting("ui.spinner");
+                } else if matches!(self.mode, Mode::Resume(_)) {
+                    // Resume sessions is answered, never put off: a click outside does nothing.
                 } else if let Mode::Themes { query, sel, saving } = self.mode.clone() {
                     self.on_theme_key(
                         query,

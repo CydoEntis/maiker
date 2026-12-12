@@ -196,6 +196,8 @@ enum Mode {
     Tidy(Box<screen::TidyView>),
     /// Every worktree each machine keeps, by repository.
     Kept(Box<screen::KeptView>),
+    /// Resume sessions: which agents a restart stopped come back, and which close.
+    Resume(Box<screen::ResumeView>),
     /// "Close …?" with confirm / cancel.
     Confirm(Box<menu::Confirm>),
     /// Run a repo's check command? Asked only when you open its waiting item.
@@ -602,8 +604,8 @@ pub struct App {
     service_start_now: bool,
     /// The protocol of a service that came back as a version this window cannot talk to.
     service_version: Option<u32>,
-    /// When the daemon's last restart was first seen to have stopped agents.
-    stopped_since: Option<Instant>,
+    /// The agents a restart stopped that Resume sessions was answered for, while they are still stopped.
+    resume_answered: HashSet<ClientTerm>,
     /// What happened lately, newest last: (unix secs, pane, kind, text). Kinds: '!' needs
     /// you, '✓' finished, 'i' a message, 'x' an error.
     pub(super) history: std::collections::VecDeque<(u64, Option<ClientTerm>, char, String)>,
@@ -929,7 +931,7 @@ impl App {
             back_online: None,
             service_start_now: false,
             service_version: None,
-            stopped_since: None,
+            resume_answered: HashSet::new(),
             history: Default::default(),
             right_down: None,
             snap: Snapshot::default(),
@@ -1134,6 +1136,7 @@ impl App {
             self.clone_search_tick();
             self.pane_search_tick();
             self.changes_tick();
+            self.offer_resume();
             if self.dirty
                 && last_draw.elapsed() >= frame
                 && self.sync_hold_until().is_none_or(|h| Instant::now() >= h)

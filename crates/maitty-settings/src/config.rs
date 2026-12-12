@@ -414,6 +414,9 @@ pub struct Restore {
     /// holds their terminals and the next server takes them up again (ADR 0022). Off, a restart
     /// ends every pane and brings it back from what was saved.
     pub keep_running: bool,
+    /// After a restart, resume every agent it stopped without asking which (the terminal app's
+    /// Resume sessions window, or its "Always resume after a restart"). Off: the window asks.
+    pub resume_without_asking: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -496,6 +499,7 @@ impl Default for Restore {
             commands: true,
             output: true,
             keep_running: false,
+            resume_without_asking: false,
         }
     }
 }
