@@ -389,6 +389,9 @@ impl App {
                 }
                 self.tidy_failed(machine);
                 self.kept_failed(machine, &e);
+                if machine == MachineId::LOCAL {
+                    self.branch_worktree_wait = None;
+                }
                 // A listing another machine refused leaves the Finder waiting no more.
                 if let Mode::Finder(fd) = &mut self.mode
                     && fd.machine == machine
@@ -491,6 +494,11 @@ impl App {
                 {
                     fd.listed_remote(tag, listing);
                 }
+            }
+            ServerMsg::Reply(Reply::Text(folder))
+                if machine == MachineId::LOCAL && self.branch_worktree_wait.is_some() =>
+            {
+                self.worktree_off_made(folder)
             }
             ServerMsg::Reply(Reply::Text(text)) if self.check_asked_of(machine) => {
                 self.check_output_arrived(text)
