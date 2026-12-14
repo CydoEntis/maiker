@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetToasts, toast, TOAST_HIDE_MS } from '@/lib/toast'
 import { Toaster } from './toaster'
 
+/** A little over the toaster's fold delay. */
+const FOLD_WAIT_MS = 200
+
 describe('the toaster', () => {
   beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); resetToasts() })
   afterEach(() => { resetToasts(); vi.useRealTimers() })
@@ -16,8 +19,21 @@ describe('the toaster', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(4)
     expect(screen.queryByText(/more, hover to see all/)).not.toBeInTheDocument()
     await user.unhover(screen.getByText('Four'))
+    act(() => { vi.advanceTimersByTime(FOLD_WAIT_MS) })
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByText('3 more, hover to see all')).toBeInTheDocument()
+  })
+
+  it('stays open when the pointer is off the stack for a moment and back, so a gap does not make it flicker', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<Toaster />)
+    act(() => { toast.error('One'); toast.error('Two'); toast.error('Three'); toast.error('Four') })
+    await user.hover(screen.getByText('Four'))
+    await user.unhover(screen.getByText('Four'))
+    expect(screen.getAllByRole('alert')).toHaveLength(4)
+    await user.hover(screen.getByText('Three'))
+    act(() => { vi.advanceTimersByTime(FOLD_WAIT_MS * 2) })
+    expect(screen.getAllByRole('alert')).toHaveLength(4)
   })
 
   it('does not hide a note while the pointer is on the stack', async () => {
@@ -28,6 +44,7 @@ describe('the toaster', () => {
     act(() => { vi.advanceTimersByTime(TOAST_HIDE_MS * 2) })
     expect(screen.getByText('Put away Parser fix')).toBeInTheDocument()
     await user.unhover(screen.getByText('Put away Parser fix'))
+    act(() => { vi.advanceTimersByTime(FOLD_WAIT_MS) })
     act(() => { vi.advanceTimersByTime(TOAST_HIDE_MS) })
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     // It fades out for a moment, then is gone.
