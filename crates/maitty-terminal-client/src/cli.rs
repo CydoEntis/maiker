@@ -26,6 +26,8 @@ use mcp_config::McpChange;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 pub use reload::reload_agents;
 use target::Target;
@@ -285,7 +287,10 @@ fn agent_worktree(cmd: &[String]) -> Option<PathBuf> {
         return None;
     }
     let dir = std::env::current_dir().ok()?;
-    match block_on(request(ClientMsg::Command(Command::AgentWorktree { dir }))) {
+    let waiting = say_when_slow(format!("{APP_COMMAND}: making a worktree for {agent}…"));
+    let answer = block_on(request(ClientMsg::Command(Command::AgentWorktree { dir })));
+    waiting.store(true, Ordering::Release);
+    match answer {
         Ok(Reply::Text(path)) if !path.is_empty() => {
             eprintln!("{APP_COMMAND}: {agent} gets its own worktree: {path}");
             Some(PathBuf::from(path))
@@ -296,6 +301,24 @@ fn agent_worktree(cmd: &[String]) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// How long the daemon may take before the pane is told a worktree is being made: setting one up runs git and the
+/// repository's own setup, which can take seconds, and a silent pane looks hung. A quick answer, and a folder that
+/// is no git project, never show it.
+const SLOW_WORKTREE_MS: u64 = 600;
+
+/// Prints `line` to stderr after `SLOW_WORKTREE_MS` unless the returned flag is set first (`true` once the answer is in).
+fn say_when_slow(line: String) -> Arc<AtomicBool> {
+    let answered = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&answered);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(SLOW_WORKTREE_MS));
+        if !seen.load(Ordering::Acquire) {
+            eprintln!("{line}");
+        }
+    });
+    answered
 }
 
 /// `<app> agent-launch <agent> [args…]`, what the Windows launchers (`shim.rs`) run: the

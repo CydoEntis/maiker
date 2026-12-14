@@ -15,6 +15,7 @@ mod linux_gpu;
 mod machine_update;
 mod service_repair;
 mod skills;
+mod sounds;
 mod machines;
 mod changes;
 mod new_chat;
@@ -833,6 +834,8 @@ pub fn run() {
             terminal_stream::get_shared_settings,
             terminal_stream::set_shared_setting,
             terminal_stream::set_newer_shared_setting,
+            sounds::list_sounds,
+            sounds::sound_wav,
             output_socket::open_terminal_socket,
             terminal_replay,
             send_terminal_input,

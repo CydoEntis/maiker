@@ -198,7 +198,7 @@ describe('desktop terminal multiplexer', () => {
     await waitFor(() => { expect(daemon.startShellSession).toHaveBeenCalledWith(`${HOME}/a`) })
   })
 
-  it('renames a session in its row from the row menu, and the name shows on the row', async () => {
+  it('renames a session in a dialog from the row menu, and the name shows on the row', async () => {
     const user = userEvent.setup()
     daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`)])
     renderDesktopApp()
@@ -206,10 +206,8 @@ describe('desktop terminal multiplexer', () => {
     fireEvent.contextMenu(await within(sidebar).findByRole('button', { name: /, shell, / }))
     await user.click(await screen.findByRole('menuitem', { name: /^Rename/ }))
 
-    // The name is typed where it is shown; no dialog asks for it.
-    const field = await within(sidebar).findByRole('textbox', { name: 'Session name' })
+    const field = await within(await screen.findByRole('dialog', { name: 'Rename session' })).findByRole('textbox', { name: 'Session name' })
     await waitFor(() => { expect(field).toHaveFocus() })
-    expect(screen.queryByRole('dialog', { name: 'Rename session' })).not.toBeInTheDocument()
     // Once saved, the daemon reports the name, and every place that shows the session uses it.
     daemon.loadConversations.mockResolvedValue([term(2, `${HOME}/a`, { named: true, title: 'Login fix' })])
     await user.keyboard('Login fix{Enter}')

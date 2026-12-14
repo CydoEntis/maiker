@@ -89,8 +89,6 @@ export type SidebarProps = {
   onUpdateMachine: (name: string, action: UpdateAction) => void
   onShowSession: (id: string) => void
   onRenameSession: (id: string | null) => void
-  /** Gives a session the name typed in its row. Without it Rename asks the window (`onRenameSession`). */
-  onSaveSessionName?: ((id: string, name: string) => void) | undefined
   onCopyPath: (id: string) => void
   /** The pointer or keyboard is on this session's row (`null`: it left), so its chat can be read ahead of a click. */
   onHoverSession?: ((id: string | null) => void) | undefined
@@ -152,8 +150,6 @@ function Expanded(props: SidebarProps) {
   const revealKeys = listedSelected === null ? [] : [listedSelected.key, machineFoldKey(listedSelected.head)]
   const folds = useSidebarFolds(selected === null ? null : `${selected.machineName ?? ''}\n${selected.folder}\n${String(props.askedProjects ?? 0)}`, revealKeys)
 
-  // The session whose name is being typed in its row.
-  const [renaming, setRenaming] = useState<string | null>(null)
   // The machines a Reconnect is turning for, by name: their dots go amber with it.
   const [reconnecting, setReconnecting] = useState<ReadonlySet<string>>(() => new Set())
   const setSpin = useCallback((name: string, spinning: boolean) => {
@@ -165,11 +161,9 @@ function Expanded(props: SidebarProps) {
       return next
     })
   }, [])
-  const { onSaveSessionName, onRenameSession } = props
   const rename = (id: string) => {
     endHover()
-    if (onSaveSessionName === undefined) onRenameSession(id)
-    else setRenaming(id)
+    props.onRenameSession(id)
   }
   const openMenu = (event: MouseEvent | KeyboardEvent, next: OpenMenu) => {
     event.preventDefault()
@@ -235,11 +229,8 @@ function Expanded(props: SidebarProps) {
         starter={links.starterOf.get(session.id) ?? null}
         helpers={links.helpersOf.get(session.id) ?? null}
         diff={nested ? helperDiff(session) : null}
-        renaming={renaming === session.id}
         onShow={() => { props.onShowSession(session.id) }}
         onRename={() => { rename(session.id) }}
-        onRenameSave={(name) => { onSaveSessionName?.(session.id, name) }}
-        onRenameEnd={() => { setRenaming(null) }}
         onContextMenu={(event) => { openMenu(event, sessionMenu(session, { x: event.clientX, y: event.clientY })) }}
         onMenuKey={(event) => { openMenu(event, sessionMenu(session, under(event.currentTarget))) }}
       />

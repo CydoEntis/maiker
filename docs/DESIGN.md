@@ -322,7 +322,7 @@ tint or flash when their status changes. The terminal caret is steady unless Set
 **Sidebar** (`Sidebar.tsx`). A project heading is a two-letter badge in the project's colour, the name, a machine tag
 off this computer (on the machine heading instead, where there is one) and, only while folded, its most urgent mark. **A quiet project** is `--muted` and `--dim` at the usual
 weight; hover, focus and selection take their colours back, colour only. A helper is named by its task, never "New
-session". There is no × on a row; Rename edits in the row at the same height. The hover card (`RowHoverCard`) shows the
+session". There is no × on a row; Rename opens the Rename session dialog. The hover card (`RowHoverCard`) shows the
 state word in its colour and the activity in the daemon's words, takes no pointer input, and is never a native `title`.
 A **limited** session is idle and never counted as needs you. The rail lists every session, idle ones as a dim dot, and no helper. The Pull
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.

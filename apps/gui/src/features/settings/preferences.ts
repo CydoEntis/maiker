@@ -77,7 +77,6 @@ export type SettingsPreferences = {
   compactSidebar: boolean
   notifyNeedsYou: boolean
   notifyFinished: boolean
-  notificationSound: boolean
   terminalFontSize: number
   /** One family name for the terminal text; empty uses the bundled Geist Mono. */
   terminalFontFamily: string
@@ -167,7 +166,6 @@ function defaults(): SettingsPreferences {
     compactSidebar: false,
     notifyNeedsYou: true,
     notifyFinished: true,
-    notificationSound: false,
     terminalFontSize: 13,
     terminalFontFamily: '',
     terminalFontWeight: DEFAULT_FONT_WEIGHT,
@@ -274,7 +272,6 @@ export function readSettingsPreferences(): SettingsPreferences {
       compactSidebar: bool(preferences.compactSidebar, fallback.compactSidebar),
       notifyNeedsYou: bool(preferences.notifyNeedsYou, fallback.notifyNeedsYou),
       notifyFinished: bool(preferences.notifyFinished, fallback.notifyFinished),
-      notificationSound: bool(preferences.notificationSound, fallback.notificationSound),
       terminalFontSize: terminalFontSize(preferences.terminalFontSize, fallback.terminalFontSize),
       terminalFontFamily: isFontFamily(preferences.terminalFontFamily) ? preferences.terminalFontFamily.trim() : fallback.terminalFontFamily,
       terminalFontWeight: isFontWeight(preferences.terminalFontWeight) ? preferences.terminalFontWeight : fallback.terminalFontWeight,

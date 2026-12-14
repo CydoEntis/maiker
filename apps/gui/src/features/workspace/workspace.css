@@ -175,9 +175,6 @@
 
 /* With a single pane the workspace's own border takes the focus; with several, the focused pane does. Never both. */
 .mx-app[data-side="right"] .mx-sidebar { margin: 12px 12px 12px 0; }
-/* A name edited where it is shown: on a sidebar row's title line and on a tab. */
-.mx-inline-name { all: unset; box-sizing: border-box; flex: 1; min-width: 0; height: 22px; padding: 0 6px; border-radius: 0; background: transparent; box-shadow: var(--focus-edge); font: inherit; color: var(--fg); }
-.mx-inline-name::placeholder { color: var(--dim); }
 
 .mx-text-button.is-armed { color: var(--warn); }
 
