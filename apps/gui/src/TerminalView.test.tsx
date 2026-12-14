@@ -361,6 +361,24 @@ describe('terminal view', () => {
     await waitFor(() => { expect(written()).toBe('fresh') })
   })
 
+  it('says why a pane could not start in the service\'s own words, even when the host sends them as a bare string', async () => {
+    loadTerminalHistory.mockRejectedValue(new Error('no stream'))
+    loadTerminalReplay.mockRejectedValue('the service refused the replay')
+    renderTerminal()
+
+    await waitFor(() => { expect(toastError).toHaveBeenCalledWith('the service refused the replay') })
+  })
+
+  it('stays quiet about a pane the service no longer holds, since its session says it ended', async () => {
+    loadTerminalHistory.mockRejectedValue(new Error('no stream'))
+    loadTerminalReplay.mockRejectedValue('That terminal is not running')
+    renderTerminal()
+
+    await waitFor(() => { expect(loadTerminalReplay).toHaveBeenCalled() })
+    await new Promise((resolve) => { window.setTimeout(resolve, 20) })
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
   it('uses the saved font size and applies a change to the open terminal without remounting it', async () => {
     const { rerender } = render(<TerminalView conversation={conversation} desktop fontSize={12} />)
 

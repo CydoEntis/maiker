@@ -1,3 +1,4 @@
+import { SESSION_CARDS, type SessionCards } from '@/features/workspace/components/sessionCardsContext'
 import { PROJECT_ICON_STYLES, PROJECT_ICON_TINTS, type ProjectIconStyle, type ProjectIconTint } from '@/features/workspace/components/projectIconContext'
 import { STATUS_MARK_STYLES, type StatusMarkStyle } from '@/components/ui/statusMarkStyle'
 import { PANE_COLOUR_CHOICES, type PaneColourBy } from '@/features/workspace/model/paneColour'
@@ -67,6 +68,8 @@ export type SettingsPreferences = {
   projectIconTint: ProjectIconTint
   /** How status marks are drawn everywhere: the shaped icons or small dots. */
   statusMarks: StatusMarkStyle
+  /** How much a session row in the sidebar shows: just its name, or a second line of where it works and what runs in it. */
+  sessionCards: SessionCards
   /** After a restart, resume what was cut off without asking. */
   autoResume: boolean
   /** File names are drawn in the colour of their type. */
@@ -198,6 +201,7 @@ function defaults(): SettingsPreferences {
     projectIconStyle: 'letters',
     projectIconTint: 'colour',
     statusMarks: 'icons',
+    sessionCards: 'compact',
     autoResume: false,
     colourFileNames: true,
     wrapLines: false,
@@ -301,6 +305,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       projectIconStyle: PROJECT_ICON_STYLES.find((choice) => choice === preferences.projectIconStyle) ?? fallback.projectIconStyle,
       projectIconTint: PROJECT_ICON_TINTS.find((choice) => choice === preferences.projectIconTint) ?? fallback.projectIconTint,
       statusMarks: STATUS_MARK_STYLES.find((choice) => choice === preferences.statusMarks) ?? fallback.statusMarks,
+      sessionCards: SESSION_CARDS.find((choice) => choice === preferences.sessionCards) ?? fallback.sessionCards,
       autoResume: bool(preferences.autoResume, fallback.autoResume),
       colourFileNames: bool(preferences.colourFileNames, fallback.colourFileNames),
       wrapLines: bool(preferences.wrapLines, fallback.wrapLines),

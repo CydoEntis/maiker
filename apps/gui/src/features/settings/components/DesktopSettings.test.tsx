@@ -6,7 +6,7 @@ import type { SettingsPreferences } from '../preferences'
 import { bindingFor, reservedReason } from '@/features/workspace/model/shortcuts'
 import { DesktopSettings, type DesktopSettingsSection, type MachinesInfo } from './DesktopSettings'
 
-const PREFS: SettingsPreferences = { statusMarks: 'icons', exportFolder: '', confirmSkipped: [], spinner: 'braille', restoreLayout: true, statusBar: true, reduceMotion: false, compactSidebar: false, notifyNeedsYou: true, notifyFinished: true, terminalFontSize: 13, terminalFontFamily: '', terminalFontWeight: 400, terminalFontWeightBold: 700, startFolder: '', themeMode: 'dark', darkTheme: 'Maiker Dark', lightTheme: 'Maiker Day', cursorStyle: 'block', scrollback: 10000, scrollSpeed: 1, terminalLineHeight: 1.2, sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', sidebarGrouping: 'project', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: false, restartServiceWhenIdle: false, openUpdateWindow: true, monthlyBudget: null, defaultAgent: 'claude', paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: [], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {} }
+const PREFS: SettingsPreferences = { statusMarks: 'icons', sessionCards: 'compact', sidebarGrouping: 'project', exportFolder: '', confirmSkipped: [], spinner: 'braille', restoreLayout: true, statusBar: true, reduceMotion: false, compactSidebar: false, notifyNeedsYou: true, notifyFinished: true, terminalFontSize: 13, terminalFontFamily: '', terminalFontWeight: 400, terminalFontWeightBold: 700, startFolder: '', themeMode: 'dark', darkTheme: 'Maiker Dark', lightTheme: 'Maiker Day', cursorStyle: 'block', scrollback: 10000, scrollSpeed: 1, terminalLineHeight: 1.2, sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: false, restartServiceWhenIdle: false, openUpdateWindow: true, monthlyBudget: null, defaultAgent: 'claude', paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: [], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {} }
 
 const accounts = vi.hoisted(() => ({
   loadAgentAuth: vi.fn<(agent: string) => Promise<{ installed: boolean; signedIn: boolean | null; account: string; plan: string }>>(),
@@ -133,6 +133,7 @@ describe('desktop settings', () => {
     ['appearance', 'Interface size', '125%', { interfaceSize: 125 }],
     ['appearance', 'Colour panes by', 'Project', { paneColourBy: 'project' }],
     ['appearance', 'List sessions', 'By priority', { sidebarGrouping: 'priority' }],
+    ['appearance', 'Session rows', 'Detailed', { sessionCards: 'detailed' }],
   ])('on %s, choosing %s: %s saves it and says so', async (section, group, choice, patch) => {
     const user = userEvent.setup()
     const { onChange } = renderSettings(section)

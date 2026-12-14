@@ -24,7 +24,7 @@ const DEFAULTS: SettingsPreferences = {
   
   defaultAgent: 'claude',
   confirmSkipped: [],
-  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', sidebarGrouping: 'project', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
+  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', sessionCards: 'compact', sidebarGrouping: 'project', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
 }
 
 describe('settings preferences', () => {
@@ -70,7 +70,7 @@ describe('settings preferences', () => {
   })
 
   it('restores every saved choice', () => {
-    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, statusMarks: 'dots', sidebarGrouping: 'priority' }
+    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, statusMarks: 'dots', sessionCards: 'detailed', sidebarGrouping: 'priority' }
     writeSettingsPreferences(saved)
 
     expect(readSettingsPreferences()).toEqual(saved)
@@ -79,6 +79,11 @@ describe('settings preferences', () => {
   it('reads a saved sidebar grouping it does not know as by project', () => {
     localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ ...DEFAULTS, sidebarGrouping: 'chaos' }))
     expect(readSettingsPreferences().sidebarGrouping).toBe('project')
+  })
+
+  it('reads a saved session-row choice it does not know as compact', () => {
+    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ ...DEFAULTS, sessionCards: 'huge' }))
+    expect(readSettingsPreferences().sessionCards).toBe('compact')
   })
 
   it('falls back safely when saved preferences are malformed', () => {
