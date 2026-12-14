@@ -389,7 +389,7 @@ describe('a session row\'s menu', () => {
   it('does each item\'s own action once, for the row it was opened on', async () => {
     const user = userEvent.setup()
     const calls = { onNewWorktree: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onEndSession: vi.fn() }
-    show([session(1, 'One', { status: 'working', repo: 'shop' }), session(2, 'Two', { status: 'working', repo: 'shop' })], { ...calls, onSaveSessionName: vi.fn() })
+    show([session(1, 'One', { status: 'working', repo: 'shop' }), session(2, 'Two', { status: 'working', repo: 'shop' })], calls)
     const pick = async (item: RegExp) => {
       fireEvent.contextMenu(screen.getByRole('button', { name: /^Two,/ }))
       await user.click(await screen.findByRole('menuitem', { name: item }))
@@ -402,8 +402,6 @@ describe('a session row\'s menu', () => {
       expect(action).toHaveBeenCalledTimes(1)
       expect(action).toHaveBeenCalledWith('t2')
     }
-    await pick(/^Rename/)
-    expect(await screen.findByRole('textbox', { name: 'Session name' })).toHaveValue('Two')
   })
 
   it('opens from the menu key or Shift+F10 on a focused row, moves with the arrows and closes on Escape back to the row', async () => {
@@ -425,53 +423,8 @@ describe('a session row\'s menu', () => {
   })
 })
 
-describe('renaming a session in its row', () => {
-  const renameOne = async (user: ReturnType<typeof userEvent.setup>) => {
-    act(() => { screen.getByRole('button', { name: /^One,/ }).focus() })
-    await user.keyboard('{F2}')
-    const field = await screen.findByRole('textbox', { name: 'Session name' })
-    await waitFor(() => { expect(field).toHaveFocus() })
-    return field
-  }
-
-  it('saves the name typed on Enter and gives the row the keyboard back', async () => {
-    const user = userEvent.setup()
-    const onSaveSessionName = vi.fn()
-    show([session(1, 'One', { status: 'working' })], { onSaveSessionName })
-    const field = await renameOne(user)
-    expect(field).toHaveValue('One')
-    await user.clear(field)
-    await user.keyboard('Fix the cart{Enter}')
-    expect(onSaveSessionName).toHaveBeenCalledExactlyOnceWith('t1', 'Fix the cart')
-    expect(screen.queryByRole('textbox', { name: 'Session name' })).toBeNull()
-    expect(screen.getByRole('button', { name: /^One,/ })).toHaveFocus()
-  })
-
-  it('saves on leaving the field, and Escape changes nothing', async () => {
-    const user = userEvent.setup()
-    const onSaveSessionName = vi.fn()
-    show([session(1, 'One', { status: 'working' })], { onSaveSessionName })
-    await user.type(await renameOne(user), ' more')
-    await user.keyboard('{Escape}')
-    expect(onSaveSessionName).not.toHaveBeenCalled()
-    await user.type(await renameOne(user), ' more')
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(onSaveSessionName).toHaveBeenCalledExactlyOnceWith('t1', 'One more')
-  })
-
-  it('changes nothing for an empty or an unchanged name', async () => {
-    const user = userEvent.setup()
-    const onSaveSessionName = vi.fn()
-    show([session(1, 'One', { status: 'working' })], { onSaveSessionName })
-    await renameOne(user)
-    await user.keyboard('{Enter}')
-    await user.clear(await renameOne(user))
-    await user.keyboard('{Enter}')
-    expect(onSaveSessionName).not.toHaveBeenCalled()
-    expect(screen.queryByRole('textbox', { name: 'Session name' })).toBeNull()
-  })
-
-  it('asks the window to rename where it cannot save a name itself', async () => {
+describe('renaming a session', () => {
+  it('asks the window to rename on F2', async () => {
     const user = userEvent.setup()
     const onRenameSession = vi.fn()
     show([session(1, 'One', { status: 'working' })], { onRenameSession })
@@ -579,7 +532,7 @@ describe('the rail of a narrow window', () => {
   it('opens the row\'s menu from the keyboard, and Rename asks the window', async () => {
     const user = userEvent.setup()
     const onRenameSession = vi.fn()
-    show([session(2, 'Busy', { status: 'working' })], { mode: 'rail', onRenameSession, onSaveSessionName: vi.fn() })
+    show([session(2, 'Busy', { status: 'working' })], { mode: 'rail', onRenameSession })
     screen.getByRole('button', { name: /^Busy/ }).focus()
     await user.keyboard('{Shift>}{F10}{/Shift}')
     await user.click(screen.getByRole('menuitem', { name: /^Rename/ }))

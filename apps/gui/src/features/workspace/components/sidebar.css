@@ -101,12 +101,8 @@
 .mx-sb-row.is-selected .mx-sb-row-age { color: var(--muted); }
 /* What a finished helper changed, before its mark; the name gives way to it. */
 .mx-sb-row-diff { flex: none; font: 400 11px var(--mono); color: var(--dim); white-space: nowrap; }
-/* A name while it is typed (`InlineName` in the row): a raised field with an accent edge, pulled 2px over the row's
-   padding above and below, so the row keeps its height. */
-.mx-sb-row .mx-inline-name { height: 24px; margin: -2px 0; border-radius: var(--r-control); background: var(--t3); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); font: 500 13.5px var(--ui); }
 .mx-sb-item.is-nested .mx-sb-row { padding: 5px 8px; }
 .mx-sb-item.is-nested .mx-sb-row-name { font-size: 12.5px; }
-.mx-sb-item.is-nested .mx-sb-row .mx-inline-name { font-size: 12.5px; }
 /* A finished helper stays listed until it is closed, a step quieter than the ones still at work. */
 .mx-sb-item.is-nested .mx-sb-row.is-done .mx-sb-row-name { font-weight: 400; }
 .mx-sb-item.is-nested .mx-sb-row.is-done:not(.is-selected) .mx-sb-row-name { color: var(--muted); }
