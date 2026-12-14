@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { ArrowDownWideNarrow, Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { StatusIcon } from '@/components/ui/status-icon'
@@ -8,7 +8,8 @@ import { machineTitle, type MachineHead, type UpdateAction } from '../model/mach
 import { sameProject, type MachineProjects, type OpenedProject } from '../model/openedProjects'
 import type { SessionView } from '../model/session'
 import { projectColor, rowTitle } from '../model/sidebar'
-import { helpersFoldKey, machineFoldKey, machineSections, NO_FILTER, sidebarOrder, type MachineSection, type ProjectGroup, type SessionNode, type SidebarSort } from '../model/sidebarTree'
+import { helpersFoldKey, machineFoldKey, machineSections, NO_FILTER, priorityRows, sidebarOrder, type MachineSection, type ProjectGroup, type SessionNode, type SidebarGrouping, type SidebarSort } from '../model/sidebarTree'
+import { useStillOrder } from './useStillOrder'
 import { Collapse } from './Collapse'
 import { Icon } from './glyphs'
 import { machineMenuEntries, type MachineActions } from './machineMenu'
@@ -49,6 +50,10 @@ export type SidebarProps = {
   /** How the projects are ordered, and how the filter menu changes it. */
   sort: SidebarSort
   onSort: (sort: SidebarSort) => void
+  /** Sessions under their projects (the default), or in one list by state: needs you, working, done, idle. */
+  grouping?: SidebarGrouping | undefined
+  /** Flips the grouping; without it the sidebar offers no such button. */
+  onGrouping?: ((grouping: SidebarGrouping) => void) | undefined
   /** The agent programs on this computer, for a project's `+` menu; null while that is unknown. */
   installedAgents: readonly string[] | null
   /** Opens the search over every session, project and action. */
@@ -143,6 +148,11 @@ function Expanded(props: SidebarProps) {
   const endHover = () => { hover.leave() }
   const beginHover = (id: string, element: HTMLElement) => { hover.enter(id, () => cardAnchor(element)) }
   const held = useHeldRow(props.focusedId, props.sessions)
+  const byPriority = props.grouping === 'priority'
+  // The list holds still while the pointer or the keyboard is in it, so a row does not move as it is being clicked.
+  const [pointerIn, setPointerIn] = useState(false)
+  const [focusIn, setFocusIn] = useState(false)
+  const inPriority = useStillOrder(byPriority ? priorityRows(props.machines, props.projects, held) : [], pointerIn || focusIn)
   const selected = props.selectedProject
   const order = sidebarOrder(props.machines, props.projects, NO_FILTER, held, props.sort, props.opened)
   const listedSelected = selected === null ? null : order.projects.find((group) => sameProject(group.project, selected)) ?? null
@@ -221,7 +231,7 @@ function Expanded(props: SidebarProps) {
   }
 
   const links = helperLinks(props.sessions)
-  const renderRow = (session: SessionView, nested: boolean) => (
+  const renderRow = (session: SessionView, nested: boolean, where?: string) => (
     <div key={session.id} className={`mx-sb-item${nested ? ' is-nested' : ''}`} role="listitem" onMouseEnter={(event) => { beginHover(session.id, event.currentTarget); props.onHoverSession?.(session.id) }} onMouseLeave={() => { endHover(); props.onHoverSession?.(null) }} onMouseDown={endHover} onFocus={() => { props.onHoverSession?.(session.id) }} onBlur={() => { props.onHoverSession?.(null) }}>
       <SessionRow
         session={session}
@@ -229,6 +239,7 @@ function Expanded(props: SidebarProps) {
         starter={links.starterOf.get(session.id) ?? null}
         helpers={links.helpersOf.get(session.id) ?? null}
         diff={nested ? helperDiff(session) : null}
+        where={where}
         onShow={() => { props.onShowSession(session.id) }}
         onRename={() => { rename(session.id) }}
         onContextMenu={(event) => { openMenu(event, sessionMenu(session, { x: event.clientX, y: event.clientY })) }}
@@ -260,14 +271,19 @@ function Expanded(props: SidebarProps) {
         <span className="mx-sb-title">Sessions</span>
         <span className="mx-spacer" />
         {/* One search for the whole window: the command palette, as the title bar's search bar opens it. */}
+        {props.onGrouping !== undefined && (
+          <IconButton large label="Sort by priority" tip={byPriority ? 'Sorted by priority; press to group by project' : 'List sessions by priority: needs you, working, done, idle'} on={byPriority} aria-pressed={byPriority} onClick={() => { props.onGrouping?.(byPriority ? 'project' : 'priority') }}><ArrowDownWideNarrow strokeWidth={1.9} aria-hidden="true" /></IconButton>
+        )}
         <IconButton large label="Search" tip={tip('Search sessions, projects and actions', 'palette')} onClick={props.onSearch}><Icon name="search" /></IconButton>
         <IconButton large label="New session" tip={tip('New session', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       </div>
       <div className="mx-sb-body">
-        <div className="mx-sb-list" onScroll={endHover}>
+        <div className="mx-sb-list" onScroll={endHover} onPointerEnter={() => { setPointerIn(true) }} onPointerLeave={() => { setPointerIn(false) }} onFocusCapture={() => { setFocusIn(true) }} onBlurCapture={() => { setFocusIn(false) }}>
           {!props.listed && props.sessions.length === 0 && <p className="mx-sb-note">Looking for your sessions…</p>}
           {/* An empty window is the main area's to say ("Nothing running"); the sidebar does not say it a second time. */}
-          {sections === null
+          {byPriority
+            ? inPriority.map((row) => renderRow(row.session, false, row.project))
+            : sections === null
             ? order.projects.map((group) => renderProject(group))
             : sections.map((section) => (
               <Machine key={section.key} section={section} open={folds.isOpen(section.key)} onToggle={() => { folds.toggle(section.key) }} tag={section.head.name === null ? null : machineTag(section.head, section.head.name)} onNewTerminal={section.head.down ? null : () => { props.onNewTerminal(section.head.machine) }} onReconnect={section.head.name === null ? null : () => { if (section.head.name !== null) props.onRetryMachine(section.head.name) }} onSpin={setSpin} canStart={props.canStart}>

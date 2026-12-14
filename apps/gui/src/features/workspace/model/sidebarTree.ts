@@ -1,9 +1,9 @@
-import { markOf, type StatusMarkKind } from '@/lib/statusMark'
+import { type StatusMarkKind } from '@/lib/statusMark'
 import { baseName } from './folderPick'
 import { machineTitle, type MachineHead } from './machines'
 import { sameProject, type MachineProjects, type OpenedProject, type ProjectSessions } from './openedProjects'
 import { inCreationOrder, type SessionView } from './session'
-import { mostUrgent } from './sidebar'
+import { mostUrgent, sectionOf } from './sidebar'
 
 /** A session kept in the state it was in when it was picked, whatever its status says since. */
 export type HeldRow = { readonly id: string; readonly mark: StatusMarkKind }
@@ -17,7 +17,7 @@ const settles = (mark: StatusMarkKind): boolean => mark === 'done' || mark === '
  * finished and idle is held: a session that starts working, or asks, moves at once.
  */
 function placedMark(session: SessionView, held: HeldRow | null): StatusMarkKind {
-  const actual = markOf(session.status)
+  const actual = sectionOf(session)
   return session.id === held?.id && settles(held.mark) && settles(actual) ? held.mark : actual
 }
 
@@ -186,6 +186,31 @@ export function sidebarOrder(heads: readonly MachineHead[], machines: readonly M
   return { projects: sorted.map(({ group }) => group) }
 }
 
+
+/** How the sidebar groups its sessions: under their projects, or in one list by what needs the person most. */
+export const SIDEBAR_GROUPINGS = ['project', 'priority'] as const
+export type SidebarGrouping = (typeof SIDEBAR_GROUPINGS)[number]
+
+/** A session in the priority list, with the project it works in (the list has no headings to say it). */
+export type PriorityRow = { readonly session: SessionView; readonly project: string; readonly head: MachineHead }
+
+/** Needs you first, then working, then done, then idle at the bottom. */
+const PRIORITY: Record<StatusMarkKind, number> = { needs: 0, working: 1, done: 2, idle: 3 }
+
+/**
+ * Every session of every listed project in one list, by state: needs you, working, done, idle. Within a state the one
+ * that changed most recently is first, then the order they were made. A helper is a row of its own here, since there is
+ * no lead above it to nest under. `held` keeps the session on screen where it was picked, as `sessionNodes` does.
+ */
+export function priorityRows(heads: readonly MachineHead[], machines: readonly MachineProjects[], held: HeldRow | null = null): PriorityRow[] {
+  const rows = listedProjects(heads, machines).flatMap(({ head, entry, name }) => entry.sessions.map((session) => ({ session, project: name, head })))
+  const madeAt = new Map(rows.map((row, at) => [row.session.id, at]))
+  const since = (row: PriorityRow): number => row.session.statusSince ?? 0
+  return [...rows].sort((a, b) =>
+    PRIORITY[placedMark(a.session, held)] - PRIORITY[placedMark(b.session, held)]
+    || since(b) - since(a)
+    || (madeAt.get(a.session.id) ?? 0) - (madeAt.get(b.session.id) ?? 0))
+}
 
 export type MachineSection = {
   readonly key: string

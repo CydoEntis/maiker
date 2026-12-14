@@ -3,7 +3,7 @@ import type { Conversation } from '@/data/preview'
 import { LOCAL_HEAD, type MachineHead } from './machines'
 import { groupByProject, type OpenedProject } from './openedProjects'
 import { toSessionView, type SessionView } from './session'
-import { badgeLetters, filterChoices, machineKey, NO_FILTER, passesFilter, projectFoldKey, projectName, sessionNodes, SIDEBAR_SORTS, sidebarOrder, type HeldRow, type ProjectGroup, type SidebarFilter, type SidebarSort } from './sidebarTree'
+import { badgeLetters, filterChoices, machineKey, NO_FILTER, passesFilter, priorityRows, projectFoldKey, projectName, sessionNodes, SIDEBAR_SORTS, sidebarOrder, type HeldRow, type ProjectGroup, type SidebarFilter, type SidebarSort } from './sidebarTree'
 
 const DEVBOX: MachineHead = { ...LOCAL_HEAD, key: 'machine-4', machine: 4, name: 'devbox', label: 'devbox' }
 const HEADS = [LOCAL_HEAD, DEVBOX]
@@ -197,3 +197,32 @@ describe('a project heading', () => {
   })
 })
 
+
+describe('the priority list', () => {
+  const rows = (sessions: readonly SessionView[], held: HeldRow | null = null) => {
+    const grouping = groupByProject(sessions, [])
+    return priorityRows(HEADS, grouping.machines, held)
+  }
+  const since = (seconds: number): Partial<Conversation> => ({ details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null }, since: seconds } })
+
+  it('lists needs you, then working, then done, then idle, across projects and with each project\'s name', () => {
+    const list = rows([session(1, '/home/me/a', { status: 'idle' }), session(2, '/home/me/b', { status: 'done' }), session(3, '/home/me/a', { status: 'working' }), session(4, '/home/me/b', { status: 'needs-you' })])
+    expect(list.map((row) => [row.session.id, row.project])).toEqual([['t4', 'b'], ['t3', 'a'], ['t2', 'b'], ['t1', 'a']])
+  })
+
+  it('puts the one that changed most recently first within a state, then the order they were made', () => {
+    const list = rows([session(1, '/home/me/a', { status: 'working', ...since(100) }), session(2, '/home/me/a', { status: 'working', ...since(300) }), session(3, '/home/me/a', { status: 'working' }), session(4, '/home/me/a', { status: 'working' })])
+    expect(list.map((row) => row.session.id)).toEqual(['t2', 't1', 't3', 't4'])
+  })
+
+  it('lists a helper as a row of its own, and counts a session paused on background work as idle', () => {
+    const paused = session(2, '/home/me/a', { status: 'done', details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null }, waitingOnBackground: true } })
+    const list = rows([session(1, '/home/me/a', { status: 'idle' }), paused, session(3, '/home/me/a', { status: 'done', ...startedBy('t1') })])
+    expect(list.map((row) => row.session.id)).toEqual(['t3', 't1', 't2'])
+  })
+
+  it('keeps a finished session where it was picked when looking at it turns it idle', () => {
+    const sessions = [session(1, '/home/me/a', { status: 'idle' }), session(2, '/home/me/a', { status: 'idle' })]
+    expect(rows(sessions, { id: 't2', mark: 'done' }).map((row) => row.session.id)).toEqual(['t2', 't1'])
+  })
+})

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
@@ -375,6 +375,29 @@ describe('a project on another machine', () => {
   it('shows how far an update has got on the tag', () => {
     show([onDevbox(1, 'There')], { machines: [LOCAL_HEAD, DEVBOX_DOWN], updateProgress: { devbox: 40 } })
     expect(screen.getByRole('button', { name: 'devbox, updating, 40%' })).toBeTruthy()
+  })
+})
+
+describe('the priority list in the sidebar', () => {
+  const work = [session(1, 'Old news', { status: 'idle' }), session(2, 'Fix cart', { status: 'working' }), onDevbox(3, 'Which db?', { status: 'needs-you' })]
+
+  it('lists every session in one list by state with its project\'s name, and no project headings', () => {
+    show(work, { grouping: 'priority', machines: [LOCAL_HEAD, DEVBOX], onGrouping: vi.fn() })
+    expect(rowsIn(screen.getByRole('navigation', { name: 'Sessions' }))).toEqual(['Which db?', 'Fix cart', 'Old news'])
+    expect(screen.getByRole('button', { name: /^Which db\?,/ }).querySelector('.mx-sb-row-where')).toHaveTextContent('api')
+    expect(screen.queryByRole('button', { name: /^shop, \d+ sessions?/ })).toBeNull()
+  })
+
+  it('offers a button that flips between the list and the projects, and none when the window gives no way to', async () => {
+    const user = userEvent.setup()
+    const onGrouping = vi.fn()
+    show(work, { grouping: 'priority', onGrouping })
+    expect(screen.getByRole('button', { name: 'Sort by priority' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Sort by priority' }))
+    expect(onGrouping).toHaveBeenLastCalledWith('project')
+    cleanup()
+    show(work, {})
+    expect(screen.queryByRole('button', { name: 'Sort by priority' })).toBeNull()
   })
 })
 
