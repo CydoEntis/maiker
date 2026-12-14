@@ -13,20 +13,28 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 139;
-
-/// The first version whose daemon reads `SettingKey::SoundNeeds`, `SoundDone` and `SoundVolume`. A daemon before it
-/// cannot decode them and passes the change over without an answer, so a client refuses in words instead.
-pub const SOUND_SETTINGS_SINCE: u32 = 139;
+pub const PROTOCOL_VERSION: u32 = 141;
 
 /// The first version whose daemon reads `SettingKey::WorktreePerAgent` and `SettingKey::WorktreeFromDefault`.
 /// A daemon before it cannot decode either key and passes the change over without an answer, so a client
 /// refuses in words instead of sending it.
-pub const WORKTREE_SETTINGS_SINCE: u32 = 138;
+pub const WORKTREE_SETTINGS_SINCE: u32 = 140;
+
+/// The first version whose daemon reads `SettingKey::SoundNeeds`, `SoundDone` and `SoundVolume`. A daemon before it
+/// cannot decode them and passes the change over without an answer, so a client refuses in words instead.
+pub const SOUND_SETTINGS_SINCE: u32 = 141;
 
 /// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
 /// full. An older daemon is never asked for one, and an older client never asks.
 pub const PULL_REQUEST_READ_SINCE: u32 = 137;
+
+/// The first version whose daemon reads `Command::CancelClone`. An older one passes it over and the
+/// clone runs on, so a client refuses in words instead of sending it.
+pub const CLONE_CANCEL_SINCE: u32 = 138;
+
+/// The first version whose daemon answers `Query::KeptWorktrees`. An older one never answers it,
+/// so a client refuses in words instead of asking.
+pub const KEPT_WORKTREES_SINCE: u32 = 139;
 
 /// The first version whose daemon lists, reads and removes skills (`Query::Extensions`,
 /// `Query::SkillFile`). The daemons just before it answer `Query::Extensions` with an error and do
@@ -1411,6 +1419,12 @@ pub enum Command {
         pid: u32,
         started: u64,
     },
+    /// Stop the clone this client started with `Query::CloneRepo { tag }` (human clients only). Its
+    /// `Reply::Cloned` still comes, saying it was cancelled, and the folder it began is removed. A
+    /// clone that has ended, or that another client started, is left as it is. Answered with `Ok`.
+    CancelClone {
+        tag: u64,
+    },
     /// Keep `sessions` as the set open in `project` (an absolute folder), replacing what the daemon
     /// kept for it; an empty set forgets the project (human clients only). The daemon cleans every
     /// record and caps what it keeps (`WORKSPACE_SESSIONS_MAX`, `WORKSPACE_PROJECTS_MAX`).
@@ -1666,6 +1680,11 @@ pub enum Query {
         repo: PathBuf,
         folder: PathBuf,
     },
+    /// Every worktree of each repository that has worktrees in the daemon's own worktrees folder
+    /// (`[worktree] dir`, ADR 0015), whether or not a session is open in it (human clients only).
+    /// Answered with `Reply::Worktrees`: each repository's list as git gives it, its main checkout
+    /// first, one repository after another.
+    KeptWorktrees,
     /// The tail of a pane's last output for checkpoint `name` (None: the headline one); the
     /// snapshot carries only a summary.
     CheckOutput {
@@ -2343,7 +2362,8 @@ pub enum RemovalReason {
     Exited,
     /// Hidden from every list, still running in the daemon.
     PutAway,
-    /// It belongs to another surface now.
+    /// It belongs to another surface now. No longer sent, since every surface lists every pane
+    /// (ADR 0004); kept so a peer that still sends it decodes.
     Moved,
     /// It ended after the daemon was told to stop. Best-effort: a stopping daemon sends `Bye`
     /// and no further update, so only a pane that ended before `Bye` is ever named this way.
@@ -3049,6 +3069,8 @@ impl ClientMsg {
             ClientMsg::Query(Query::ImportableChats { .. }) => IMPORTABLE_CHATS_SINCE,
             ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
             ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+            ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+            ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
@@ -3358,6 +3380,7 @@ mod tests {
                 repo: PathBuf::from("/code/app"),
                 folder: PathBuf::from("/code/app-worktrees/task"),
             }),
+            ClientMsg::Query(Query::KeptWorktrees),
             ClientMsg::Query(Query::MachineFacts { tag: 1 }),
             ClientMsg::Query(Query::DiscardFile { term: 3, path: "src/a file.rs".into(), tag: 5 }),
             ClientMsg::Query(Query::CloneRepo {
@@ -3554,6 +3577,7 @@ mod tests {
                 session: "abc".into(),
             }),
             ClientMsg::Command(Command::StopElsewhere { pid: 42, started: 7 }),
+            ClientMsg::Command(Command::CancelClone { tag: 3 }),
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::Conversation { id, generation: 2 },
                 branch: Some("chat/one".into()),
@@ -3884,6 +3908,8 @@ mod tests {
                 ClientMsg::Query(Query::Extensions { .. } | Query::SkillFile { .. }) => SKILLS_SINCE,
                 ClientMsg::Query(Query::ServiceLog) => SERVICE_LOG_SINCE,
                 ClientMsg::Command(Command::StopElsewhere { .. }) => STOP_ELSEWHERE_SINCE,
+                ClientMsg::Command(Command::CancelClone { .. }) => CLONE_CANCEL_SINCE,
+                ClientMsg::Query(Query::KeptWorktrees) => KEPT_WORKTREES_SINCE,
                 ClientMsg::Command(Command::SetSetting {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
@@ -4035,6 +4061,37 @@ mod tests {
         let decoded = decode::<ImportableChat>(&old).unwrap();
         assert_eq!((decoded.running, decoded.project), (None, None));
         assert_eq!(decode::<ImportableChat>(&new).unwrap().project.as_deref(), Some(std::path::Path::new("/code/main")));
+    }
+
+    /// 138 added `Command::CancelClone`. A peer at 137 still talks to this build, cannot read the
+    /// command, and is never sent it; the clone's answer is one it already reads.
+    #[test]
+    fn a_peer_from_before_cancelling_a_clone_still_talks_and_is_never_sent_it() {
+        #[derive(Serialize, Deserialize)]
+        enum Command137 {
+            DropPrewarm,
+        }
+        const { assert!(CLONE_CANCEL_SINCE > COMPATIBLE_SINCE && CLONE_CANCEL_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(CLONE_CANCEL_SINCE - 1, 0));
+        let cancel = Command::CancelClone { tag: 3 };
+        unreadable_before::<Command137, _>(&cancel);
+        round_trips(&cancel);
+        assert_eq!(ClientMsg::Command(cancel).introduced_in(), CLONE_CANCEL_SINCE);
+    }
+
+    /// 139 added `Query::KeptWorktrees`. A peer at 138 still talks to this build, cannot read the
+    /// question, and is never asked it; the answer, `Reply::Worktrees`, is one it already reads.
+    #[test]
+    fn a_peer_from_before_the_kept_worktrees_still_talks_and_is_never_asked_for_them() {
+        #[derive(Serialize, Deserialize)]
+        enum Query138 {
+            ClosedSessions,
+        }
+        const { assert!(KEPT_WORKTREES_SINCE > COMPATIBLE_SINCE && KEPT_WORKTREES_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(KEPT_WORKTREES_SINCE - 1, 0));
+        unreadable_before::<Query138, _>(&Query::KeptWorktrees);
+        round_trips(&Query::KeptWorktrees);
+        assert_eq!(ClientMsg::Query(Query::KeptWorktrees).introduced_in(), KEPT_WORKTREES_SINCE);
     }
 
     /// 134 added `Query::ServiceLog`. A peer at 133 still talks to this build, cannot read the
@@ -5263,7 +5320,7 @@ mod tests {
         assert!(speaks_with(HELPER_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
     }
 
-    /// The worktree settings are new in 138 and nothing else moved, so `COMPATIBLE_SINCE` stays: a
+    /// The worktree settings are new in 140 and nothing else moved, so `COMPATIBLE_SINCE` stays: a
     /// daemon on 137 cannot decode either key and passes over the request, and a client that
     /// checks `introduced_in` never sends it one. Settings from before them read as the defaults.
     #[test]
@@ -5272,7 +5329,7 @@ mod tests {
         const { assert!(COMPATIBLE_SINCE < WORKTREE_SETTINGS_SINCE && WORKTREE_SETTINGS_SINCE <= PROTOCOL_VERSION) };
         #[derive(Debug, Deserialize)]
         #[allow(dead_code)]
-        enum KeyBefore138 {
+        enum KeyBefore140 {
             DefaultAgent,
             NewSessionView,
             SidebarSide,
@@ -5289,12 +5346,12 @@ mod tests {
             HelpersAtOnce,
         }
         for key in [SettingKey::WorktreePerAgent, SettingKey::WorktreeFromDefault] {
-            assert!(decode::<KeyBefore138>(&encode(&key).unwrap()).is_err(), "{key:?}");
+            assert!(decode::<KeyBefore140>(&encode(&key).unwrap()).is_err(), "{key:?}");
             let set = ClientMsg::Command(Command::SetSetting { key, value: SettingValue::Bool(true) });
             assert_eq!(set.introduced_in(), WORKTREE_SETTINGS_SINCE);
             round_trips(&set);
         }
-        assert!(decode::<KeyBefore138>(&encode(&SettingKey::HelpersAtOnce).unwrap()).is_ok());
+        assert!(decode::<KeyBefore140>(&encode(&SettingKey::HelpersAtOnce).unwrap()).is_ok());
         assert!(speaks_with(WORKTREE_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
         let mut wire = serde_json::to_value(sample_settings()).unwrap();
         let fields = wire.as_object_mut().unwrap();
@@ -5304,15 +5361,15 @@ mod tests {
         assert!(old.worktree_per_agent && !old.worktree_from_default, "the defaults, as config.toml has them");
     }
 
-    /// The sound settings are new in 139 and nothing else moved, so `COMPATIBLE_SINCE` stays; settings from before them
-    /// read as the config defaults, and a daemon on 138 is never sent a key it cannot decode.
+    /// The sound settings are new in 141 and nothing else moved, so `COMPATIBLE_SINCE` stays; settings from before them
+    /// read as the config defaults, and a daemon on 140 is never sent a key it cannot decode.
     #[test]
     fn a_daemon_from_before_the_sound_settings_is_never_sent_them_and_cannot_read_them() {
         use crate::settings_view::*;
         const { assert!(COMPATIBLE_SINCE < SOUND_SETTINGS_SINCE && SOUND_SETTINGS_SINCE <= PROTOCOL_VERSION) };
         #[derive(Debug, Deserialize)]
         #[allow(dead_code)]
-        enum KeyBefore139 {
+        enum KeyBefore141 {
             DefaultAgent,
             NewSessionView,
             SidebarSide,
@@ -5331,12 +5388,12 @@ mod tests {
             WorktreeFromDefault,
         }
         for key in [SettingKey::SoundNeeds, SettingKey::SoundDone, SettingKey::SoundVolume] {
-            assert!(decode::<KeyBefore139>(&encode(&key).unwrap()).is_err(), "{key:?}");
+            assert!(decode::<KeyBefore141>(&encode(&key).unwrap()).is_err(), "{key:?}");
             let set = ClientMsg::Command(Command::SetSetting { key, value: SettingValue::Text("quiet".into()) });
             assert_eq!(set.introduced_in(), SOUND_SETTINGS_SINCE);
             round_trips(&set);
         }
-        assert!(decode::<KeyBefore139>(&encode(&SettingKey::WorktreePerAgent).unwrap()).is_ok());
+        assert!(decode::<KeyBefore141>(&encode(&SettingKey::WorktreePerAgent).unwrap()).is_ok());
         assert!(speaks_with(SOUND_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
         let mut wire = serde_json::to_value(sample_settings()).unwrap();
         let fields = wire.as_object_mut().unwrap();

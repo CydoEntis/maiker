@@ -106,6 +106,11 @@ impl Daemon {
                 });
                 return Ok(false);
             }
+            Command::CancelClone { tag } => {
+                if let Some(cancelled) = self.clones.get(&(client, tag)) {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             Command::SaveWorkspace { project, sessions } => self.saved_workspaces.save(project, sessions)?,
             Command::CloseWorkspace { ws } => {
                 let terms = self.workspace_panes(ws);

@@ -526,6 +526,22 @@ pub(super) fn worktree_standing(
     }
 }
 
+/// The worktrees of every repository that has a project folder in the worktrees folder `template`
+/// names (`Query::KeptWorktrees`): each one's list as git gives it, its main checkout first. A
+/// repository git cannot read is left out and logged, so one broken checkout does not hide the
+/// rest. Blocks: call it off the loop.
+pub(super) fn kept_worktrees(template: &str, home: Option<&std::path::Path>) -> Vec<WorktreeEntry> {
+    let mut kept = Vec::new();
+    for root in super::worktree_path::owners(template, home) {
+        match git::list_worktrees(&root) {
+            Ok(list) if list.iter().any(|entry| !entry.main) => kept.extend(list),
+            Ok(_) => {}
+            Err(e) => tracing::warn!("couldn't list the worktrees of {}: {e:#}", root.display()),
+        }
+    }
+    kept
+}
+
 /// A worktree hook (`on_create` / `on_remove` in the repo's .the app.toml) as a job to run. Reads the folder:
 /// off the loop, unless it was made a moment ago.
 pub(super) fn hook_job(

@@ -252,6 +252,16 @@ fn keys_holder(app: &App) -> Option<Holder> {
             &[("", "type"), ("Enter", "save")],
             ("Esc", "cancel"),
         ),
+        Mode::ScreenSettings(v) if v.typing => holder(
+            "SETTINGS",
+            &[("", "type to search"), ("Enter", "results")],
+            ("Esc", "clear"),
+        ),
+        Mode::ScreenSettings(v) if v.searching() && v.in_rows => holder(
+            "SETTINGS",
+            &[("↑↓", "move"), ("←→", "change"), ("/", "search")],
+            ("Esc", "clear search"),
+        ),
         Mode::ScreenSettings(v)
             if v.in_rows
                 && crate::client::modal::Cat::ALL.get(v.cat)
@@ -259,9 +269,17 @@ fn keys_holder(app: &App) -> Option<Holder> {
         {
             check_page_holder(app)
         }
+        Mode::ScreenSettings(v)
+            if v.in_rows
+                && !v.searching()
+                && crate::client::modal::Cat::ALL.get(v.cat)
+                    == Some(&crate::client::modal::Cat::Problems) =>
+        {
+            holder("SETTINGS", &[("↑↓", "move"), ("Enter", "report"), ("x", "clear all")], ("Esc", "back"))
+        }
         Mode::ScreenSettings(v) if !v.in_rows => holder(
             "SETTINGS",
-            &[("↑↓", "page"), ("Enter", "open")],
+            &[("↑↓", "page"), ("Enter", "open"), ("/", "search")],
             ("Esc", "close"),
         ),
         Mode::ScreenSettings(_) => holder(
@@ -436,6 +454,7 @@ fn keys_holder(app: &App) -> Option<Holder> {
             ),
         },
         Mode::MachineInfo(_) => holder("MACHINE", &[("g", "GitHub"), ("a", "add rule")], ("Esc", "close")),
+        Mode::Report(_) => holder("REPORT PROBLEM", &[("c", "copy"), ("o", "open")], ("Esc", "close")),
         Mode::Usage => holder("USAGE", &[("Tab", "period"), ("Enter", "open")], ("Esc", "close")),
         Mode::StatusLog { .. } => holder("STATUS LOG", &[], ("Esc", "close")),
         Mode::Helper(_) => holder("SUBAGENT", &[("Enter", "its pane")], ("Esc", "close")),
@@ -456,6 +475,16 @@ fn keys_holder(app: &App) -> Option<Holder> {
             &[("Tab", "complete"), ("Enter", "connect")],
             ("Esc", "close"),
         ),
+        Mode::Import(_) => holder(
+            "BRING IN",
+            &[("Space", "tick"), ("Enter", "bring in")],
+            ("Esc", "not now"),
+        ),
+        Mode::Resume(_) => holder(
+            "RESUME",
+            &[("Space", "tick"), ("w", "always"), ("Enter", "resume")],
+            ("Esc", "start fresh"),
+        ),
         Mode::Tidy(_) => holder(
             "TIDY",
             &[
@@ -463,6 +492,11 @@ fn keys_holder(app: &App) -> Option<Holder> {
                 ("a", "all the safe ones"),
                 ("Enter", "remove"),
             ],
+            ("Esc", "close"),
+        ),
+        Mode::Kept(_) => holder(
+            "WORKTREES",
+            &[("↑↓", "move"), ("Enter", "clean up"), ("m", "merge"), ("r", "recreate")],
             ("Esc", "close"),
         ),
         Mode::Worktrees { .. } => holder(
@@ -592,6 +626,11 @@ fn view_holder(app: &App) -> Option<Holder> {
             &[("↑↓", "line"), ("Enter", "comment"), ("s", "send comments")],
             ("Esc", "files"),
         ),
+        View::Changes(v) if v.extra.turn.is_some() => holder(
+            "CHANGES · THIS TURN",
+            &[("↑↓", "file"), ("l", "diff"), ("v", "split")],
+            ("a", "all changes"),
+        ),
         View::Changes(_) => holder(
             "CHANGES",
             &[
@@ -627,6 +666,27 @@ fn view_holder(app: &App) -> Option<Holder> {
                 ("d", "remove"),
                 ("y", "copy path"),
             ],
+            ("Esc", "close"),
+        ),
+        View::Pulls(v) if v.reader.is_some() => holder(
+            "PULL REQUEST",
+            &[("↑↓", "scroll"), ("f", "files"), ("o", "on GitHub")],
+            ("Esc", "back"),
+        ),
+        View::Pulls(v) if v.searching => holder(
+            "PULL REQUESTS",
+            &[("", "type to search"), ("Enter", "keep")],
+            ("Esc", "clear"),
+        ),
+        View::Pulls(_) => holder(
+            "PULL REQUESTS",
+            &[("/", "search"), ("Enter", "read"), ("r", "refresh"), ("o", "on GitHub")],
+            ("Esc", "close"),
+        ),
+        View::Skills(v) if v.reader.is_some() => holder("SKILL", &[("↑↓", "scroll")], ("Esc", "back")),
+        View::Skills(_) => holder(
+            "SKILLS",
+            &[("Enter", "read"), ("d", "remove"), ("r", "refresh")],
             ("Esc", "close"),
         ),
         View::Check(_) => holder(

@@ -87,6 +87,24 @@ fn warning_for(bg: Color) -> Color {
     }
 }
 
+/// The colours a project or a machine can be given, by name and as a menu says it (`Theme::identity`). Red and gray
+/// are only ever picked: never given out on their own, since red reads as something wrong and gray as nothing.
+pub const IDENTITY_COLOURS: &[(&str, &str)] = &[
+    ("red", "Red"),
+    ("yellow", "Yellow"),
+    ("green", "Green"),
+    ("teal", "Teal"),
+    ("cyan", "Cyan"),
+    ("blue", "Blue"),
+    ("violet", "Violet"),
+    ("magenta", "Magenta"),
+    ("pink", "Pink"),
+    ("gray", "Gray"),
+];
+
+/// The colours given out on their own, from a name, so a project is always the same colour.
+pub const AUTOMATIC_COLOURS: &[&str] = &["green", "teal", "cyan", "blue", "violet", "magenta", "pink", "yellow"];
+
 /// The theme when none is chosen.
 pub const DEFAULT: &str = "night";
 /// The light theme when none is chosen.
@@ -1355,6 +1373,27 @@ impl Theme {
         )
     }
 
+    /// A colour picked for a project or a machine by its name (`IDENTITY_COLOURS`), from this theme's own palette: its
+    /// terminal colours where it has them, else its project colours, else the roles they stand in for. None for a name
+    /// it does not know. Identity, not state: the same in every view, and never a status role.
+    pub fn identity(&self, id: &str) -> Option<Color> {
+        let ansi = |i: usize| self.ansi.map(|a| a[i]);
+        let ws = |i: usize| self.ws.map(|w| w[i]);
+        Some(match id {
+            "red" => ansi(0).unwrap_or(self.err),
+            "yellow" => ansi(2).unwrap_or(self.warning),
+            "green" => ansi(1).unwrap_or(self.done),
+            "teal" => ws(3).unwrap_or_else(|| self.cyan()),
+            "cyan" => ansi(5).unwrap_or_else(|| self.cyan()),
+            "blue" => ansi(3).unwrap_or_else(|| self.sky()),
+            "violet" => self.violet(),
+            "magenta" => ansi(4).unwrap_or_else(|| self.violet()),
+            "pink" => ws(2).unwrap_or_else(|| self.violet()),
+            "gray" => ansi(6).unwrap_or(self.muted),
+            _ => return None,
+        })
+    }
+
     pub fn status(&self, s: crate::protocol::Status) -> Color {
         use crate::protocol::Status::*;
         match s {
@@ -1364,6 +1403,26 @@ impl Theme {
             Idle => self.idle,
             None | Unknown => self.muted,
         }
+    }
+}
+
+#[cfg(test)]
+mod identity {
+    use super::{AUTOMATIC_COLOURS, BUILTIN, IDENTITY_COLOURS, Theme};
+
+    #[test]
+    fn every_theme_has_every_identity_colour_and_gives_out_only_listed_ones() {
+        for name in BUILTIN {
+            let t = Theme::named(name);
+            for (id, _) in IDENTITY_COLOURS {
+                assert!(t.identity(id).is_some(), "{name}: {id}");
+            }
+            assert_eq!(t.identity("chartreuse"), None);
+        }
+        for id in AUTOMATIC_COLOURS {
+            assert!(IDENTITY_COLOURS.iter().any(|(known, _)| known == id), "{id}");
+        }
+        assert!(!AUTOMATIC_COLOURS.contains(&"red"), "red reads as something wrong");
     }
 }
 

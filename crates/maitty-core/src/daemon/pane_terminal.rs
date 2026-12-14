@@ -2,7 +2,7 @@
 //! keyed by the pane itself (the desktop app's terminal sessions have no conversation).
 
 use super::{ClientId, Daemon, Grant};
-use crate::protocol::{Status, Surface, TermId};
+use crate::protocol::{Status, TermId};
 use anyhow::Result;
 use std::path::PathBuf;
 
@@ -12,29 +12,27 @@ const MAX_COLS: u16 = 500;
 const MAX_ROWS: u16 = 300;
 
 impl Daemon {
-    /// The app a client is. An agent acting from a pane (`from`) is not an app: it acts through
-    /// the pane's own grants, so it is never refused here.
-    pub(super) fn may_use_terminal(&self, client: ClientId, term: TermId) -> Result<()> {
+    /// Whether `client` sets `term`'s size. Both apps list, read and type into every session; only
+    /// the app that started it (its size owner) resizes it, so one app never reflows a pane the
+    /// other is drawing (ADR 0004). While no window of that app is attached nobody else draws it,
+    /// so the app showing it may size it. An agent acting from a pane (`from`) is not an app.
+    pub(super) fn may_resize(&self, client: ClientId, term: TermId) -> bool {
         let Some(c) = self.clients.get(&client) else {
-            return Ok(());
+            return true;
         };
-        if c.from.is_some() {
-            return Ok(());
-        }
         let Some(t) = self.terms.get(&term) else {
-            return Ok(());
+            return true;
         };
-        anyhow::ensure!(
-            t.owner == c.surface,
-            "That terminal session belongs to the {} app",
-            app_name(t.owner)
-        );
-        Ok(())
+        c.from.is_some()
+            || t.owner == c.surface
+            || !self
+                .clients
+                .values()
+                .any(|other| other.attach && !other.rejected && other.surface == t.owner)
     }
 
     /// The folder a question about the checkout at `place` is about, once `client` may ask it.
     pub(super) fn folder_for(&self, client: ClientId, place: TermId, grant: Grant) -> Result<PathBuf> {
-        self.may_use_terminal(client, place)?;
         self.may(client, grant, Some(place))?;
         self.folder_of(place)
     }
@@ -75,7 +73,6 @@ impl Daemon {
             !data.is_empty() && data.len() <= MAX_INPUT_BYTES,
             "Terminal input must contain between 1 and {MAX_INPUT_BYTES} bytes"
         );
-        self.may_use_terminal(client, term)?;
         let asking = self
             .terms
             .get(&term)
@@ -107,20 +104,16 @@ impl Daemon {
                 && (MIN_DIMENSION..=MAX_ROWS).contains(&rows),
             "Terminal size must be between 2x2 and 500x300"
         );
-        self.may_use_terminal(client, term)?;
         self.may(client, Grant::Write, Some(term))?;
+        // The other app's size stands: a refusal here would only be an error the window cannot act on.
+        if !self.may_resize(client, term) {
+            return Ok(());
+        }
         self.terms
             .get_mut(&term)
             .ok_or_else(|| anyhow::anyhow!("That terminal is not running"))?
             .resize(cols, rows);
         self.dirty = true;
         Ok(())
-    }
-}
-
-fn app_name(surface: Surface) -> &'static str {
-    match surface {
-        Surface::Terminal => "terminal",
-        Surface::Desktop => "desktop",
     }
 }

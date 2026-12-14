@@ -83,7 +83,9 @@ impl ReleaseSources<'_> {
     pub(crate) fn this_computer(releases: &dyn Releases) -> ReleaseSources<'_> {
         ReleaseSources {
             releases,
-            local: Platform::of_this_machine().zip(std::env::current_exe().ok()),
+            // The service is what a machine runs, so it is the file sent there.
+            local: Platform::of_this_machine()
+                .zip(crate::installed_executable::service_executable().ok()),
         }
     }
 }

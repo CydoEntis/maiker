@@ -1,7 +1,8 @@
-//! The sidebar: the sessions grouped by status (Needs you, Working, Done, Idle) or by machine, agents and shells
-//! alike. A session is two lines (its status mark, name and age, then `project / branch`), and the open one has a
+//! The sidebar: the sessions grouped by project (the default; `side_projects.rs`), by status (Needs you, Working,
+//! Done, Idle) or by machine, agents and shells alike. A session is two lines (its status mark, name and age, then `project / branch`), and the open one has a
 //! third saying what it is doing; an agent's subagents follow it, as a row of marks or, for the session you are on,
-//! one row each. `SideModel` is the one list the drawing, the arrow keys and Enter all read.
+//! one row each. The helpers a session's agent started sit one step in under it, after a line that counts them and
+//! folds them. `SideModel` is the one list the drawing, the arrow keys and Enter all read.
 
 use super::chips::{Chip, chip};
 use super::status_mark::State;
@@ -25,14 +26,14 @@ const RECONNECTING_MARK: &str = "┆";
 /// The status groups in the order the list shows them, with the words on their headings.
 const GROUPS: [&str; 4] = ["Needs you", "Working", "Done", "Idle"];
 /// What the machine heading calls the computer the window runs on.
-const THIS_COMPUTER: &str = "This computer";
+pub(super) const THIS_COMPUTER: &str = "This computer";
 /// The sidebar's title chip, and the chips that hide it and bring it back.
 const TITLE: &str = "Maiker";
 pub(in crate::client) const HIDE: &str = "«";
 pub(in crate::client) const SHOW: &str = "»";
 /// The fold arrows of a heading: open (it folds), and folded (it opens).
-const OPEN: &str = "▾";
-const FOLDED: &str = "▸";
+pub(super) const OPEN: &str = "▾";
+pub(super) const FOLDED: &str = "▸";
 
 /// The collapsed sidebar's width: its frame and one mark between.
 pub(in crate::client) const RAIL_W: u16 = 5;
@@ -54,6 +55,12 @@ const STARTER_NAME_MAX: usize = 14;
 /// The least room a session's name keeps when its helpers are counted beside it; with less, the count is shortened
 /// to `+2`, and then left out.
 const NAME_MIN_BESIDE_HELPERS: usize = 10;
+/// How far a helper's row is set in under the session that started it: a guide, then its own mark and name.
+const NEST: u16 = 4;
+/// The guide down the left of a session's helpers.
+const GUIDE: &str = "│";
+/// How far a helper's starters are followed up to the session at the top: a helper of a helper sits under the first.
+const MAX_STARTER_DEPTH: usize = 8;
 
 /// The helpers a session's agent started and that are still listed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -61,6 +68,8 @@ pub(super) struct Helpers {
     pub total: usize,
     /// How many of them wait on you.
     pub needs: usize,
+    /// How many of them the daemon reports working, the ones waiting for a free slot among them.
+    pub working: usize,
 }
 
 impl Helpers {
@@ -73,6 +82,31 @@ impl Helpers {
         let long = format!("{} helper{}", self.total, if self.total == 1 { "" } else { "s" });
         let short = format!("+{}", self.total);
         [long, short].into_iter().find(|note| room >= note.width() + 1 + NAME_MIN_BESIDE_HELPERS)
+    }
+}
+
+/// `2 helpers`, as the line under a session and its detail card write the count.
+pub(super) fn helpers_word(total: usize) -> String {
+    format!("{total} helper{}", if total == 1 { "" } else { "s" })
+}
+
+/// The line under a session whose helpers are listed under it: how many, the most urgent state among them (needs
+/// you, then a problem, working, done), how many need you, and whether they are folded away. A folded line still says
+/// whether a helper wants you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct HelperLine {
+    pub count: usize,
+    pub state: State,
+    pub needs: usize,
+    pub folded: bool,
+}
+
+impl HelperLine {
+    fn of(helpers: &[SideRow], folded: bool) -> HelperLine {
+        let state = helpers.iter().min_by_key(|h| h.group()).map_or(State::Idle, |h| h.state);
+        // Among the most urgent group, needs you outranks a problem: it is the one waiting on a person.
+        let state = if helpers.iter().any(|h| h.state == State::Needs) { State::Needs } else { state };
+        HelperLine { count: helpers.len(), state, needs: helpers.iter().filter(|h| h.state == State::Needs).count(), folded }
     }
 }
 
@@ -108,8 +142,16 @@ pub(super) struct SideRow {
     pub agent: bool,
     pub process: String,
     pub machine: String,
+    /// Its place line names its machine: off under a machine heading, which already does.
+    pub place_machine: bool,
     /// The session whose agent started this one, by name, while that session is still in its machine's list.
     pub starter: Option<String>,
+    /// The row of the session whose agent started this one, while that session has a row.
+    starter_key: Option<ClientSession>,
+    /// Listed under this session, the one at the top of its starters (`nest_helpers`): it is drawn one step in.
+    pub lead: Option<ClientSession>,
+    /// The line under a session that has helpers listed under it.
+    pub helper_line: Option<HelperLine>,
     /// The helpers its own agent started.
     pub helpers: Helpers,
     pub subs: Vec<SubRow>,
@@ -120,11 +162,11 @@ pub(super) struct SideRow {
     /// Folded away: its machine or its folder is closed, so it is not drawn and the cursor skips it.
     pub hidden: bool,
     /// Creation order: ids only count up.
-    order: (u64, MachineId),
+    pub(super) order: (u64, MachineId),
 }
 
 impl SideRow {
-    fn matches(&self, query: &str) -> bool {
+    pub(super) fn matches(&self, query: &str) -> bool {
         let q = query.trim().to_lowercase();
         q.is_empty()
             || [&self.name, &self.project, &self.process, &self.machine, &self.branch]
@@ -138,7 +180,7 @@ impl SideRow {
     }
 
     /// Which group a status heading puts it under: Needs you (failed ones too), Working, Done, Idle.
-    fn group(&self) -> usize {
+    pub(super) fn group(&self) -> usize {
         match self.state {
             State::Needs | State::Problem => 0,
             State::Working => 1,
@@ -193,6 +235,10 @@ pub(super) struct MachineSection {
     /// Its heading is folded: the sessions under it are hidden.
     pub folded: bool,
     pub rows: Vec<SideRow>,
+    /// Grouped by project: its projects, each heading a run of `rows`.
+    pub projects: Vec<super::side_projects::ProjectHead>,
+    /// Grouped by project with one machine: there is no machine heading to draw.
+    pub headless: bool,
 }
 
 /// What a session is called: your name for it, else what runs in it, else `fallback`.
@@ -308,7 +354,11 @@ fn side_rows(app: &App, model: &[Proj]) -> Vec<SideRow> {
                 agent: s.is_agent,
                 process: info.map_or(String::new(), |i| i.process.clone()),
                 machine: app.machine_label_of(s.key.machine),
+                place_machine: true,
                 starter: None,
+                starter_key: None,
+                lead: None,
+                helper_line: None,
                 helpers: Helpers::default(),
                 subs,
                 subs_done,
@@ -323,7 +373,26 @@ fn side_rows(app: &App, model: &[Proj]) -> Vec<SideRow> {
         .collect();
     rows.sort_by_key(|r| (!r.agent, r.order, r.key));
     mark_helpers(app, &mut rows);
+    // A shell in another session's tab is that session's while the session is a row; otherwise it is a row of its own.
+    let listed = super::project_tree::listed_in_sidebar(&rows.iter().map(|r| r.key).collect::<Vec<_>>(), &owned_shells(app, &rows));
+    rows.retain(|r| listed.contains(&r.key));
     rows
+}
+
+/// The shells each session owns: a shell the daemon keeps in that session's tab (`TermInfo::tab_of`). An agent is never
+/// owned, so it always has a row.
+fn owned_shells(app: &App, rows: &[SideRow]) -> HashMap<ClientSession, Vec<ClientSession>> {
+    let mut owned: HashMap<ClientSession, Vec<ClientSession>> = HashMap::new();
+    for row in rows.iter().filter(|r| !r.agent) {
+        let Some(owner) = row.term.and_then(|t| app.term_info(t)).and_then(|i| i.tab_of) else {
+            continue;
+        };
+        let owner = app.session_key(ClientTerm::on(row.key.machine, owner));
+        if owner != row.key {
+            owned.entry(owner).or_default().push(row.key);
+        }
+    }
+    owned
 }
 
 /// Who started whom: each helper's starter by name, and each starter's count of helpers. A session is a helper only
@@ -351,6 +420,7 @@ fn mark_helpers(app: &App, rows: &mut [SideRow]) {
     for (helper, by) in starters.into_iter().enumerate() {
         let Some(by) = by else { continue };
         let needs = rows[helper].state == State::Needs;
+        let working = rows[helper].state == State::Working;
         let starter = rows.iter_mut().find(|row| match &by {
             By::Pane(term) => row.term == Some(*term),
             By::Chat(key) => row.key == *key,
@@ -359,7 +429,10 @@ fn mark_helpers(app: &App, rows: &mut [SideRow]) {
             (Some(starter), _) => {
                 starter.helpers.total += 1;
                 starter.helpers.needs += usize::from(needs);
-                starter.name.clone()
+                starter.helpers.working += usize::from(working);
+                let (key, name) = (starter.key, starter.name.clone());
+                rows[helper].starter_key = Some(key);
+                name
             }
             // A starter that is put away has no row, and is still named.
             (None, By::Pane(term)) => display_name(app.term_info(*term), &format!("session {}", term.term)),
@@ -386,14 +459,82 @@ impl SortBy {
         }
     }
 
-    fn sort(self, rows: &mut [SideRow]) {
+    /// Orders sessions by their own rows; the helpers under each keep the order they were made in.
+    fn sort(self, nodes: &mut [SideNode]) {
         match self {
             // Newest change first; a row with no age last.
-            SortBy::Recent => rows.sort_by_key(|r| (r.age.is_none(), r.age, r.order, r.key)),
-            SortBy::Oldest => rows.sort_by_key(|r| (r.age.is_none(), std::cmp::Reverse(r.age), r.order, r.key)),
-            SortBy::Name => rows.sort_by_key(|r| (r.name.to_lowercase(), r.order, r.key)),
+            SortBy::Recent => nodes.sort_by_key(|n| (n.lead.age.is_none(), n.lead.age, n.lead.order, n.lead.key)),
+            SortBy::Oldest => nodes.sort_by_key(|n| (n.lead.age.is_none(), std::cmp::Reverse(n.lead.age), n.lead.order, n.lead.key)),
+            SortBy::Name => nodes.sort_by_key(|n| (n.lead.name.to_lowercase(), n.lead.order, n.lead.key)),
         }
     }
+}
+
+/// A session with the helpers listed under it.
+#[derive(Debug, Clone)]
+pub(super) struct SideNode {
+    pub(super) lead: SideRow,
+    helpers: Vec<SideRow>,
+}
+
+impl SideNode {
+    /// The group the session and its helpers sit in: the most urgent of theirs, so a helper that needs you is never
+    /// listed under Idle with the session that started it.
+    fn group(&self) -> usize {
+        self.helpers.iter().map(SideRow::group).fold(self.lead.group(), usize::min)
+    }
+
+    pub(super) fn into_rows(self) -> impl Iterator<Item = SideRow> {
+        std::iter::once(self.lead).chain(self.helpers)
+    }
+}
+
+/// `rows` (in the order they were made) as sessions with their helpers under them. A helper sits under the session at
+/// the top of its starters, while that session is listed; otherwise it is a session of its own, so no row is ever lost.
+/// `folded` are the sessions whose helpers are folded away.
+pub(super) fn nest_helpers(rows: Vec<SideRow>, folded: &HashSet<ClientSession>) -> Vec<SideNode> {
+    let starter_of: HashMap<ClientSession, ClientSession> =
+        rows.iter().filter_map(|r| Some((r.key, r.starter_key?))).collect();
+    let lead_of = |key: ClientSession| {
+        let mut lead = None;
+        let mut at = key;
+        for _ in 0..MAX_STARTER_DEPTH {
+            match starter_of.get(&at) {
+                Some(starter) if *starter != key => {
+                    lead = Some(*starter);
+                    at = *starter;
+                }
+                _ => break,
+            }
+        }
+        lead
+    };
+    let mut leads: Vec<SideRow> = Vec::new();
+    let mut under: HashMap<ClientSession, Vec<SideRow>> = HashMap::new();
+    for row in rows {
+        match lead_of(row.key) {
+            Some(lead) => under.entry(lead).or_default().push(row),
+            None => leads.push(row),
+        }
+    }
+    let mut nodes: Vec<SideNode> = leads
+        .into_iter()
+        .map(|mut lead| {
+            let mut helpers = under.remove(&lead.key).unwrap_or_default();
+            for helper in &mut helpers {
+                helper.lead = Some(lead.key);
+            }
+            if !helpers.is_empty() {
+                lead.helper_line = Some(HelperLine::of(&helpers, folded.contains(&lead.key)));
+            }
+            SideNode { lead, helpers }
+        })
+        .collect();
+    // Starters that start each other have no session at the top: each is listed as its own.
+    let mut orphans: Vec<SideRow> = under.into_values().flatten().collect();
+    orphans.sort_by_key(|r| (!r.agent, r.order, r.key));
+    nodes.extend(orphans.into_iter().map(|lead| SideNode { lead, helpers: Vec::new() }));
+    nodes
 }
 
 /// What the sidebar shows once the filter has had its say.
@@ -406,26 +547,38 @@ impl SideModel {
     pub fn build(app: &App, model: &[Proj]) -> SideModel {
         let query = app.screen.filter.trim().to_lowercase();
         let sort = SortBy::of(&app.screen.saved.side_sort);
+        let grouping = app.screen.saved.grouping();
+        if grouping == Grouping::Project {
+            let machines = super::side_projects::by_project(app, model, side_rows(app, model), &query);
+            return SideModel { machines, filtering: !query.is_empty() || app.screen.side_filter.is_on() };
+        }
         let rows: Vec<SideRow> = side_rows(app, model).into_iter().filter(|r| r.matches(&query)).collect();
-        let sections = if app.screen.saved.group_machine {
-            Self::by_machine(app, &rows)
+        // A filter shows every match, whatever is folded.
+        let none = HashSet::new();
+        let folded = if query.is_empty() { &app.screen.helpers_folded } else { &none };
+        let nodes = nest_helpers(rows, folded);
+        let sections = if grouping == Grouping::Machine {
+            Self::by_machine(app, nodes)
         } else {
-            Self::by_status(&rows)
+            Self::by_status(nodes)
         };
         let machines = sections
             .into_iter()
-            .filter(|m| query.is_empty() || !m.rows.is_empty())
-            .map(|mut m| {
-                // Within a group the rows follow the sort; by machine they are in status order first.
-                m.rows.sort_by_key(|r| if m.status_group { 0 } else { r.group() });
-                for group in m.rows.chunk_by_mut(|a, b| a.group() == b.group() || m.status_group) {
+            .filter(|(_, nodes)| query.is_empty() || !nodes.is_empty())
+            .map(|(mut m, mut nodes)| {
+                // Within a group the sessions follow the sort; by machine they are in status order first.
+                nodes.sort_by_key(|n| if m.status_group { 0 } else { n.group() });
+                for group in nodes.chunk_by_mut(|a, b| a.group() == b.group() || m.status_group) {
                     sort.sort(group);
                 }
-                // A closed heading hides its sessions; a filter shows every match.
+                m.rows = nodes.into_iter().flat_map(SideNode::into_rows).collect();
+                // A closed heading hides its sessions, and a folded helper line its helpers; a filter shows every match.
                 if query.is_empty() {
                     m.folded = app.screen.saved.closed.contains(&machine_fold_key(&m.label));
+                    let folded: HashSet<ClientSession> =
+                        m.rows.iter().filter(|r| r.helper_line.is_some_and(|l| l.folded)).map(|r| r.key).collect();
                     for r in &mut m.rows {
-                        r.hidden = m.folded;
+                        r.hidden = m.folded || r.lead.is_some_and(|lead| folded.contains(&lead));
                     }
                 }
                 m
@@ -434,38 +587,55 @@ impl SideModel {
         SideModel { machines, filtering: !query.is_empty() }
     }
 
-    fn by_status(rows: &[SideRow]) -> Vec<MachineSection> {
+    fn by_status(nodes: Vec<SideNode>) -> Vec<(MachineSection, Vec<SideNode>)> {
+        let mut groups: Vec<Vec<SideNode>> = GROUPS.iter().map(|_| Vec::new()).collect();
+        for node in nodes {
+            groups[node.group()].push(node);
+        }
         GROUPS
             .iter()
-            .enumerate()
-            .map(|(g, label)| MachineSection {
-                id: MachineId::LOCAL,
-                status_group: true,
-                label: (*label).to_string(),
-                down: false,
-                fix: None,
-                folded: false,
-                rows: rows.iter().filter(|r| r.group() == g).cloned().collect(),
+            .zip(groups)
+            .map(|(label, nodes)| {
+                let section = MachineSection {
+                    id: MachineId::LOCAL,
+                    status_group: true,
+                    label: (*label).to_string(),
+                    down: false,
+                    fix: None,
+                    folded: false,
+                    rows: Vec::new(),
+                    projects: Vec::new(),
+                    headless: false,
+                };
+                (section, nodes)
             })
-            .filter(|m| !m.rows.is_empty())
+            .filter(|(_, nodes)| !nodes.is_empty())
             .collect()
     }
 
-    fn by_machine(app: &App, rows: &[SideRow]) -> Vec<MachineSection> {
+    fn by_machine(app: &App, nodes: Vec<SideNode>) -> Vec<(MachineSection, Vec<SideNode>)> {
+        let mut nodes = nodes;
         app.machines()
             .into_iter()
-            .map(|m| MachineSection {
-                id: m.id,
-                status_group: false,
-                label: if m.id == MachineId::LOCAL {
-                    THIS_COMPUTER.to_string()
-                } else {
-                    app.machine_label_of(m.id)
-                },
-                down: app.machine_down(m.id),
-                fix: app.machine_fix(m.id),
-                folded: false,
-                rows: rows.iter().filter(|r| r.key.machine == m.id).cloned().collect(),
+            .map(|m| {
+                let (here, rest): (Vec<SideNode>, Vec<SideNode>) = nodes.drain(..).partition(|n| n.lead.key.machine == m.id);
+                nodes = rest;
+                let section = MachineSection {
+                    id: m.id,
+                    status_group: false,
+                    label: if m.id == MachineId::LOCAL {
+                        THIS_COMPUTER.to_string()
+                    } else {
+                        app.machine_label_of(m.id)
+                    },
+                    down: app.machine_down(m.id),
+                    fix: app.machine_fix(m.id),
+                    folded: false,
+                    rows: Vec::new(),
+                    projects: Vec::new(),
+                    headless: false,
+                };
+                (section, here)
             })
             .collect()
     }
@@ -477,6 +647,39 @@ impl SideModel {
             .flat_map(|m| m.rows.iter().filter(|r| !r.hidden))
             .map(|r| SideItem::Sess(r.key))
             .collect()
+    }
+}
+
+impl App {
+    /// `Space` on a sidebar row: fold the helpers under it, or bring them back. On a helper it folds the ones it sits
+    /// among, and the cursor goes to the session they are under. False when the row has no helpers to fold.
+    pub(in crate::client) fn fold_cursor_helpers(&mut self) -> bool {
+        let Some(cursor) = self.screen.cursor else {
+            return false;
+        };
+        let model = self.screen_model();
+        let sm = SideModel::build(self, &model);
+        let Some(row) = sm.machines.iter().flat_map(|m| &m.rows).find(|r| r.key == cursor) else {
+            return false;
+        };
+        let lead = match (row.lead, row.helper_line) {
+            (Some(lead), _) => lead,
+            (None, Some(_)) => cursor,
+            (None, None) => return false,
+        };
+        self.toggle_helpers(lead);
+        if lead != cursor {
+            self.screen_side_set(SideItem::Sess(lead));
+        }
+        true
+    }
+
+    /// Fold the helpers under `lead` in the sidebar, or bring them back.
+    pub(in crate::client) fn toggle_helpers(&mut self, lead: ClientSession) {
+        if !self.screen.helpers_folded.remove(&lead) {
+            self.screen.helpers_folded.insert(lead);
+        }
+        self.dirty = true;
     }
 }
 
@@ -534,12 +737,15 @@ pub(super) fn window(heights: &[u16], scroll: usize, want: Option<usize>, room: 
     (first, shown)
 }
 
-/// One block of the list: a heading (a machine's or a status group's), a session with its subagents, or the blank
-/// line between two groups.
+/// One block of the list: a heading (a machine's or a status group's), a session with its subagents, the line that
+/// counts and folds the helpers of the session above it, or the blank line between two groups.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Block {
     Machine(usize),
+    /// A project's heading: its machine's section, and its place among the section's projects.
+    Project(usize, usize),
     Session(usize, usize),
+    Helpers(usize, usize),
     Gap,
 }
 
@@ -550,7 +756,7 @@ fn open_session(app: &App) -> Option<ClientSession> {
 
 fn block_h(sm: &SideModel, b: Block, open: Option<ClientSession>) -> u16 {
     match b {
-        Block::Machine(_) | Block::Gap => 1,
+        Block::Machine(_) | Block::Project(..) | Block::Helpers(..) | Block::Gap => 1,
         Block::Session(mi, ri) => {
             let r = &sm.machines[mi].rows[ri];
             let open = Some(r.key) == open;
@@ -577,17 +783,34 @@ pub(super) fn capitalised(word: &str) -> String {
 
 fn blocks(sm: &SideModel) -> Vec<Block> {
     let mut out = Vec::new();
-    for (mi, m) in sm.machines.iter().enumerate() {
-        if mi > 0 {
-            out.push(Block::Gap);
-        }
-        out.push(Block::Machine(mi));
-        if m.folded {
-            continue;
-        }
-        for (ri, row) in m.rows.iter().enumerate() {
+    let rows = |out: &mut Vec<Block>, mi: usize, range: std::ops::Range<usize>| {
+        for ri in range {
+            let row = &sm.machines[mi].rows[ri];
             if !row.hidden {
                 out.push(Block::Session(mi, ri));
+                if row.helper_line.is_some() {
+                    out.push(Block::Helpers(mi, ri));
+                }
+            }
+        }
+    };
+    for (mi, m) in sm.machines.iter().enumerate() {
+        if !m.headless {
+            if mi > 0 {
+                out.push(Block::Gap);
+            }
+            out.push(Block::Machine(mi));
+            if m.folded {
+                continue;
+            }
+        }
+        if m.projects.is_empty() {
+            rows(&mut out, mi, 0..m.rows.len());
+        }
+        for (pi, head) in m.projects.iter().enumerate() {
+            out.push(Block::Project(mi, pi));
+            if !head.folded {
+                rows(&mut out, mi, head.at..head.at + head.len);
             }
         }
     }
@@ -633,6 +856,7 @@ pub(in crate::client) fn draw_side(
     app.screen.sub_rows.clear();
     app.screen.sub_ids.clear();
     app.screen.fold_keys.clear();
+    app.screen.project_heads.clear();
     // Every session the panes of this view show, so a split's other panes are marked in the list as well as the focused one.
     app.screen.in_view = app.panes.iter().map(|(term, _)| app.session_key(*term)).collect();
     let top = r.y + 3;
@@ -704,11 +928,19 @@ fn draw_header(app: &mut App, buf: &mut Buffer, r: Rect, t: &Theme) {
     let y = r.y + 1;
     let base = Style::default().bg(t.bg);
     let end = r.right().saturating_sub(2);
-    let mut how = if app.screen.saved.group_machine { "machine".to_string() } else { "status".to_string() };
-    match app.screen.saved.side_sort.as_str() {
+    let grouping = app.screen.saved.grouping();
+    let mut how = grouping.saved().to_string();
+    let sort = if grouping == Grouping::Project { app.screen.saved.project_sort.as_str() } else { app.screen.saved.side_sort.as_str() };
+    match sort {
         "oldest" => how.push_str(" · oldest"),
         "az" => how.push_str(" · a–z"),
+        "name" => how.push_str(" · a–z"),
+        "machine" => how.push_str(" · by machine"),
         _ => {}
+    }
+    // Narrowed, it says to what: the grouping is not news, and the header has little room.
+    if let Some(only) = super::side_projects::filter_word(app) {
+        how = format!("only {only}");
     }
     // Each button is a glyph with a cell either side to click.
     let buttons = [(HIDE, ScreenHit::CollapseSidebar), (FILTER, ScreenHit::GroupFolders), (NEW, ScreenHit::NewMenu), (SEARCH, ScreenHit::SidebarSearch)];
@@ -838,6 +1070,8 @@ fn draw_list(
                 let row = &sm.machines[mi].rows[ri];
                 draw_session(app, buf, r, y, row, Some(row.key) == open, t);
             }
+            Block::Project(mi, pi) => super::side_projects::draw_project_head(app, buf, r, y, &sm.machines[mi].projects[pi], t),
+            Block::Helpers(mi, ri) => draw_helper_line(app, buf, r, y, &sm.machines[mi].rows[ri], t),
             Block::Gap => {}
         }
         y += h;
@@ -874,7 +1108,7 @@ fn draw_status_head(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, m: &Machin
 /// A machine heading: its name chip with the number of sessions, a `+` chip that starts a shell
 /// there at once (` install ` or ` update ` instead while the app there needs it), and the
 /// connection dot at the right.
-fn draw_machine(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, m: &MachineSection, t: &Theme) {
+pub(super) fn draw_machine(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, m: &MachineSection, t: &Theme) {
     let x = r.x + 1;
     let end = r.right().saturating_sub(1);
     hit(app, Rect { x, y, width: end.saturating_sub(x), height: 1 }, ScreenHit::MachineHead(m.id));
@@ -996,14 +1230,17 @@ fn draw_session(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow,
             put(buf, r.x + BAR_X, y + dy, &[seg("▎", base.fg(t.muted))], r.x + BAR_X + 1);
         }
     }
+    // A helper is set in under the session that started it.
+    let indent = indent_of(row);
+    let (mark_x, name_x) = (r.x + MARK_X + indent, r.x + NAME_X + indent);
     let mark = app.state_mark(row.state, t);
     put(
         buf,
-        r.x + MARK_X,
+        mark_x,
         y,
         &[seg(mark.glyph, base.fg(mark.color).add_modifier(Modifier::BOLD))],
         // The room before the name: a spinner may be two cells (the Bars frames), and clipping it to one showed two bars, not three.
-        r.x + NAME_X,
+        name_x,
     );
     let age = row.age.map(age_label).unwrap_or_default();
     let age_w = age.width() as u16;
@@ -1014,10 +1251,10 @@ fn draw_session(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow,
     } else {
         base.fg(t.text)
     };
-    let mut room = end.saturating_sub(r.x + NAME_X + age_w + 1) as usize;
+    let mut room = end.saturating_sub(name_x + age_w + 1) as usize;
     let typing = typing_name(app, row);
-    // A name being typed keeps the whole line.
-    if let Some(note) = row.helpers.note(room).filter(|_| typing.is_none()) {
+    // A name being typed keeps the whole line, and helpers listed under the row are counted on their own line.
+    if let Some(note) = row.helpers.note(room).filter(|_| typing.is_none() && row.helper_line.is_none()) {
         let note_w = note.width() as u16;
         let colour = if row.helpers.needs > 0 { t.blocked } else { t.muted };
         let right = end.saturating_sub(if age_w > 0 { age_w + 1 } else { 0 });
@@ -1027,9 +1264,9 @@ fn draw_session(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow,
     match typing {
         Some(typed) => {
             let shown = tail(&typed, room.saturating_sub(1));
-            put(buf, r.x + NAME_X, y, &[seg(format!("{shown}{CURSOR}"), base.fg(t.strong).add_modifier(Modifier::BOLD))], end)
+            put(buf, name_x, y, &[seg(format!("{shown}{CURSOR}"), base.fg(t.strong).add_modifier(Modifier::BOLD))], end)
         }
-        None => put(buf, r.x + NAME_X, y, &[seg(truncate(&row.name, room.max(1)), name_style)], end),
+        None => put(buf, name_x, y, &[seg(truncate(&row.name, room.max(1)), name_style)], end),
     };
     if age_w > 0 {
         put(buf, end.saturating_sub(age_w), y, &[seg(age, base.fg(t.muted))], end);
@@ -1039,18 +1276,21 @@ fn draw_session(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow,
     // the pull request, when there are any.
     let mut place = row.project.clone();
     if !row.branch.is_empty() {
-        place.push_str(" / ");
+        if !place.is_empty() {
+            place.push_str(" / ");
+        }
         place.push_str(&row.branch);
     }
     if row.linked {
         place.push_str(" ⑂");
     }
-    if row.key.machine != MachineId::LOCAL {
+    if row.key.machine != MachineId::LOCAL && row.place_machine {
         place.push_str(" · ");
         place.push_str(&row.machine);
     }
     let mut line = Vec::new();
-    if let Some(starter) = &row.starter {
+    // Under its starter the row's place says who started it; elsewhere (its starter put away) the line does.
+    if let Some(starter) = row.starter.as_ref().filter(|_| row.lead.is_none()) {
         line.push(seg(format!("{STARTED_BY} {}  ", truncate(starter, STARTER_NAME_MAX)), base.fg(t.muted)));
     }
     line.push(seg(place, base.fg(t.muted)));
@@ -1060,17 +1300,57 @@ fn draw_session(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow,
         line.push(seg("  ", base));
         line.push(note);
     }
-    put_cut(buf, r.x + NAME_X, y + 1, line, end);
+    put_cut(buf, name_x, y + 1, line, end);
     if open {
         let machine = if row.key.machine == MachineId::LOCAL { THIS_COMPUTER.to_lowercase() } else { row.machine.clone() };
         let who = if row.agent_name.is_empty() { machine } else { format!("{} · {machine}", row.agent_name) };
-        put_cut(buf, r.x + NAME_X, y + 2, vec![seg(format!("{who} · {}", row.doing()), base.fg(t.muted))], end);
+        put_cut(buf, name_x, y + 2, vec![seg(format!("{who} · {}", row.doing()), base.fg(t.muted))], end);
     }
     if let Some(term) = row.term {
         app.screen.row_y.insert(term, y);
     }
     hit(app, lines, ScreenHit::Session(row.key));
     draw_subs(app, buf, r, y + height, row, open, t);
+    if indent > 0 {
+        let guide = base.fg(t.faint());
+        for dy in 0..height + subs_h(row, open) {
+            let line_bg = buf[(r.x + NAME_X, y + dy)].bg;
+            put(buf, r.x + NAME_X, y + dy, &[seg(GUIDE, guide.bg(line_bg))], r.x + NAME_X + 1);
+        }
+    }
+}
+
+/// The line under a session whose helpers are listed under it: a fold arrow and how many, then at the right the most
+/// urgent state among them and, while any waits on you, how many do. A click folds them or brings them back.
+fn draw_helper_line(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, lead: &SideRow, t: &Theme) {
+    let Some(line) = lead.helper_line else {
+        return;
+    };
+    let base = Style::default().bg(t.bg);
+    let end = r.right().saturating_sub(2);
+    let caret = if line.folded { FOLDED } else { OPEN };
+    put(
+        buf,
+        r.x + NAME_X,
+        y,
+        &[seg(format!("{caret} "), base.fg(t.accent)), seg(helpers_word(line.count), base.fg(t.muted))],
+        end,
+    );
+    if !matches!(line.state, State::Idle | State::Unknown) {
+        let mark = app.state_mark(line.state, t);
+        let mut state = vec![seg(mark.glyph, base.fg(mark.color).add_modifier(Modifier::BOLD))];
+        if line.needs > 0 {
+            state.push(seg(format!(" {}", line.needs), base.fg(t.blocked).add_modifier(Modifier::BOLD)));
+        }
+        let w = segs_width(&state);
+        put(buf, end.saturating_sub(w), y, &state, end);
+    }
+    hit(app, Rect { x: r.x + 1, y, width: r.width.saturating_sub(2), height: 1 }, ScreenHit::FoldHelpers(lead.key));
+}
+
+/// How far a row is set in: a helper sits one step in under the session that started it.
+fn indent_of(row: &SideRow) -> u16 {
+    if row.lead.is_some() { NEST } else { 0 }
 }
 
 /// `segs` from `x`, the last one cut with `…` where they would pass `end`.
@@ -1111,7 +1391,7 @@ fn draw_subs(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow, op
             segs.push(seg(" ", base));
             segs.push(seg(m.glyph, base.fg(m.color)));
         }
-        put(buf, r.x + TREE_X, y, &segs, end);
+        put(buf, r.x + TREE_X + indent_of(row), y, &segs, end);
         return;
     }
     let Some(term) = row.term else {
@@ -1138,7 +1418,7 @@ fn draw_subs(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow, op
             seg(" ", st),
             seg(s.name.clone(), st.fg(t.text)),
         ];
-        put_cut(buf, r.x + TREE_X, yy, segs, end);
+        put_cut(buf, r.x + TREE_X + indent_of(row), yy, segs, end);
         app.screen.sub_rows.push(term);
         app.screen.sub_ids.push((s.id.clone(), s.name.clone()));
         hit(app, line, ScreenHit::Subagent(app.screen.sub_rows.len() - 1));
@@ -1158,7 +1438,7 @@ fn draw_subs(app: &mut App, buf: &mut Buffer, r: Rect, y: u16, row: &SideRow, op
             seg(" ", base),
             seg(format!("{} done · {word}", row.subs_done), base.fg(t.muted)),
         ];
-        put_cut(buf, r.x + TREE_X, yy, segs, end);
+        put_cut(buf, r.x + TREE_X + indent_of(row), yy, segs, end);
         app.screen.done_rows.push(row.key);
         hit(app, line, ScreenHit::SubagentsDone(app.screen.done_rows.len() - 1));
     }
@@ -1185,7 +1465,11 @@ mod tests {
             agent: true,
             process: "claude".into(),
             machine: "devbox".into(),
+            place_machine: true,
             starter: None,
+            starter_key: None,
+            lead: None,
+            helper_line: None,
             helpers: Helpers::default(),
             subs: Vec::new(),
             subs_done: 0,

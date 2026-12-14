@@ -314,6 +314,18 @@ pub(in crate::client) fn jump_list(model: &[Proj]) -> Vec<(Session, String, Stri
 
 // Open a folder ------------------------------------------------------------------------------
 
+/// One folder as this computer's disk shows it, for the folder picker.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FolderRead {
+    /// Its subfolders as (name, is a git checkout), by name.
+    pub list: Vec<(String, bool)>,
+    /// It is a checkout itself.
+    pub repo: bool,
+    /// The branch each subfolder that is a checkout is on, by name.
+    pub branches: HashMap<String, String>,
+    pub here_branch: Option<String>,
+}
+
 impl Finder {
     pub fn new(start: &Path) -> Finder {
         let sep = std::path::MAIN_SEPARATOR;
@@ -330,6 +342,12 @@ impl Finder {
             waiting: false,
             abs: None,
             missing: false,
+            can_create: true,
+            making: None,
+            make_failed: None,
+            branches: HashMap::new(),
+            here_branch: None,
+            git_tag: 0,
         };
         f.refresh();
         f
@@ -342,6 +360,7 @@ impl Finder {
         f.q = "~/".into();
         f.dir = PathBuf::new();
         f.wanted = None;
+        f.can_create = false;
         f.refresh();
         f
     }
@@ -361,9 +380,9 @@ impl Finder {
         if self.remote() { p.display().to_string() } else { tilde(p) }
     }
 
-    /// The subfolders of `dir` as (name, is a git repo), and whether `dir` is one. Reads the
-    /// disk: run it off the UI thread.
-    pub(in crate::client) fn list_folders(dir: &Path) -> (Vec<(String, bool)>, bool) {
+    /// The subfolders of `dir` as (name, is a git repo), whether `dir` is one, and the branch
+    /// each checkout is on. Reads the disk: run it off the UI thread.
+    pub(in crate::client) fn list_folders(dir: &Path) -> FolderRead {
         let mut list: Vec<(String, bool)> = std::fs::read_dir(dir)
             .map(|rd| {
                 rd.flatten()
@@ -378,17 +397,35 @@ impl Finder {
             })
             .unwrap_or_default();
         list.sort_by_key(|(n, _)| n.to_lowercase());
-        (list, dir.join(".git").exists())
+        // Only a folder with its own `.git` is asked: `head` would otherwise find the checkout above it.
+        let branch_of = |folder: &Path| crate::gitfs::head(folder).map(|h| h.branch);
+        let branches = list
+            .iter()
+            .filter(|(_, repo)| *repo)
+            .filter_map(|(n, _)| Some((n.clone(), branch_of(&dir.join(n))?)))
+            .collect();
+        let repo = dir.join(".git").exists();
+        let here_branch = if repo { branch_of(dir) } else { None };
+        FolderRead { list, repo, branches, here_branch }
     }
 
     /// The listing read for `dir`, unless another folder was typed while it was read.
-    pub(in crate::client) fn listed(&mut self, dir: &Path, list: Vec<(String, bool)>, repo: bool) -> bool {
+    pub(in crate::client) fn listed(&mut self, dir: &Path, read: FolderRead) -> bool {
         if self.dir != dir {
             return false;
         }
-        (self.list, self.here_repo) = (list, repo);
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        (self.list, self.here_repo) = (read.list, read.repo);
+        (self.branches, self.here_branch) = (read.branches, read.here_branch);
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
         true
+    }
+
+    /// The branch a checkout listed here is on, or the folder's own for `.`, when known.
+    pub fn branch_of(&self, name: &str) -> Option<&str> {
+        match name {
+            "." => self.here_branch.as_deref(),
+            _ => self.branches.get(name).map(String::as_str),
+        }
     }
 
     /// Another machine's answer to listing `tag`, unless a later folder was asked for since.
@@ -396,19 +433,24 @@ impl Finder {
         if !self.remote() || tag != self.tag {
             return false;
         }
-        let mut list: Vec<(String, bool)> = listing
+        let entries: Vec<(String, Option<String>)> = listing
             .entries
             .into_iter()
-            .map(|e| (crate::hidden::sanitize(&e.name, false), e.git.is_some()))
+            .map(|e| (crate::hidden::sanitize(&e.name, false), e.git.map(|b| crate::hidden::sanitize(&b, false))))
             .filter(|(n, _)| !n.is_empty() && !n.contains(['/', '\\']))
             .collect();
+        let mut list: Vec<(String, bool)> = entries.iter().map(|(n, git)| (n.clone(), git.is_some())).collect();
         list.sort_by_key(|(n, _)| n.to_lowercase());
         self.list = list;
+        self.branches = entries.into_iter().filter_map(|(n, git)| Some((n, git.filter(|b| !b.is_empty())?))).collect();
+        // Whether the folder itself is a checkout is its machine's to say (`folder_git_arrived`).
         self.here_repo = false;
+        self.here_branch = None;
         self.waiting = false;
         self.missing = !listing.exists;
+        self.can_create = listing.exists && listing.can_create;
         self.abs = Some(crate::hidden::sanitize(&listing.path, false)).filter(|p| !p.is_empty());
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
         true
     }
 
@@ -465,14 +507,42 @@ impl Finder {
         let (dir, _) = self.split();
         if dir != self.dir {
             self.list.clear();
+            self.branches.clear();
+            self.here_branch = None;
             self.here_repo = false;
             self.abs = None;
             self.missing = false;
             self.waiting = self.remote();
+            // Another machine says again, for this folder, whether it makes folders here.
+            self.can_create = !self.remote();
             self.wanted = Some(dir.clone());
             self.dir = dir;
         }
-        self.sel = self.sel.min(self.rows().len().saturating_sub(1));
+        self.sel = self.sel.min(self.choices().saturating_sub(1));
+    }
+
+    /// The name typed in the folder shown, when it can be made there as a new folder: a valid
+    /// name (`folder_name::problem`) that no listed folder has, on a machine that makes folders,
+    /// with no other being made. Its row comes after the folders.
+    pub fn new_folder(&self) -> Option<String> {
+        let (dir, part) = self.split();
+        let listed = dir == self.dir && !(self.remote() && (self.waiting || self.missing));
+        let taken = self.list.iter().any(|(n, _)| n.eq_ignore_ascii_case(&part));
+        let fine = maitty_shared::folder_name::problem(&part).is_none();
+        (listed && self.can_create && self.making.is_none() && !taken && fine).then_some(part)
+    }
+
+    /// How many rows can be chosen: the folders, and the new folder after them.
+    pub fn choices(&self) -> usize {
+        self.rows().len() + usize::from(self.new_folder().is_some())
+    }
+
+    /// The folder a new one is made in, as its machine's daemon reads it.
+    pub fn parent_for_new(&self) -> String {
+        match &self.abs {
+            Some(abs) if self.remote() => abs.clone(),
+            _ => self.dir.display().to_string(),
+        }
     }
 
     /// Rows shown: "." (open this folder), ".." (up), then matching subfolders.
@@ -587,6 +657,9 @@ pub(in crate::client) fn normalize(p: &Path) -> PathBuf {
     out
 }
 
+/// The most of a branch's name the folder picker shows beside a checkout.
+const BRANCH_SHOWN_CHARS: usize = 20;
+
 pub(in crate::client) fn draw_finder(
     app: &mut App,
     f: &mut Frame,
@@ -669,6 +742,8 @@ pub(in crate::client) fn draw_finder(
     );
     let model = app.screen_model();
     let rows = fd.rows();
+    // The shown folder's own branch is only its own once its listing is the one shown.
+    let dir_listed = fd.split().0 == fd.dir;
     let max = (r.height.saturating_sub(9)) as usize;
     let start = fd.sel.saturating_sub(max.saturating_sub(1));
     for (i, (n, path, repo)) in rows.iter().enumerate().skip(start).take(max) {
@@ -699,20 +774,19 @@ pub(in crate::client) fn draw_finder(
             ],
             r.right() - 30,
         );
+        let branch = fd.branch_of(n).filter(|_| *repo && (n != "." || dir_listed));
         let tag = if open {
-            "has sessions"
-        } else if n == "." {
-            if *repo {
-                "git repo · opens as a project"
-            } else {
-                "opens as a project"
-            }
-        } else if *repo {
-            "git repo · opens as a project"
+            "has sessions".to_string()
+        } else if let Some(branch) = branch {
+            let short: String = branch.chars().take(BRANCH_SHOWN_CHARS).collect();
+            let cut = if short.len() < branch.len() { "…" } else { "" };
+            format!("git · {short}{cut}")
+        } else if *repo || n == "." {
+            if *repo { "git repo · opens as a project" } else { "opens as a project" }.to_string()
         } else if n == ".." {
-            ""
+            String::new()
         } else {
-            "folder"
+            "folder".to_string()
         };
         put(
             buf,
@@ -732,7 +806,33 @@ pub(in crate::client) fn draw_finder(
             ScreenHit::FinderPick(i),
         );
     }
-    if fd.remote() && (fd.waiting || fd.missing) {
+    // A name that matches no folder here can be made as one, in the row after the folders.
+    let new_folder = fd.new_folder();
+    let making = fd.making.as_ref().map(|(_, name)| name.clone());
+    let shown = rows.len() + usize::from(new_folder.is_some() || making.is_some());
+    if let Some(name) = new_folder.clone().or(making.clone())
+        && let Some(at) = rows.len().checked_sub(start).filter(|at| *at < max)
+    {
+        let y = r.y + 6 + at as u16;
+        let sel = rows.len() == fd.sel && making.is_none();
+        let bg = sel_row(app, buf, r, y, sel, t);
+        let st = Style::default().bg(bg);
+        let mut ls = st.fg(if sel { t.strong } else { t.fg });
+        if sel {
+            ls = ls.add_modifier(Modifier::BOLD);
+        }
+        put(buf, r.x + 3, y, &[seg("+ ", st.fg(t.accent)), seg(format!("new folder {name}"), ls)], r.right() - 30);
+        let tag = if making.is_some() { "making…".to_string() } else { format!("makes it in {}", folder_name(Path::new(&fd.parent_for_new()))) };
+        let tag: String = tag.chars().take(26).collect();
+        put(buf, r.right().saturating_sub(3 + tag.width() as u16), y, &[seg(tag, st.fg(t.muted))], r.right());
+        if making.is_none() {
+            hit(app, Rect { x: r.x + 1, y, width: r.width - 2, height: 1 }, ScreenHit::FinderPick(rows.len()));
+        }
+    }
+    if let Some(why) = &fd.make_failed {
+        let y = r.y + 6 + shown.min(max) as u16;
+        put(buf, r.x + 3, y, &[seg(why.clone(), c.fg(t.err))], r.right());
+    } else if fd.remote() && (fd.waiting || fd.missing) {
         let say = if fd.waiting {
             format!("reading {}…", crate::hidden::sanitize(app.machine_name(fd.machine), false))
         } else {
@@ -746,7 +846,7 @@ pub(in crate::client) fn draw_finder(
             &[seg(say, c.fg(t.muted).add_modifier(Modifier::ITALIC))],
             r.right(),
         );
-    } else if rows.is_empty() {
+    } else if shown == 0 {
         put(
             buf,
             r.x + 3,

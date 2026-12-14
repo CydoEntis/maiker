@@ -846,6 +846,18 @@ pub async fn set_newer_shared_setting(
     }
 }
 
+/// Refuses `message` in words when the running daemon is too old to read it, for a request sent on another
+/// connection (the window's own line), which cannot tell the daemon's version itself.
+pub async fn refuse_unless_running_daemon_reads(message: &ClientMsg) -> Result<()> {
+    answered_within(REQUEST_TIMEOUT, async {
+        let (_connection, version) = ipc::open_for_user_knowing_version()
+            .await
+            .context("Could not reach the Maiker service")?;
+        refuse_unless_daemon_reads(message, version)
+    })
+    .await
+}
+
 /// Whether a repository question is newer than the oldest daemon this app talks to, so the running daemon's
 /// version is checked before it is asked.
 fn repo_question_needs_version(message: &ClientMsg) -> bool {
@@ -1151,9 +1163,24 @@ const TIDY_WORKTREES_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// keeps one something still runs in, and answers once it is done: `{removed: [folder], kept: [{path, why}]}`, by
 /// the folders as they were asked for, or null from a daemon before `WORKTREES_TIDIED_SINCE`, which does not say,
 /// so the caller looks again.
-pub async fn tidy_worktrees(items: Vec<(PathBuf, bool)>, daemon_executable: PathBuf) -> Result<Value> {
+pub async fn tidy_worktrees(items: Vec<(PathBuf, bool)>, daemon: impl Into<Daemon>) -> Result<Value> {
     let message = ClientMsg::Command(Command::TidyWorktrees { items, answer_each: true });
-    tidied_json(request_within(message, daemon_executable, TIDY_WORKTREES_TIMEOUT).await?)
+    tidied_json(request_within(message, daemon, TIDY_WORKTREES_TIMEOUT).await?)
+}
+
+/// Every worktree a daemon keeps in its worktrees folder, each repository's list with its main
+/// checkout first (`Query::KeptWorktrees`). This computer's service too old to answer is refused in
+/// words; another machine's is always this app's version.
+pub async fn kept_worktrees(daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Query(Query::KeptWorktrees);
+    let reply = match daemon.into() {
+        Daemon::Local(_) => ask_running_daemon_if_it_reads(&message).await?,
+        remote => request(message, remote).await?,
+    };
+    match reply {
+        Reply::Worktrees(list) => Ok(serde_json::to_value(list)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (worktrees). Restart the service in Settings, or update the app so both are the same version."),
+    }
 }
 
 fn tidied_json(reply: Reply) -> Result<Value> {
@@ -1167,11 +1194,22 @@ fn tidied_json(reply: Reply) -> Result<Value> {
     }
 }
 
-/// Where the worktree at `folder` of the repository at `repo` stands, as this computer's daemon
+/// Where the worktree at `folder` of the repository at `repo` stands, as its machine's daemon
 /// reads it (`gh` and `worktree.inactive_days` included), with `missing` set when git still lists
-/// it but its folder is gone. A daemon built before the question is told so in words, since it would never answer.
-pub async fn worktree_standing(repo: PathBuf, folder: PathBuf) -> Result<Value> {
+/// it but its folder is gone. This computer's daemon built before the question is told so in
+/// words, since it would never answer; another machine's is always this app's version.
+pub async fn worktree_standing(repo: PathBuf, folder: PathBuf, daemon: impl Into<Daemon>) -> Result<Value> {
     let message = ClientMsg::Query(Query::WorktreeStanding { repo, folder });
+    let remote @ Daemon::Remote(_) = daemon.into() else {
+        return local_worktree_standing(message).await;
+    };
+    match request(message, remote).await? {
+        Reply::WorktreeStanding(standing) => standing_shown(standing),
+        _ => bail!("The Maiker service gave an answer this app does not understand (worktree standing). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+async fn local_worktree_standing(message: ClientMsg) -> Result<Value> {
     answered_within(REQUEST_TIMEOUT, async {
         let (mut connection, version) = ipc::open_for_user_knowing_version()
             .await
@@ -1641,89 +1679,6 @@ impl Permissions {
 
 
 
-/// The folders a program of this computer is searched in: PATH as the system has it now, then where
-/// installers put programs.
-fn search_path() -> Result<std::ffi::OsString> {
-    let path = maitty_host_programs::path_now();
-    maitty_host_programs::with_installers(path.as_deref()).ok_or_else(|| anyhow::anyhow!("PATH is not set"))
-}
-
-pub fn claude_executable() -> Result<PathBuf> {
-    #[cfg(windows)]
-    {
-        windows_claude_from(&search_path()?)
-            .ok_or_else(|| anyhow::anyhow!("Claude Code is not installed: no claude.exe or claude.cmd on PATH"))
-    }
-    #[cfg(not(windows))]
-    {
-        executable_from_path("claude", &search_path()?)
-    }
-}
-
-/// Where Claude Code is on Windows. Its native installer leaves a `claude.exe`, an npm install only
-/// a `claude.cmd`; either runs it, so neither leaves the window without Claude Code's own model list.
-#[cfg(any(windows, test))]
-fn windows_claude_from(path: &std::ffi::OsStr) -> Option<PathBuf> {
-    match maitty_host_programs::find(&["claude.exe"], path) {
-        Some(file) => Some(file.canonicalize().unwrap_or(file)),
-        // A batch file runs through cmd, which cannot start one by a `\\?\` path, so it is not canonicalized.
-        None => maitty_host_programs::find(&["claude.cmd"], path),
-    }
-}
-
-
-pub fn codex_app_server_executable() -> Result<PathBuf> {
-    #[cfg(windows)]
-    {
-        windows_codex_app_server_executable()
-    }
-    #[cfg(not(windows))]
-    {
-        executable_from_path("codex", &search_path()?)
-    }
-}
-
-#[cfg(windows)]
-fn windows_codex_app_server_executable() -> Result<PathBuf> {
-    let path = search_path()?;
-    executable_from_path("codex", &path).or_else(|error| {
-        maitty_host_programs::npm_codex(&path)
-            .and_then(|executable| executable.canonicalize().ok())
-            .ok_or_else(|| error.context("Codex executable not found on PATH or in common Windows npm locations"))
-    })
-}
-
-
-fn executable_from_path(tool: &str, path: &std::ffi::OsStr) -> Result<PathBuf> {
-    let extensions: &[&str] = if cfg!(windows) { &["exe"] } else { &[""] };
-    for directory in std::env::split_paths(path) {
-        for extension in extensions {
-            let name = if extension.is_empty() {
-                tool.to_string()
-            } else {
-                format!("{tool}.{extension}")
-            };
-            let candidate = directory.join(name);
-            if !maitty_host_programs::is_program(&candidate) {
-                continue;
-            }
-            #[cfg(unix)]
-            {
-                let file_name = candidate
-                    .file_name()
-                    .ok_or_else(|| anyhow::anyhow!("Executable path has no file name"))?;
-                let parent = candidate
-                    .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or(std::path::Path::new("."));
-                return Ok(std::fs::canonicalize(parent)?.join(file_name));
-            }
-            #[cfg(windows)]
-            return candidate.canonicalize().map_err(Into::into);
-        }
-    }
-    bail!("{tool} is not installed as a native executable on PATH")
-}
 
 /// How long one request may take, connecting included. The slowest answers (a diff of a large
 /// tree, a new checkout) take seconds; a daemon that says nothing for this long is stuck, and the
@@ -1898,6 +1853,7 @@ fn safe_to_ask_twice(query: &Query) -> bool {
         | Query::Read { .. }
         | Query::Worktrees { .. }
         | Query::WorktreeStanding { .. }
+        | Query::KeptWorktrees
         | Query::CheckOutput { .. }
         | Query::ClosedSessions
         | Query::Workspace { .. } => true,
@@ -2437,76 +2393,6 @@ mod restart_confirmation_tests {
             Some(&activity(0, 0, 0)),
             true
         ));
-    }
-}
-
-#[cfg(all(test, unix))]
-mod executable_lookup_tests {
-    use super::executable_from_path;
-    use std::os::unix::fs::{PermissionsExt, symlink};
-
-    #[test]
-    fn preserves_a_mise_shim_name_when_resolving_codex() {
-        let directory = std::env::temp_dir().join(format!(
-            "{}-mise-shim-{}-{}",
-            env!("APP_COMMAND"),
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mise = directory.join("mise");
-        std::fs::write(&mise, "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$1\"\n").unwrap();
-        std::fs::set_permissions(&mise, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let codex = directory.join("codex");
-        symlink(&mise, &codex).unwrap();
-        let path = std::env::join_paths([&directory]).unwrap();
-
-        let executable = executable_from_path("codex", &path).unwrap();
-        let output = std::process::Command::new(&executable)
-            .arg("app-server")
-            .output()
-            .unwrap();
-        let expected = format!(
-            "{}\napp-server\n",
-            std::path::absolute(&codex).unwrap().display()
-        );
-
-        assert!(output.status.success());
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod windows_claude_tests {
-    use super::windows_claude_from;
-
-    fn folder(name: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("{}-{name}-{}", env!("APP_COMMAND"), std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        root
-    }
-
-    #[test]
-    fn claude_is_found_on_path_then_in_its_installers_folder_then_as_an_npm_batch_file() {
-        let root = folder("claude-lookup");
-        let (on_path, installed) = (root.join("bin"), root.join("home").join(".local").join("bin"));
-        std::fs::create_dir_all(&on_path).unwrap();
-        std::fs::create_dir_all(&installed).unwrap();
-        let path = std::env::join_paths([&on_path, &installed]).unwrap();
-
-        assert_eq!(windows_claude_from(&path), None);
-        std::fs::write(on_path.join("claude.cmd"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path), Some(on_path.join("claude.cmd")));
-        std::fs::write(installed.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path), installed.join("claude.exe").canonicalize().ok());
-        std::fs::write(on_path.join("claude.exe"), b"").unwrap();
-        assert_eq!(windows_claude_from(&path), on_path.join("claude.exe").canonicalize().ok());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

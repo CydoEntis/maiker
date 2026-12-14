@@ -133,6 +133,10 @@ connection per machine; the web view knows a machine by name, never by where it 
   another machine its home folder. You `cd` where you want and run an agent; the sidebar groups the session under the
   project of the folder it is in. Nothing starts on its own.
 - New worktree on a branch checked out elsewhere cuts a new branch from it (`worktrees::branch_worktree`) (ADR 0015).
+- **Worktrees…** in the command palette (`KeptWorktreesDialog.tsx`, `Query::KeptWorktrees`) lists, per machine, every
+  repository that keeps worktrees in that machine's worktrees folder, open here or not, with the Worktrees tab's own rows
+  and Clean up (`WorktreeList.tsx`). A worktree a session works in is never offered for removal. Merge and Recreate run
+  this computer's git, so another machine's rows do not offer them.
 - While an agent's **Bypass Permissions** switch is on (the default), an agent the window starts uses Bypass permissions,
   except in the folder with no project (`looseFolder`), which starts in the agent's usual mode.
 - On another machine the launch line is built only from fixed lists (`launchFlags`, `everywhereModel`), so no free
@@ -191,6 +195,15 @@ Every one of these but a `FieldError` and a warning is recorded where it is draw
 Settings › Updates & help with its code, and has **Report** (`ReportButton`), which shows a report to copy or save. What the
 code never caught is recorded too. Words that promise a retry must be true: a message that may have arrived offers **Send
 anyway**, never a plain retry. `src/errorSystem.test.ts` fails on another toast library, a banner, or a raw error in `toast.error`.
+
+**Errors in the TUI** (`client/problems.rs`, `client/screen/report.rs`) follow the same rules: every error notice
+(`App::notify` with an error) and every session-stopped toast is recorded with the desktop's code, count and ten-minute
+merge, the last 100 kept with the window's state; an error notice's chip shows its code. Settings › Problems lists them
+(Enter reports one, `x` clears the list), and **Report problem** in Search commands reports the newest. A report is
+built by `maitty-diagnostics` like the desktop's, saved at once in Downloads as `maiker-report.txt` (numbered, never
+over a file that is there), and its box lists each part, what was left out and why, and where the file went; `c`
+copies the text, `o` opens the file. The terminal app keeps no log of its own, so a report has no app-log part, and it
+does not ask another machine for its log, since its errors do not say which machine they came from.
 
 **The TUI** (ratatui). Colours come only from the theme (`theme.rs`) slots: `bg`, `card`, `card2`, `hov`,
 `accent`/`acc_ink`, `text`/`strong`/`muted`, and status `working`, `blocked` (needs you), `done`, `idle`, `err`. Needs
@@ -290,7 +303,9 @@ The Usage and cost page (`apps/gui/src/features/usage/`) shows only what provide
 store ([ADR 0009](adr/0009-usage-is-provider-reported-never-estimated.md)). A figure nobody reported is a dash, never
 zero and never computed from tokens. The monthly budget is a client preference (`monthlyBudget`, validated in
 `preferences.ts`); the ring needs a budget, a known cost and the Month window. The report is fetched with a query (no
-polling faster than 60 s), and the page never blocks the UI thread.
+polling faster than 60 s), and the page never blocks the UI thread. The TUI keeps its own budget in `config.toml`
+(`monthly_budget`, Settings › Agents) and shows it the same way on its `30 days` tab only: a bar that turns the
+warning colour at 70% and the error colour at 90%, or no comparison when no cost was reported.
 
 ## Project-specific: layout and navigation
 
@@ -307,7 +322,9 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
 - Prefer Maiker's retained history; when an agent has none, pass wheel and Page Up/Down to the agent.
 - Terminal bells add no sidebar indicator or history entry. **Update <version>** shows only when one is available.
 - **Settings** is a full window (`screen/settings_page.rs`) in which every setting is reachable. Values outside a
-  setting's list are refused when the config loads.
+  setting's list are refused when the config loads. `/` searches every page but Check with the desktop's rule: a page
+  or heading whose name matches shows whole, otherwise the rows whose label, description or config key match. Esc
+  empties the search before it leaves the rows.
 - **Status log** explains the status from the daemon's reason and timeline; it never sets one (ADR 0003).
 - A daemon older than a request is not asked (`ClientMsg::introduced_in`); a toast says to restart it. A resume id that
   is not letters, digits, `-` and `_` is refused.
@@ -322,7 +339,17 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
   leader key or is search only. `docs/shortcuts.md` documents the other screens' keys.
 - **Restart now** restarts the server and replaces this window in one step; it asks only when a session is working or
   waiting (or `restore.enabled` is off). Installing never stops sessions. Nothing resumes on its own unless
-  `restore.continue_turn` is on.
+  `restore.continue_turn` or `restore.resume_without_asking` is on.
+- **Resume sessions** (`screen/resume_picker.rs`, drawn as the desktop's `ResumeDialog.tsx` through the shared
+  `screen/session_picker.rs`): agents a restart stopped (`TermInfo.interrupted`), on every machine, by project, all
+  picked, in one window that opens once nothing else holds the keys. Enter types each picked one's resume command and
+  closes the rest (`CloseSession`; the daemon keeps them in Recent sessions); Esc is Start fresh; there is no cross and
+  a click outside does nothing. Its switch, and Settings › Sessions › *Resume without asking*, skip it. Enter on a
+  stopped agent's sidebar row still resumes it alone.
+- **Bring in sessions** (`screen/import_sessions.rs`, the palette's *Bring in sessions…*) follows the desktop window of
+  that name, in the same picker: Running now (picked), Last 24 hours, and Older behind *Show older*. Bring in with one
+  running elsewhere asks once in the window, naming them all, then stops each through its own connection
+  (`StopElsewhere`) off the UI thread and starts only those whose stop held. It is not offered by itself at launch.
 - A new `maiker` replaces an older idle server, prompts before replacing one that holds sessions, and never replaces a
   newer one. Without a terminal, or with `--remote`, there is no automatic step.
 
@@ -415,6 +442,12 @@ The desktop window has no foot of its own. Its parts are in
 shows the link's host, Open link, the code, Copy code and Cancel while waiting; Done, or the reason with Try again, when
 it ends. Escape cancels a waiting sign-in. The card never shows a token.
 
+The terminal app has no card: Settings › Agents › ACCOUNTS (`screen/agent_accounts.rs`) lists Claude Code, Codex,
+Gemini CLI and OpenCode, installed or not and, for the first two, signed in or not. Enter does the row's one action:
+install (the exact command shown on the row first, run on a second Enter), sign in, or sign out (asked first). A
+waiting sign-in shows the link's host and the code on its row; Enter opens the link, `c` copies the code, `y` the
+link, Esc cancels.
+
 ## Project-specific: theme browser
 
 Dark and light are two remembered slots (`theme_dark`, `theme_light`) and a switch (`appearance`); `theme` is the theme
@@ -449,8 +482,11 @@ any machine; it never knows which machine it is on.
   **Added** (a Name kept as the nickname), or **Failed** (the host's one sentence, Copy for its `fix_command`, never a
   Trust; **Sign in in a terminal** only for `needs-person`). Leaving the level removes a machine nobody saw added.
   Nothing here asks for a password, shows a fingerprint or copies a key.
-- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`; a clone
-  cannot be cancelled, so the palette stays until it ends.
+- **Clone**: an address with a user name or password is never sent; GitHub goes through this computer's `gh`. The
+  palette stays while a clone runs: its status offers **Cancel**, and Enter or Esc does the same. A cancelled clone goes
+  back to the address with no failure shown, and its machine removes the folder it began. Cancel is sent on the window's
+  own line, the one the clone went on; this computer's service too old to read it is refused in words, and the clone
+  runs on.
 - **Taking a folder** (`onTake`, `OpenProjectRequest.purpose`): `project` opens it with no session; `session` opens the
   New session draft. A refusal keeps the palette open. Entry points are in `useOpenProject.ts`.
 
@@ -535,20 +571,52 @@ only when START does not fit. Cards and hints are drawn from the first frame and
 ## Project-specific: hiding the sidebar
 
 The sidebar shows or collapses (`App::sidebar`) to a narrow rail (`draw_rail`): `»`, `⌕`, `+`, one status mark per
-session and `≡`. Leader `b` or the `«` button collapses it; `»` brings it back.
+session and `≡`. Leader `b` or the `«` button collapses it; `»` brings it back. **Focus mode** (leader `Ctrl+F`, or
+Search commands) zooms the pane and collapses the sidebar in one step, and the same key puts back the zoom and the
+sidebar as they were before it (`App::focus_before`).
 
 ## Project-specific: the sidebar
 
-(`client/screen/side.rs`.) Sessions grouped by status (`Needs you`, `Working`, `Done`, `Idle`; the default) or by
-machine, agents and shells alike; the daemon's workspaces are not shown. There is no filter field (`/` opens a Filter
-sessions modal) and no folder grouping. A folded heading keeps its count; a filter shows every match whatever is
-folded. Within a group rows follow the sort, so a row moves when its status changes group. Rows carry no status words
+(`client/screen/side.rs`.) Sessions grouped by project (the default), by status (`Needs you`, `Working`, `Done`,
+`Idle`) or by machine, agents and shells alike (`Saved::grouping`; `g` or the `≡` menu); the daemon's workspaces are
+not shown. There is no filter field (`/` opens a Filter sessions modal). A folded heading keeps its count; a filter
+shows every match whatever is folded. Grouped by status or machine, rows follow the sort within a group, so a row moves
+when its status changes group.
+
+**By project** (`screen/side_projects.rs`) the TUI keeps the desktop's rules, ported with their tests: where a session
+goes and which projects are kept are `screen/opened_projects.rs` (`groupByProject`, `closeProject`), the order, the
+machine headings and the filter's choices `screen/project_tree.rs` (`sidebarOrder`, `machineSections`,
+`filterChoices`, `listedInSidebar`). A project is a folder on a machine; a git session sits under its repository's
+main checkout, any other under the deepest opened folder around it, and a session in the start folder (Settings, else
+the home folder) under **No project**, last, only while it has sessions; another machine's home is not known to the
+TUI, so a session there opens a project of its own. A project opened by a session stays listed after its sessions
+end only when one of them was in git; a folder you open (Open a folder…) stays until you close it. Each heading is a
+fold arrow, two letters in the project's colour and its name; folded, it shows its most urgent mark and its count; a
+project with no session is faint. Its sessions sit under it in the order they were made, a row on a branch naming only
+the branch. With two or more machines the projects sit under a heading per machine, and rows there drop the machine
+from their place line. The sort (`s`, or the `≡` menu) is opened last first, A to Z, or by machine; **Show project…**
+and **Show machine…** narrow the list for the run, and the header then says `only <name>`. A shell the daemon keeps
+in another session's tab (`TermInfo::tab_of`) is that session's, not a row, only while that session is a row; an agent
+always has a row. A heading's click folds it, its `+` starts a shell in its folder, and its right-click (or `p` on a
+row, or **Projects…** in the `≡` menu for a project with no session) opens its menu: New terminal, New worktree and
+Open worktree… (git only), Copy path, Rename project…, Colour… and **Close project…**, which asks, stops its sessions
+and takes it off the list once none of them is listed. No project has only New terminal and Copy path.
+
+**Pane colours.** The `≡` menu's Plain panes / Colour panes by project / by machine edges every pane but the focused
+one in its project's colour, or its machine's (this computer's stay plain); the focused pane keeps the focus colour.
+A project's or a remote machine's **Colour…** picks one of the theme's identity colours (`Theme::identity`,
+`theme::IDENTITY_COLOURS`) or None; absent, the colour is made from the name, never red or gray. Rows carry no status words
 but `limited 16:30` (`TermInfo.resume_at`, while still ahead). A session whose machine is down is drawn in `idle`. A
-helper names its starter; the starter's helper count is never a status (`mark_helpers`). Subagents come from
+helper sits one step in under the session at the top of its starters, after a line that counts them, shows the most
+urgent state among them and folds them (`Space` or a click; kept for the run); the session and its helpers sit in the
+group of the most urgent of them, so a helper that needs you is never under Idle. A helper whose starter is not listed
+is an ordinary row that names its starter; the count is never a status (`mark_helpers`, `nest_helpers`). Subagents come from
 `TermInfo::subagent_activity` and clear after `FINISHED_LINGER_SECS`; the agent's own background list outranks the
 daemon's count, so a lost stop neither leaves a row nor holds the session as working. **Put away**
 (`screen/put_away.rs`) stops and moves nothing, with a 6 s undo; a put-away session is hidden except while it needs you.
-`F2` renames in place through the shared rename. Keys are in `screen/side_keys.rs`.
+`F2` renames in place through the shared rename. The terminal has no hover: `d` shows the desktop's hover card
+(`screen/detail_card.rs`, the same facts and order as `hoverCard.ts`) beside the cursor's row without dimming, and it
+follows the cursor until `d` or Esc. Keys are in `screen/side_keys.rs`.
 
 **Status glyphs** (`screen/status_mark.rs`): by default (`ui.glyphs = "unicode"`) each state has its own shape, so
 colour is not the only cue: `!` needs you, `✓` done, `×` problem, `–` idle, `┆` unreachable machine; working is the
@@ -567,7 +635,8 @@ sessions that need you, then finished ones, at most ten each, then **Show Maiker
 system's, so it takes no theme. Closing the window still closes the app.
 
 The window title says "Maiker · N need you" and the app icon carries the count where the system has one
-(`useAttentionBadge`). With **Notification sound** on, a session that needs you or finishes rings. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
+(`useAttentionBadge`). The TUI sets its host terminal's tab title to the focused session's mark and name, then the same
+words (`window_title`), and writes it only when it changes. With **Notification sound** on, a session that needs you or finishes rings. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
 
 ## Project-specific: closing, service and update states
 
@@ -585,6 +654,13 @@ The window title says "Maiker · N need you" and the app icon carries the count 
 - **Service a release behind** (desktop, `serviceRestart.ts`): with **Restart the service when idle** on (the default)
   the window restarts it at the first quiet moment. A service that cannot say who is working, or whose sessions are not
   saved, is never restarted unasked. Whether it is behind is read from the real version mismatch.
+- **Updates when idle** (TUI, `client/idle_update.rs`, `screen/release.rs`): the desktop's rules, ported with their
+  tests. With `[updates] install_when_idle` on, a release that was found (not one skipped) is fetched and installed,
+  and the window switches to it, only while no session is working or needs you, nobody typed or pasted for five minutes
+  and the terminal reports the window out of focus (a terminal that never reports focus never installs unasked). With
+  `restart_service_when_idle` on, an older service is restarted through the usual restart once no session is working,
+  needs you or is unknown and its sessions come back (`restore.enabled`, or none), once per older version. A config
+  that cannot be read turns both off.
 - **Updates & help** (desktop, `UpdatesPage.tsx`): the repair never speaks the service's protocol. Every restart goes
   through `RestartServiceDialog` first; **Force update** without saved sessions needs its explicit confirm.
 - **No sessions**: the desktop's empty state (`EmptyStart.tsx`) shows once the service has listed its sessions, headed
@@ -602,7 +678,9 @@ Code: `client/screen/machines.rs`, `client/machine_flow.rs`, `client/machine_con
   buttons, never the state. Toasts and sounds from a machine are off until turned on; clipboard writes are on until
   turned off, and turning them on asks first.
 - **A machine's details** (`machine_info.rs`): answers carry a tag, so a stray answer is dropped. GitHub sign-in runs
-  exactly `GITHUB_SIGN_IN_COMMAND` in a session on that machine. A git rule is written only after a clean preview.
+  exactly `GITHUB_SIGN_IN_COMMAND` in a session on that machine. A git rule is written only after a clean preview. For
+  this computer `s` saves the last 4 MB of the service log, from a whole line, to Downloads as the desktop's Save a copy
+  does (`service_log.rs`), off the UI thread and never over a file that is there.
 - **Windows** shows `Windows: use ssh keys or an agent. Password prompts work in the popup but are not remembered.`
 - **Adding shows no steps** (ADR 0017). A target ssh would read as an option, or with whitespace, is refused before
   anything runs. The entry is `name` and `target` only, so ssh's own config applies, appended atomically to
@@ -627,15 +705,26 @@ The desktop References tab (`features/inspect/ReferencesTab.tsx`) lists `.maiker
 files are seen by every agent and kept on this computer, not in git, and only lists: adding, renaming and removing are
 the TUI's (`maitty-terminal-client/src/references.rs`). Not built: a dedicated Branches view.
 
+**Pull requests in the TUI** are a side panel tab (`screen/pulls_sheet.rs`, `pull_reader.rs`) that asks the pane's own
+machine (`Query::PullRequests`, `Query::PullRequest`), so they work on another machine too. It reads only: creating
+and merging stay in Changes. Everything from GitHub is drawn as plain text, and a read pull request is cleaned again
+on arrival (`PullDetail::cleaned`). Not built in the TUI: the desktop's Yours / Needs you / Failing filter and its
+GitHub sign-in card (the list says to run `gh auth login` on that machine).
+
 ## Project-specific: features that need a pane's files
 
-Files, Changes, Find, Branches, References, connecting an agent, worktree actions (but Clean up worktrees) and the
+Files, Changes, Find, Branches, References, Skills, connecting an agent, worktree actions (but Clean up worktrees and the
+Worktrees view of either client, which ask the machine's daemon; their Merge and Recreate run this computer's git and
+are refused for another machine) and the
 TUI's Resume a conversation here read or change the files of their pane. For a pane on another machine they only show
 one error toast, always: "<Feature> is local-only in v1: the files are on <machine>, not on this computer." The check
 is per pane. Menu entries that would run git in a remote pane's folder are left out of its menu.
 
 - **Changes is the exception**: both clients read and commit another machine's changes through its daemon, with its git
-  identity and sign-in; merge, discard and the editor stay this computer's. Files lists its folders (ADR 0014).
+  identity and sign-in, and discard a file's changes there; merge, throwing a worktree away and the editor stay this computer's. Files lists its folders (ADR 0014).
+- **Files is the other exception**: both clients list another machine's folders one at a time and read and save its
+  markdown documents through its daemon (ADR 0014); any other file there shows "Only Markdown documents open from
+  <machine>", and the TUI's recent files, external editor and open-outside stay this computer's.
 - **Dropping files** (`dropRoute.ts`, host `file_send.rs`, ADR 0007): local paths are typed, quoted for the shell; on
   another machine regular files are sent over ssh (100 MB each, at most 10, more refused whole), one at a time, under a
   progress toast with no close button.
@@ -679,7 +768,9 @@ Rules for `apps/gui/src/features/settings/components/DesktopSettings.tsx` (look 
 The side panel's **Skills** surface (`features/skills/`) lists the focused project's skills, then the user's own, for
 Claude Code and Codex. This computer's sessions only. It reads and removes; it installs nothing, and there is no
 plugin, MCP server or marketplace interface. A project's skill opens in the file pane; a user's, which is outside every
-project, opens read-only in a window. Removing asks first, with Cancel focused.
+project, opens read-only in a window. Removing asks first, with Cancel focused. The TUI has the same as a side panel
+tab (`screen/skills_sheet.rs`): every skill reads in the panel, and its removal question keeps the skill on Enter;
+only `d` removes it.
 
 ## Project-specific: desktop chat view
 

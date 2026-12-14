@@ -122,7 +122,7 @@ pub fn log_problem(line: String) {
     let now = Instant::now();
     let Ok(mut pace) = PACE.lock() else { return };
     if pace.get_or_insert(Pace { since: now, lines: 0 }).allows(now) {
-        tracing::warn!(target: "maitty_gui_lib::window", "{}", crate::diagnostics::cleaned_here(&one_line(&line)));
+        tracing::warn!(target: "maitty_gui_lib::window", "{}", maitty_diagnostics::cleaned_here(&one_line(&line)));
     }
 }
 

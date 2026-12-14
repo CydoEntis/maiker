@@ -25,6 +25,7 @@ pub mod remote_repo;
 mod remote_scripts;
 pub mod remote_send;
 pub mod remote_snapshot;
+pub mod remote_worktrees;
 mod ssh_command;
 pub mod ssh_hosts;
 pub mod ssh_run;

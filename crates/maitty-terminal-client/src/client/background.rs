@@ -382,17 +382,31 @@ impl App {
                 // The output a failure waited for may be what failed; a later reply is not its.
                 self.screen.failure_ask = None;
                 self.remote_changes_failed(machine, &e);
+                self.remote_files_failed(machine, &e);
+                self.turn_failed(machine, &e);
                 if machine == MachineId::LOCAL {
                     self.resume_failed();
+                    self.import_failed();
                     self.pane_search_failed();
                 }
                 self.tidy_failed(machine);
+                self.kept_failed(machine, &e);
+                if machine == MachineId::LOCAL {
+                    self.branch_worktree_wait = None;
+                }
                 // A listing another machine refused leaves the Finder waiting no more.
                 if let Mode::Finder(fd) = &mut self.mode
                     && fd.machine == machine
                     && fd.waiting
                 {
                     (fd.waiting, fd.missing) = (false, true);
+                }
+                // So does a folder that machine refused to make: the reason shows beside it.
+                if let Mode::Finder(fd) = &mut self.mode
+                    && fd.machine == machine
+                    && fd.making.take().is_some()
+                {
+                    fd.make_failed = Some(crate::hidden::sanitize(&e, false));
                 }
                 self.notify(e, true);
             }
@@ -440,17 +454,31 @@ impl App {
                         || !self.snap.terms.is_empty()
                         || !self.snap.conversations.is_empty()) => {}
             ServerMsg::Bye => self.quit = Some("server exited".into()),
+            ServerMsg::Reply(Reply::Worktrees(list)) if self.kept_waits(machine) => {
+                self.kept_listed(machine, list)
+            }
+            ServerMsg::Reply(Reply::Ok) => self.kept_removed(machine),
             // Worktrees are listed for this computer's own folders only.
             ServerMsg::Reply(Reply::Worktrees(list)) if machine == MachineId::LOCAL => {
                 if let Mode::Worktrees { items, .. } = &mut self.mode {
                     *items = Some(list);
                 }
             }
+            // Sessions are brought in from this computer only.
+            ServerMsg::Reply(Reply::ImportableChats { tag, chats }) if machine == MachineId::LOCAL => {
+                self.importable_chats_arrived(tag, chats)
+            }
             // Saved conversations are listed for this computer's own folders only.
             ServerMsg::Reply(Reply::SavedConversations { tag, found })
                 if machine == MachineId::LOCAL =>
             {
                 self.saved_conversations_arrived(tag, found)
+            }
+            // A turn's changes: the pane's machine's snapshots, then its diff between two.
+            ServerMsg::Reply(Reply::Repo { tag, reply }) if self.turn_waits(machine, tag) => self.turn_arrived(reply),
+            // Files for a pane on another machine: that machine's answers.
+            ServerMsg::Reply(Reply::Repo { tag, reply }) if self.remote_files_waits(machine, tag) => {
+                self.remote_files_arrived(tag, reply)
             }
             // Changes for a pane on another machine: that machine's answers.
             ServerMsg::Reply(Reply::Repo { tag, reply }) if self.remote_diff_waits(machine, tag) => {
@@ -476,20 +504,32 @@ impl App {
             ServerMsg::Reply(Reply::GitHubRepos { tag, answer }) => self.github_repos_arrived(machine, tag, answer),
             ServerMsg::Reply(Reply::GitHubOwners { tag, answer }) => self.github_owners_arrived(machine, tag, answer),
             ServerMsg::Reply(Reply::Specialists(list)) => self.specialists_arrived(machine, list),
-            ServerMsg::Reply(Reply::WorktreeStanding(standing)) => self.tidy_standing_arrived(machine, standing),
-            ServerMsg::Reply(Reply::Folders { tag, listing }) => {
-                if let Mode::Finder(fd) = &mut self.mode
-                    && fd.machine == machine
-                {
-                    fd.listed_remote(tag, listing);
-                }
+            ServerMsg::Reply(Reply::PullRequests { tag, answer }) => self.pulls_arrived(machine, tag, answer),
+            ServerMsg::Reply(Reply::PullRequest { tag, answer }) => self.pull_arrived(machine, tag, answer),
+            // Skills are listed, read and removed on this computer only.
+            ServerMsg::Reply(Reply::Extensions { tag, answer }) if machine == MachineId::LOCAL => self.skills_reply(tag, answer),
+            ServerMsg::Reply(Reply::SkillFile { tag, answer }) if machine == MachineId::LOCAL => {
+                self.skill_text_arrived(tag, answer)
             }
+            ServerMsg::Reply(Reply::WorktreeStanding(standing)) => self.tidy_standing_arrived(machine, standing),
+            ServerMsg::Reply(Reply::Folders { tag, listing }) => self.folders_arrived(machine, tag, listing),
+            ServerMsg::Reply(Reply::FolderGit { tag, outcome }) => self.folder_git_arrived(machine, tag, outcome),
+            ServerMsg::Reply(Reply::Text(folder))
+                if machine == MachineId::LOCAL && self.branch_worktree_wait.is_some() =>
+            {
+                self.worktree_off_made(folder)
+            }
+            ServerMsg::Reply(Reply::FolderCreated { tag, outcome }) => self.folder_created(machine, tag, outcome),
             ServerMsg::Reply(Reply::Text(text)) if self.check_asked_of(machine) => {
                 self.check_output_arrived(text)
             }
             // Usage is kept by this computer's daemon only.
             ServerMsg::Reply(Reply::UsageReport(report)) if machine == MachineId::LOCAL => {
                 self.usage_report_arrived(report)
+            }
+            // Agents are signed in on this computer only.
+            ServerMsg::Reply(Reply::AgentSignIn { tag, agent, state }) if machine == MachineId::LOCAL => {
+                self.agent_sign_in_arrived(tag, agent, state)
             }
             // A machine's details ask its own daemon.
             ServerMsg::Reply(
@@ -709,8 +749,8 @@ impl App {
         let Some(View::Changes(v)) = &mut self.view else {
             return;
         };
-        // Another machine's diffs came with its review.
-        if Self::remote_diff_for_selection(v) {
+        // A turn's diffs, or another machine's, came with its review.
+        if Self::held_diff_for_selection(v) {
             return;
         }
         let Some(r) = v.review.as_mut() else { return };
@@ -729,6 +769,10 @@ impl App {
         let Some(View::Files(v)) = &mut self.view else {
             return;
         };
+        // Another machine's file is not on this disk: its daemon reads it (`remote_files_tick`).
+        if v.remote.is_some() {
+            return;
+        }
         let Some(path) = v.preview_wanted.take() else {
             return;
         };
@@ -756,8 +800,8 @@ impl App {
             return;
         }
         self.spawn_bg(move || {
-            let (list, repo) = screen::Finder::list_folders(&dir);
-            Bg::FolderList(dir, list, repo)
+            let read = screen::Finder::list_folders(&dir);
+            Bg::FolderList(dir, read)
         });
     }
 
@@ -799,6 +843,7 @@ impl App {
                 self.dirty = true;
                 return;
             }
+            Bg::Stopped(done) => return self.start_brought(done),
             Bg::Switched(r) => {
                 match r {
                     Ok(m) => self.notify(m, false),
@@ -850,8 +895,10 @@ impl App {
         };
         match (b, &mut self.mode) {
             (Bg::Changes(dir, r, now), _) => {
+                // While a turn's changes show, the working tree is read again when it is left.
                 if let Some(View::Changes(v)) = &mut self.view
                     && v.dir == dir
+                    && v.extra.turn.is_none()
                 {
                     match r {
                         Ok(r) => {
@@ -885,6 +932,7 @@ impl App {
             (Bg::Diff(dir, sel, lines), _) => {
                 if let Some(View::Changes(v)) = &mut self.view
                     && v.dir == dir
+                    && v.extra.turn.is_none()
                     && let Some(r) = v.review.as_mut()
                     && r.sel == sel
                 {
@@ -945,9 +993,9 @@ impl App {
                     v.refresh_preview();
                 }
             }
-            (Bg::FolderList(dir, list, repo), _) => {
+            (Bg::FolderList(dir, read), _) => {
                 if let Mode::Finder(fd) = &mut self.mode
-                    && fd.listed(&dir, list, repo)
+                    && fd.listed(&dir, read)
                 {
                     self.dirty = true;
                 }

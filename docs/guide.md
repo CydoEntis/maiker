@@ -777,7 +777,7 @@ saved to the data directory a couple of seconds after it changes. On the next st
 
 - Panes reopen in their last known directory. For PowerShell, that requires your prompt to report it
   via OSC 7 or OSC 9;9, as oh-my-posh and starship can. Other shells are tracked automatically.
-- Agents wait for you. Each comes back as a shell offering its resume command; the desktop app asks which
+- Agents wait for you. Each comes back as a shell offering its resume command; both apps ask which
   ones to bring back. With hooks installed, maiker knows the exact session (`claude --resume <id>`).
   Otherwise it uses the agent's "most recent" form (`claude --continue`, `codex resume --last`).
   A Claude session with no conversation saved (the agent was opened but never sent a message)

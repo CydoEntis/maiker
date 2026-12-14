@@ -320,6 +320,51 @@ describe('the side panel’s Files and Changes', () => {
     cleanup()
   })
 
+  it('groups the changed files by folder: a folder’s box ticks its files, its heading folds them, and the summary counts the selection', async () => {
+    const patchOf = (header: string) => `diff --git a/x b/x\n${header}@@ -1 +1 @@\n-old\n+new\n`
+    daemonAnswers({
+      Diff: {
+        files: [
+          { path: 'README.md', additions: 2, deletions: 0, binary: false, patch: patchOf('') },
+          { path: 'src/a.ts', additions: 5, deletions: 1, binary: false, patch: patchOf('') },
+          { path: 'src/gone.ts', additions: 0, deletions: 7, binary: false, patch: patchOf('deleted file mode 100644\n') },
+        ],
+        additions: 7, deletions: 8, total_files: 3, truncated: false,
+      },
+      Status: { branch: 'main', ahead: 0, behind: 0, files: [] },
+    })
+    const onDiscard = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <RepoSurface term={5} kind="changes" project={{ name: 'app', colour: '#4a9' }} files={fileActions({ onDiscard })} changeActions={{ folder: '/home/me/app', machine: 0, suggested: 'x' }} onNotice={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    const src = await screen.findByRole('group', { name: 'src' })
+    expect(screen.getByRole('group', { name: 'the project’s top folder' })).toBeInTheDocument()
+    expect(screen.getByText('3 changed')).toBeInTheDocument()
+
+    fireEvent.click(within(src).getByLabelText('Commit every file in src'))
+    expect(screen.getByLabelText('Commit src/a.ts')).not.toBeChecked()
+    expect(screen.getByText('1 of 3 selected')).toBeInTheDocument()
+    expect(screen.getByLabelText('Commit every changed file')).toHaveProperty('indeterminate', true)
+    fireEvent.click(screen.getByLabelText('Commit src/a.ts'))
+    expect(within(src).getByLabelText('Commit every file in src')).toHaveProperty('indeterminate', true)
+    expect(screen.getByText('2 of 3 selected')).toBeInTheDocument()
+    expect(screen.getByText('+7')).toBeInTheDocument()
+
+    const fold = within(src).getByRole('button', { name: /^src/ })
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+
+    // A deleted file is struck through, and its row offers the discard the menu offers.
+    expect(screen.getByTitle('src/gone.ts').closest('.mx-changes-line')).toHaveAttribute('data-deleted', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to README.md' }))
+    expect(onDiscard).toHaveBeenCalledWith({ path: 'README.md', change: 'edited' })
+    cleanup()
+  })
+
   it('commits and opens the pull request in one step, and keeps the commit when the second half fails', async () => {
     const asked: string[] = []
     let opens = 0

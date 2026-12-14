@@ -186,7 +186,9 @@ repository the app shows, or from a person's own window any folder the person pi
 (`may_name_checkout`). It uses `create_trusted_worktree`, runs the repo's `on_create` and lists the
 folder in `made_worktrees`. Structured runtimes may not ask. With `base`, `branch` is always a new
 branch cut from `base`, never the base branch itself. Another machine's reply passes
-`remote_chat::vet_worktree_reply` (one plain absolute path).
+`remote_chat::vet_worktree_reply` (one plain absolute path). The terminal app's worktree picker
+sends it, with no `base`, to this computer's daemon for a branch a worktree already has, then opens
+a workspace in the folder the `Text` reply names; only the one reply it waits for is taken.
 `NewWorktree`'s `agent` and `prompt` are checked by the daemon (`daemon/branch_agent.rs`), and
 the prompt is quoted for the pane's shell (`Config::agent_command`), never interpolated.
 
@@ -605,6 +607,7 @@ focus never takes the keys.
 | `Query::CheckOutput` | `term.machine`; the reply is taken only for an open sheet or waiting failure on that machine |
 | `Hook`, `Usage` | sent by the CLI, never the window |
 | `Query::Worktrees` | focus machine (worktrees are local-only for other machines) |
+| `Query::KeptWorktrees`, `Query::WorktreeStanding`, and `TidyWorktrees` from a clean-up | the machine whose Worktrees section or clean-up list it is; merging and recreating run this computer's git, for this computer's worktrees only |
 | `NewWorkspace` from new session, shell here, split, recipes, new-agent dialog | `target_machine()`, or `Proj.machine` for a project's own |
 | `NewWorkspace` from a split menu | `term.machine` of the pane split |
 | `NewTab` (`SpawnTab`) | `target_machine()` with that machine's active workspace |
@@ -618,7 +621,10 @@ status setup, Worktrees) names what reads or writes a pane's files or runs git t
 computer, otherwise a toast and nothing else. Every entry point calls it. A window attached to one
 remote daemon (`--remote`) keeps its own worktrees; every other feature there is gated too. The
 message is one format, `routing::local_only_message`: "<Feature> is local-only in v1: the files
-are on <machine>, not on this computer."
+are on <machine>, not on this computer." Changes and Files are not gated for another machine's pane:
+they ask its daemon (`changes_more.rs`, `remote_files.rs`: `RepoRequest::Tree`, `FileStamped` and
+`Status`, `Command::SaveFile`) and take an answer only after `remote_repo::vet_repo_reply` or
+`vet_save_reply`.
 
 A pane's folder becomes a path on this computer only through `App::local_cwd(term)`, which is
 `None` for a pane on another machine. Git runs only in `local_git_projects`, never in a project

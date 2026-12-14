@@ -22,6 +22,15 @@ const CHART_ROWS: u16 = 3;
 const BAR_MAX_W: u16 = 6;
 /// Eighths of a cell, for the top of a bar.
 const EIGHTHS: [&str; 8] = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+/// The share of the monthly budget at which its bar turns the warning colour, then the error
+/// colour: the desktop ring's.
+const BUDGET_WARN_AT: f64 = 0.7;
+const BUDGET_OVER_AT: f64 = 0.9;
+/// Cells in the budget's bar.
+const BUDGET_BAR_W: usize = 20;
+const PERCENT: f64 = 100.0;
+/// The config key Settings keeps the budget under.
+const BUDGET_SETTING: &str = "monthly_budget";
 
 /// The tabs, in the order Tab steps through them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -203,6 +212,63 @@ fn bar_cell(eighths: u16, row: u16) -> &'static str {
     }
 }
 
+/// How far into the monthly budget the 30 days' reported cost is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BudgetUse {
+    /// The bar's filled share, at most all of it.
+    fraction: f64,
+    percent: u32,
+    tone: BudgetTone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BudgetTone {
+    Calm,
+    Warn,
+    Over,
+}
+
+/// The reported cost against a budget; None with no budget or no cost reported, since there is
+/// nothing to compare (a cost nobody reported is never taken as zero, ADR 0009).
+fn budget_use(cost: Option<f64>, budget: f64) -> Option<BudgetUse> {
+    let cost = cost.filter(|_| budget > 0.0)?;
+    let used = cost / budget;
+    let tone = if used >= BUDGET_OVER_AT {
+        BudgetTone::Over
+    } else if used >= BUDGET_WARN_AT {
+        BudgetTone::Warn
+    } else {
+        BudgetTone::Calm
+    };
+    Some(BudgetUse { fraction: used.min(1.0), percent: (used * PERCENT).round() as u32, tone })
+}
+
+/// The 30 days' line about the monthly budget: the cost against it as a bar, that no cost was
+/// reported to compare, or the key that sets one.
+fn budget_line(budget: f64, cost: Option<f64>, t: &Theme) -> Vec<Seg> {
+    let ground = Style::default().bg(t.card);
+    let key = ground.fg(t.strong).add_modifier(Modifier::BOLD);
+    if budget <= 0.0 {
+        return vec![seg("no monthly budget  ", ground.fg(t.muted)), seg("b", key), seg(" sets one", ground.fg(t.muted))];
+    }
+    let label = seg(format!("budget ${budget:.2}  "), ground.fg(t.muted));
+    let Some(used) = budget_use(cost, budget) else {
+        return vec![label, seg("no cost reported to compare", ground.fg(t.muted))];
+    };
+    let ink = match used.tone {
+        BudgetTone::Calm => t.accent,
+        BudgetTone::Warn => t.blocked,
+        BudgetTone::Over => t.err,
+    };
+    let filled = ((used.fraction * BUDGET_BAR_W as f64).round() as usize).min(BUDGET_BAR_W);
+    vec![
+        label,
+        seg("▰".repeat(filled), ground.fg(ink)),
+        seg("▱".repeat(BUDGET_BAR_W - filled), ground.fg(t.line)),
+        seg(format!("  {}% used", used.percent), ground.fg(ink).add_modifier(Modifier::BOLD)),
+    ]
+}
+
 /// A plan limit: `5h 40% · resets 14:00`.
 fn limit_words(l: &Limit) -> String {
     format!("{} {:.0}% · resets {}", l.name, l.used, crate::clock::local_hm(l.resets_at))
@@ -288,13 +354,16 @@ fn draw_now(app: &mut App, f: &mut Frame, area: Rect, t: &Theme) {
         );
         y += 1;
     }
-    panel_bar(buf, r, t, &usage_keys(!rows.is_empty()));
+    panel_bar(buf, r, t, &usage_keys(app.usage_view.tab, !rows.is_empty()));
 }
 
-fn usage_keys(rows: bool) -> Vec<(&'static str, &'static str)> {
+fn usage_keys(tab: UsageTab, rows: bool) -> Vec<(&'static str, &'static str)> {
     let mut keys = vec![("Tab", "period")];
     if rows {
         keys.extend([("↑↓", "move"), ("Enter", "open")]);
+    }
+    if tab == UsageTab::Period(UsagePeriod::Month) {
+        keys.push(("b", "budget"));
     }
     keys.push(("Esc", "close"));
     keys
@@ -333,7 +402,7 @@ fn draw_period(app: &mut App, f: &mut Frame, area: Rect, period: UsagePeriod, t:
     let Some(report) = report else {
         let said = refused.unwrap_or_else(|| "asking this computer for its usage…".to_string());
         put(buf, x, y, &[seg(said, ground.fg(t.muted))], end);
-        panel_bar(buf, r, t, &usage_keys(false));
+        panel_bar(buf, r, t, &usage_keys(app.usage_view.tab, false));
         return;
     };
     let totals = period_figures(&report.totals);
@@ -352,6 +421,11 @@ fn draw_period(app: &mut App, f: &mut Frame, area: Rect, period: UsagePeriod, t:
     }
     put(buf, x, y, &[seg(about, ground.fg(t.muted))], end);
     y += 2;
+    // A month's budget measured against a week would mislead, so only 30 days shows it.
+    if period == UsagePeriod::Month {
+        put(buf, x, y, &budget_line(app.cfg.monthly_budget, report.totals.cost, t), end);
+        y += 2;
+    }
     if period != UsagePeriod::Day {
         y = draw_chart(buf, x, y, end, &report, t) + 1;
     }
@@ -384,7 +458,7 @@ fn draw_period(app: &mut App, f: &mut Frame, area: Rect, period: UsagePeriod, t:
     if hidden > 0 && y < bar_y {
         put(buf, x, y, &[seg(format!("+ {hidden} more"), ground.fg(t.muted))], end);
     }
-    panel_bar(buf, r, t, &usage_keys(!report.sessions.is_empty()));
+    panel_bar(buf, r, t, &usage_keys(app.usage_view.tab, !report.sessions.is_empty()));
 }
 
 /// The day chart: a bar per day, scaled to the busiest, the first and last day under it and the
@@ -481,6 +555,7 @@ impl App {
             KeyCode::BackTab | KeyCode::Left => {
                 self.usage_tab(TABS[(at + TABS.len() - 1) % TABS.len()])
             }
+            KeyCode::Char('b') if self.usage_view.tab == UsageTab::Period(UsagePeriod::Month) => self.edit_budget(),
             KeyCode::Enter => match self.usage_terms().get(self.usage_view.sel) {
                 Some(Some(term)) => self.screen_focus(*term),
                 Some(None) => self.notify("that session is closed".into(), false),
@@ -490,6 +565,18 @@ impl App {
                 let n = self.usage_terms().len();
                 Self::list_move(&mut self.usage_view.sel, n, k);
             }
+        }
+    }
+
+    /// `b` on 30 days: Settings on the budget's row, its amount ready to type.
+    fn edit_budget(&mut self) {
+        self.back_to_setting(BUDGET_SETTING);
+        let Some(setting) = crate::client::modal::SETTINGS.iter().find(|s| s.path == BUDGET_SETTING) else {
+            return;
+        };
+        let amount = crate::client::modal::dollars_text(&self.cfg, setting);
+        if let Mode::ScreenSettings(v) = &mut self.mode {
+            v.editing = Some(amount);
         }
     }
 
@@ -528,6 +615,62 @@ mod tests {
         assert_eq!(week.map(|(a, b)| a - b), Some(6));
         assert_eq!(day_number("2026-13-01"), None);
         assert_eq!(day_number("soon"), None);
+    }
+
+    #[test]
+    fn the_budget_is_measured_only_against_a_reported_cost_and_warns_as_the_desktop_does() {
+        assert_eq!(budget_use(Some(10.0), 0.0), None, "no budget");
+        assert_eq!(budget_use(None, 50.0), None, "no cost reported is not zero");
+        let calm = budget_use(Some(25.0), 50.0).expect("a use");
+        assert_eq!((calm.percent, calm.tone), (50, BudgetTone::Calm));
+        assert_eq!(budget_use(Some(35.0), 50.0).map(|u| u.tone), Some(BudgetTone::Warn));
+        let over = budget_use(Some(60.0), 50.0).expect("a use");
+        assert_eq!((over.fraction, over.percent, over.tone), (1.0, 120, BudgetTone::Over));
+    }
+
+    fn frame(app: &mut App) -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).expect("a test terminal");
+        term.draw(|f| crate::client::render::draw(app, f)).expect("a frame");
+        let buf = term.backend().buffer().clone();
+        let text = (0..40).map(|y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
+        if maitty_shared::brand::env_var("SHOW").is_ok() {
+            println!("{text}");
+        }
+        text
+    }
+
+    fn month(cost: Option<f64>) -> UsageReport {
+        UsageReport {
+            period: UsagePeriod::Month,
+            from: "2026-11-13".into(),
+            to: "2026-12-12".into(),
+            retention_days: 90,
+            totals: UsageFigures { cost, turns: 4, ..UsageFigures::default() },
+            session_count: 1,
+            sessions_without_cost: 0,
+            sessions: Vec::new(),
+            days: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn thirty_days_shows_the_cost_against_the_budget_and_b_types_a_new_one() {
+        let mut app = crate::client::reference_fixture::world(crate::client::reference_fixture::Stage::None);
+        app.usage_view.tab = UsageTab::Period(UsagePeriod::Month);
+        app.usage_view.reports = vec![month(Some(40.0))];
+        app.mode = Mode::Usage;
+        let page = frame(&mut app);
+        assert!(page.contains("no monthly budget") && page.contains("b sets one"), "{page}");
+        app.cfg.monthly_budget = 50.0;
+        let page = frame(&mut app);
+        assert!(page.contains("budget $50.00") && page.contains("80% used"), "{page}");
+        app.usage_view.reports = vec![month(None)];
+        assert!(frame(&mut app).contains("no cost reported to compare"));
+        app.on_usage_key(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE));
+        let Mode::ScreenSettings(v) = &app.mode else {
+            panic!("b opens Settings, not {:?}", app.mode)
+        };
+        assert_eq!(v.editing.as_deref(), Some("50.00"), "on the budget, ready to type");
     }
 
     #[test]

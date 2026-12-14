@@ -32,7 +32,13 @@ pub enum Kind {
     /// A folder: Enter opens the folder browser to pick one.
     Folder,
     Spinner,
+    /// An amount in US dollars, 0 for none: the arrows step it, Enter types one.
+    Dollars,
 }
+
+/// How far the arrows move a dollar amount.
+const DOLLARS_STEP: f64 = 10.0;
+const CENTS_PER_DOLLAR: f64 = 100.0;
 
 /// Editors the app offers when they're installed.
 pub const EDITORS: &[&str] = &[
@@ -117,10 +123,12 @@ pub enum Cat {
     Sessions,
     Check,
     Keys,
+    /// The errors this window showed, each with its report: not a list of settings.
+    Problems,
 }
 
 impl Cat {
-    pub const ALL: [Cat; 9] = [
+    pub const ALL: [Cat; 10] = [
         Cat::General,
         Cat::Appearance,
         Cat::Alerts,
@@ -130,6 +138,7 @@ impl Cat {
         Cat::Sessions,
         Cat::Check,
         Cat::Keys,
+        Cat::Problems,
     ];
 
     /// How many pages the design lists; the rest follow under a rule.
@@ -146,6 +155,7 @@ impl Cat {
             Cat::About => "About",
             Cat::Check => "Check",
             Cat::Keys => "Keys",
+            Cat::Problems => "Problems",
         }
     }
 }
@@ -169,6 +179,20 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         cat: Cat::General,
         help: "After this computer updates, each machine follows once its agents are idle. Off: press u on each in Machines.",
+    },
+    Setting {
+        path: "updates.install_when_idle",
+        label: "Install updates when idle",
+        kind: Kind::Bool,
+        cat: Cat::General,
+        help: "Never while an agent is working or waiting on you, nor within five minutes of typing, nor while this window is in front.",
+    },
+    Setting {
+        path: "updates.restart_service_when_idle",
+        label: "Restart the service when idle",
+        kind: Kind::Bool,
+        cat: Cat::General,
+        help: "After an update, an older service restarts by itself once no agent is working or waiting on you. Sessions come back.",
     },
     Setting {
         path: "ui.splash",
@@ -444,6 +468,13 @@ pub const SETTINGS: &[Setting] = &[
         help: "Restart agents in their last conversation (claude --resume, codex resume).",
     },
     Setting {
+        path: "restore.resume_without_asking",
+        label: "Resume without asking",
+        kind: Kind::Bool,
+        cat: Cat::Sessions,
+        help: "After a restart, resume every agent it stopped instead of asking which in Resume sessions.",
+    },
+    Setting {
         path: "restore.commands",
         label: "Re-run commands",
         kind: Kind::Bool,
@@ -595,6 +626,13 @@ pub const SETTINGS: &[Setting] = &[
         help: "An agent stopped by its plan limit is told \"continue\" once the limit resets.",
     },
     Setting {
+        path: "monthly_budget",
+        label: "Monthly budget",
+        kind: Kind::Dollars,
+        cat: Cat::Agents,
+        help: "In US dollars. Usage and cost (u) shows the last 30 days' reported cost against it. Enter types an amount; 0 is none.",
+    },
+    Setting {
         path: "permissions.bypass.claude",
         label: "Bypass Permissions · Claude",
         kind: Kind::Bool,
@@ -678,6 +716,10 @@ pub fn display(cfg: &Config, s: &Setting) -> String {
             (if is_on(cfg, s) { "on" } else { "off" }).into()
         }
         (Kind::Number { .. }, Some(toml::Value::Float(f))) => format!("{f:.2}"),
+        (Kind::Dollars, Some(v)) => {
+            let dollars = v.as_float().unwrap_or(0.0);
+            if dollars > 0.0 { format!("${dollars:.2}") } else { "none".into() }
+        }
         (Kind::Text, Some(toml::Value::String(t))) if t.is_empty() => "(shell)".into(),
         (_, Some(toml::Value::String(t))) => t,
         (_, Some(other)) => other.to_string(),
@@ -713,8 +755,36 @@ pub fn step(cfg: &Config, s: &Setting, dir: i64) -> Option<toml_edit::Value> {
             let next = &opts[(i + dir).clamp(0, opts.len() as i64 - 1) as usize];
             (if next == "default" { "" } else { next.as_str() }).into()
         }
+        Kind::Dollars => {
+            let v = cur.as_float().unwrap_or(0.0) + DOLLARS_STEP * dir as f64;
+            let max = crate::config::MONTHLY_BUDGET_MAX;
+            ((v.clamp(0.0, max) * CENTS_PER_DOLLAR).round() / CENTS_PER_DOLLAR).into()
+        }
         Kind::Text | Kind::Key | Kind::Folder | Kind::Spinner => return None,
     })
+}
+
+/// A dollar amount as the field shows it to edit: `12.50`, or empty for none.
+pub fn dollars_text(cfg: &Config, s: &Setting) -> String {
+    match current(cfg, s.path).and_then(|v| v.as_float()) {
+        Some(d) if d > 0.0 => format!("{d:.2}"),
+        _ => String::new(),
+    }
+}
+
+/// What was typed for a dollar amount, as the desktop's budget box reads it: empty is none, a
+/// leading `$` is allowed, and anything but a plain amount with at most two decimals, up to the
+/// largest budget, is refused.
+pub fn parse_dollars(text: &str) -> Option<f64> {
+    let cleaned = text.trim().trim_start_matches('$').trim();
+    if cleaned.is_empty() {
+        return Some(0.0);
+    }
+    let (whole, cents) = cleaned.split_once('.').unwrap_or((cleaned, ""));
+    let digits = |part: &str| part.chars().all(|c| c.is_ascii_digit());
+    let plain = !whole.is_empty() && digits(whole) && digits(cents) && cents.len() <= 2 && !cleaned.ends_with('.');
+    let value: f64 = cleaned.parse().ok().filter(|_| plain)?;
+    (value <= crate::config::MONTHLY_BUDGET_MAX).then_some(value)
 }
 
 /// Write one setting into config.toml, keeping the rest of the file (comments included).
@@ -758,6 +828,25 @@ pub fn edit_config(edit: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<()>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_budget_is_typed_as_the_desktops_box_reads_it() {
+        assert_eq!(parse_dollars(""), Some(0.0), "empty is no budget");
+        assert_eq!(parse_dollars(" $50 "), Some(50.0));
+        assert_eq!(parse_dollars("12.50"), Some(12.5));
+        for wrong in ["12.505", "-5", "abc", "1e3", "5.", ".5", "1000001"] {
+            assert_eq!(parse_dollars(wrong), None, "{wrong}");
+        }
+        let s = SETTINGS.iter().find(|s| s.path == "monthly_budget").expect("the budget setting");
+        let mut cfg = Config::default();
+        assert_eq!(display(&cfg, s), "none");
+        assert_eq!(dollars_text(&cfg, s), "");
+        assert_eq!(step(&cfg, s, -1).map(|v| v.to_string()), Some("0.0".into()), "never below none");
+        cfg.monthly_budget = 12.5;
+        assert_eq!(display(&cfg, s), "$12.50");
+        assert_eq!(dollars_text(&cfg, s), "12.50");
+        assert_eq!(step(&cfg, s, 1).map(|v| v.to_string()), Some("22.5".into()));
+    }
 
     #[test]
     fn settings_step_and_display() {

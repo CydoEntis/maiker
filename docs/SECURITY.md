@@ -146,9 +146,10 @@ Host commands that run or write something take only the agent's name, a machine,
   name before and after links are followed, a regular text file, bounded. The window calls it only on a
   click or a file opened with the app, never because output named a file. A network path in output is not
   looked up at all.
-- **`agent_auth_status`, `agent_sign_out`**: constant arguments to the agent's own CLI. The host reads
+- **`agent_auth_status`, `agent_sign_out`** (`maitty-agent-integrations`' `account.rs`): constant arguments to the agent's own CLI. The host reads
   and keeps no credential file. The account email and plan are shown only in Settings, never logged.
-  Signing in is the agent's own command in a terminal session.
+  Signing in is the agent's own command in a terminal session. The terminal app's Settings › Agents calls the same
+  code, off its UI thread, and shows the email and plan only there.
 - **`start_github_sign_in(machine)`**: a terminal session whose first command is the constant
   `GITHUB_SIGN_IN_COMMAND`. The host reads no code, password or token.
 - **`log_problem`**: the words of an error the window showed, as one cleaned, cut line at a limited
@@ -157,9 +158,11 @@ Host commands that run or write something take only the agent's name, a machine,
   the words of the problem a report is about and its machine's number. A report goes nowhere by
   itself: it is shown, then the person copies or saves it. It may hold another machine's service log
   (`vet_service_log`), cleaned like the rest. Diagnostics read only files the host names and never sessions, conversations, settings,
-  `config.local.toml` or the environment; everything passes `diagnostics/redact.rs`. Redaction is
+  `config.local.toml` or the environment; everything passes `maitty-diagnostics`' `redact.rs`, which the terminal app's report uses too. Redaction is
   heuristic and the log names folders and sessions, so both settings say to look before sharing. Save
-  goes to a path from the host's own dialog; an export never replaces a file.
+  goes to a path from the host's own dialog; an export never replaces a file. The terminal app's Report problem
+  (`screen/report.rs`) builds the same report from the same files and the words of its own errors, through the same
+  `redact.rs`, and saves it in Downloads under a fixed name, numbered, never over a file; nothing is sent.
 - **Image paste** (`image_paste.rs`): bytes and paths from
   the webview are untrusted. The type comes from the first bytes, size is capped, a path is followed
   only to a regular file, the copy is owner-only in the app's cache with a cleaned name, and only the
@@ -298,10 +301,11 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Attention` | apply | sound only with `sounds`, toast only with `notices` |
 | `Clipboard` | gated by `clipboard` (on unless `false`) | bounded; the toast names the machine |
 | `Notice`, `Raise` | gated by `notices` | a cleaned toast, never this computer's undo hint |
-| `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` reply never fills this computer's picker |
+| `Error`, `Reply` | answer, cleaned | only while a request to that machine is unanswered; a `List` is checked like a `State`; a `Worktrees` or `WorktreeStanding` reply passes `remote_worktrees`, and one it refuses becomes that machine's error; a `Worktrees` reply never fills this computer's picker |
 | `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
-| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady`, `WorktreesTidied` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
+| `Reply::WorktreesTidied` | ignore on the attached line | taken only on a request line of the Worktrees view, through `remote_worktrees::vet_worktrees_tidied` |
+| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
 
 The opt-ins are read from the machine's `[[machines]]` entry by name; a machine no entry names has
 all of them off.
@@ -348,7 +352,8 @@ daemon reads, stores and logs no token.
 
 - **Cloning** (`Query::CloneRepo`, `daemon/clone.rs`): only an `https://`, `ssh://`, `git://` or
   `user@host:path` address, bounded, with no whitespace, control character or leading `-`, passed after
-  `--`. Local paths, `file://`, `http://` and `ext::` are refused.
+  `--`. Local paths, `file://`, `http://` and `ext::` are refused. `Command::CancelClone` reaches only the clones of
+  the connection that started them, and only a human client's.
 - **Git identities** (`Query::GitIdentities`, `Query::GitIdentityRule`): reading follows only Maiker's
   own `git-identities` files. A rule writes only one `includeIf` entry and one file of Maiker's, with a
   checked GitHub login (`is_login`) in its `gh auth token` helper and no token. The person sees the
@@ -429,6 +434,10 @@ follows the closed-session rules. The file is owner-only. Another machine's answ
 - On another machine only `BranchWorktree` and a bare `NewWorktree` make a worktree; both need that
   daemon's `Start` grant and take back only a plain folder or a cleaned `List`
   (`vet_worktree_reply`, `vet_new_worktree_reply`).
+- The Worktrees view (both clients) asks another machine's daemon for the worktrees it keeps, where one stands, and to remove some
+  (`Query::KeptWorktrees` and `WorktreeStanding` are human-only; that daemon checks each folder is a worktree its
+  repository lists). An answer naming a folder that is not one plain absolute path is refused whole, never cleaned
+  into another folder (`remote_worktrees`). Merge and Recreate are never sent: they run this computer's git.
 
 ## Project-specific: followed transcripts
 
@@ -467,6 +476,8 @@ Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-
 - No credential passes through Maiker. Output is scanned once and dropped; nothing is logged.
 - One login per agent, bounded, killed on cancel. Human-only; another machine's reply is ignored.
 - Claude's paste-a-code flow is not supported: a code in a text box would be a credential (ADR 0006).
+- The terminal app asks only this computer's daemon and drops any other machine's answer. Its link opens only as a
+  web link (`open_link`); the code and link are copied only on `c` or `y`.
 - GitHub runs `gh auth login --web` with `GH_PROMPT_DISABLED=1`; only the code and device address are
   kept, `gh` keeps the token, and `gh auth status`'s text is not read. Sign-out passes only a login `gh`
   reported and `is_login` checked.
@@ -482,7 +493,7 @@ Removed with the chat view ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-
 
 ## Project-specific: installing an agent from the desktop
 
-`install_agent` (`agent_install.rs`) runs an agent's documented install, which runs remote code as the
+`install_agent` (`maitty-agent-integrations`' `install.rs`) runs an agent's documented install, which runs remote code as the
 person:
 
 - The window sends only an agent name. The command comes from an allowlist in code (fixed `https://`
@@ -492,6 +503,8 @@ person:
 - No shell line is built from input; nothing is interpolated.
 - Never elevated. One at a time, bounded, no input; output is cleaned and never run or stored.
 - Copilot is not supported (ADR 0005).
+- The terminal app's Settings › Agents runs the same install: the command is shown on the agent's row and runs only
+  on a second Enter; its output is shown on that row, cleaned, and kept nowhere.
 - Limits: vendor scripts are trusted as far as their domains; no checksum.
 
 ## Project-specific: installing an agent from the ACP registry
@@ -525,7 +538,9 @@ The desktop host sends terminal output to its window over a WebSocket
   `..`, no links, not under `.git`), writes only an existing plain file, bounded, atomically, and
   refuses with `ChangedOnDisk` when the file changed. Agent clients cannot send it.
 - On another machine only markdown is saved (`remote_repo::may_save`, checked there too), and replies
-  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only.
+  are vetted (`vet_save_reply`); a document whose text had to be cleaned is read-only. The terminal
+  app's Files (`remote_files.rs`) holds to the same: only markdown is read or saved there, and every
+  answer goes through `vet_repo_reply` or `vet_save_reply` before it is used.
 - The window skips the version check only after the person pressed Overwrite.
 - Not covered: a change between the last check and the rename.
 

@@ -209,6 +209,10 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
             let v = (**v).clone();
             super::screen::machine_info::draw_machine_info(app, f, area, &t, &v);
         }
+        Mode::Report(v) => {
+            let v = (**v).clone();
+            super::screen::report::draw_report(app, f, area, &t, &v);
+        }
         Mode::Helper(v) => {
             let v = (**v).clone();
             super::screen::draw_helper(app, f, area, &t, &v);
@@ -232,6 +236,25 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
         Mode::Tidy(v) => {
             let v = (**v).clone();
             super::screen::draw_tidy(app, f, area, &t, &v);
+        }
+        Mode::Kept(v) => {
+            let v = (**v).clone();
+            super::screen::draw_kept(app, f, area, &t, &v);
+        }
+        Mode::Import(v) => {
+            let mut v = (**v).clone();
+            super::screen::draw_import(app, f, area, &t, &mut v);
+            if let Mode::Import(shown) = &mut app.mode {
+                shown.picker.scroll = v.picker.scroll;
+            }
+        }
+        Mode::Resume(v) => {
+            let mut v = (**v).clone();
+            super::screen::draw_resume(app, f, area, &t, &mut v);
+            // The list scrolled to keep the cursor in view.
+            if let Mode::Resume(shown) = &mut app.mode {
+                shown.picker.scroll = v.picker.scroll;
+            }
         }
         Mode::Machines(v) => {
             let v = (**v).clone();
@@ -729,6 +752,18 @@ fn draw_worktrees(
                 seg("+ ", st.fg(t.accent)),
                 seg("add a worktree on ", st.fg(t.text)),
                 seg(truncate(name, 40), st.fg(if on { t.strong } else { t.text }).add_modifier(Modifier::BOLD)),
+            ],
+            super::WtRow::Off(w) => vec![
+                seg("+ ", st.fg(t.accent)),
+                seg("new worktree off ", st.fg(t.text)),
+                seg(truncate(&w.branch, 40), st.fg(if on { t.strong } else { t.text }).add_modifier(Modifier::BOLD)),
+                seg(
+                    format!(
+                        "   in use in {}",
+                        w.path.file_name().map_or_else(|| w.path.display().to_string(), |n| n.to_string_lossy().into_owned())
+                    ),
+                    st.fg(t.muted),
+                ),
             ],
             super::WtRow::Create(text) => vec![
                 seg("+ ", st.fg(t.done)),

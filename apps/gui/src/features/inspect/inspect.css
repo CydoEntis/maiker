@@ -111,17 +111,16 @@
 .mx-changes-branch.is-button:hover:not(:disabled) { background: var(--m-hover); }
 .mx-changes-branch > span[aria-hidden] { color: var(--dim); font-size: 10px; }
 .mx-changes-list { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 4px 6px; display: flex; flex-direction: column; gap: 2px; }
-.mx-changes-row { width: 100%; min-height: 38px; display: flex; align-items: center; gap: 9px; padding: 4px 8px; border-radius: var(--r-control); text-align: left; color: var(--fg2); }
+.mx-changes-row { width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--r-control); text-align: left; color: var(--fg2); }
 .mx-changes-row:hover { background: var(--m-hover); color: var(--fg); }
 .mx-changes-row.is-current { background: var(--c-sel-bg); box-shadow: var(--c-sel-sh); color: var(--fg); }
 .mx-changes-row.is-current:focus-visible { box-shadow: var(--focus-edge); }
-.mx-changes-letter { flex: none; width: 10px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; text-align: center; }
-.mx-changes-letter.is-add { color: var(--ok); }
-.mx-changes-letter.is-edit { color: var(--warn); }
-.mx-changes-letter.is-remove { color: var(--danger); }
-.mx-changes-name { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.mx-changes-name b { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mx-changes-name small { font-size: 10.5px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A file's status letter on a 14% tint of its own colour. */
+.mx-changes-letter { --tone: var(--warn); flex: none; width: 16px; height: 16px; display: inline-grid; place-content: center; border-radius: var(--r-badge); background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--tone); font-family: var(--mono); font-size: 10px; font-weight: 700; }
+.mx-changes-letter.is-add { --tone: var(--ok); }
+.mx-changes-letter.is-remove { --tone: var(--danger); }
+.mx-changes-name { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-changes-line[data-deleted="true"] .mx-changes-name { color: var(--dim); text-decoration: line-through; }
 .mx-changes-count { flex: none; display: flex; gap: 6px; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mx-changes-none { margin: auto; padding: 24px; font-size: 12.5px; color: var(--dim); text-align: center; }
 .mx-inspect-body { display: flex; flex-direction: column; gap: 10px; }
@@ -140,10 +139,16 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-inspect-action { height: 24px; padding: 0 8px; border-radius: var(--r-control); font-size: 12px; color: var(--fg2); box-shadow: inset 0 0 0 1px var(--pane-line); }
 .mx-inspect-action:disabled { opacity: .4; }
 .mx-commit { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.mx-commit-field { position: relative; }
 .mx-commit-message { width: 100%; min-height: 84px; max-height: 200px; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--line2); border-radius: var(--r-control); background: var(--m-well); color: var(--fg); font-family: inherit; font-size: 12.5px; line-height: 1.5; outline: none; }
 .mx-commit-message:focus { border-color: var(--accent-line); }
+.mx-commit-field .mx-commit-message { padding-bottom: 34px; }
+/* Suggest sits inside the message box, at its foot, so it reads as filling the box. */
+.mx-commit-field .mx-commit-text { position: absolute; right: 6px; bottom: 8px; height: 24px; padding: 0 8px; border-radius: var(--r-control); background: var(--m-raise); color: var(--fg2); }
 .mx-commit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* Commit takes the project's colour, as its ticked boxes do; with no project it is the accent. */
 .mx-commit-go { height: 30px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--r-control); font-size: 12.5px; font-weight: 600; color: var(--on-accent); background: var(--accent); }
+.mx-changes[style] .mx-commit-go { color: var(--t1); background: var(--project); }
 .mx-commit-go:disabled { opacity: .5; cursor: default; }
 .mx-commit-go kbd { font: 500 10.5px var(--mono); opacity: .75; }
 .mx-commit-soft { height: 30px; padding: 0 12px; border-radius: var(--r-control); font-size: 12.5px; font-weight: 500; color: var(--fg); background: var(--m-raise); border: 1px solid var(--line2); }
@@ -231,7 +236,20 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 
 .mx-changes-line { display: flex; align-items: center; gap: 4px; }
 .mx-changes-line .mx-changes-row { flex: 1; min-width: 0; }
-.mx-changes-tick { flex: none; margin: 0 0 0 6px; accent-color: var(--accent, currentColor); }
+.mx-changes-line .mx-pick-box { margin-left: 6px; }
+/* Discard owns its slot and only shows on the row's hover or its own focus, so the row never shifts. */
+.mx-changes-discard { flex: none; width: 26px; height: 26px; display: inline-grid; place-content: center; border-radius: var(--r-control); color: var(--muted); opacity: 0; transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.mx-changes-line:hover .mx-changes-discard, .mx-changes-discard:focus-visible { opacity: 1; }
+.mx-changes-discard:hover { background: var(--m-hover); color: var(--danger); }
+/* A folder of changed files: its box, then a heading that folds its files under a guide in the project's colour. */
+.mx-changes-group { list-style: none; }
+.mx-changes-folder { height: 28px; display: flex; align-items: center; gap: 4px; padding-left: 6px; }
+.mx-changes-folder-fold { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--r-control); text-align: left; }
+.mx-changes-folder-fold:hover { background: var(--m-hover); }
+.mx-changes-folder-icon { flex: none; display: inline-flex; color: var(--project, var(--muted)); }
+.mx-changes-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px var(--mono); color: var(--fg2); }
+.mx-changes-folder-count { flex: none; font: 500 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mx-changes-guide { list-style: none; margin: 0 0 2px 13px; padding: 0 0 0 8px; border-left: 1px solid color-mix(in srgb, var(--project, var(--muted)) 45%, transparent); display: flex; flex-direction: column; gap: 2px; }
 .mx-changes-scope { flex: none; margin: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--fg2); min-width: 0; overflow-wrap: anywhere; }
 .mx-changes-scope h3 { flex: 1; min-width: 0; margin: 0; font: inherit; }
 
@@ -256,9 +274,6 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 /* Select all: one tick for every changed file, how many there are, and the totals. */
 .mx-changes-all { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .mx-changes-all-count { flex: 1; min-width: 0; }
-.mx-changes-tick { flex: none; width: 14px; height: 14px; accent-color: var(--accent); }
-/* A native checkbox paints no box-shadow, so its row takes the underline instead. */
-.mx-changes-line:has(.mx-changes-tick:focus-visible), .mx-changes-all:has(.mx-changes-tick:focus-visible) { box-shadow: var(--focus-edge); }
 
 /* A file's text and its diff (`CodeView`, `PatchView`): one line per row, never wrapped, since code is read by its
    shape; the view scrolls sideways instead. The number, and a diff's `+` or `−`, are drawn here, not written, so copying

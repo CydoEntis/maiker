@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { LOCAL_MACHINE } from '@/api/machines'
 import { Button } from '@/components/ui/button'
 import { Bone } from '@/components/ui/bones'
 import { Tag } from '@/components/ui/tag'
@@ -21,9 +22,13 @@ type Props = {
   sessions?: number
 }
 
+/** What Merge and Recreate say on another machine's worktree: they run this computer's git. */
+const HERE_ONLY = 'This runs git on this computer, so it is not offered for another machine'
+
 /** One worktree of the project: its branch, where it stands, and Merge / Remove, or Recreate when its folder is gone. */
 export function WorktreeRow({ entry, main, machine, onChanged, detailed = false, sessions = 0 }: Props) {
   const standing = useStanding(machine, main, entry.path)
+  const here = machine === LOCAL_MACHINE
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState(false)
@@ -59,7 +64,7 @@ export function WorktreeRow({ entry, main, machine, onChanged, detailed = false,
         <span className="mx-wt-tag"><Tag tone="err">{standingTag(data)}</Tag></span>
         {detailed && <span className="mx-wt-age">Its folder was deleted, but git still lists it.</span>}
         <span className="mx-wt-actions">
-          <Button type="button" variant="ghost" size="sm" disabled={busy || main === null || entry.branch.startsWith('(')} title={entry.branch.startsWith('(') ? 'It was on no branch, so there is nothing to make it from.' : `Makes ${entry.branch} again at ${entry.path}`} onClick={() => { if (main !== null) run(() => recreateWorktree(main, entry.path, entry.branch, machine)) }}>Recreate</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy || !here || main === null || entry.branch.startsWith('(')} title={!here ? HERE_ONLY : entry.branch.startsWith('(') ? 'It was on no branch, so there is nothing to make it from.' : `Makes ${entry.branch} again at ${entry.path}`} onClick={() => { if (main !== null) run(() => recreateWorktree(main, entry.path, entry.branch, machine)) }}>Recreate</Button>
         </span>
         {note !== null && <small role="status" className="mx-wt-more">{note}</small>}
       </li>
@@ -87,7 +92,7 @@ export function WorktreeRow({ entry, main, machine, onChanged, detailed = false,
         ? <span className="mx-wt-age">{used === '' ? standingWords(data) : `${used} · ${standingWords(data)}`}</span>
         : <span className="mx-wt-age" title={standingWords(data)}>{ageWords(data)}</span>}
       <span className="mx-wt-actions">
-        <Button type="button" variant="ghost" size="sm" disabled={busy || blocked !== null} title={blocked ?? `Merge ${entry.branch} into the main checkout's branch (no fast-forward)`} onClick={() => { run(() => mergeWorktree(entry.path, machine)) }}>Merge</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy || !here || blocked !== null} title={!here ? HERE_ONLY : blocked ?? `Merge ${entry.branch} into the main checkout's branch (no fast-forward)`} onClick={() => { run(() => mergeWorktree(entry.path, machine)) }}>Merge</Button>
         {!sure && <Button type="button" variant="ghost" size="sm" disabled={busy || sessions > 0} title={sessions > 0 ? 'Close what runs in it first' : 'Removes the folder; the branch stays unless it is merged. Close what runs in it first'} onClick={() => { if (loss === null) remove(); else setSure(true) }}>Remove</Button>}
       </span>
       {sure && (

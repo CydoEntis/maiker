@@ -3039,6 +3039,7 @@ mod screen_tests {
     #[test]
     fn a_session_moves_to_the_group_of_its_state() {
         let (_, mut app) = super::design_tests::render_with(160, 45);
+        app.screen.saved.set_grouping(screen::Grouping::Status);
         let rows = |app: &mut App, codex: Status| {
             app.snap.terms.get_mut(&1).unwrap().status = Status::Idle;
             app.snap.terms.get_mut(&2).unwrap().status = codex;
@@ -4123,6 +4124,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         let o = draw(&mut app, 160, 45);
         show(&o);
@@ -4154,6 +4156,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         assert!(
             !draw(&mut app, 160, 45).contains("up to date"),
@@ -4167,6 +4170,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.update_checking = true;
         let o = draw(&mut app, 160, 45);
@@ -4326,6 +4330,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
         let Mode::ScreenSettings(v) = &app.mode else { panic!("Up closed Settings: {:?}", app.mode) };
@@ -4352,6 +4357,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         let o = draw(&mut app, 160, 45);
         show(&o);
@@ -4377,6 +4383,7 @@ mod screen_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
         app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         assert!(
@@ -6170,6 +6177,7 @@ mod settings_v8_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 
@@ -6262,20 +6270,19 @@ mod settings_v8_tests {
             "Codex",
             "✓ read from the process and screen",
             "Connect agents…",
-            "HELPERS",
-            "Sessions may start helpers",
-            "Subagents in the sidebar",
-            "LIMITS",
+            "ACCOUNTS",
         ] {
             assert!(o.contains(want), "Agents shows {want}: {o}");
         }
         // Further down, past the fold at this size.
-        assert!(
-            design::settings_rows(Cat::Agents)
-                .iter()
-                .any(|r| design::settings_group(r) == "AGENTS TALKING TO AGENTS"),
-            "agents talking to agents is on the page"
-        );
+        for group in ["HELPERS", "LIMITS", "AGENTS TALKING TO AGENTS"] {
+            assert!(
+                design::settings_rows(Cat::Agents)
+                    .iter()
+                    .any(|r| design::settings_group(r) == group),
+                "{group} is on the page"
+            );
+        }
         app.claude_hooks = Some(true);
         let o = draw(&mut app, 160, 45);
         super::check_settings_tests::show(&o);
@@ -7737,6 +7744,7 @@ mod check_settings_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 
@@ -8789,6 +8797,7 @@ mod check_wiring_tests {
             capturing: false,
             scroll: 0,
             in_rows: true,
+            ..Default::default()
         }));
     }
 
@@ -10385,10 +10394,10 @@ mod files_panel_tests {
         assert!(fd.list.is_empty(), "nothing is listed on typing");
         let names = |fd: &screen::Finder| fd.rows().into_iter().map(|(n, _, repo)| (n, repo)).collect::<Vec<_>>();
         assert_eq!(names(&fd), [(".".to_string(), false), ("..".to_string(), false)]);
-        let (elsewhere, _) = screen::Finder::list_folders(&dir.join("src"));
-        assert!(!fd.listed(&dir.join("src"), elsewhere, true), "another folder's listing");
-        let (list, repo) = screen::Finder::list_folders(&dir);
-        assert!(fd.listed(&dir, list, repo));
+        let elsewhere = screen::Finder::list_folders(&dir.join("src"));
+        assert!(!fd.listed(&dir.join("src"), elsewhere), "another folder's listing");
+        let read = screen::Finder::list_folders(&dir);
+        assert!(fd.listed(&dir, read));
         assert_eq!(
             names(&fd),
             [(".".to_string(), false), ("..".to_string(), false), ("src".to_string(), true)]
@@ -11355,13 +11364,13 @@ mod drawer_tab_tests {
     fn tab_and_shift_tab_cycle_files_changes_branch_and_references() {
         let (mut app, dir) = in_repo("cycle");
         app.act(Action::Files);
-        use screen::SheetKind::{Branch, Changes, Files, References};
-        for want in [Changes, Branch, References, Files] {
+        use screen::SheetKind::{Branch, Changes, Files, Pulls, References, Skills};
+        for want in [Changes, Branch, References, Pulls, Skills, Files] {
             key(&mut app, KeyCode::Tab, KeyModifiers::NONE);
             assert_eq!(open(&app), Some(want), "Tab");
             assert!(app.view_has_keys(), "the new view has the keys");
         }
-        for want in [References, Branch, Changes, Files] {
+        for want in [Skills, Pulls, References, Branch, Changes, Files] {
             key(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
             assert_eq!(open(&app), Some(want), "Shift+Tab");
         }

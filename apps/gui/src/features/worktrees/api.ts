@@ -25,10 +25,21 @@ const StandingSchema = z.object({
 /** Where a worktree stands, as the daemon read it: what removing it would lose. */
 export type WorktreeStanding = z.infer<typeof StandingSchema>
 
-/** Where the worktree at `folder` of the repository at `repo` (on `machine`; only this computer's, 0, is answered) stands. */
+/** Where the worktree at `folder` of the repository at `repo` on `machine` stands, as that machine's daemon reads it. */
 export async function worktreeStanding(repo: string, folder: string, machine: number): Promise<WorktreeStanding> {
   if (!isTauri()) throw new Error('Worktrees are only available in the desktop app')
   return StandingSchema.parse(await invoke<unknown>('worktree_standing', { machine, repo, folder }))
+}
+
+const KeptSchema = z.array(z.object({ path: z.string(), branch: z.string(), main: z.boolean(), repo: z.string() }))
+
+/**
+ * Every worktree `machine` keeps in its worktrees folder: each repository's checkouts as git lists them, its main
+ * checkout first, one repository after another.
+ */
+export async function keptWorktrees(machine: number): Promise<z.infer<typeof KeptSchema>> {
+  if (!isTauri()) throw new Error('Worktrees are only available in the desktop app')
+  return KeptSchema.parse(await invoke<unknown>('kept_worktrees', machine === LOCAL_MACHINE ? {} : { machine }))
 }
 
 const OverlapSchema = z.array(z.object({ file: z.string(), checkouts: z.array(z.string()) }))

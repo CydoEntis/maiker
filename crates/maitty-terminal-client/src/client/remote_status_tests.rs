@@ -268,6 +268,7 @@ fn a_remote_agents_row_is_what_its_daemon_reported_and_follows_its_next_report()
             "none of it is this computer's"
         );
         let asked = window.app.remotes[&BOX].snap.questions[0].clone();
+        window.app.screen.saved.set_grouping(super::screen::Grouping::Status);
         let drawn = frame_text(&mut window.app);
         assert!(
             drawn.contains("Needs you 1") && drawn.contains(" · box"),

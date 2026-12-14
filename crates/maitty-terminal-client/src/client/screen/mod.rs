@@ -63,10 +63,24 @@ pub(super) struct Saved {
     pub open_branches: Vec<String>,
     /// Sidebar width you dragged it to, and the split's share for the left (or top) half.
     pub side_w: Option<u16>,
-    /// The sidebar groups sessions by machine instead of by status.
+    /// The sidebar groups sessions by machine instead of by status. Read for a file written before `side_group`.
     pub group_machine: bool,
+    /// How the sidebar groups sessions: `project`, `status` or `machine`; `""` is by project, or by machine in a file
+    /// from before projects whose `group_machine` is set (`Saved::grouping`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub side_group: String,
     /// How a group's sessions are ordered: `""` newest change first, `oldest`, or `az`.
     pub side_sort: String,
+    /// How the projects are ordered, grouped by project: `""` opened last first, `name`, or `machine`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub project_sort: String,
+    /// Colours picked for projects (`project:<name>`) and machines (`machine:<name in lower case>`): a name of
+    /// `theme::IDENTITY_COLOURS`, or `none` for one kept plain. Absent is automatic.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colours: std::collections::BTreeMap<String, String>,
+    /// What colours a pane's edge: `""` nothing, `project` or `machine`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pane_colour: String,
     pub split: Option<f32>,
     /// A task typed into + New and not started yet.
     pub draft: String,
@@ -76,6 +90,9 @@ pub(super) struct Saved {
     pub names: HashMap<String, String>,
     /// Files marked reviewed in Changes: folder key -> file -> what it was like then.
     pub reviewed: HashMap<String, HashMap<String, u64>>,
+    /// Changes draws a file's diff old beside new (where the panel is wide enough), not unified.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changes_split: bool,
     /// Commands run from the key overlay, latest first (config spelling), for its RECENT.
     pub recent: Vec<String>,
     /// The side sheet's width per kind of view (`SheetKind::key`), as you sized it.
@@ -88,6 +105,9 @@ pub(super) struct Saved {
     /// The folder a clone last went in, by machine name ("" for this computer).
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub clone_into: HashMap<String, String>,
+    /// The errors this window showed, newest first (Settings › Problems).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<crate::client::problems::Problem>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -97,7 +117,40 @@ pub(super) struct MachineSaved {
     pub placed: Vec<(SessionKey, PathBuf, bool)>,
 }
 
+/// How the sidebar groups sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Grouping {
+    Project,
+    Status,
+    Machine,
+}
+
+impl Grouping {
+    pub fn saved(self) -> &'static str {
+        match self {
+            Grouping::Project => "project",
+            Grouping::Status => "status",
+            Grouping::Machine => "machine",
+        }
+    }
+}
+
 impl Saved {
+    pub fn grouping(&self) -> Grouping {
+        match self.side_group.as_str() {
+            "status" => Grouping::Status,
+            "machine" => Grouping::Machine,
+            "project" => Grouping::Project,
+            _ if self.group_machine => Grouping::Machine,
+            _ => Grouping::Project,
+        }
+    }
+
+    pub fn set_grouping(&mut self, grouping: Grouping) {
+        self.side_group = grouping.saved().to_string();
+        self.group_machine = grouping == Grouping::Machine;
+    }
+
     pub fn session_order_of(&self, machine: &str) -> &[SessionKey] {
         if machine.is_empty() {
             return &self.session_order;
@@ -215,6 +268,12 @@ pub(super) struct Screen {
     pub sub_ids: Vec<(String, String)>,
     /// The sessions whose finished subagents are listed instead of folded into a count.
     pub subs_opened: HashSet<ClientSession>,
+    /// The detail card shows beside the sidebar row the cursor is on (`d`).
+    pub detail_card: bool,
+    /// The sessions whose helpers are folded away under them in the sidebar.
+    pub helpers_folded: HashSet<ClientSession>,
+    /// The tag of the last Bring in sessions ask, so a late answer to an earlier one is not taken for it.
+    pub import_tag: u64,
     /// The session of each "N done" line drawn this frame (`ScreenHit::SubagentsDone`).
     pub done_rows: Vec<ClientSession>,
     /// The session you were last on in each fleet: what picking the fleet opens.
@@ -266,6 +325,14 @@ pub(super) struct Screen {
     pub branch_keys: Vec<(PathBuf, String)>,
     /// The sidebar model, built once per event / frame (see `screen_fresh`).
     pub model_cache: std::cell::RefCell<Option<Vec<Proj>>>,
+    /// The projects you or a session opened, in the order they were opened (`opened_projects`), as saved.
+    pub opened: Vec<opened_projects::OpenedProject>,
+    /// Projects being closed: each leaves `opened` once no listed session is in it.
+    pub closing: Vec<opened_projects::OpenedProject>,
+    /// The sidebar's project and machine filter, for this run only.
+    pub side_filter: project_tree::SidebarFilter,
+    /// The project headings drawn this frame, which their clicks name by index.
+    pub project_heads: Vec<side_projects::HeadRef>,
     /// A recipe's worktree being made: (branch, the commands to start there, since).
     pub pending_recipe: Option<(String, Vec<String>, Instant)>,
     /// Files changed in more than one checkout, per repo folder, and when each repo was
@@ -278,6 +345,9 @@ pub(super) struct Screen {
     /// Where the Inbox was (query, row) when the override or approval open over it came from
     /// it: Esc goes back there.
     pub inbox_return: Option<(String, usize)>,
+    /// The Worktrees view a repository's clean-up was opened from: closing the clean-up, or
+    /// answering what it asked, goes back there.
+    pub kept_return: Option<Box<KeptView>>,
     pub overlap_at: HashMap<PathBuf, Instant>,
     /// Each checkout's lines added and removed and not committed (`+N −N` on its rows), and
     /// when they were last counted.
@@ -434,6 +504,11 @@ fn saved_path() -> PathBuf {
     crate::config::data_dir().join(name)
 }
 
+fn opened_path() -> PathBuf {
+    let socket = maitty_shared::brand::env_var("SOCKET").ok();
+    opened_projects::opened_path(&crate::config::data_dir(), socket.as_deref())
+}
+
 impl Screen {
     pub fn load() -> Screen {
         if cfg!(test) {
@@ -442,7 +517,19 @@ impl Screen {
         let saved = crate::config::read_state(&saved_path());
         Screen {
             saved,
+            opened: opened_projects::read_opened(&opened_path()),
             ..Default::default()
+        }
+    }
+
+    /// Save the opened projects, and forget the sidebar's model so it is built with them.
+    pub fn save_opened(&self) {
+        *self.model_cache.borrow_mut() = None;
+        if cfg!(test) {
+            return;
+        }
+        if let Err(e) = opened_projects::write_opened(&opened_path(), &self.opened) {
+            tracing::warn!("couldn't save {APP_COMMAND}'s projects: {e}");
         }
     }
 
@@ -483,6 +570,18 @@ pub(super) struct Finder {
     pub abs: Option<String>,
     /// That machine has no such folder, or could not read it.
     pub missing: bool,
+    /// Its machine's daemon makes a new folder here (`Query::CreateFolder`): this computer's
+    /// always does; another machine's says so in its listing.
+    pub can_create: bool,
+    /// The folder asked to be made: the question's tag and its name, until the machine answers.
+    pub making: Option<(u64, String)>,
+    /// Why the last folder was not made, until the next key.
+    pub make_failed: Option<String>,
+    /// The branch each listed checkout is on, by name, and the shown folder's own.
+    pub branches: HashMap<String, String>,
+    pub here_branch: Option<String>,
+    /// Another machine was asked whether the shown folder is a checkout (`Query::FolderGit`).
+    pub git_tag: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1191,6 +1290,7 @@ impl App {
 
     pub(super) fn screen_sync(&mut self) {
         self.settle_saved_keys();
+        self.settle_opened_projects();
         // The daemon owns pane topology and restores it across client restarts. Rebuild the
         // visible tabs from that snapshot before handling focus changes, which otherwise
         // turns the first focused restored pane into a one-leaf tab and strands its siblings.
@@ -1475,6 +1575,8 @@ pub(super) enum ScreenHit {
     /// A session's "N done" line under its subagents (its place in `Screen::done_rows`): lists or
     /// folds its finished subagents.
     SubagentsDone(usize),
+    /// The line under a session that counts its helpers: fold them away or bring them back.
+    FoldHelpers(ClientSession),
     /// The release chip on the sidebar's foot: its menu, opening upward.
     /// The `n new session` chip in a workspace with no pane open.
     NoPaneNew,
@@ -1488,6 +1590,10 @@ pub(super) enum ScreenHit {
     MachinePlus(MachineId),
     /// A machine heading in the sidebar: a click opens Machines on it, a right-click its menu.
     MachineHead(MachineId),
+    /// A project heading (its place in `Screen::project_heads`): a click folds it, a right-click opens its menu.
+    ProjectHead(usize),
+    /// The `+` on a project heading: a shell in its folder at once.
+    ProjectPlus(usize),
     /// The `install` or `update` chip on a machine heading: `machine update` in a popup.
     MachineFix(MachineId),
     /// A pane's folder and branch on its bottom border: its Project menu (Files, Changes, Branches, …).
@@ -1566,9 +1672,19 @@ pub(super) enum ScreenHit {
     Update,
     /// Restart the daemon onto the installed version (after an update).
     Restart,
+    /// A line of a picking window (Resume sessions, Bring in sessions), by its place among the lines the cursor rests
+    /// on; and a project's box on its line.
+    PickLine(usize),
+    PickBox(usize),
+    /// The picking window's own buttons: its action, its way out, and its switch.
+    PickGo,
+    PickCancel,
+    PickAlways,
     /// A row of the worktree clean-up list (tick or untick it), and its Remove button.
     TidyRow(usize),
     TidyGo,
+    /// A worktree row of the Worktrees view: choose it.
+    KeptRow(usize),
     /// The sidebar's "menu".
     Actions,
     /// The sidebar's group-by chip: a menu to list sessions by priority or by folder.
@@ -1660,6 +1776,7 @@ pub(super) fn k(app: &App, a: &Action) -> String {
     }
 }
 
+pub(in crate::client) mod agent_accounts;
 mod behaviour;
 mod branch_sheet;
 mod card;
@@ -1696,11 +1813,18 @@ mod stopped;
 mod toasts;
 mod release;
 pub(in crate::client) use release::release_chip;
+pub(in crate::client) use behaviour::FocusBefore;
 pub(in crate::client) use toasts::{Toast, draw_live_toast};
 pub(in crate::client) use service::{Service, draw_service_down, service_chip};
-mod updates;
+pub(in crate::client) mod updates;
 pub(in crate::client) use updates::draw_updates;
 mod closing;
+mod detail_card;
+mod import_sessions;
+mod resume_picker;
+mod session_picker;
+pub(in crate::client) use import_sessions::{ImportView, draw_import};
+pub(in crate::client) use resume_picker::{ResumeView, draw_resume};
 pub(in crate::client) use closing::{Closing, draw_banner};
 mod put_away;
 #[cfg(test)]
@@ -1711,6 +1835,13 @@ mod fuzzy;
 mod popover;
 mod popups;
 mod references_sheet;
+mod pull_reader;
+mod pulls_sheet;
+#[cfg(test)]
+mod pulls_tests;
+mod skills_sheet;
+#[cfg(test)]
+mod skills_tests;
 mod search;
 mod secret_ask;
 mod session_find;
@@ -1728,13 +1859,22 @@ mod panes_apart_tests;
 mod reference;
 mod sheet;
 mod side;
+mod opened_projects;
+mod project_tree;
+mod side_projects;
+#[cfg(test)]
+mod projects_tests;
 pub(in crate::client) use side::renames_in_place;
+pub(in crate::client) use opened_projects::OpenedProject;
+pub(in crate::client) use side_projects::{HeadRef, machine_colour_key};
 mod splash;
 mod workspace;
 mod splash_wide;
 mod usage;
 pub(in crate::client) mod machine_info;
+pub(in crate::client) mod report;
 mod tidy;
+mod kept;
 mod broadcast;
 mod even_widths;
 mod status_log;
@@ -1747,6 +1887,6 @@ pub(in crate::client) use self::{clone_repo::*, settings_page::draw_settings_scr
 pub(in crate::client) use self::{
     branch_sheet::*, card::*, check_actions::*, check_approve::*, check_sheet::*, dialogs::*,
     draw::*, heads::*, helpers_ask::*, keyoverlay::*, leader::*, mode_bar::*, popover::*,
-    popups::*, references_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, usage::*,
+    popups::*, pulls_sheet::*, references_sheet::*, skills_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, kept::*, usage::*,
     helper_view::*, status_log::*, workspace::*,
 };

@@ -125,13 +125,18 @@ export function OpenProjectPalette({ mode, start, machines, localOs, home, opene
       cloning.clone({ machine: onto.machine, label, address, parent: onto.start, target: joinPath(onto.start, name) })
     },
     resetClone: () => { if (cloning.state.kind === 'problem') cloning.reset() },
+    cancelClone: cloning.cancel,
     locked,
   }
   const title = mode === 'open' ? 'Open a project' : 'Choose a folder'
 
   return (
-    // A clone that is running cannot be taken back, and a folder being opened is about to close the palette itself.
-    <Dialog open onOpenChange={(isOpen) => { if (!isOpen && !locked) onClose() }}>
+    // Esc stops a running clone and keeps the palette; a folder being opened is about to close the palette itself.
+    <Dialog open onOpenChange={(isOpen) => {
+      if (isOpen) return
+      if (cloning.state.kind === 'cloning') cloning.cancel()
+      else if (!locked) onClose()
+    }}>
       <DialogContent unstyled container={windowRoot()} overlayClassName="mx-op-scrim" aria-label={title} aria-describedby={undefined} className="mx-op" {...{ [OPEN_PALETTE_ATTRIBUTE]: '' }} onOpenAutoFocus={(event) => { event.preventDefault() }}>
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <PaletteShellContext.Provider value={shell}>

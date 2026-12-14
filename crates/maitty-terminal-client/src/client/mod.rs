@@ -7,12 +7,14 @@ mod branch;
 mod changes_more;
 #[cfg(test)]
 mod changes_more_tests;
+mod changes_turn;
 pub use maitty_machines::connections;
 mod copy;
 mod design;
 mod files;
 mod find;
 mod ids;
+mod idle_update;
 mod input;
 pub use maitty_machines::link;
 mod machine_config;
@@ -26,11 +28,16 @@ mod modal;
 mod motion;
 mod overlap;
 mod pick;
+mod problems;
 mod recipes;
 use maitty_machines::remote_policy;
 #[cfg(test)]
 mod remote_policy_tests;
-pub(crate) use maitty_machines::remote_snapshot;
+#[cfg(test)]
+use maitty_machines::remote_snapshot;
+mod remote_files;
+#[cfg(test)]
+mod remote_files_tests;
 mod remote_image;
 #[cfg(test)]
 mod remote_image_tests;
@@ -43,12 +50,15 @@ mod resume;
 mod routing;
 mod screen;
 mod send_file;
+mod service_log;
 mod spinners;
 pub mod ssh_hosts;
 mod tasks;
 mod themes;
+mod turn_range;
 mod view_keys;
 mod views;
+mod worktree_ops;
 
 use crate::brand::APP_COMMAND;
 use crate::config::{Config, Keymap};
@@ -177,6 +187,8 @@ enum Mode {
     Usage,
     /// A machine's details: its service, GitHub sign-in and git identity rules.
     MachineInfo(Box<screen::machine_info::MachineInfoView>),
+    /// Report problem: a cleaned report about one problem, saved to send yourself.
+    Report(Box<screen::report::ReportView>),
     /// A subagent's own steps, from its record (ADR 0010).
     Helper(Box<screen::HelperView>),
     /// Why a session's status changed, newest first, scrolled `top` lines down.
@@ -189,6 +201,12 @@ enum Mode {
     },
     /// A repo's worktrees and which to remove.
     Tidy(Box<screen::TidyView>),
+    /// Every worktree each machine keeps, by repository.
+    Kept(Box<screen::KeptView>),
+    /// Resume sessions: which agents a restart stopped come back, and which close.
+    Resume(Box<screen::ResumeView>),
+    /// Bring in sessions: Claude and Codex conversations this computer's daemon does not run, each to resume here.
+    Import(Box<screen::ImportView>),
     /// "Close …?" with confirm / cancel.
     Confirm(Box<menu::Confirm>),
     /// Run a repo's check command? Asked only when you open its waiting item.
@@ -249,6 +267,10 @@ pub(super) enum View {
     Branch(Box<screen::BranchSheet>),
     /// The project's reference images and design files (in the sheet).
     References(Box<screen::ReferencesSheet>),
+    /// The project's open pull requests, and one read in full (in the sheet).
+    Pulls(Box<screen::PullsSheet>),
+    /// The project's agent skills and your own (in the sheet).
+    Skills(Box<screen::SkillsSheet>),
 }
 
 /// Clickable chips and buttons.
@@ -266,6 +288,8 @@ pub(super) enum Btn {
 }
 
 pub(super) enum Bg {
+    /// Sessions to bring in, each with whether stopping it where it ran held (`Ok` for one that ran nowhere).
+    Stopped(Vec<(crate::protocol::ImportableChat, Result<(), String>)>),
     /// A review, and what its marked files were like when it was read (`views::still_reviewed`).
     Changes(
         PathBuf,
@@ -302,7 +326,7 @@ pub(super) enum Bg {
     /// The finder's preview of one row: (folder, row, lines).
     FindPreview(PathBuf, find::Target, Vec<String>),
     /// The folder picker's listing of one folder: (folder, subfolders, the folder is a repo).
-    FolderList(PathBuf, Vec<(String, bool)>, bool),
+    FolderList(PathBuf, screen::FolderRead),
     /// The Files view's preview of one file: (the view's root, file, lines).
     FilesPreview(PathBuf, PathBuf, Vec<String>),
     /// A file's diff for the Changes view: (folder, which file, lines).
@@ -456,6 +480,9 @@ enum WtRow {
     Existing(WorktreeEntry),
     /// A branch that has no worktree yet: picking it makes one on it.
     Branch(String),
+    /// A branch a worktree has checked out, which git checks out in one place only: picking it
+    /// makes a worktree on a new branch cut from it.
+    Off(WorktreeEntry),
     Create(String),
 }
 
@@ -515,6 +542,8 @@ pub struct App {
     /// Whether Claude's hooks are installed, read in the background when Settings > Agents first shows (None until then).
     claude_hooks: Option<bool>,
     claude_hooks_asked: bool,
+    /// Settings › Agents › ACCOUNTS: each agent on this computer and the one action under way.
+    accounts: screen::agent_accounts::Accounts,
     /// The same for Codex's lifecycle hooks: installed, and whether Codex has been told to trust them.
     codex_hooks: Option<maitty_provider_codex::HooksState>,
     codex_hooks_asked: bool,
@@ -557,6 +586,8 @@ pub struct App {
     theme: Theme,
     keymap: Keymap,
     notice: Option<(String, Instant, bool)>,
+    /// The code of the problem an error notice shows (Settings › Problems).
+    notice_code: Option<String>,
     /// The session the note is about (an agent finished or needs you): clicking it goes there.
     notice_term: Option<ClientTerm>,
     /// News about chats you are not looking at, and the update; the newest shows (`screen::toasts`).
@@ -592,8 +623,8 @@ pub struct App {
     service_start_now: bool,
     /// The protocol of a service that came back as a version this window cannot talk to.
     service_version: Option<u32>,
-    /// When the daemon's last restart was first seen to have stopped agents.
-    stopped_since: Option<Instant>,
+    /// The agents a restart stopped that Resume sessions was answered for, while they are still stopped.
+    resume_answered: HashSet<ClientTerm>,
     /// What happened lately, newest last: (unix secs, pane, kind, text). Kinds: '!' needs
     /// you, '✓' finished, 'i' a message, 'x' an error.
     pub(super) history: std::collections::VecDeque<(u64, Option<ClientTerm>, char, String)>,
@@ -634,6 +665,8 @@ pub struct App {
     mode: Mode,
     /// The sidebar shows; hidden, a `»` chip brings it back.
     sidebar: bool,
+    /// How the view was before focus mode, while it is on: leaving puts it back.
+    focus_before: Option<screen::FocusBefore>,
     /// The last alert per agent (its status, when) and for any agent: the same news again
     /// soon doesn't ring twice.
     alerted: HashMap<ClientTerm, (Status, Instant)>,
@@ -664,6 +697,9 @@ pub struct App {
     /// When each machine was last asked for its whole list and has not answered yet, so a run
     /// of deltas after one missed update asks once.
     list_asked: std::collections::HashMap<MachineId, Instant>,
+    /// A worktree asked of this computer's daemon off a branch checked out elsewhere
+    /// (`Command::BranchWorktree`), waiting for its folder: what to run there and the repo's name.
+    branch_worktree_wait: Option<(Option<String>, String)>,
     /// The panes drawn at the last `sync_sizes`, to see which have just come into view.
     shown_panes: std::collections::HashSet<ClientTerm>,
     out: mpsc::UnboundedSender<Outgoing>,
@@ -702,6 +738,10 @@ pub struct App {
     screen: screen::Screen,
     /// The terminal window has focus (for alerts about the session you're looking at).
     window_focused: bool,
+    /// When a key was last pressed or text pasted here: an idle update waits for quiet.
+    last_input: Instant,
+    /// The older service version an idle restart was tried for, so a failed one is not tried again.
+    service_restart_tried: Option<String>,
     /// The background we told the terminal to use (OSC 11), so its padding matches.
     osc_bg: Option<ratatui::style::Color>,
     /// The first frame has set the sidebar for the window's width (`start_for_width`).
@@ -863,6 +903,7 @@ impl App {
             installed_version: None,
             claude_hooks: None,
             claude_hooks_asked: false,
+            accounts: Default::default(),
             codex_hooks: None,
             codex_hooks_asked: false,
             resume: Default::default(),
@@ -885,6 +926,7 @@ impl App {
             reattached: None,
             theme: cfg.theme(),
             sidebar: cfg.ui.sidebar,
+            focus_before: None,
             alerted: HashMap::new(),
             last_alert: None,
             settling: HashMap::new(),
@@ -895,6 +937,7 @@ impl App {
             keymap,
             cfg,
             notice: None,
+            notice_code: None,
             notice_term: None,
             toasts: Vec::new(),
             failed_told: HashSet::new(),
@@ -913,7 +956,7 @@ impl App {
             back_online: None,
             service_start_now: false,
             service_version: None,
-            stopped_since: None,
+            resume_answered: HashSet::new(),
             history: Default::default(),
             right_down: None,
             snap: Snapshot::default(),
@@ -941,6 +984,7 @@ impl App {
             paged_up: std::collections::HashMap::new(),
             copy_refusal_told: None,
             list_asked: std::collections::HashMap::new(),
+            branch_worktree_wait: None,
             shown_panes: std::collections::HashSet::new(),
             out,
             quit: None,
@@ -964,6 +1008,8 @@ impl App {
             splash: false,
             screen: screen::Screen::load(),
             window_focused: true,
+            last_input: Instant::now(),
+            service_restart_tried: None,
             osc_bg: None,
             // Tests draw at every size and expect the sidebar they set up, so they begin with
             // both window-size rules off; the rules have tests of their own that switch them on.
@@ -1076,6 +1122,7 @@ impl App {
                         self.dirty = true;
                     }
                     self.release_tick();
+                    self.idle_tick();
                     self.ask_lists_again();
                     if frame != last_frame && ((self.motion_on() && (self.any_working() || self.any_checking() || self.any_calling() || self.adding_machine())) || matches!(self.mode, Mode::Spinners(_))) {
                         last_frame = frame;
@@ -1089,6 +1136,7 @@ impl App {
                         self.dirty = true;
                     }
                     self.expire_unseen_logins();
+                    self.poll_agent_sign_in();
                     if self.closing.expire() {
                         self.dirty = true;
                     }
@@ -1112,11 +1160,13 @@ impl App {
             self.report_focus();
             self.sync_cursor_style();
             self.request_diff();
+            self.remote_files_tick();
             self.request_files_preview();
             self.request_folder_list();
             self.clone_search_tick();
             self.pane_search_tick();
             self.changes_tick();
+            self.offer_resume();
             if self.dirty
                 && last_draw.elapsed() >= frame
                 && self.sync_hold_until().is_none_or(|h| Instant::now() >= h)
@@ -1312,6 +1362,7 @@ impl App {
 
     fn notify(&mut self, msg: String, error: bool) {
         self.remember(None, if error { 'x' } else { 'i' }, msg.clone());
+        self.notice_code = error.then(|| self.note_problem(&msg, ""));
         self.notice = Some((msg, Instant::now(), error));
         self.notice_term = None;
         self.notice_restart = false;

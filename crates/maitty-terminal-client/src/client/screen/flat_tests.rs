@@ -95,6 +95,7 @@ fn side_of(row: &str) -> String {
 #[test]
 fn a_row_moves_to_the_group_of_its_status() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     for (status, heading) in [
         (Status::Working, "Working"),
         (Status::Blocked, "Needs you"),
@@ -294,6 +295,7 @@ fn a_machine_with_no_app_has_an_install_chip_on_its_heading_that_opens_the_popup
 #[test]
 fn hiding_the_sidebar_leaves_a_narrow_rail_that_brings_it_back() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     app.cfg.ui.motion = false;
     text(&mut app, 140, 36);
     app.act(Action::ToggleSidebar);
@@ -572,19 +574,30 @@ fn an_agent_pane_with_a_nearly_full_context_says_so_and_a_click_sends_compact() 
 #[test]
 fn the_sidebar_menu_button_orders_groups_and_switches_between_status_and_machine() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let rows = text(&mut app, 140, 36);
     let x = side(&rows, 1).chars().position(|c| c == '≡').expect("the ≡ button") as u16;
     click(&mut app, x, 1);
     assert_eq!(
         menu_labels(&app),
-        ["✓ Group by status", "  Group by machine", "✓ Newest first", "  Oldest first", "  A–Z"]
+        [
+            "  Group by project",
+            "✓ Group by status",
+            "  Group by machine",
+            "✓ Newest first",
+            "  Oldest first",
+            "  A–Z",
+            "✓ Plain panes",
+            "  Colour panes by project",
+            "  Colour panes by machine"
+        ]
     );
-    app.menu_pick(3);
+    app.menu_pick(4);
     let rows = text(&mut app, 140, 36);
     assert!(side(&rows, 1).contains("Maiker status · o") && side(&rows, 1).contains("⌕  +  ≡  «"), "the grouping words stop short of the buttons: {}", side(&rows, 1));
     assert!(row_of(&app, 4) < row_of(&app, 1), "oldest first: quick-fox (9h) before fix-footer (2m)");
     click(&mut app, x, 1);
-    app.menu_pick(1);
+    app.menu_pick(2);
     let rows = text(&mut app, 140, 36);
     assert!(rows.iter().any(|r| side_of(r).contains("This computer")), "now one section per machine");
 }
@@ -595,10 +608,29 @@ fn the_host_terminals_tab_title_names_the_focused_session_with_its_state_mark() 
     cells(&mut app, 140, 36);
     let title = super::window_title(&app);
     assert!(title.contains("fix-footer"), "{title}");
-    assert!(title.ends_with(crate::brand::APP_NAME), "{title}");
+    assert!(title.contains(&format!(" - {}", crate::brand::APP_NAME)), "{title}");
     assert!(!title.chars().any(char::is_control), "{title:?}");
     app.sync_window_title();
     assert_eq!(app.window_title.as_deref(), Some(title.as_str()), "written once, remembered");
+}
+
+#[test]
+fn the_tab_title_counts_the_sessions_that_need_you_in_the_desktops_words() {
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 0), "Maiker");
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 1), "Maiker · 1 needs you");
+    assert_eq!(super::workspace::with_needs_count("Maiker".into(), 3), "Maiker · 3 need you");
+    let mut app = reference_fixture::world(Stage::None);
+    cells(&mut app, 140, 36);
+    let asking = app
+        .screen_model()
+        .iter()
+        .flat_map(|p| p.sessions())
+        .filter(|s| !s.down && super::check::needs_you(s))
+        .count();
+    assert!(asking > 0, "the fixture has a session that asks");
+    let title = super::window_title(&app);
+    let words = if asking == 1 { "1 needs you".to_string() } else { format!("{asking} need you") };
+    assert!(title.ends_with(&format!("{} · {words}", crate::brand::APP_NAME)), "{title}");
 }
 
 #[test]
@@ -661,8 +693,45 @@ fn zoom_fills_the_view_with_the_focused_pane_and_again_brings_the_split_back() {
 }
 
 #[test]
+fn focus_mode_zooms_and_hides_the_sidebar_and_again_puts_both_back() {
+    let mut app = split_world(2);
+    text(&mut app, 140, 36);
+    let key: crate::keys::KeySpec = "ctrl+f".parse().expect("a key");
+    assert_eq!(app.keymap.prefixed.get(&key), Some(&Action::FocusMode), "the leader then Ctrl+F");
+    app.act(Action::FocusMode);
+    let rows = text(&mut app, 140, 36);
+    assert!(app.in_focus_mode() && !app.sidebar);
+    show(&rows, "focus mode");
+    // The sidebar is its narrow rail; beside it one pane fills the rest.
+    let beside_rail: String = rows[0].chars().skip(6).collect();
+    assert_eq!(beside_rail.matches('╭').count(), 1, "{}", rows[0]);
+    assert!(app.notice.as_ref().is_some_and(|(m, _, _)| m.contains("^space ^f leaves it")));
+    app.act(Action::FocusMode);
+    let rows = text(&mut app, 140, 36);
+    assert!(app.sidebar && app.screen.zoom.is_none());
+    assert_eq!(work(&rows, 0).matches('╭').count(), 2);
+}
+
+#[test]
+fn leaving_focus_mode_keeps_what_was_set_before_it() {
+    let mut app = split_world(2);
+    app.sidebar = false;
+    app.act(Action::FocusMode);
+    assert!(app.in_focus_mode());
+    app.act(Action::FocusMode);
+    assert!(!app.sidebar, "hidden before, hidden after");
+    assert!(app.screen.zoom.is_none());
+    // Zoom and hide by hand, and the same key still leaves it.
+    app.act(Action::ZoomPane);
+    assert!(app.in_focus_mode());
+    app.act(Action::FocusMode);
+    assert!(app.sidebar && app.screen.zoom.is_none());
+}
+
+#[test]
 fn tab_keys_step_through_the_sidebars_sessions_in_the_order_they_are_listed() {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let (tx, mut rx) = mpsc::unbounded_channel();
     app.out = tx;
     text(&mut app, 140, 36);
@@ -907,8 +976,10 @@ fn clicking_a_subagent_shows_its_own_steps_from_its_record() {
 // ---- helpers: who started whom --------------------------------------------------------------
 
 /// The world with sessions 2 and 3 started by session 1's agent.
+/// The world grouped by status, where a helper sits under its starter whatever project each is in.
 fn world_with_helpers() -> App {
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     for helper in [2, 3] {
         app.snap.terms.get_mut(&helper).expect("a session").started_by = Some(1);
     }
@@ -921,37 +992,82 @@ fn column_of(rows: &[String], y: usize, words: &str) -> u16 {
     rows[y][..at].chars().count() as u16
 }
 
-#[test]
-fn a_helper_names_its_starter_and_the_starter_counts_its_helpers() {
-    let mut app = world_with_helpers();
-    let plain = text(&mut reference_fixture::world(Stage::None), 140, 36);
-    let rows = text(&mut app, 140, 36);
-    show(&rows, "helpers 140x36");
-    let lead = row_of(&app, 1);
-    assert!(side(&rows, lead).contains("✓ fix-footer") && side(&rows, lead).contains("2 helpers 2m"), "{}", side(&rows, lead));
-    for helper in [2, 3] {
-        let y = row_of(&app, helper) + 1;
-        assert!(side(&rows, y).contains("↳ fix-footer  "), "the starter, then the place: {}", side(&rows, y));
-    }
-    // Nothing moves: only the three rows that gained words differ from the same list without helpers.
-    let changed: Vec<usize> = (0..rows.len()).filter(|y| side_of(&rows[*y]) != side_of(&plain[*y])).collect();
-    assert_eq!(changed, [row_of(&app, 3) + 1, row_of(&app, 2) + 1, lead], "{changed:?}");
+/// The row of the sidebar that counts a session's helpers.
+fn helper_line(rows: &[String]) -> usize {
+    rows.iter().position(|r| side_of(r).contains(" helper")).expect("the helpers line")
 }
 
 #[test]
-fn a_starters_count_is_in_the_needs_you_colour_only_while_a_helper_waits() {
+fn helpers_sit_one_step_in_under_their_starter_after_a_line_that_counts_them() {
     let mut app = world_with_helpers();
     let rows = text(&mut app, 140, 36);
+    show(&rows, "helpers 140x36");
     let lead = row_of(&app, 1);
-    let x = column_of(&rows, lead, "2 helpers");
+    let line = helper_line(&rows);
+    assert!(side(&rows, lead).contains("✓ fix-footer") && !side(&rows, lead).contains("helper"), "counted on its own line: {}", side(&rows, lead));
+    assert!(line > lead && side(&rows, line).contains("▾ 2 helpers") && side(&rows, line).contains("! 1"), "{}", side(&rows, line));
+    for helper in [2, 3] {
+        let y = row_of(&app, helper);
+        assert!(y > line, "under the line");
+        for dy in [0, 1] {
+            assert_eq!(side(&rows, y + dy).chars().nth(4), Some('│'), "a guide down their left: {}", side(&rows, y + dy));
+        }
+        assert!(!side(&rows, y + 1).contains('↳'), "the nesting says who started it: {}", side(&rows, y + 1));
+    }
+    // Session 3 waits on you, so the three sit under Needs you, whatever the starter's own state.
+    let needs = rows.iter().position(|r| side_of(r).contains("Needs you")).expect("Needs you");
+    let done = rows.iter().position(|r| side_of(r).contains("Done 1")).expect("Done");
+    assert!(needs < lead && row_of(&app, 3) < done, "{rows:#?}");
+}
+
+#[test]
+fn the_helpers_line_folds_them_and_still_says_one_needs_you() {
+    let mut app = world_with_helpers();
+    let rows = text(&mut app, 140, 36);
+    let line = helper_line(&rows);
+    click(&mut app, 8, line as u16);
+    let rows = text(&mut app, 140, 36);
+    show(&rows, "helpers folded");
+    let line = helper_line(&rows);
+    assert!(side(&rows, line).contains("▸ 2 helpers") && side(&rows, line).contains("! 1"), "{}", side(&rows, line));
+    let all = rows.iter().map(|r| side_of(r)).collect::<Vec<_>>().join("\n");
+    assert!(!all.contains("add-payments") && !all.contains("warm-finch"), "{all}");
+    assert!(!app.screen.side_items.contains(&SideItem::Sess(ClientSession::local(SessionKey::Pane(2)))), "the cursor skips a folded helper");
+    // Space on the starter brings them back; on a helper it folds them and the cursor goes to the starter.
+    app.screen_side_set(SideItem::Sess(ClientSession::local(SessionKey::Pane(1))));
+    key(&mut app, KeyCode::Char(' '));
+    let rows = text(&mut app, 140, 36);
+    assert!(side(&rows, helper_line(&rows)).contains("▾ 2 helpers"));
+    app.screen_side_set(SideItem::Sess(ClientSession::local(SessionKey::Pane(3))));
+    key(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.screen.cursor, Some(ClientSession::local(SessionKey::Pane(1))));
+    let rows = text(&mut app, 140, 36);
+    assert!(side(&rows, helper_line(&rows)).contains("▸ 2 helpers"));
+}
+
+#[test]
+fn the_helpers_line_is_in_the_needs_you_colour_only_while_a_helper_waits() {
+    let mut app = world_with_helpers();
+    let rows = text(&mut app, 140, 36);
+    let line = helper_line(&rows);
+    let x = column_of(&rows, line, "! 1") + 2;
     // Session 3 waits on you in this world.
     assert_eq!(app.snap.terms[&3].status, Status::Blocked);
-    assert_eq!(cells(&mut app, 140, 36)[(x, lead as u16)].fg, app.theme.blocked);
+    assert_eq!(cells(&mut app, 140, 36)[(x, line as u16)].fg, app.theme.blocked);
     app.snap.terms.get_mut(&3).expect("a session").started_by = None;
     let rows = text(&mut app, 140, 36);
-    let lead = row_of(&app, 1);
-    let x = column_of(&rows, lead, "1 helper ");
-    assert_eq!(cells(&mut app, 140, 36)[(x, lead as u16)].fg, app.theme.muted);
+    let line = helper_line(&rows);
+    assert!(side(&rows, line).contains("▾ 1 helper") && !side(&rows, line).contains('!'), "{}", side(&rows, line));
+}
+
+#[test]
+fn starters_that_start_each_other_are_both_listed() {
+    let mut app = reference_fixture::world(Stage::None);
+    app.snap.terms.get_mut(&1).expect("a session").started_by = Some(2);
+    app.snap.terms.get_mut(&2).expect("a session").started_by = Some(1);
+    let rows = text(&mut app, 140, 36);
+    let all = rows.iter().map(|r| side_of(r)).collect::<Vec<_>>().join("\n");
+    assert!(all.contains("fix-footer") && all.contains("add-payments"), "{all}");
 }
 
 #[test]
@@ -964,9 +1080,10 @@ fn a_helper_whose_starter_is_gone_is_an_ordinary_row() {
 }
 
 #[test]
-fn a_helper_a_chat_started_names_the_chat_and_the_chat_counts_it() {
+fn a_helper_a_chat_started_sits_under_the_chat() {
     use crate::conversation::{ConversationId, ExecutionKind, Provider, RecoveryState};
     let mut app = reference_fixture::world(Stage::None);
+    app.screen.saved.set_grouping(Grouping::Status);
     let cwd = app.snap.terms[&2].cwd.clone();
     app.snap.conversations.push(crate::protocol::ConversationSummary {
         id: ConversationId(41),
@@ -999,8 +1116,8 @@ fn a_helper_a_chat_started_names_the_chat_and_the_chat_counts_it() {
     app.snap.terms.get_mut(&3).expect("a session").started_by_chat = Some(ConversationId(404));
     let rows = text(&mut app, 140, 40);
     show(&rows, "a chat's helper 140x40");
-    assert!(side(&rows, row_of(&app, 2) + 1).contains("↳ lead-chat  "), "{}", side(&rows, row_of(&app, 2) + 1));
-    assert!(!side(&rows, row_of(&app, 3) + 1).contains('↳'), "{}", side(&rows, row_of(&app, 3) + 1));
-    let chat = rows.iter().find(|r| side_of(r).contains("lead-chat") && !side_of(r).contains('↳')).expect("the chat's row");
-    assert!(side_of(chat).contains("1 helper"), "{chat}");
+    assert!(row_of(&app, 2) > helper_line(&rows), "under the chat's line: {rows:#?}");
+    assert!(!side(&rows, row_of(&app, 3) + 1).contains('↳') && side(&rows, row_of(&app, 3)).chars().nth(4) != Some('│'), "{}", side(&rows, row_of(&app, 3)));
+    assert!(side(&rows, helper_line(&rows)).contains("▾ 1 helper"), "the chat counts it: {rows:#?}");
 }
+

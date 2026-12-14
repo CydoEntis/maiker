@@ -537,7 +537,7 @@ pub async fn open_or_spawn_installed(attach: bool) -> Result<(Reader, Writer)> {
 
 /// `open_or_spawn_installed`, and the protocol the daemon speaks.
 pub async fn open_or_spawn_installed_knowing_version(attach: bool) -> Result<KnownConnection> {
-    let exe = crate::installed_executable::installed_executable()?;
+    let exe = crate::installed_executable::service_executable()?;
     open_or_spawn_with(&Machine::current(), attach, Some(exe)).await
 }
 
@@ -608,7 +608,7 @@ const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 const ERROR_ACCESS_DENIED: i32 = 5;
 
 fn daemon_command(exe: Option<&std::path::Path>) -> Result<std::process::Command> {
-    let current = std::env::current_exe()?;
+    let current = crate::installed_executable::service_path(&std::env::current_exe()?);
     let mut cmd = std::process::Command::new(exe.unwrap_or(&current));
     cmd.arg("daemon")
         .stdin(std::process::Stdio::null())

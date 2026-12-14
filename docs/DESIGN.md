@@ -71,8 +71,8 @@ accent fill. See UI › *UI conventions*.
 
 ## Sidebar
 
-Sessions grouped by status (or by machine), each group a bold heading with its count; **Needs you** holds failed
-sessions too. A session is two lines: mark, name (bold while working, needing you or failed) and age; then, dim,
+Sessions grouped by project (or by status, or by machine), each group a bold heading; a project heading carries two
+letters in the project's colour, by status **Needs you** holds failed sessions too. A session is two lines: mark, name (bold while working, needing you or failed) and age; then, dim,
 `project / branch`. The open session has the row ground, a `▎` bar and a third line.  See UI › *the sidebar*.
 
 ## Pane titles
@@ -229,6 +229,9 @@ until its screen is rebuilt; where the two disagree, the design language wins.
 
 ### Decisions that override the handoff
 
+- **Terminals only** ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)): the handoff's Chat view is not
+  built. That drops its section 5 and the data in section 15: the needs-you cards, the chat box, the model picker, the
+  chips and the *Open sessions in* setting. Every session opens as the agent's own terminal.
 - **Adding a machine** keeps the one-field flow of [ADR 0017](adr/0017-remote-machines-rely-on-your-ssh-setup.md): no
   checklist, no fingerprint question, no password, no key copied over.
 - **One shortcut set for both views.** On Windows and Linux the window takes Ctrl+Shift+letter, Alt, function keys and
@@ -390,7 +393,11 @@ dialog adds its id there. The command palette (`CommandPalette.tsx`, 640px, 12% 
   carries its letter and a folded folder holding one a dot. A file from Files opens as itself (drawn, for markdown); a
   deleted one shows its last text from its diff. Its diff is Changes'. Diff lines are an 8% tint, never a full wash, and a hunk's header sits on a strip. Files
   shows still bars while it reads, never "Loading". A diff is one column or old beside new (**Unified | Split**, the last
-  choice kept; a narrow viewer draws one column and hides the choice). Changes draws no diff itself; its remote button is disabled with a
+  choice kept; a narrow viewer draws one column and hides the choice). **Changes** draws no diff itself: its files sit
+  under their folder, each folder folding behind a guide in the project's colour, with the picker's boxes for what the
+  commit takes (a folder's box takes all of its files); the summary says "N of M selected" and counts only those. A file's
+  letter sits on a 14% tint, a deleted file is struck through, and discard shows on the row's hover. Suggest sits inside the
+  message box, and Commit takes the project's colour. Its remote button is disabled with a
   reason when the branch has diverged. A file's menu leaves out an entry that does not apply; discarding a new file says
   it is **deleted for good**. A diff-line comment is not sent to an agent that is asking.
 - **Worktrees** (`WorktreeRow.tsx`, in the side panel's Worktrees and folded away in New worktree, where Create and

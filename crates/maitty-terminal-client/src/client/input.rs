@@ -73,6 +73,7 @@ impl App {
         match paste_from_burst(&keys, self.files_has_the_keys()) {
             Some(text) => {
                 self.dirty = true;
+                self.last_input = Instant::now();
                 self.on_paste(text);
                 rest.into_iter().for_each(|ev| self.on_event(ev));
             }
@@ -90,6 +91,9 @@ impl App {
 
     pub(super) fn on_event(&mut self, ev: Event) {
         self.dirty = true;
+        if matches!(&ev, Event::Key(_) | Event::Paste(_)) {
+            self.last_input = Instant::now();
+        }
         match ev {
             Event::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
             Event::Paste(s) => self.on_paste(s),
@@ -413,11 +417,15 @@ impl App {
             Mode::Usage => self.on_usage_key(&k),
             Mode::StatusLog { term, top } => self.on_status_log_key(term, top, &k),
             Mode::MachineInfo(v) => self.on_machine_info_key(*v, &k),
+            Mode::Report(v) => self.on_report_key(*v, &k),
             Mode::Helper(v) => self.on_helper_key(*v, &k),
             Mode::Clone(v) => self.on_clone_key(*v, &k),
             Mode::Specialists(v) => self.on_specialists_key(*v, &k),
             Mode::History { sel } => self.on_history_key(sel, &k),
             Mode::Tidy(v) => self.on_tidy_key(*v, &k),
+            Mode::Kept(v) => self.on_kept_key(*v, &k),
+            Mode::Resume(v) => self.on_resume_key(*v, &k),
+            Mode::Import(v) => self.on_import_key(*v, &k),
             Mode::Machines(v) => self.on_machines_key(*v, &k),
             Mode::GoTo { query, sel } => self.on_goto_key(query, sel, &k),
             Mode::Compose(c) => self.on_compose_key(*c, &k),
@@ -432,7 +440,7 @@ impl App {
             // Enter keeps the folder: a stray Enter right after closing must not remove it.
             Mode::Confirm(c)
                 if k.code == KeyCode::Enter
-                    && matches!(c.act, crate::client::menu::Act::RemoveKept(_)) =>
+                    && matches!(c.act, crate::client::menu::Act::RemoveKept(_) | crate::client::menu::Act::RemoveSkill(..)) =>
             {
                 self.mode = Mode::Normal;
                 self.confirm_done(None);
@@ -520,6 +528,10 @@ impl App {
                         self.mode = Mode::Normal;
                         match rows.get(sel) {
                             Some(WtRow::Existing(w)) => self.open_worktree(w, cmd),
+                            Some(WtRow::Off(w)) => {
+                                let main = items.iter().flatten().find(|i| i.main).map(|i| i.path.clone());
+                                self.worktree_off(w, main, cmd);
+                            }
                             Some(WtRow::Branch(branch)) => {
                                 self.leave_shortcut_mode();
                                 self.notify(format!("adding a worktree on {branch}…"), false);
@@ -944,6 +956,11 @@ impl App {
                     | screen::ScreenHit::MachineFix(machine)
                     | screen::ScreenHit::MachinePlus(machine),
                 )) => self.menu_for_machine(machine, at),
+                Some(Hit::Screen(screen::ScreenHit::ProjectHead(n) | screen::ScreenHit::ProjectPlus(n))) => {
+                    if let Some(head) = self.screen.project_heads.get(n).cloned() {
+                        self.menu_for_project(head, at);
+                    }
+                }
                 Some(Hit::Screen(screen::ScreenHit::Session(key))) => {
                     if let Some(id) = self.bare_conversation(key) {
                         self.menu_for_conversation(id, at);
@@ -1127,6 +1144,12 @@ impl App {
                     && let Some(r) = v.review.as_mut()
                 {
                     r.scroll = if up { r.scroll.saturating_sub(WHEEL_ROWS) } else { r.scroll.saturating_add(WHEEL_ROWS) };
+                    self.dirty = true;
+                    return;
+                }
+                // The side panel's lists and pages move a row or a line a turn.
+                if self.screen.sheet_rect.contains(pos) && matches!(self.view, Some(View::Pulls(_) | View::Skills(_))) {
+                    self.on_view_key(&KeyEvent::new(if up { KeyCode::Up } else { KeyCode::Down }, KeyModifiers::NONE));
                     self.dirty = true;
                     return;
                 }
@@ -1426,15 +1449,21 @@ impl App {
                 Btn::ViewChord(code, mods) => self.on_view_key(&KeyEvent::new(code, mods)),
                 Btn::Tick(i) => {
                     self.on_button(Hit::Button(Btn::Row(i)), false);
-                    self.on_view_key(&KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+                    // A folder's box ticks every file in it.
+                    let folder = matches!(&self.view, Some(View::Changes(v))
+                        if matches!(v.rows().get(i), Some(views::ChangesRow::Dir(..))));
+                    let key = if folder { super::changes_more::FOLDER_TICK } else { ' ' };
+                    self.on_view_key(&KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
                 }
                 Btn::Row(i) => match &mut self.view {
                     Some(View::Changes(v)) => {
-                        let rows = v.rows();
-                        if let (Some(views::ChangesRow::File(fi, _)), Some(r)) =
-                            (rows.get(i), v.review.as_mut())
-                        {
-                            r.sel = *fi;
+                        // A folder's heading chooses its first file.
+                        let file = v.rows().into_iter().skip(i).find_map(|row| match row {
+                            views::ChangesRow::File(fi, _) => Some(fi),
+                            _ => None,
+                        });
+                        if let (Some(fi), Some(r)) = (file, v.review.as_mut()) {
+                            r.sel = fi;
                             r.diff_sel = None;
                             r.scroll = 0;
                         }
@@ -1452,6 +1481,18 @@ impl App {
                         }
                     }
                     Some(View::References(v)) => {
+                        v.sel = i;
+                        if double {
+                            self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                    Some(View::Pulls(v)) => {
+                        v.sel = i;
+                        if double {
+                            self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                    Some(View::Skills(v)) => {
                         v.sel = i;
                         if double {
                             self.on_view_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));

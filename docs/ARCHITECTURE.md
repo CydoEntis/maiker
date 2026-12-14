@@ -204,7 +204,9 @@ monorepo split.
 
 ## Project-specific: system context
 
-The terminal `maiker` binary runs as a daemon or as a client:
+The `maiker` binary runs as the daemon or as a command-line client; the full-screen terminal UI
+is its own binary, `maiker-tui`, beside it (ADR 0025). Both come from the `apps/tui` package and
+still link the same client crate:
 
 - **Daemon (server):** called `maikerd` on screen and as the desktop app's bundled file (it is the
   `daemon` subcommand of the one binary; a service started under the older bundled name
@@ -215,7 +217,7 @@ The terminal `maiker` binary runs as a daemon or as a client:
   It starts detached from whoever started it: its own session on unix (`setsid`); on Windows a new
   process group with no console window, out of the starter's job (`CREATE_BREAKAWAY_FROM_JOB`) when
   the job allows it, since closing a job ends everything in it.
-- **Client (UI):** the full-screen TUI. Connects over a local socket (named pipe
+- **Client (UI):** the full-screen TUI, `maiker-tui` (`maiker` with no command opens it). Connects over a local socket (named pipe
   on Windows, Unix socket elsewhere), receives snapshots and pane output, sends
   commands and keystrokes. Many clients can attach; any can detach.
 - **CLI subcommands** (`maiker send`, `maiker read`, `maiker wait`, `maiker worktree`,
@@ -261,13 +263,17 @@ for daemon IPC and GUI operations; it does not link `maitty-terminal-client`. Th
 `maitty-agent-detection` package owns the bundled agent-screen matcher used by
 daemon status; process-tree and lifecycle status remain daemon-owned. The
 `maitty-agent-integrations` package owns the catalog of agents with native
-status integrations; config discovery and installation remain terminal-client
-owned. The `apps/tui` `maiker` package preserves the installed command and re-exports
+status integrations, and what both apps do with an agent on this computer: where
+Claude Code's and Codex's programs are, whether each is signed in and signing it
+out with its own command (`account.rs`), and its documented install from the
+allowlist (`install.rs`); the Tauri host links it. Config discovery and
+installation of status integrations remain terminal-client owned. The `apps/tui` `maiker` package preserves the installed command and re-exports
 the terminal client library for compatibility. What is specific
 to Codex (hook configuration and trust, hook events, session metadata, usage and rollout items) lives
 in `maitty-provider-codex`; what is specific to Claude Code (hook events, command-group projection and
 replacement, ownership and stale hooks, status-line config, how a tool result reads) lives in
-`maitty-provider-claude`. `maitty-provider` holds what both need to make an agent's text safe to
+`maitty-provider-claude`. `maitty-diagnostics` builds the problem report both apps save (`build`, `redact`) from files
+the service and the app wrote; it reads nothing it does not name. `maitty-provider` holds what both need to make an agent's text safe to
 show: secret masking (`redact.rs`) and tool-input cleaning (`tool_input.rs`). The daemon runs no
 provider process of its own: an agent is a program in a terminal
 ([ADR 0023](adr/0023-the-desktop-app-shows-terminals-only.md)).
@@ -304,7 +310,7 @@ and Tailwind; its rules live in `docs/stack/tauri.md`, `typescript.md`,
   The Tauri host consumes it and does not link `maitty-core` or the terminal
   client.
 - **Shared packages:** `maitty-shared`, `maitty-settings`, `maitty-machines`,
-  `maitty-host-programs` and `maitty-ipc-transport` hold the wire types, preferences,
+  `maitty-host-programs`, `maitty-agent-integrations` and `maitty-ipc-transport` hold the wire types, preferences,
   program lookup and transport framing used across those boundaries. Provider packages own provider-specific
   protocol mapping; core owns their daemon-managed processes and sessions.
 
@@ -326,7 +332,9 @@ crates/
   maitty-ipc-transport/           shared IPC framing and handshake
   maitty-machines/                the `[[machines]]` definition and its checks and edits, the ssh line, failure classes, dial, connection registry and link supervisors, the cleaning and policy for what another machine sends, the daemon-id store, the `~/.ssh/config` parser, the reader of this computer's machine list (`local_machines`: `config.local.toml`, as both apps read it), and the atomic state-file helpers (`write_atomic`, `read_state`, which `maitty-core` re-exports), shared by both apps
   maitty-host-programs/           finding a program on this computer (the PATH as it is now, the folders installers use, Windows Store aliases left out) and reading and writing the Windows user PATH without changing what is in it, and starting the service as the ordinary user from a program raised to administrator (`ordinary`). No dependency on the other crates, so the daemon, both clients and the Tauri host share it
+  maitty-agent-integrations/      the agents with native status integrations, and an agent's sign-in status, sign-out and install on this computer, shared by both apps
   maitty-highlight/               syntax highlighting for file previews, shared by both apps (STACK: syntect)
+  maitty-diagnostics/             the problem report, shared by both apps: what it reads (the service's log, an app's own log), the redaction every part passes (`redact.rs`), the parts left out and why, and the text and summary; each app adds what only it knows and where the text is saved
   maitty-test-support/            test-only helpers shared across crates: building and locating the fake-ssh shim, running a command with a time limit
   adapters/                       the Codex and Claude adapters and what they share (`maitty-provider`)
 scripts/                          repository checks, e.g. `check-gui-deps.sh` (the desktop app's dependency rule)

@@ -853,7 +853,7 @@ impl Daemon {
     /// that can hear it. Every window hearing it would make each play its own sound.
     pub(super) fn tell_attention(&self, term: TermId, status: Status) {
         let hears = |c: &Client| {
-            c.attach && !c.rejected && self.shown_to(term, c.surface)
+            c.attach && !c.rejected
         };
         let used = self
             .last_used

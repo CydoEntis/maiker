@@ -73,13 +73,45 @@ pub enum Act {
     /// Remove the folder of a worktree you just closed, which holds commits found nowhere
     /// else; its branch stays.
     RemoveKept(PathBuf),
+    /// Merge this computer's worktree at this folder into its main checkout's branch.
+    MergeWorktree(PathBuf),
     /// Install the newest the app without interrupting the running sessions.
     Update,
     /// Stop the daemon so the window reconnects to the installed version.
     RestartDaemon,
     InstallStatus(String),
-    /// How the sidebar lists sessions: by folder (true) or by priority (false).
-    GroupBy(bool),
+    /// How the sidebar groups sessions: `project`, `status` or `machine`.
+    GroupBy(&'static str),
+    /// How the sidebar orders projects: `""` opened last first, `name` or `machine`.
+    ProjectSort(&'static str),
+    /// A project heading's menu.
+    ProjectMenu(Box<super::screen::HeadRef>),
+    /// A machine heading's menu.
+    MachineMenu(MachineId),
+    /// A shell in a project's folder at once.
+    ProjectShell(MachineId, PathBuf),
+    /// A new worktree of a project's repository.
+    ProjectWorktree(MachineId, PathBuf),
+    /// Copy a project's folder.
+    CopyProjectPath(String),
+    /// Close a project: its sessions stop and it leaves the sidebar.
+    CloseOpened(MachineId, super::screen::OpenedProject),
+    /// The Colour menu of a project or a machine, by its key in the saved colours.
+    ColourMenu(String),
+    /// Give a project or a machine a colour (`none` for none), or with `None` its automatic one.
+    Colour(String, Option<String>),
+    /// What colours a pane's edge: `""` nothing, `project` or `machine`.
+    PaneColour(&'static str),
+    /// The filter's projects (false) or machines (true).
+    FilterMenu(bool),
+    /// Show only this project, or (`None`) everything.
+    FilterProject(Option<String>),
+    /// Show only this machine (its `machine_key`), or every machine.
+    FilterMachine(Option<String>),
+    /// Every listed project, each opening its menu.
+    ProjectsMenu,
+    /// Every machine, each opening its menu.
+    MachinesMenu,
     /// Order a sidebar group: `""` newest change first, `oldest` or `az`.
     SideSort(&'static str),
     /// Open a session's check output in the evidence sheet.
@@ -92,6 +124,8 @@ pub enum Act {
     UndoOverride(ClientTerm),
     /// Delete a reference: (the project root, the file, its name in the references).
     RemoveReference(PathBuf, PathBuf, String),
+    /// Delete a skill's folder on this computer: (what names it, its name, where it applies).
+    RemoveSkill(maitty_shared::extensions::ExtTarget, String, String),
     /// Type the agent's own `/compact` into the session.
     Compact(ClientTerm),
     /// Interrupt what the agent is doing (as Ctrl+C would); the session stays.
@@ -310,7 +344,7 @@ fn closing_lines(
 fn is_danger(act: &Act) -> bool {
     matches!(
         act,
-        Act::End(_) | Act::CloseProject(_) | Act::ArchiveConversation(_) | Act::StopAgent(_)
+        Act::End(_) | Act::CloseProject(_) | Act::CloseOpened(..) | Act::ArchiveConversation(_) | Act::StopAgent(_)
     )
 }
 
@@ -398,16 +432,24 @@ impl App {
 
     /// The sidebar's `≡`: how sessions are grouped and ordered, the current choices ticked.
     pub(super) fn group_menu(&mut self) {
-        let by_machine = self.screen.saved.group_machine;
+        use super::screen::Grouping;
+        let grouping = self.screen.saved.grouping();
         let sort = self.screen.saved.side_sort.clone();
         let tick = |on: bool| if on { "\u{2713} " } else { "  " };
-        let items = vec![
-            (format!("{}Group by status", tick(!by_machine)), Act::GroupBy(false)),
-            (format!("{}Group by machine", tick(by_machine)), Act::GroupBy(true)),
-            (format!("{}Newest first", tick(sort.is_empty())), Act::SideSort("")),
-            (format!("{}Oldest first", tick(sort == "oldest")), Act::SideSort("oldest")),
-            (format!("{}A\u{2013}Z", tick(sort == "az")), Act::SideSort("az")),
-        ];
+        let mut items: Vec<(String, Act)> = [(Grouping::Project, "Group by project"), (Grouping::Status, "Group by status"), (Grouping::Machine, "Group by machine")]
+            .into_iter()
+            .map(|(g, label)| (format!("{}{label}", tick(grouping == g)), Act::GroupBy(g.saved())))
+            .collect();
+        if grouping == Grouping::Project {
+            items.extend(self.project_group_items());
+        } else {
+            items.extend([
+                (format!("{}Newest first", tick(sort.is_empty())), Act::SideSort("")),
+                (format!("{}Oldest first", tick(sort == "oldest")), Act::SideSort("oldest")),
+                (format!("{}A\u{2013}Z", tick(sort == "az")), Act::SideSort("az")),
+            ]);
+        }
+        items.extend(self.pane_colour_items());
         let at = self.screen.group_at;
         self.menu("sidebar".into(), items, at);
     }
@@ -425,6 +467,7 @@ impl App {
         items.push(("Details…".to_string(), Act::MachineInfo(machine)));
         let title = match self.remotes.get(&machine) {
             Some(remote) => {
+                items.push(("Colour…".to_string(), Act::ColourMenu(super::screen::machine_colour_key(&remote.name))));
                 items.push(("Reconnect".to_string(), Act::MachineReconnect(machine)));
                 items.push(("Machines…".to_string(), Act::MachineOpen(machine)));
                 crate::hidden::sanitize(&remote.name, false)
@@ -682,6 +725,8 @@ impl App {
             items.push(("Snapshots…".to_string(), Act::Snapshots(d, term)));
         }
         items.push(("Specialist agents…".to_string(), Act::Tool(Action::Specialists)));
+        items.push(("Pull requests".to_string(), Act::Tool(Action::PullRequests)));
+        items.push(("Skills".to_string(), Act::Tool(Action::Skills)));
         if let Some(check) = self.term_info(term).and_then(|t| t.check()) {
             items.extend(super::screen::check_menu_items(term, check));
         }
@@ -876,6 +921,19 @@ impl App {
                 danger: true,
                 act: a.clone(),
             }),
+            // Enter keeps the skill (input.rs): only `d`, as you asked to remove it, deletes it.
+            Act::RemoveSkill(_, name, place) => Some(Confirm {
+                title: "Remove skill".into(),
+                sub: String::new(),
+                what: name.clone(),
+                detail: place.clone(),
+                note: "Deletes its folder and all in it for good. A linked one loses only the link.".into(),
+                list: Vec::new(),
+                yes: "Remove".into(),
+                key: 'd',
+                danger: true,
+                act: a.clone(),
+            }),
             Act::GitInit(p) => Some(Confirm {
                 title: "Make it a git repo".into(),
                 sub: String::new(),
@@ -892,6 +950,7 @@ impl App {
                 Some(c) => Some(c),
                 None => return,
             },
+            Act::CloseOpened(_, project) => Some(self.close_project_confirm(&a, project)),
             Act::CloseProject(pi) => model.get(*pi).map(|p| {
                 let n = p.sessions().count();
                 let away = self.put_away_in(&p.key);
@@ -1016,14 +1075,34 @@ impl App {
                 );
             }
             Act::Update => self.start_update(),
+            Act::ProjectSort(_)
+            | Act::ProjectMenu(_)
+            | Act::MachineMenu(_)
+            | Act::ProjectShell(..)
+            | Act::ProjectWorktree(..)
+            | Act::CopyProjectPath(_)
+            | Act::CloseOpened(..)
+            | Act::ColourMenu(_)
+            | Act::Colour(..)
+            | Act::PaneColour(_)
+            | Act::FilterMenu(_)
+            | Act::FilterProject(_)
+            | Act::FilterMachine(_)
+            | Act::ProjectsMenu
+            | Act::MachinesMenu => self.project_act(a),
             Act::SideSort(sort) => {
                 self.screen.saved.side_sort = sort.to_string();
                 self.screen.save();
                 self.screen.side_scroll = 0;
                 self.screen.follow = true;
             }
-            Act::GroupBy(by_machine) => {
-                self.screen.saved.group_machine = by_machine;
+            Act::GroupBy(grouping) => {
+                let grouping = match grouping {
+                    "status" => super::screen::Grouping::Status,
+                    "machine" => super::screen::Grouping::Machine,
+                    _ => super::screen::Grouping::Project,
+                };
+                self.screen.saved.set_grouping(grouping);
                 self.screen.save();
                 self.screen.side_scroll = 0;
                 self.screen.follow = true;
@@ -1120,6 +1199,7 @@ impl App {
                 });
             }
             Act::RemoveReference(root, path, name) => self.remove_reference(root, path, name),
+            Act::RemoveSkill(target, name, _) => self.remove_skill(target, name),
             Act::Tidy(machine, items) => {
                 self.notify("Cleaning up worktrees…".into(), false);
                 self.cmd_on(
@@ -1130,6 +1210,7 @@ impl App {
                     },
                 );
             }
+            Act::MergeWorktree(folder) => self.kept_merge(folder),
             Act::RemoveKept(path) => {
                 self.notify("Removing the worktree's folder…".into(), false);
                 self.cmd(Command::TidyWorktrees {

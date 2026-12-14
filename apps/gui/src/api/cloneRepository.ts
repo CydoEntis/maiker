@@ -39,6 +39,9 @@ export const CLONE_ANSWER_MS = 660_000
 
 const ask = taggedAnswers('repository-cloned', AnswerSchema)
 
+/** Stops a clone that is running. It resolves once the machine was asked; the clone's own answer then says it was cancelled. */
+export type CancelClone = () => Promise<void>
+
 /**
  * Clones the repository at `address` into a new folder inside `parent` on a machine (this computer
  * is machine 0) and gives the new folder's path. It rejects with the machine's own reason when
@@ -46,8 +49,12 @@ const ask = taggedAnswers('repository-cloned', AnswerSchema)
  *
  * `onProgress` hears each step git reports while it works, from a machine whose service is new
  * enough to send them; from an older one it is never called and the clone still ends as always.
+ *
+ * `onStarted` is given the way to cancel this clone once the machine has it. A cancelled clone rejects with the
+ * machine's words that it was cancelled; a cancel this computer's service is too old to read rejects in words and the
+ * clone runs on.
  */
-export async function cloneRepository(machine: number, address: string, parent: string, onProgress?: (progress: CloneProgress) => void): Promise<string> {
+export async function cloneRepository(machine: number, address: string, parent: string, onProgress?: (progress: CloneProgress) => void, onStarted?: (cancel: CancelClone) => void): Promise<string> {
   let stopListening: (() => void) | undefined
   const send = async (tag: number) => {
     if (onProgress !== undefined) {
@@ -57,6 +64,7 @@ export async function cloneRepository(machine: number, address: string, parent: 
       })
     }
     await invoke('clone_repository', machine === LOCAL_MACHINE ? { address, parent, tag } : { machine, address, parent, tag })
+    onStarted?.(async () => { await invoke('cancel_clone', machine === LOCAL_MACHINE ? { tag } : { machine, tag }) })
   }
   try {
     const answer = await ask(send, CLONE_ANSWER_MS, 'The machine did not say how the clone ended')

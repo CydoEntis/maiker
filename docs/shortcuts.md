@@ -55,6 +55,7 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `Tab` | Focus the next pane |
 | `←` `↓` `↑` `→` | Move to the pane that way (left past the edge: the sidebar) |
 | `z` | Zoom the pane: it fills the view until pressed again |
+| `Ctrl+F` | Focus mode: zoom the pane and collapse the sidebar in one step; again puts both back as they were |
 | `x` | Close what has the keys: the side panel (Files, Changes, Branch, a check) when it has them, else the focused pane, with an undo (a running agent asks for the same press again) |
 | `m` | Move the pane: trade places with the next one of the view |
 | `Ctrl`+arrows | Resize the pane |
@@ -78,8 +79,10 @@ Press the prefix for key mode, then the key. Only `?`, `S` and `_` need Shift, a
 | `g` | Branches (in the side panel; its first row switches branch) |
 | `h` | History: what happened |
 | `e` | References (in the side panel) |
+| `Ctrl+P` | Pull requests: the project's open ones, in the side panel |
+| `Ctrl+S` | Skills: the project's and your own, in the side panel |
 | `o` | Find a file |
-| `l` | Worktrees: new, clean up, merge, delete (a second step) |
+| `l` | Worktrees: new, clean up, all worktrees, merge, delete (a second step) |
 | `y` | Copy mode: select text in the pane |
 
 ### Maiker
@@ -248,7 +251,21 @@ in a git project. Section headers (NEW, TOOLS, FIND, SIDEBAR) are not rows: the 
 | Keys | Action |
 | --- | --- |
 | n, s, m, d | New worktree, switch via Inbox, open Changes to merge, remove worktree |
+| c, a | Clean up this project's worktrees; the Worktrees view of every machine (below) |
 | Backspace, Esc | Return to the key map, or close |
+
+## Worktrees view
+
+Key mode `l` then `a`, or Search commands' **All worktrees, every machine…**. Every worktree each machine keeps in its
+worktrees folder, by repository, open here or not.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j | Choose a worktree |
+| Enter, c | Clean up its repository (the cleanup keys below); Esc there comes back here |
+| m | Merge it into the branch its main checkout has out (asks first; this computer only) |
+| r | Make its deleted folder again (this computer only) |
+| Esc | Close |
 
 ## Sidebar keyboard focus
 
@@ -262,14 +279,46 @@ menu runs its items by letter while it is open.
 | Up / k, Down / j, Home, End | Browse the sessions, first, last; the active session stays selected |
 | Right | Enter the selected session |
 | `1`–`9` | Open that session |
+| `d` | Show the selected session's details beside it (name, state, what it is doing, who started it, folder, branch, machine, agent and model, last active, why, helpers, context); it follows the cursor, `d` or Esc hides it |
+| Space | Fold the helpers under the selected session, or bring them back; on a helper, fold the ones it sits among |
+| `p` | The selected session's project menu: New terminal, New worktree, Open worktree…, Copy path, Rename project…, Colour…, Close project… |
+| `g` | Group by project, by status, by machine, and round again |
+| `s` | The next sort: by project, opened last first, A to Z, by machine; by status or machine, newest first, oldest first, A to Z |
 | `/` | Filter the list: type to narrow it by name, project, process, machine or branch; Enter opens the match under the cursor, Esc clears the filter |
 | Enter | Open the selected session; opening a sleeping session wakes it. On a session whose check failed, could not run, was overridden, went stale or is never run for its repo, open its evidence sheet instead; on one whose repo command waits for approval, open the approval |
 | Menu key (`.` after the prefix), right-click | The session's menu |
 | `+` on a machine heading | A shell on that machine at once |
+| Click, `+`, right-click a project heading | Fold it; a shell in its folder at once; its project menu |
 | `install` / `update` on a machine heading | Shown instead of `+` while the machine needs maiker installed or updated: runs it in a popup that asks first |
-| Right-click a machine heading | Install or Update Maiker (when it needs it), New shell here, Open a folder…, Clone a repository…, Details…, Reconnect, Machines… |
+| Right-click a machine heading | Install or Update Maiker (when it needs it), New shell here, Open a folder…, Clone a repository…, Details…, Colour… (another machine), Reconnect, Machines… |
 | Enter on a row of an agent a restart stopped | Types its resume command, then opens the session |
 | Esc | Return keyboard focus to the active pane |
+
+## Resume sessions
+
+After a restart stopped agents mid-turn, one window lists every one of them, by project, all picked. It is
+answered, never put off.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, Home, End | Move between projects and sessions |
+| Space | Tick or untick the session; on a project, all of it or none |
+| Left / h, Right / l | Fold the project, or open it |
+| `a` | Select all, or none |
+| `w` | Always resume after a restart (`restore.resume_without_asking`) |
+| Enter | Resume the picked ones; the rest close and wait in Recent sessions |
+| Esc | Start fresh: every one closes and waits in Recent sessions |
+
+## Bring in sessions
+
+Search commands › *Bring in sessions…* (`bring-in-sessions`; no default key).
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, Home, End, Space, Left / h, Right / l, `a` | As in Resume sessions; Space on *Show older* shows the rest |
+| Enter | Bring in the picked ones; with one running elsewhere, first asks whether to stop it there |
+| Enter, in that question | Stop them there and bring them in |
+| Esc | Not now (in the question: back to the list) |
 
 ## Machines dialog
 
@@ -298,9 +347,20 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | `a` | Add a folder rule: Tab between Folder, Name, Email and GitHub account (Left, Right pick the account); Enter previews the lines it writes, Enter again writes them, Esc goes back |
 | Up, Down | Choose a folder rule |
 | `x` or Delete | Remove the chosen rule Maiker wrote (Enter confirms, Esc keeps it) |
-| `o`, `y` | This computer only: open the service log, copy its path |
+| `o`, `s`, `y` | This computer only: open the service log, save a copy of its end in Downloads (`maiker-log.txt`), copy its path |
 | `r` | Read it all again |
 | Esc | Close |
+
+## Report problem
+
+Search commands' **Report problem** (`report-problem`; no default key) reports the newest problem; Enter on a row of
+Settings › Problems reports that one. The report is saved in Downloads as soon as it is built.
+
+| Keys | Action |
+| --- | --- |
+| `c` | Copy the report's text |
+| `o` | Open the saved file outside Maiker |
+| Esc, Enter, `q` | Close |
 
 ## Usage and cost
 
@@ -309,6 +369,7 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | Tab, Shift+Tab, Left, Right | Step through `now`, `today`, `7 days`, `30 days` |
 | Up, Down | Choose a session |
 | Enter | Go to the chosen session while it is open |
+| `b` | On `30 days`: set the monthly budget (Settings › Agents, its amount ready to type) |
 | Esc, `u`, `q` | Close |
 
 ## Text prompts and worktree picker
@@ -316,7 +377,7 @@ Leader `w`, or a click on a remote machine's heading in the sidebar. These keys 
 | Keys | Action |
 | --- | --- |
 | Type, Backspace | Edit text |
-| Up / Shift+Tab / Ctrl+P, Down / Tab / Ctrl+N | Move through worktree-picker results (worktrees, then branches with none, offered as "add a worktree on …") |
+| Up / Shift+Tab / Ctrl+P, Down / Tab / Ctrl+N | Move through worktree-picker results (worktrees, then branches with none, offered as "add a worktree on …", then each branch a worktree has, offered as "new worktree off …": a new branch cut from it) |
 | Ctrl+U in text prompts | Clear prompt text |
 | Enter, Esc | Open the selected result / submit prompt, or cancel |
 | y / Y / Enter in close-group or remove-worktree prompt | Confirm; f / F forces worktree removal when offered; other keys cancel |
@@ -333,7 +394,8 @@ Search commands' **Clone a repository…**, the Menu's NEW section, or a machine
 | Enter in the repositories | Use its address, then go to the folder |
 | Ctrl+O in the repositories | The next owner (your account, then its organisations) |
 | Enter in the address or the folder | Clone |
-| Esc | Close; a clone that has started goes on and ends in a toast |
+| Esc, Enter or the Cancel button while it clones | Cancel the clone: its machine stops it and removes the folder it began, and the address stays to try again; a service too old to cancel (this computer's, or another machine's that has not stopped it after 20 s) is said in words and the clone goes on |
+| Esc | Close; once a cancel was asked, a clone still running goes on and ends in a toast |
 
 ## Open a folder on another machine
 
@@ -383,8 +445,38 @@ over the workspace from the sidebar's side; it has a fixed width.
 | Drag its left edge | Resize it (not the Inbox) |
 | Click a pane | Type into that pane; the view stays open, unlit |
 | Click the panel | Give the view the keys again |
-| Tab, Shift+Tab | Files, Changes, Branch, References: the next or previous tab, for the same checkout (not while Files filters or edits) |
+| Tab, Shift+Tab | Files, Changes, Branch, References, Pull requests, Skills: the next or previous tab, for the same checkout (not while Files filters or edits, or Pull requests searches) |
 | Click a tab | Switch to it |
+
+## Pull requests
+
+Leader `Ctrl+P`, the Menu's TOOLS, a pane's Project menu, or Search commands. The project's open pull requests, as
+the pane's own machine reads them with `gh`; what needs you comes first.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, PgUp, PgDn, Home, End | Choose one |
+| `/` | Search by number, title, author or branch: type, Enter keeps the words, Esc clears them |
+| Enter, Right, double-click | Read it: where it stands, checks, description, comments and reviews, then the diffs |
+| `r` | Ask GitHub again |
+| `o`, `y` | Open it on GitHub, copy its address |
+| Esc | Close |
+
+While reading one: Up, Down, PgUp, PgDn, Space, Home, End scroll; `f` goes to the changed files; `o` and `y` as in the
+list; `r` reads it again; Esc, Backspace or Left goes back to the list.
+
+## Skills
+
+Leader `Ctrl+S`, a pane's Project menu, Tab from another side panel tab, or Search commands (the Menu has no room for it at 80×24). The Claude Code and Codex skills of
+the project, then your own; this computer's sessions only.
+
+| Keys | Action |
+| --- | --- |
+| Up / k, Down / j, PgUp, PgDn, Home, End | Choose one |
+| Enter, Right, double-click | Read its `SKILL.md` (Up, Down, PgUp, PgDn, Space scroll; Esc, Backspace or Left goes back) |
+| `d`, Delete | Remove it: asks first, where `d` removes and Enter or Esc keeps it |
+| `r` | Read the list again |
+| Esc | Close |
 
 ## Inbox
 
@@ -436,6 +528,8 @@ over the workspace from the sidebar's side; it has a fixed width.
 | Click the selected file, or double-click a file, on a narrow panel | Open it in the panel |
 | f, Esc in tree | Close Files |
 
+For a pane on another machine, that machine lists each folder as you open it and reads and saves its Markdown documents (the editor's keys are the same); any other file shows only its name and path, Enter still puts its path in the prompt, and `e`, `o` and `r` say they are this computer's.
+
 ## Built-in file editor
 
 | Keys | Action |
@@ -477,8 +571,12 @@ Search commands → **Find in every session**.
 | --- | --- |
 | Up / k, Down / j | Previous or next changed file |
 | PgUp, PgDn, Space | Read diff; Space pages down |
+| v | Draw the diff old beside new, or unified again; kept for next time (a panel under 70 columns stays unified: `]` widens it) |
+| a | Show only what the agent's last finished turn changed (between the snapshots around it; nothing is ticked, committed or discarded there), or all changes again |
 | x, e, r | Mark reviewed, open editor, return to agent |
 | t | Tick the file for the next commit (none ticked: the commit takes every change) |
+| g | Tick every file in the chosen file's folder, or untick them all when all are ticked (or click the folder's box) |
+| z | Ask to discard the chosen file's changes: an edited or deleted file goes back to the last commit, a new one is deleted (y or Enter says yes) |
 | c | Write the commit message (Enter commits the ticked files, or all; Esc cancels) |
 | p | Ask to push and open a pull request (y or Enter says yes) |
 | f, u, P | Fetch, pull (fast-forward only), push |
@@ -491,7 +589,7 @@ Search commands → **Find in every session**.
 | m, M, k in shared-file diffs | Message first agent, message second agent, dismiss warning |
 | Esc | Close Changes or shared-file diffs |
 
-On a pane of another machine Changes reads and commits through that machine: c, t, p, f, u, P, x,
+On a pane of another machine Changes reads and commits through that machine: c, t, g, z, v, a, p, f, u, P, x,
 l and s work as here; m, M, d and e are local-only.
 
 ## Check evidence sheet
@@ -585,8 +683,12 @@ In `[keys.prefix]` its action is `references`. It has the keys while open.
 | Tab, Shift+Tab, Up / k, Down / j | Change settings category; choose row |
 | Left / h, Right / l, Enter, Space | Change value; Enter edits text or captures binding; theme opens browser |
 | o | Open configuration file outside Maiker |
+| / | Search every page; type to filter the rows, Enter or Down goes into the results, Esc empties the search |
 | u | Check for updates now |
 | R | Restart the daemon after an update (when the Restart now button shows) |
+| Enter on an Agents › ACCOUNTS row | Install (shows the command; Enter again runs it), sign in, or sign out (Enter again confirms); Esc takes a question back |
+| Enter, c, y, Esc while an agent signs in | Open the sign-in link, copy the code, copy the link, cancel the sign-in |
+| Enter, x on the Problems page | Report the chosen problem; clear the list |
 | Keys on the Check page | As in `PROJECT · <name>` (see Check modals); Tab, Esc and o stay Settings' |
 | Enter, Esc when editing | Save field / cancel; when capturing press the new key or Esc |
 | Type, Backspace, Ctrl+U in themes | Filter themes, clear filter |
@@ -652,4 +754,4 @@ Leader `z` is Zoom, not a sidebar key.
 | r, n, o, comma, ? in splash | Resume if available, new session, open a project, Settings, All keys |
 | Enter / y / shown confirm key | Confirm action; closing panes also accepts x or Delete |
 | Esc / n / q in standard confirmation | Cancel action |
-| Tab in folder picker | Complete current directory; arrows choose; Enter opens; Esc goes back |
+| Tab in folder picker | Complete current directory; arrows choose; Enter opens; Esc goes back; a typed name no folder has is the last row, and Enter on it makes that folder and goes into it |

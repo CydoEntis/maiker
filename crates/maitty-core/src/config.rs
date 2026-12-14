@@ -73,6 +73,9 @@ pub struct Config {
     pub auto_workspace: bool,
     /// An agent stopped by a plan limit is told "continue" once the limit resets.
     pub auto_continue: bool,
+    /// Spend in US dollars that Usage and cost measures the last 30 days' reported cost against;
+    /// 0 is no budget. The desktop app keeps its own (`monthlyBudget`), so the two may differ.
+    pub monthly_budget: f64,
     pub worktree: Worktree,
     /// How a new session starts and whether sessions may start helpers (`[sessions]`).
     pub sessions: Sessions,
@@ -425,6 +428,7 @@ impl Default for Config {
             restore: Restore::default(),
             auto_workspace: false,
             auto_continue: true,
+            monthly_budget: 0.0,
             worktree: Worktree::default(),
             sessions: Sessions::default(),
             quick: Quick::default(),
@@ -967,6 +971,18 @@ fn copy_renamed(from: &Path, to: &Path, old: &str) {
 /// The two values `appearance` takes.
 pub const APPEARANCES: &[&str] = &["dark", "light"];
 
+/// The largest monthly budget taken, the desktop's own limit: a typo of extra digits is refused
+/// rather than kept.
+pub const MONTHLY_BUDGET_MAX: f64 = 1_000_000.0;
+
+fn validate_monthly_budget(budget: f64) -> Result<()> {
+    if budget.is_finite() && (0.0..=MONTHLY_BUDGET_MAX).contains(&budget) {
+        Ok(())
+    } else {
+        anyhow::bail!("monthly_budget must be an amount in US dollars from 0 (no budget) to 1000000, not {budget}")
+    }
+}
+
 fn validate_appearance(appearance: &str) -> Result<()> {
     if APPEARANCES.contains(&appearance) {
         Ok(())
@@ -1087,6 +1103,7 @@ impl Config {
             }
         }
         validate_appearance(&cfg.appearance)?;
+        validate_monthly_budget(cfg.monthly_budget)?;
         cfg.settle_theme(written);
         // Settings shows the look by its name, whatever an older file called it.
         cfg.ui.fold_retired_layout();
@@ -1114,7 +1131,7 @@ impl Config {
 
     /// What stands in for a config that could not be used. The defaults, except that nothing the
     /// person may have switched off is on: agents ask before they act, agents are granted nothing
-    /// through the app, and no machine is updated.
+    /// through the app, and no machine, window or service is updated or restarted unasked.
     pub fn fallback(problem: String) -> Config {
         let mut cfg = Config { problem: Some(problem), ..Config::default() };
         cfg.turn_nothing_on();
@@ -1126,7 +1143,11 @@ impl Config {
             self.permissions.bypass.insert(agent.to_owned(), false);
         }
         self.mcp = Mcp { grants: Vec::new(), ..Mcp::default() };
-        self.updates.machines = false;
+        self.updates = Updates {
+            machines: false,
+            install_when_idle: false,
+            restart_service_when_idle: false,
+        };
     }
 
     /// The start folder (`ui.start_dir`), if it's set and there.
@@ -1652,8 +1673,26 @@ mod tests {
         assert_eq!(cfg.problem.as_deref(), Some("parsing config.toml: what"));
         assert!(bypass_agents().all(|agent| !cfg.permissions.bypasses(agent)));
         assert!(cfg.mcp.grants.is_empty() && !cfg.updates.machines);
+        assert!(!cfg.updates.install_when_idle && !cfg.updates.restart_service_when_idle);
         let shared = crate::shared_settings::read(&cfg);
         assert_eq!(shared.config_problem, "parsing config.toml: what");
+    }
+
+    #[test]
+    fn a_monthly_budget_is_dollars_from_none_to_the_desktops_limit() {
+        let folder = maitty_test_support::TempFolder::new("monthly-budget");
+        let path = folder.path().join("config.toml");
+        let load = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            Config::load_at(&path, true)
+        };
+        assert_eq!(load("").unwrap().monthly_budget, 0.0, "no budget unless set");
+        assert_eq!(load("monthly_budget = 50").unwrap().monthly_budget, 50.0, "a whole number reads");
+        assert_eq!(load("monthly_budget = 12.5").unwrap().monthly_budget, 12.5);
+        for wrong in ["monthly_budget = -1", "monthly_budget = 1000000.01", "monthly_budget = nan"] {
+            let error = format!("{:#}", load(wrong).unwrap_err());
+            assert!(error.contains("monthly_budget"), "{wrong}: {error}");
+        }
     }
 
     #[test]
