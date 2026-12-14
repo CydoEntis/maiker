@@ -116,6 +116,35 @@ impl Daemon {
         drop(self.schedule_session_save(force));
     }
 
+    /// The live panes the session file being written would not hold. A restart brings back only what is in it, so a
+    /// pane left out is a session the person finds gone.
+    pub(super) fn panes_left_out_of_save(&self) -> Vec<TermId> {
+        let kept: HashSet<TermId> = self
+            .visible_workspaces()
+            .iter()
+            .flat_map(|w| w.tabs.iter().flat_map(|tab| tab.layout.leaves()))
+            .collect();
+        let mut left_out: Vec<TermId> = self
+            .terms
+            .values()
+            .filter(|t| !t.spare && !kept.contains(&t.id))
+            .map(|t| t.id)
+            .collect();
+        left_out.sort_unstable();
+        left_out
+    }
+
+    /// Says in the log whether the session file written at a stop holds every live pane, and which it does not.
+    pub(super) fn log_what_a_stop_keeps(&self) {
+        let live = self.terms.values().filter(|t| !t.spare).count();
+        let left_out = self.panes_left_out_of_save();
+        if left_out.is_empty() {
+            tracing::info!("stopping: the session file holds all {live} live panes");
+        } else {
+            tracing::warn!("stopping: the session file leaves out {} of {live} live panes: {left_out:?}", left_out.len());
+        }
+    }
+
     pub(super) fn persist_shutdown(&mut self) -> Option<tokio::task::JoinHandle<()>> {
         self.schedule_session_save(true)
     }

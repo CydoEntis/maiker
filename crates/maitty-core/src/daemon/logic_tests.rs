@@ -10827,3 +10827,15 @@ fn a_chat_an_older_version_saved_becomes_a_recent_session() {
     assert_eq!(recent.cwd, std::path::Path::new("/code/api"));
     assert_eq!(recent.title.as_deref(), Some("fix the parser"));
 }
+
+#[test]
+fn a_stop_names_the_live_panes_its_session_file_leaves_out() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    d.command(0, Command::NewWorkspace { cwd: Some(std::env::temp_dir()), name: None, cmd: None }).unwrap();
+    let t = *d.terms.keys().next().unwrap();
+    assert!(d.panes_left_out_of_save().is_empty(), "a pane in a workspace is saved");
+    d.workspaces.clear();
+    assert_eq!(d.panes_left_out_of_save(), vec![t], "a live pane no workspace holds is named");
+    close(&mut d, &[t]);
+}

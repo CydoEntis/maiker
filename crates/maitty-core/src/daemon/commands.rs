@@ -1132,6 +1132,7 @@ impl Daemon {
                 let session_save = if forget {
                     None
                 } else {
+                    self.log_what_a_stop_keeps();
                     self.persist_shutdown()
                 };
                 if forget {
