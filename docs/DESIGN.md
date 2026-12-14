@@ -328,7 +328,7 @@ off this computer (on the machine heading instead, where there is one) and, only
 weight; hover, focus and selection take their colours back, colour only. A helper is named by its task, never "New
 session". There is no × on a row; Rename opens the Rename session dialog. The hover card (`RowHoverCard`) shows the
 state word in its colour and the activity in the daemon's words, takes no pointer input, and is never a native `title`.
-A **limited** session is idle and never counted as needs you. The rail lists every session, idle ones as a dim dot, and no helper. The Pull
+A **limited** session is idle and never counted as needs you. A row is **compact** (name and mark) unless Settings › Appearance › Session rows is **Detailed**, which adds a `--dim` second line, `Claude · project / branch · worktree`, and changes nothing else about the row. The rail lists every session, idle ones as an empty ring, and no helper. The Pull
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
 **Pane** (`PaneCard.tsx`): one header line with a breadcrumb (a remote session starts it with a dot and the machine's

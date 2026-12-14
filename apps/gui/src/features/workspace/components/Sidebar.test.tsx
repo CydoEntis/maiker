@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '@/data/preview'
@@ -8,6 +8,7 @@ import { groupByProject, type OpenedProject } from '../model/openedProjects'
 import { toSessionView, type SessionView } from '../model/session'
 import type { ProjectActions } from './projectMenu'
 import { Sidebar, type SidebarProps } from './Sidebar'
+import { SessionCardsContext, type SessionCards } from './sessionCardsContext'
 
 vi.mock('@/api/daemon', () => ({ terminalOf: (id: string) => Number(id.slice(id.indexOf('t') + 1)) }))
 
@@ -30,7 +31,7 @@ function session(pane: number, title: string, extra: Partial<Conversation> = {})
 const onDevbox = (pane: number, title: string, extra: Partial<Conversation> = {}) => session(pane, title, { machine: 4, machineName: 'devbox', cwd: API.folder, ...extra })
 const startedBy = (id: string): Partial<Conversation> => ({ details: { asking: '', interrupted: null, timeline: [], usage: { context: null, cost: null, tokens: null }, startedBy: id } })
 
-function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened: readonly OpenedProject[] = [], startFolder = '') {
+function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened: readonly OpenedProject[] = [], startFolder = '', cards: SessionCards = 'compact') {
   const none = vi.fn()
   const grouping = groupByProject(sessions, opened, startFolder)
   const projectActions = {
@@ -44,9 +45,10 @@ function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened:
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
     ...more,
   }
-  const view = render(<Sidebar {...props} />)
+  const drawn = (shown: SidebarProps) => <SessionCardsContext.Provider value={cards}><Sidebar {...shown} /></SessionCardsContext.Provider>
+  const view = render(drawn(props))
   // Draws the same sidebar again with some props changed, as the window does when the selection moves.
-  return { projectActions, again: (next: Partial<SidebarProps>) => { view.rerender(<Sidebar {...props} {...next} />) } }
+  return { projectActions, again: (next: Partial<SidebarProps>) => { view.rerender(drawn({ ...props, ...next })) } }
 }
 
 // Folded headings are kept in this window's storage; each test starts with none.
@@ -375,6 +377,19 @@ describe('a project on another machine', () => {
   it('shows how far an update has got on the tag', () => {
     show([onDevbox(1, 'There')], { machines: [LOCAL_HEAD, DEVBOX_DOWN], updateProgress: { devbox: 40 } })
     expect(screen.getByRole('button', { name: 'devbox, updating, 40%' })).toBeTruthy()
+  })
+})
+
+describe('a detailed session row', () => {
+  it('has only its name until Settings asks for detail, then says the agent, the project and the branch under it', () => {
+    const shown = session(1, 'Fix the cart', { status: 'working', process: 'claude', repo: 'shop', branch: 'feat/cart' })
+    const { unmount } = render(<div />)
+    unmount()
+    show([shown])
+    expect(document.querySelector('.mx-sb-row-detail')).toBeNull()
+    cleanup()
+    show([shown], {}, [], '', 'detailed')
+    expect(document.querySelector('.mx-sb-row-detail')?.textContent).toBe('Claude · shop / feat/cart')
   })
 })
 
