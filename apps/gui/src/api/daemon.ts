@@ -179,6 +179,8 @@ const TerminalSessionSchema = z.object({
   started_by_chat: z.number().int().nonnegative().nullable().default(null),
   // A helper past its starter's limit whose start the daemon holds (`TermInfo.waiting_for_slot`); it reports it working meanwhile. False from an older daemon.
   waiting_for_slot: z.boolean().default(false),
+  // The agent stopped while background work it started still runs, and it carries on by itself when that ends (`TermInfo.waiting_on_background`). False from an older daemon.
+  waiting_on_background: z.boolean().default(false),
   // The agent's subagents as its runtime reports them (`TermInfo.subagent_activity`); times are unix seconds.
   subagent_activity: z.array(SubagentActivitySchema).default([]),
 })
@@ -868,6 +870,7 @@ function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSumm
       ownTurnOver: term.own_turn_over,
       // The one place the window reads the daemon's flag; every view takes it from `SessionView.waitingForSlot`.
       waitingForSlot: term.waiting_for_slot,
+      waitingOnBackground: term.waiting_on_background,
       pr: term.pr,
       checks: term.checks,
       secretAsk: secrets.map((ask) => ({ id: ask.id, label: ask.label, reason: ask.reason })),

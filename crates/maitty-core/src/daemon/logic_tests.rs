@@ -6696,11 +6696,13 @@ fn working_again_by_any_route_ends_the_pause() {
     say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
     say(&mut d, HookStatus::Done, "Stop", &["helper"]);
     assert!(d.terms[&t].awaiting_background);
+    assert!(d.snapshot().terms[&t].waiting_on_background, "clients are told it is paused, not finished");
     d.set_status(t, Status::Working, "one of its own agents is still running");
     assert!(
         !d.terms[&t].awaiting_background,
         "a later finish is news again"
     );
+    assert!(!d.snapshot().terms[&t].waiting_on_background, "and that it is no longer");
     close(&mut d, &[t]);
 }
 

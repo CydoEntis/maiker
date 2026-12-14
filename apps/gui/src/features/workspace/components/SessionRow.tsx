@@ -3,9 +3,9 @@ import { useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useShortcutText } from '@/features/shortcuts/platform'
 import { SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from '../keyTargets'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { diffSpoken, diffText, helpersSpoken, WAITING_FOR_SLOT, type HelperCount, type HelperDiff } from '../model/helpers'
+import { diffSpoken, diffText, helpersSpoken, WAITING_FOR_SLOT, WAITING_ON_BACKGROUND, type HelperCount, type HelperDiff } from '../model/helpers'
 import { limitedWord, STATUS_WORD, type SessionView } from '../model/session'
-import { isFreshSession, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
+import { isFreshSession, isWaitingOnBackground, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
 import { DIGIT_RANGE } from '../model/shortcuts'
 import { useNow } from '@/lib/clock'
 import { formatAgo, formatAge } from '../model/tracking'
@@ -48,13 +48,13 @@ type Props = {
  * row says it), whose helper it is, its own helpers, what a finished helper changed, and its status in a word.
  */
 function spokenState(session: SessionView, starter: string | null, helpers: HelperCount | null, diff: HelperDiff | null): string {
-  const status = session.status === 'limited' ? limitedWord(session.resumeAt, Date.now()) : STATUS_WORD[session.status]
+  const status = isWaitingOnBackground(session) ? WAITING_ON_BACKGROUND.toLowerCase() : session.status === 'limited' ? limitedWord(session.resumeAt, Date.now()) : STATUS_WORD[session.status]
   return [session.interrupted ? 'paused' : null, session.process, starter === null ? null : `helper of ${starter}`, helpers === null ? null : helpersSpoken(helpers), diff === null ? null : diffSpoken(diff), status, session.waitingForSlot ? WAITING_FOR_SLOT.toLowerCase() : null].filter((part) => part !== null).join(', ')
 }
 
 /**
  * One session in the sidebar: its name at the left and its status mark at the right, and nothing else but a finished
- * helper's line counts before its mark (a long name is cut short first). An idle session has no mark and is dimmed; where it runs, what it is doing and for how long are the hover card's.
+ * helper's line counts before its mark (a long name is cut short first). An idle session is dimmed and has an empty ring, and one paused on background work has a half-lit one; where it runs, what it is doing and for how long are the hover card's.
  */
 export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, onShow, onRename, onContextMenu, onMenuKey }: Props) {
   const title = rowTitle(session)
@@ -97,7 +97,7 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
             {slot !== null && numberKeys !== ''
               ? <span className="mx-sb-row-key" aria-hidden="true">{numberKeys.replace(DIGIT_RANGE, String(slot))}</span>
               : session.statusSince !== null && <SessionAge since={session.statusSince} status={session.status} />}
-            <StatusIcon status={session.status} size={MARK_PX} className="mx-sb-row-mark" />
+            <StatusIcon status={session.status} size={MARK_PX} waiting={isWaitingOnBackground(session)} resting={!session.ended} className="mx-sb-row-mark" />
           </>
         )}
     </button>

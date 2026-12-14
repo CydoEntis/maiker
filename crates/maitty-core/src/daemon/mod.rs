@@ -3427,6 +3427,7 @@ impl Daemon {
                         pr: self.pr_of(t),
                         queued: t.queue.iter().cloned().collect(),
                         waiting_for_slot: helper_queue::waiting_for_slot(t),
+                        waiting_on_background: t.awaiting_background,
                         own_turn_over: t.own_turn_over,
                         subagent_activity: t.subagent_activity.clone(),
                         session: t.session.clone(),

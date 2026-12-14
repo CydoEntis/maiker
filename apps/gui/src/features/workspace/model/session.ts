@@ -91,6 +91,8 @@ export type SessionView = {
   startedBy: string | null
   /** A helper past its starter's limit: the daemon holds its start for a free slot and reports it working (`TermInfo.waiting_for_slot`). */
   waitingForSlot: boolean
+  /** The agent stopped while background work it started still runs, and carries on by itself when that ends: paused, not finished (`TermInfo.waiting_on_background`). */
+  waitingOnBackground: boolean
   /** The agent's subagents, in the order its runtime reported them. */
   subagents: SubagentView[]
   /**
@@ -381,6 +383,7 @@ export function toSessionView(conversation: Conversation, home: string, now: num
     helperAsk: conversation.details?.helperAsk ?? [],
     startedBy: conversation.details?.startedBy ?? null,
     waitingForSlot: conversation.details?.waitingForSlot ?? false,
+    waitingOnBackground: conversation.details?.waitingOnBackground ?? false,
     // Which helpers a row lists (`listedSubagents`): not one that finished, nor one that stopped once the turn is over.
     subagents: listedSubagents((conversation.details?.subagents ?? []).map(toSubagentView), status === 'working'),
     helpersOnly: helpersOnly(conversation, status),

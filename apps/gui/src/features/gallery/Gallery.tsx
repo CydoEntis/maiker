@@ -109,8 +109,10 @@ function Primitives() {
         <Sample label="CodeChip · Link">
           <span className="text-sm text-(--fg2)">Run <CodeChip>pnpm test</CodeChip> or read <TextLink href="#gallery">the guide</TextLink></span>
         </Sample>
-        <Sample label="StatusIcon (three marks; idle has none)">
+        <Sample label="StatusIcon (three marks, then the two a session row may add)">
           {STATES.map((state) => <Captioned key={state} caption={state}><StatusIcon status={state} named /></Captioned>)}
+          <Captioned caption="idle (resting)"><StatusIcon status="idle" resting named /></Captioned>
+          <Captioned caption="waiting"><StatusIcon status="done" waiting named /></Captioned>
         </Sample>
         <Sample label="Fold">
           <div className="w-full border border-(--line)">

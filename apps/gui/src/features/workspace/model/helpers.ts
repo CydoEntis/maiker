@@ -56,6 +56,9 @@ export function helpersSpoken(helpers: HelperCount): string {
 /** What a helper is doing while the daemon holds its start for a free slot (`SessionView.waitingForSlot`). */
 export const WAITING_FOR_SLOT = 'Waiting for a free slot'
 
+/** What a session says while it is paused on background work it started, which wakes it when it ends. */
+export const WAITING_ON_BACKGROUND = 'Waiting on a background task'
+
 /**
  * `Waiting on 3 helpers`, what a lead is doing while it works and helpers of its own do too, or null. The count is
  * the lead's listed helpers whose status, as the daemon reports it, is working; the ones waiting for a free slot are

@@ -2,12 +2,11 @@ import { useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { markOf } from '@/lib/statusMark'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { SESSION_ROW_ATTRIBUTE } from '../keyTargets'
 import { helperSummary, summarySpoken } from '../model/helpers'
 import { STATUS_WORD, type SessionView } from '../model/session'
-import { rowTitle } from '../model/sidebar'
+import { isWaitingOnBackground, rowTitle } from '../model/sidebar'
 import { NO_FILTER, sidebarOrder, type SessionNode } from '../model/sidebarTree'
 import { Icon } from './glyphs'
 import { MenuPopup, type MenuEntry } from './MenuPopup'
@@ -81,7 +80,7 @@ export function SidebarRail(props: SidebarProps) {
           onFocus={(event) => { beginHover(session.id, event.currentTarget); props.onHoverSession?.(session.id) }}
           onBlur={() => { endHover(); props.onHoverSession?.(null) }}
         >
-          {markOf(shown) === 'idle' ? <span className="mx-rail-dot" /> : <StatusIcon status={shown} size={MARK_PX} />}
+          <StatusIcon status={shown} size={MARK_PX} resting waiting={!asking && isWaitingOnBackground(session)} />
           {asking && <span className="mx-rail-count">{summary.needs}</span>}
         </button>
       </div>

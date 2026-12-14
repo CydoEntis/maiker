@@ -2670,6 +2670,11 @@ pub struct TermInfo {
     /// daemon, which refuses such a start instead.
     #[serde(default)]
     pub waiting_for_slot: bool,
+    /// The agent stopped while background work it started (a command run in the background, a helper
+    /// launched without waiting) is still going, and carries on by itself when that ends: it is
+    /// paused, not finished. Absent from an older daemon, which reads as not waiting.
+    #[serde(default)]
+    pub waiting_on_background: bool,
     /// The agent's own turn is over: it is at its prompt and takes a message, though helpers it
     /// started may keep the pane working. Absent from an older daemon, which reads as not over.
     #[serde(default)]
@@ -5402,6 +5407,22 @@ mod tests {
         }
         let old: SharedSettings = decode(&rmp_serde::to_vec_named(&wire).unwrap()).unwrap();
         assert_eq!((old.sound_needs.as_str(), old.sound_done.as_str(), old.sound_volume.as_str()), ("rising", "soft", "normal"));
+    }
+
+    /// `TermInfo.waiting_on_background` is a defaulted field (no bump of its own): a pane from a daemon
+    /// that does not say it reads as not waiting, and an older client goes without the mark and shows
+    /// the status the daemon reports.
+    #[test]
+    fn a_pane_from_before_waiting_on_background_reads_as_not_waiting() {
+        let mut waiting = pane_from(serde_json::json!({ "status": "Done" }));
+        waiting.waiting_on_background = true;
+        let mut wire = serde_json::to_value(&waiting).unwrap();
+        assert_eq!(wire["waiting_on_background"], true);
+        wire.as_object_mut().unwrap().remove("waiting_on_background");
+        let old: TermInfo = decode(&rmp_serde::to_vec_named(&wire).unwrap()).unwrap();
+        assert!(!old.waiting_on_background);
+        let back: TermInfo = decode(&encode(&waiting).unwrap()).unwrap();
+        assert!(back.waiting_on_background);
     }
 
     /// `TermInfo.waiting_for_slot` is a defaulted field (no bump of its own): a pane from a daemon

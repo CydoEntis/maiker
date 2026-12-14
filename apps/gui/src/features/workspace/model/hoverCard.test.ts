@@ -3,6 +3,7 @@ import type { Conversation } from '@/data/preview'
 import { HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
 import { LOCAL_HEAD, type MachineHead } from './machines'
 import { toSessionView } from './session'
+import { isWaitingOnBackground } from './sidebar'
 
 describe('where the hover card goes', () => {
   it('sits to the right of the row, 8px above it, for a row in the upper half', () => {
@@ -57,6 +58,15 @@ describe('what the hover card says', () => {
   it('names the session, its state and what it works on, and falls back to the state alone when it said nothing', () => {
     expect(hoverCardText(view(), { ...FACTS, title: 'Upgrade to React 19' })).toMatchObject({ title: 'Upgrade to React 19', state: 'working', word: 'Working', activity: 'Upgrade React' })
     expect(hoverCardText(view({ summary: '' }), FACTS).activity).toBeNull()
+  })
+
+  it('says a session paused on background work is waiting, and counts it as idle', () => {
+    const paused = view({ status: 'done', details: { ...DETAILS, waitingOnBackground: true } })
+    expect(hoverCardText(paused, FACTS)).toMatchObject({ state: 'idle', word: 'Waiting', activity: 'Waiting on a background task' })
+    expect(isWaitingOnBackground(paused)).toBe(true)
+    expect(isWaitingOnBackground(view({ details: { ...DETAILS, waitingOnBackground: true } }))).toBe(false)
+    expect(isWaitingOnBackground(view({ status: 'needs-you', details: { ...DETAILS, waitingOnBackground: true } }))).toBe(false)
+    expect(isWaitingOnBackground(view({ status: 'done' }))).toBe(false)
   })
 
   it('says a helper the daemon holds waits for a free slot, and that a working lead waits on its working helpers', () => {
