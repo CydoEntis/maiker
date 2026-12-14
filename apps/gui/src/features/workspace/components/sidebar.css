@@ -84,7 +84,6 @@
    that same tone, so the picked session vanished. There it takes the card's own ground instead, as a lighter slip with a
    hairline, the way the session it opens sits on the window. The drawer's sidebar is a card already, so it keeps the step. */
 .mx-app[data-theme-kind="light"] .mx-sidebar:not(.mx-drawer .mx-sidebar) .mx-sb-row.is-selected { background: var(--t1); box-shadow: 0 0 0 1px var(--panel-line); }
-.mx-sb-row-where { flex: 0 1 auto; max-width: 40%; min-width: 0; font-size: 11px; line-height: 16px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-sb-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mx-sb-row-detail { min-width: 0; font-size: 11.5px; line-height: 16px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-sb-row.is-selected .mx-sb-row-detail { color: var(--muted); }
