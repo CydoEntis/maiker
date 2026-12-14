@@ -112,7 +112,7 @@ code beside it (the code is the button's name and tooltip, and is listed in Sett
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
   error or warning is a `!` in a circle, the toast's own mark, since neither is a session state; a confirmation such as
   committed or resumed is a green dot). Bottom right, 10px apart, newest on top and what needs you at the bottom, nearest
-  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes show a countdown line. An error
+  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes hide after 5 seconds and an error or a warning after 10, each with a countdown line that the pointer or keys on the stack pause; a needs-you and a progress toast stay. An error
   toast's title is what failed and its reason why in plain words (`explainError`). A needs-you toast names the session
   and offers **Allow** only when the window can answer. A progress toast has no ✕, only **Cancel**, and becomes its
   outcome in place. Under software painting or reduced motion toasts only fade or slide.

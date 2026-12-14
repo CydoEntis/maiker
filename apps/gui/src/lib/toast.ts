@@ -8,7 +8,9 @@ import { saysNotConnected } from '@/lib/serviceLine'
  * failure you can see stays where it happened (its row, its field, its chat). Every toast goes through `toast` below and
  * is drawn by `Toaster` (`components/ui/toaster.tsx`).
  *
- * - `success` and `info` hide after 5 seconds; `error`, `warning`, `needs` and `progress` stay until dismissed or replaced.
+ * - `success` and `info` hide after 5 seconds, and `error` and `warning` after 10 (a reason takes longer to read). The pointer or
+ *   the keys on a toast pause them. `needs` and `progress` stay: a request only a toast can answer must not vanish, and
+ *   work under way ends by becoming its outcome.
  * - A second failure of the same kind updates the first, with a count, instead of stacking (`merge`, and by default every
  *   error with the same title).
  * - While the window has no line to its service the toasts are held back (`holdToasts`) and come back when it returns.
@@ -65,11 +67,13 @@ export type ToastItem = {
 
 /** How long a success or a plain note stays. */
 export const TOAST_HIDE_MS = 5000
+/** How long an error or a warning stays: it says why something failed, which takes longer to read than a confirmation. */
+export const TOAST_LONG_HIDE_MS = 10_000
 /** From this many toasts on, the stack shows the newest and a "N more" line; the pointer or the keys on it open the rest. */
 export const COLLAPSE_AT = 3
 
 const STAYS = Infinity
-const HIDES: Readonly<Record<ToastKind, number>> = { success: TOAST_HIDE_MS, info: TOAST_HIDE_MS, error: STAYS, warning: STAYS, needs: STAYS, progress: STAYS }
+const HIDES: Readonly<Record<ToastKind, number>> = { success: TOAST_HIDE_MS, info: TOAST_HIDE_MS, error: TOAST_LONG_HIDE_MS, warning: TOAST_LONG_HIDE_MS, needs: STAYS, progress: STAYS }
 
 /** The id a toast that was not shown answers with, so a caller that keeps the id has one that names no toast. */
 const NOT_SHOWN = 'service-not-connected'
@@ -199,11 +203,11 @@ export const toast = {
   success: (title: string, options?: ToastOptions) => show('success', title, options),
   /** A plain note (an Undo, a hint). Hides after 5s. */
   info: (title: string, options?: ToastOptions) => show('info', title, options),
-  /** Something failed where you are not looking. Stays until dismissed. */
+  /** Something failed where you are not looking. Hides after 10s; problems keep it (Settings › Problems). */
   error: showError,
   /** `error` with why in plain words as the reason, and the error's own text behind Copy details. */
   failed: showFailure,
-  /** Worth knowing and not a failure (a machine on an older version). Stays until dismissed. */
+  /** Worth knowing and not a failure (a machine on an older version). Hides after 10s. */
   warning: (title: string, options?: ToastOptions) => show('warning', title, options),
   /** A session you are not looking at needs you. Stays until answered or dismissed. */
   needs: (title: string, options?: ToastOptions) => show('needs', title, options),
