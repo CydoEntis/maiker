@@ -5,7 +5,7 @@ import { SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from '../keyTargets'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { diffSpoken, diffText, helpersSpoken, WAITING_FOR_SLOT, WAITING_ON_BACKGROUND, type HelperCount, type HelperDiff } from '../model/helpers'
 import { limitedWord, STATUS_WORD, type SessionView } from '../model/session'
-import { detailLine, isFreshSession, isWaitingOnBackground, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
+import { detailLine, isFreshSession, isWaitingOnBackground, placeLine, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
 import { DIGIT_RANGE } from '../model/shortcuts'
 import { useNow } from '@/lib/clock'
 import { formatAgo, formatAge } from '../model/tracking'
@@ -37,7 +37,7 @@ type Props = {
   helpers?: HelperCount | null
   /** What a finished helper changed, written before its mark. */
   diff?: HelperDiff | null
-  /** The project it works in, said after its name where the list has no project headings to say it. */
+  /** Set where the list has no project headings to say which project a session is in: the row then says it itself, on a second line. */
   where?: string | undefined
   onShow: () => void
   onRename: () => void
@@ -61,7 +61,10 @@ function spokenState(session: SessionView, starter: string | null, helpers: Help
  */
 export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, where, onShow, onRename, onContextMenu, onMenuKey }: Props) {
   const title = rowTitle(session)
-  const detailed = useContext(SessionCardsContext) === 'detailed'
+  // The priority list has no project headings, so its rows always say where they work; the project comes first, as it is what tells them apart.
+  const inList = where !== undefined
+  const chosenDetailed = useContext(SessionCardsContext) === 'detailed'
+  const detailed = inList || chosenDetailed
   const mark = sectionOf(session)
   const fresh = isFreshSession(session)
   const className = `mx-sb-row is-${mark}${selected ? ' is-selected' : ''}${fresh ? ' is-fresh' : ''}${detailed ? ' is-detailed' : ''}`
@@ -93,9 +96,8 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
       {/* A session in a worktree of its own is marked before its name; one in the project's own checkout has no mark. */}
       {session.worktree && <span className="mx-sb-row-tree" title={`worktree: ${worktreeName(session) ?? ''}`}><GitBranch aria-hidden="true" /></span>}
       {detailed
-        ? <span className="mx-sb-row-text"><span className="mx-sb-row-name">{title}</span><span className="mx-sb-row-detail">{detailLine(session)}</span></span>
+        ? <span className="mx-sb-row-text"><span className="mx-sb-row-name">{title}</span><span className="mx-sb-row-detail">{inList ? placeLine(session) : detailLine(session)}</span></span>
         : <span className="mx-sb-row-name">{title}</span>}
-      {where !== undefined && <span className="mx-sb-row-where" title={where}>{where}</span>}
       {diff !== null && <span className="mx-sb-row-diff">{diffText(diff)}</span>}
       {session.interrupted
         ? <span className="mx-sb-row-paused" title="Paused"><PauseMark /></span>

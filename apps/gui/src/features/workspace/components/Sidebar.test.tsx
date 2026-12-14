@@ -386,8 +386,15 @@ describe('the priority list in the sidebar', () => {
   it('lists every session in one list by state with its project\'s name, and no project headings', () => {
     show(work, { grouping: 'priority', machines: [LOCAL_HEAD, DEVBOX], onGrouping: vi.fn() })
     expect(rowsIn(screen.getByRole('navigation', { name: 'Sessions' }))).toEqual(['Which db?', 'Fix cart', 'Old news'])
-    expect(screen.getByRole('button', { name: /^Which db\?,/ }).querySelector('.mx-sb-row-where')).toHaveTextContent('api')
+    expect(screen.getByRole('button', { name: /^Which db\?,/ }).querySelector('.mx-sb-row-detail')).toHaveTextContent(/^api/)
     expect(screen.queryByRole('button', { name: /^shop, \d+ sessions?/ })).toBeNull()
+  })
+
+  it('draws each row as a card saying its project, its branch and its worktree, though Settings keeps rows compact', () => {
+    show([session(1, 'Fix cart', { status: 'working', repo: 'shop', branch: 'feat/cart', linked: true })], { grouping: 'priority', onGrouping: vi.fn() })
+    const row = screen.getByRole('button', { name: /^Fix cart,/ })
+    expect(row.querySelector('.mx-sb-row-detail')).toHaveTextContent('shop / feat/cart · worktree')
+    expect(row.querySelector('.mx-sb-row-tree')).not.toBeNull()
   })
 
   it('offers both ways to list, the picked one lit, and none when the window gives no way to', async () => {
