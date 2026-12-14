@@ -19,6 +19,11 @@ const SHARED: SharedSettings = {
   update_machines: false,
   helpers: 'ask',
   helpers_at_once: 4,
+  worktree_per_agent: true,
+  worktree_from_default: false,
+  sound_needs: 'rising',
+  sound_done: 'soft',
+  sound_volume: 'normal',
   config_problem: '',
 }
 

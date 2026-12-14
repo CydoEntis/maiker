@@ -3,6 +3,8 @@ import { STATUS_MARK_STYLES, StatusMarkStyleContext } from '@/components/ui/stat
 import { StatusIcon } from '@/components/ui/status-icon'
 import { PROJECT_ICON_STYLES, type ProjectIconStyle } from '@/features/workspace/components/projectIconContext'
 import { HelpersSection } from './HelpersSection'
+import { WorktreesSection } from './WorktreesSection'
+import { SoundsSection } from './SoundsSection'
 import { toast } from '@/lib/toast'
 import type { UpdaterState } from '@/features/updates/useUpdater'
 import type { Transfer } from '@/features/updates/downloadEta'
@@ -171,8 +173,8 @@ const PAGE: Record<DesktopSettingsSection, [string, string]> = {
   appearance: ['Appearance', 'Your theme, motion and the sidebar.'],
   terminal: ['Terminal', 'How every pane renders. Changes apply instantly.'],
   keys: ['Hotkeys', 'Everything the window handles before the shell does.'],
-  notifications: ['Notifications', 'When the system should tell you a session needs you.'],
-  agents: ['Agents', 'Their accounts, what they may run without asking, and their helpers.'],
+  notifications: ['Notifications', 'When the system should tell you a session needs you, and the sound it makes.'],
+  agents: ['Agents', 'Their accounts, what they may run without asking, their helpers and their worktrees.'],
   machines: ['Remote machines', 'Other computers whose sessions show up in your sidebar.'],
   updates: ['Updates & help', 'Versions and updates, repairs, and what went wrong lately.'],
   usage: ['Usage & cost', 'What the agents reported using, by session. Never estimated.'],
@@ -264,7 +266,7 @@ export function DesktopSettings(props: DesktopSettingsProps) {
   const page = (id: DesktopSettingsSection): ReactNode => {
     switch (id) {
       case 'general': return <GeneralSection preferences={preferences} update={update} onChooseFolder={props.onChooseFolder} onShowWelcome={props.onShowWelcome} />
-      case 'agents': return <><AgentsSection onSignIn={props.onSignInAgent} /><BypassSection preferences={preferences} update={update} /><HelpersSection /></>
+      case 'agents': return <><AgentsSection onSignIn={props.onSignInAgent} /><BypassSection preferences={preferences} update={update} /><HelpersSection /><WorktreesSection /></>
       case 'terminal': return <TerminalSection preferences={preferences} update={update} />
       case 'appearance': return <><AppearanceSection preferences={preferences} update={update} systemDark={props.systemDark} onPreviewTheme={props.onPreviewTheme} /><PaneColourSection preferences={preferences} update={update} /><SidebarSection preferences={preferences} update={update} /></>
       case 'usage': return <UsageSection usage={props.usage} />
@@ -890,6 +892,7 @@ function NotificationsSection({ preferences, update, onTestNotice }: { preferenc
         <Switch aria-label="Notify when a session finishes" checked={preferences.notifyFinished} onCheckedChange={(value) => { update('notifyFinished', value) }} />
       </Row>
     </Card>
+    <SoundsSection />
     <Card title="In-window toasts" foot="Notes and successes go after 5 seconds, or when you move off them. Anything that needs you stays until you act.">
       {onTestNotice && (
         <Row label="Try it" detail="Shows a toast like the ones above. Done is green, needs you amber and an error red.">

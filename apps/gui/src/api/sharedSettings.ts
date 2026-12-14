@@ -28,6 +28,16 @@ export const SharedSettingsSchema = z.object({
   helpers: z.enum(['ask', 'always', 'never']).default('ask'),
   /** `[sessions] helpers_at_once`: how many helpers one session has working at once; absent from an older daemon, which reads as the default. */
   helpers_at_once: z.number().int().positive().default(HELPERS_AT_ONCE_DEFAULT),
+  /** `[worktree] per_agent`: an agent typed in a git project's main checkout starts in a new worktree; absent from an older daemon, which reads as on. */
+  worktree_per_agent: z.boolean().default(true),
+  /** `[worktree] base_on_default`: a new worktree branches from the default branch; absent from an older daemon, which reads as off. */
+  worktree_from_default: z.boolean().default(false),
+  /** The sound for an agent that needs you: one of the host's sounds, or `off`; absent from an older daemon, which reads as the default. */
+  sound_needs: z.string().default('rising'),
+  /** The sound for an agent that finished, worded like `sound_needs`. */
+  sound_done: z.string().default('soft'),
+  /** `[notify] volume`: `quiet`, `normal` or `loud`. */
+  sound_volume: z.string().default('normal'),
   /** Why the daemon could not use config.toml: the settings above then stand in for it. Empty when it could, and from an older daemon. */
   config_problem: z.string().default(''),
 })
@@ -58,6 +68,27 @@ export type HelperSettingKey = 'helpers' | 'helpers_at_once'
  */
 export async function setHelperSetting<K extends HelperSettingKey>(key: K, value: Pick<SharedSettings, HelperSettingKey>[K]): Promise<void> {
   if (!isTauri()) throw new Error('Helper settings are kept by the Maiker service, which only the desktop app reaches')
+  await invoke('set_newer_shared_setting', { key, value })
+}
+
+/** The worktree settings: newer than the oldest daemon this app talks to, so they are changed on their own path too. */
+export type WorktreeSettingKey = 'worktree_per_agent' | 'worktree_from_default'
+
+/**
+ * Asks the daemon to change a worktree setting, and waits for its answer. It rejects with the daemon's own words when it
+ * refuses the value, and when the daemon running is older than the setting.
+ */
+export async function setWorktreeSetting(key: WorktreeSettingKey, value: boolean): Promise<void> {
+  if (!isTauri()) throw new Error('Worktree settings are kept by the Maiker service, which only the desktop app reaches')
+  await invoke('set_newer_shared_setting', { key, value })
+}
+
+/** The sound settings: newer than the oldest daemon this app talks to, so they are changed on their own path too. */
+export type SoundSettingKey = 'sound_needs' | 'sound_done' | 'sound_volume'
+
+/** Asks the daemon to change a sound setting, and waits for its answer; rejects with its words when it refuses, or is older than the setting. */
+export async function setSoundSetting(key: SoundSettingKey, value: string): Promise<void> {
+  if (!isTauri()) throw new Error('Sound settings are kept by the Maiker service, which only the desktop app reaches')
   await invoke('set_newer_shared_setting', { key, value })
 }
 

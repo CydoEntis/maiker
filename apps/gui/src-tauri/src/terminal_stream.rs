@@ -833,6 +833,17 @@ pub(crate) fn setting_from_wire(
         "spinner" => (SettingKey::Spinner, SettingValue::List(word::<Vec<String>>(value)?)),
         "bypass_off" => (SettingKey::BypassOff, SettingValue::List(word::<Vec<String>>(value)?)),
         // Both travel as the word config.toml holds; the daemon checks it against what Settings offers.
+        "sound_needs" => (SettingKey::SoundNeeds, SettingValue::Text(text(value)?)),
+        "sound_done" => (SettingKey::SoundDone, SettingValue::Text(text(value)?)),
+        "sound_volume" => (SettingKey::SoundVolume, SettingValue::Text(text(value)?)),
+        "worktree_per_agent" => match value {
+            serde_json::Value::Bool(on) => (SettingKey::WorktreePerAgent, SettingValue::Bool(on)),
+            _ => return Err("This setting takes true or false".to_string()),
+        },
+        "worktree_from_default" => match value {
+            serde_json::Value::Bool(on) => (SettingKey::WorktreeFromDefault, SettingValue::Bool(on)),
+            _ => return Err("This setting takes true or false".to_string()),
+        },
         "helpers" => (SettingKey::Helpers, SettingValue::Text(text(value)?)),
         "helpers_at_once" => match value.as_u64() {
             Some(limit) => (SettingKey::HelpersAtOnce, SettingValue::Text(limit.to_string())),
@@ -1699,6 +1710,11 @@ mod tests {
             update_machines: true,
             helpers: maitty_shared::settings_view::HelpersMay::Ask,
             helpers_at_once: 4,
+            worktree_per_agent: true,
+            worktree_from_default: false,
+            sound_needs: "rising".into(),
+            sound_done: "soft".into(),
+            sound_volume: "normal".into(),
             config_problem: String::new(),
         };
         let mut streams = Streams::default();

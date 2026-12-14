@@ -12,6 +12,7 @@ use crate::settings_view::{
     HelpersMay, SETTING_TEXT_MAX_BYTES, SettingKey, SettingValue, SharedSettings,
 };
 use anyhow::{Context, Result};
+use maitty_shared::sounds;
 use std::path::Path;
 
 /// The longest theme name; the built-in ones are well under it.
@@ -50,7 +51,17 @@ pub fn read(cfg: &Config) -> SharedSettings {
             _ => HelpersMay::Ask,
         },
         helpers_at_once: u8::try_from(cfg.helpers_at_once()).unwrap_or(u8::MAX),
+        sound_needs: sound_word(cfg.notify.sound && cfg.notify.sound_on_needs, &cfg.notify.sound_needs),
+        sound_done: sound_word(cfg.notify.sound && cfg.notify.sound_on_done, &cfg.notify.sound_done),
+        sound_volume: cfg.notify.volume.clone(),
+        worktree_per_agent: cfg.worktree.per_agent,
+        worktree_from_default: cfg.worktree.base_on_default,
     }
+}
+
+/// What a sound setting reads as: `off` while that sound is not wanted, else the sound the config names.
+fn sound_word(wanted: bool, named: &str) -> String {
+    if wanted { named.to_string() } else { sounds::OFF.to_string() }
 }
 
 /// `word` when it is one of `offered`. An error names the setting and what it takes.
@@ -93,6 +104,9 @@ fn theme_name(name: &str) -> Result<&str> {
 
 /// Check `value` for `key` and say what to write: one key, or for the bypass switches one per agent.
 fn plan(key: SettingKey, value: SettingValue) -> Result<Vec<Edit>> {
+    if let (SettingKey::SoundNeeds | SettingKey::SoundDone, SettingValue::Text(word)) = (key, &value) {
+        return plan_sound(key == SettingKey::SoundNeeds, word);
+    }
     let (SettingKey::BypassOff, SettingValue::List(off)) = (key, &value) else {
         return plan_one(key, value).map(|edit| vec![edit]);
     };
@@ -112,6 +126,26 @@ fn plan(key: SettingKey, value: SettingValue) -> Result<Vec<Edit>> {
             aliases: &[],
         })
         .collect())
+}
+
+/// A sound choice: `off` switches that sound off and leaves the name it had; a sound's name picks it, switches it on, and
+/// turns sounds on as a whole, since choosing a sound means wanting to hear it.
+fn plan_sound(needs: bool, word: &str) -> Result<Vec<Edit>> {
+    let (switch, name) = if needs { ("sound_on_needs", "sound_needs") } else { ("sound_on_done", "sound_done") };
+    anyhow::ensure!(
+        sounds::CHOICES.contains(&word),
+        "the sound is \"{word}\"; use one of: {}",
+        sounds::CHOICES.join(", ")
+    );
+    let under_notify = |key: &'static str, value: toml_edit::Value| Edit { path: vec!["notify", key], value, aliases: &[] };
+    if word == sounds::OFF {
+        return Ok(vec![under_notify(switch, false.into())]);
+    }
+    Ok(vec![
+        under_notify("sound", true.into()),
+        under_notify(switch, true.into()),
+        under_notify(name, word.into()),
+    ])
 }
 
 /// Check `value` for a key kept in one place. Errors name the setting and what it takes.
@@ -162,6 +196,14 @@ fn plan_one(key: SettingKey, value: SettingValue) -> Result<Edit> {
             &["sessions", "helpers_at_once"],
             one_of("helpers working at once", &limit, HELPERS_AT_ONCE)?,
         ),
+        (SettingKey::SoundVolume, V::Text(word)) => edit(
+            &["notify", "volume"],
+            one_of("the sound volume", &word, maitty_settings::config::VOLUMES)?,
+        ),
+        (SettingKey::WorktreePerAgent, V::Bool(on)) => edit(&["worktree", "per_agent"], on),
+        (SettingKey::WorktreeFromDefault, V::Bool(on)) => {
+            edit(&["worktree", "base_on_default"], on)
+        }
         (SettingKey::ReduceMotion, V::Bool(reduce)) => Edit {
             aliases: &["reduce_motion"],
             ..edit(&["ui", "motion"], !reduce)
@@ -246,6 +288,37 @@ mod tests {
         assert!(!settings.reduce_motion);
         assert_eq!(settings.appearance, Appearance::Dark);
         assert_eq!(read(&Config::default()).default_agent, "last used");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn choosing_a_sound_switches_it_on_and_off_switches_only_that_sound_off() {
+        let dir = dir("sound");
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "[notify]\nsound = false\nsound_on_done = false\n").unwrap();
+        assert_eq!((read(&load(&file)).sound_needs, read(&load(&file)).sound_done), ("off".into(), "off".into()), "sounds off reads as off");
+        apply_to(&file, SettingKey::SoundNeeds, SettingValue::Text("bell".into())).unwrap();
+        let after = read(&load(&file));
+        assert_eq!(after.sound_needs, "bell", "choosing a sound turns sounds on");
+        assert_eq!(after.sound_done, "off", "the finished sound stays off");
+        apply_to(&file, SettingKey::SoundDone, SettingValue::Text("ping".into())).unwrap();
+        apply_to(&file, SettingKey::SoundNeeds, SettingValue::Text("off".into())).unwrap();
+        let after = read(&load(&file));
+        assert_eq!((after.sound_needs.as_str(), after.sound_done.as_str()), ("off", "ping"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sound_or_volume_the_app_does_not_offer_is_refused_and_leaves_the_file_alone() {
+        let dir = dir("sound-bad");
+        let file = dir.join("config.toml");
+        std::fs::write(&file, FIXTURE).unwrap();
+        assert!(apply_to(&file, SettingKey::SoundNeeds, SettingValue::Text("airhorn".into())).is_err());
+        assert!(apply_to(&file, SettingKey::SoundVolume, SettingValue::Text("deafening".into())).is_err());
+        assert!(apply_to(&file, SettingKey::SoundDone, SettingValue::Bool(true)).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), FIXTURE);
+        apply_to(&file, SettingKey::SoundVolume, SettingValue::Text("quiet".into())).unwrap();
+        assert_eq!(read(&load(&file)).sound_volume, "quiet");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -733,18 +733,19 @@ pub(crate) fn run() {
                     Err(e) => println!("phone: didn't go to {url}: {e}"),
                 },
             }
-            if !cfg.notify.sound {
-                println!("sounds: off (notify.sound); playing them anyway");
-            }
             for (what, kind) in [
                 ("needs you", alert::Kind::Needs),
                 ("finished", alert::Kind::Done),
             ] {
-                let volume = alert::Volume::of(&cfg.notify);
-                match alert::tone_file(kind, volume) {
+                let volume = alert::volume_of(&cfg.notify);
+                let Some(sound) = kind.sound(&cfg.notify) else {
+                    println!("{what} sound: off (notify.sound and its own switch and choice)");
+                    continue;
+                };
+                match alert::tone_file(sound, volume) {
                     Some(f) => {
-                        println!("{what} sound: {}", f.display());
-                        alert::play(kind, volume);
+                        println!("{what} sound ({}): {}", sound.label, f.display());
+                        alert::play(sound, volume);
                     }
                     None => {
                         println!("{what} sound: couldn't be written to {APP_COMMAND}'s data folder")

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { isDesktop } from '@/api/daemon'
 import { LOCAL_MACHINE, listenAttention, type Attention } from '@/api/machines'
-import { enableNotificationSound, playNotificationSound } from '@/data/notificationSound'
+import { enableNotificationSound, playAttentionSound } from '@/data/notificationSound'
 import { sendNativeNotice } from '@/features/notifications/native'
 import { sessionNoticeFor } from '@/features/notifications/noticeForSession'
 import { dismissSessionNotice, showSessionNotice } from '@/features/notifications/notify'
@@ -23,7 +23,7 @@ type SessionAlerts = {
   projectOf: ReadonlyMap<string, { name: string; key: string }>
   online: boolean
   focusedId: string | null
-  preferences: { notifyNeedsYou: boolean; notifyFinished: boolean; notificationSound: boolean }
+  preferences: { notifyNeedsYou: boolean; notifyFinished: boolean }
   showSessionById: (sessionId: string) => void
   answerSession: (sessionId: string, answer: 'y' | 'a' | 'n') => void
   /** What the session waits for has a toast of its own, which answers it: the plain card would say it twice. */
@@ -35,11 +35,10 @@ const NOTIFY_ERRORS = true
 
 /**
  * Tells you about a session that started needing you, finished or failed while you were not looking at it: a card
- * in the window, the system's notice away from it, and a sound: the daemon's say for a terminal session, this window's
- * for a chat session. A session that failed has no card from here: its stop toast is `useStopToasts`'s.
+ * in the window, the system's notice away from it, and a sound of the person's choice. A session that failed has no card from here: its stop toast is `useStopToasts`'s.
  */
 export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, online, focusedId, preferences, showSessionById, answerSession, saidByOwnToast }: SessionAlerts): void {
-  const { notifyNeedsYou, notifyFinished, notificationSound } = preferences
+  const { notifyNeedsYou, notifyFinished } = preferences
   const lastStatuses = useRef<ReadonlyMap<string, SessionView['status']> | null>(null)
   const lastNotified = useRef<{ sessionId: string; at: number } | null>(null)
 
@@ -72,8 +71,8 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
     sendNativeNotice(notice.title, notice.body).catch((error: unknown) => { console.warn('Could not show a system notification', error) })
   }, [sessionMap, projectOf, showSessionById, online, answerSession, saidByOwnToast])
 
-  // A session that just started needing you, finished or failed, and that you are not looking at. Its sound and
-  // system notice come from the daemon (below), which decides them once per event; but it tells only one window,
+  // A session that just started needing you, finished or failed, and that you are not looking at. Its system notice
+  // and sound come from the daemon (below), which decides them once per event; but it tells only one window,
   // and only sometimes, so the window also raises the card itself for a session it can see change. The card is
   // keyed by its session, so the two never stack.
   useEffect(() => {
@@ -105,12 +104,13 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
       if (document.hasFocus() && target.id === focusedId) return
       // More is queued for it: the turn ended, the session did not finish, so it neither rings nor says so.
       if (attention.status === 'done' && queuedFor(target) > 0) return
+      // The sound has its own choice in Settings (a sound or off), apart from the switches for the notices.
+      playAttentionSound(attention.status === 'blocked' ? 'needs' : 'done')
       const notice = noticeForAttention(target, attention.status, { needs: notifyNeedsYou, finished: notifyFinished, error: NOTIFY_ERRORS })
       if (!notice) return
       raiseNotice(notice)
-      if (notificationSound) playNotificationSound()
     }
-  }, [sessions, machines, focusedId, notifyNeedsYou, notifyFinished, notificationSound, raiseNotice])
+  }, [sessions, machines, focusedId, notifyNeedsYou, notifyFinished, raiseNotice])
 
   useEffect(() => {
     if (!isDesktop()) return undefined
@@ -124,7 +124,6 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
 
   // A browser only lets a tone play once the person has clicked or typed in the page.
   useEffect(() => {
-    if (!notificationSound) return
     const enable = () => { enableNotificationSound() }
     window.addEventListener('pointerdown', enable, { once: true })
     window.addEventListener('keydown', enable, { once: true })
@@ -132,5 +131,5 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
       window.removeEventListener('pointerdown', enable)
       window.removeEventListener('keydown', enable)
     }
-  }, [notificationSound])
+  }, [])
 }

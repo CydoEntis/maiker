@@ -109,6 +109,24 @@ pub struct SharedSettings {
     /// as the default.
     #[serde(default = "helpers_at_once_unsaid")]
     pub helpers_at_once: u8,
+    /// `worktree.per_agent`: an agent typed in a git project's main checkout starts in a new worktree. Absent from a
+    /// daemon before `protocol::WORKTREE_SETTINGS_SINCE`, which reads as on, its default.
+    #[serde(default = "on")]
+    pub worktree_per_agent: bool,
+    /// `worktree.base_on_default`: a new worktree branches from the project's default branch, not from where the
+    /// checkout is. Absent from a daemon before `protocol::WORKTREE_SETTINGS_SINCE`, which reads as off.
+    #[serde(default)]
+    pub worktree_from_default: bool,
+    /// The sound for "needs you": a word of `sounds::CHOICES`, `off` when sounds are off, this one is switched off, or it
+    /// is set to nothing. Absent from a daemon before `protocol::SOUND_SETTINGS_SINCE`, which reads as its default.
+    #[serde(default = "sound_needs_unsaid")]
+    pub sound_needs: String,
+    /// The sound for "finished", worded like `sound_needs`.
+    #[serde(default = "sound_done_unsaid")]
+    pub sound_done: String,
+    /// `notify.volume`: `quiet`, `normal` or `loud`. Absent from an older daemon, which reads as `normal`.
+    #[serde(default = "sound_volume_unsaid")]
+    pub sound_volume: String,
     /// Why the daemon could not use the person's config; the rest is then what stands in for it, not
     /// what they chose. Empty when it could, and absent from an older daemon.
     #[serde(default)]
@@ -117,6 +135,18 @@ pub struct SharedSettings {
 
 fn on() -> bool {
     true
+}
+
+fn sound_needs_unsaid() -> String {
+    crate::sounds::DEFAULT_NEEDS.into()
+}
+
+fn sound_done_unsaid() -> String {
+    crate::sounds::DEFAULT_DONE.into()
+}
+
+fn sound_volume_unsaid() -> String {
+    crate::sounds::Volume::Normal.word().into()
 }
 
 fn helpers_at_once_unsaid() -> u8 {
@@ -146,6 +176,16 @@ pub enum SettingKey {
     /// Takes `SettingValue::Text`: one of the limits Settings offers (`2`, `4`, `8`). Read since
     /// `protocol::HELPER_SETTINGS_SINCE`.
     HelpersAtOnce,
+    /// Takes `SettingValue::Bool`. Read since `protocol::WORKTREE_SETTINGS_SINCE`.
+    WorktreePerAgent,
+    /// Takes `SettingValue::Bool`. Read since `protocol::WORKTREE_SETTINGS_SINCE`.
+    WorktreeFromDefault,
+    /// Takes `SettingValue::Text`: a word of `sounds::CHOICES`. Read since `protocol::SOUND_SETTINGS_SINCE`.
+    SoundNeeds,
+    /// Takes `SettingValue::Text`: a word of `sounds::CHOICES`. Read since `protocol::SOUND_SETTINGS_SINCE`.
+    SoundDone,
+    /// Takes `SettingValue::Text`: `quiet`, `normal` or `loud`. Read since `protocol::SOUND_SETTINGS_SINCE`.
+    SoundVolume,
 }
 
 /// The new value; it must be the kind the key takes or the daemon refuses it.

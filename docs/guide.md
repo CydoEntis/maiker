@@ -167,13 +167,13 @@ their session with their own steps: see [Specialists and workflows](workflows.md
 
 ## Alerts
 
-Needs-you alerts use two rising notes and stay quiet for the session you're looking at; the
+Needs-you alerts play the sound you picked (two rising notes until you pick another) and stay quiet for the session you're looking at; the
 same session asking again within 2 minutes stays quiet too. A background
-session's completion uses one soft note, once for each thing you asked for: an agent that stops, picks itself back up (a helper or a background job reported in) and stops again does not ring a second time until you type into its pane, or two minutes have passed. The session you're viewing stays quiet. Other panes get an in-app completion notice. A needs-you alert is delayed briefly
+session's completion plays its own sound (one soft note until you pick another), once for each thing you asked for: an agent that stops, picks itself back up (a helper or a background job reported in) and stops again does not ring a second time until you type into its pane, or two minutes have passed. The session you're viewing stays quiet. Other panes get an in-app completion notice. A needs-you alert is delayed briefly
 to ignore transient prompts and is cancelled if the agent resumes work. Sessions started
 by another agent do not alert when they finish. With no maiker window open, the server
 plays the needs-you sound and shows a desktop notification. `[notify] sound = false`
-(Settings → Alerts → Alert sounds) turns every sound off. Each sound has its own switch beside it: `sound_on_needs` (Sound when an agent needs you) and `sound_on_done` (Sound when an agent finishes), and `volume` (Sound volume) is `quiet`, `normal` or `loud`. `maiker test-alert` plays both sample tones at that volume.
+(Settings → Alerts → Alert sounds) turns every sound off. Each sound has its own switch beside it: `sound_on_needs` (Sound when an agent needs you) and `sound_on_done` (Sound when an agent finishes), and `volume` (Sound volume) is `quiet`, `normal` or `loud`. `sound_needs` and `sound_done` pick the sound for each, from the built-in ones (`rising`, `soft`, `bell`, `ping`, `triple`, `falling`, `double`) or `off`; the desktop app's Settings › Notifications picks and previews them too. `maiker test-alert` plays both chosen sounds at that volume.
 
 **On your phone** (off until you set it up): install the free [ntfy](https://ntfy.sh) app (no
 account), subscribe to a topic name nobody would guess, and put it in Settings → Phone alerts
