@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_NAME } from '@/brand'
-import { currentToasts, holdToasts, resetToasts, toast, TOAST_HIDE_MS } from './toast'
+import { currentToasts, holdToasts, resetToasts, toast, TOAST_HIDE_MS, TOAST_LONG_HIDE_MS } from './toast'
 
 const shown = () => currentToasts().items
 
@@ -8,7 +8,7 @@ describe('the toast store', () => {
   beforeEach(() => { vi.useFakeTimers(); resetToasts() })
   afterEach(() => { resetToasts(); vi.useRealTimers() })
 
-  it('hides a success or a note after five seconds, and keeps a failure, a warning, a needs-you and a progress toast', () => {
+  it('hides a success or a note after five seconds, a failure or a warning after ten, and keeps a needs-you and a progress toast', () => {
     toast.success('Copied')
     toast.info('Put away Parser fix')
     toast.error('Could not save the file')
@@ -19,8 +19,12 @@ describe('the toast store', () => {
     expect(shown()).toHaveLength(6)
     vi.advanceTimersByTime(1)
     expect(shown().map((item) => item.kind)).toEqual(['progress', 'needs', 'warning', 'error'])
-    vi.advanceTimersByTime(TOAST_HIDE_MS * 10)
+    vi.advanceTimersByTime(TOAST_LONG_HIDE_MS - TOAST_HIDE_MS - 1)
     expect(shown()).toHaveLength(4)
+    vi.advanceTimersByTime(1)
+    expect(shown().map((item) => item.kind)).toEqual(['progress', 'needs'])
+    vi.advanceTimersByTime(TOAST_LONG_HIDE_MS * 10)
+    expect(shown()).toHaveLength(2)
   })
 
   it('puts the newest first', () => {
