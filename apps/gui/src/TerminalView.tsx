@@ -19,7 +19,8 @@ import { hasWebgl2 } from '@/lib/gpu'
 import { leaveQueriesToDaemon } from '@/lib/daemonAnswers'
 import { beginFlush, countKeyReply, forgetRenderer, reportRenderer } from '@/lib/perf-meter'
 import { DEFAULT_FONT_WEIGHT, DEFAULT_FONT_WEIGHT_BOLD, fontStackFor, type TerminalFontWeight } from '@/lib/terminalFont'
-import { saysNotConnected } from '@/lib/serviceLine'
+import { saysNotConnected, saysPaneGone } from '@/lib/serviceLine'
+import { errorMessage } from '@/lib/error-message'
 import '@xterm/xterm/css/xterm.css'
 import { copyText } from '@/lib/clipboard'
 import { throttleTrailing, type Throttled } from '@/lib/throttle'
@@ -654,8 +655,11 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
         if (isMounted) {
           setLoadError(true)
           setConnecting(false)
-          const message = error instanceof Error ? error.message : 'Could not start the terminal emulator'
-          toast.error(message)
+          // The service's own words, whatever shape the failure came in (a host failure is often a bare string, which
+          // the old check threw away). A pane the service no longer holds is not an emulator failure: the session's
+          // "ended" notice says so, and a second, red one would say it wrongly.
+          const reason = errorMessage(error, '')
+          if (!saysPaneGone(reason)) toast.error(reason === '' ? 'Could not start the terminal emulator' : reason)
         }
       }
     }
