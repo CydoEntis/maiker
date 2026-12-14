@@ -267,6 +267,25 @@ that name; `{repo}`, `{repo_parent}` and `{branch}` still work, and a `dir` you 
 written. The first worktree of a repository leaves a `.repo` note in its project folder; it goes
 when the last worktree is removed. Worktrees made before this stay where they are.
 
+## Project-specific: worktree switches
+
+`worktree.per_agent` (default on) starts an agent typed in a git project's main checkout in a new
+worktree (the launchers in [ARCHITECTURE](ARCHITECTURE.md)); `worktree.base_on_default` (default off)
+branches that worktree from the default branch. The daemon serves both as shared settings
+(`worktree_per_agent`, `worktree_from_default`, read since `WORKTREE_SETTINGS_SINCE`), so the desktop
+app's Settings › Agents and the terminal app change the same two keys. A launcher that waits more
+than about half a second on the daemon says a worktree is being made.
+
+## Project-specific: alert sounds
+
+`notify.sound_needs` and `notify.sound_done` name the sound for an agent that needs you and one that finished:
+a word of `maitty_shared::sounds::CHOICES` (the built-in sounds, then `off`); defaults `rising` and `soft`. A
+name this build does not know plays the kind's default. Choosing a sound through the shared settings
+(`sound_needs`, `sound_done`, `sound_volume`, read since `SOUND_SETTINGS_SINCE`) turns `notify.sound` and
+that sound's switch on, and `off` turns that switch off; either app may change them. The sounds are
+made in `maitty-shared` (`sounds.rs`): the daemon plays them through the system's player when no window
+is open, and the desktop app asks its host for the same audio (`list_sounds`, `sound_wav`) to play them while it is.
+
 ## Project-specific: inactive worktrees
 
 `worktree.inactive_days` (default `14`; `0` turns it off) flags a worktree inactive in its

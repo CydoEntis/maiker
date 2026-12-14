@@ -229,6 +229,7 @@ fn pane(i: u32) -> TermInfo {
         pr: (status == Status::Done).then(|| pr_of(i)),
         queued: vec!["Then run the GUI tests too".into()],
         waiting_for_slot: false,
+        waiting_on_background: false,
         own_turn_over: false,
         root: Some(root_of(i)),
         top: Some(checkout_of(i)),

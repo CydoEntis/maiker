@@ -19,5 +19,6 @@ mod sample;
 pub mod repo;
 pub mod repositories;
 pub mod settings_view;
+pub mod sounds;
 pub mod specialists;
 pub mod usage_report;

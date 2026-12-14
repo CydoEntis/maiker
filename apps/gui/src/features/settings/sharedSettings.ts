@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast'
 import {
   listenSharedSettings, requestSharedSettings, setSharedSetting, type SharedSettingKey, type SharedSettings,
 } from '@/api/sharedSettings'
+import { rememberSoundChoices } from '@/data/notificationSound'
 import { framesOfTuiSpinner, isWebSpinner, tuiSpinnerOfFrames } from '@/lib/spinner-styles'
 import { themeIdOf, themeNameOf } from '@/features/workspace/theme/themes'
 import { bypassOffOf, type SettingsPreferences } from './preferences'
@@ -114,6 +115,7 @@ export function useSharedSettings(preferences: SettingsPreferences, update: Upda
     void listenSharedSettings((shared) => {
       tellConfigProblem(shared.config_problem, known.current?.config_problem ?? '')
       known.current = shared
+      rememberSoundChoices({ needs: shared.sound_needs, done: shared.sound_done, volume: shared.sound_volume })
       const held = unsent.current
       unsent.current = {}
       update((current) => applyShared(current, { ...shared, ...held }))

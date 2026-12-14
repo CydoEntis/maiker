@@ -211,6 +211,10 @@ pub struct Notify {
     pub sound_on_done: bool,
     /// How loud the sounds are: `quiet`, `normal` or `loud`.
     pub volume: String,
+    /// The sound when an agent needs you: one of `maitty_shared::sounds::CHOICES`.
+    pub sound_needs: String,
+    /// The sound when an agent finishes: one of `maitty_shared::sounds::CHOICES`.
+    pub sound_done: String,
     /// Alerts on your phone through ntfy (the free ntfy app): your topic's name. Empty is off.
     /// On the public server the name is all that keeps them private, so make it hard to guess.
     pub phone_topic: String,
@@ -232,6 +236,8 @@ impl Default for Notify {
             sound_on_needs: true,
             sound_on_done: true,
             volume: VOLUME_NORMAL.into(),
+            sound_needs: "rising".into(),
+            sound_done: "soft".into(),
             phone_topic: String::new(),
             phone_server: "https://ntfy.sh".into(),
             phone_after: 60,

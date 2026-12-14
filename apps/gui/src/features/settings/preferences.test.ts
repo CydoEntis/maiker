@@ -9,7 +9,6 @@ const DEFAULTS: SettingsPreferences = {
   compactSidebar: false,
   notifyNeedsYou: true,
   notifyFinished: true,
-  notificationSound: false,
   terminalFontSize: 13,
   terminalFontFamily: '',
   terminalFontWeight: 400,
@@ -71,7 +70,7 @@ describe('settings preferences', () => {
   })
 
   it('restores every saved choice', () => {
-    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, notificationSound: true, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, statusMarks: 'dots' }
+    const saved: SettingsPreferences = { ...DEFAULTS, spinner: 'snake', restoreLayout: false, reduceMotion: true, notifyNeedsYou: false, terminalFontSize: 15, themeMode: 'dark', darkTheme: 'Tokyo Night', cursorStyle: 'underline', scrollback: 50000, statusMarks: 'dots' }
     writeSettingsPreferences(saved)
 
     expect(readSettingsPreferences()).toEqual(saved)
@@ -94,7 +93,7 @@ describe('settings preferences', () => {
   })
 
   it('reads preferences saved before the terminal settings existed', () => {
-    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ spinner: 'bars', restoreLayout: true, reduceMotion: false, animateSidebarActivity: true, compactSidebar: true, notifyNeedsYou: true, notifyFinished: false, notificationSound: false, terminalFontSize: 10, startFolder: '~/code' }))
+    localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ spinner: 'bars', restoreLayout: true, reduceMotion: false, animateSidebarActivity: true, compactSidebar: true, notifyNeedsYou: true, notifyFinished: false, terminalFontSize: 10, startFolder: '~/code' }))
 
     expect(readSettingsPreferences()).toEqual({ ...DEFAULTS, spinner: 'bars', compactSidebar: true, notifyFinished: false, terminalFontSize: 11, startFolder: '~/code', })
   })

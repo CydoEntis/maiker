@@ -13,7 +13,16 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 139;
+pub const PROTOCOL_VERSION: u32 = 141;
+
+/// The first version whose daemon reads `SettingKey::WorktreePerAgent` and `SettingKey::WorktreeFromDefault`.
+/// A daemon before it cannot decode either key and passes the change over without an answer, so a client
+/// refuses in words instead of sending it.
+pub const WORKTREE_SETTINGS_SINCE: u32 = 140;
+
+/// The first version whose daemon reads `SettingKey::SoundNeeds`, `SoundDone` and `SoundVolume`. A daemon before it
+/// cannot decode them and passes the change over without an answer, so a client refuses in words instead.
+pub const SOUND_SETTINGS_SINCE: u32 = 141;
 
 /// The first version with `Query::PullRequest` and its `Reply::PullRequest`: one pull request in
 /// full. An older daemon is never asked for one, and an older client never asks.
@@ -2661,6 +2670,11 @@ pub struct TermInfo {
     /// daemon, which refuses such a start instead.
     #[serde(default)]
     pub waiting_for_slot: bool,
+    /// The agent stopped while background work it started (a command run in the background, a helper
+    /// launched without waiting) is still going, and carries on by itself when that ends: it is
+    /// paused, not finished. Absent from an older daemon, which reads as not waiting.
+    #[serde(default)]
+    pub waiting_on_background: bool,
     /// The agent's own turn is over: it is at its prompt and takes a message, though helpers it
     /// started may keep the pane working. Absent from an older daemon, which reads as not over.
     #[serde(default)]
@@ -3080,6 +3094,14 @@ impl ClientMsg {
                 key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                 ..
             }) => HELPER_SETTINGS_SINCE,
+            ClientMsg::Command(Command::SetSetting {
+                key: SettingKey::WorktreePerAgent | SettingKey::WorktreeFromDefault,
+                ..
+            }) => WORKTREE_SETTINGS_SINCE,
+            ClientMsg::Command(Command::SetSetting {
+                key: SettingKey::SoundNeeds | SettingKey::SoundDone | SettingKey::SoundVolume,
+                ..
+            }) => SOUND_SETTINGS_SINCE,
             _ => COMPATIBLE_SINCE,
         }
     }
@@ -3615,6 +3637,11 @@ mod tests {
             (SettingKey::WindowStyle, SettingValue::WindowStyle(WindowStyle::Glass)),
             (SettingKey::Helpers, SettingValue::Text("always".into())),
             (SettingKey::HelpersAtOnce, SettingValue::Text("8".into())),
+            (SettingKey::WorktreePerAgent, SettingValue::Bool(false)),
+            (SettingKey::WorktreeFromDefault, SettingValue::Bool(true)),
+            (SettingKey::SoundNeeds, SettingValue::Text("bell".into())),
+            (SettingKey::SoundDone, SettingValue::Text("off".into())),
+            (SettingKey::SoundVolume, SettingValue::Text("loud".into())),
         ] {
             clients.push(ClientMsg::Command(Command::SetSetting { key, value }));
         }
@@ -3892,6 +3919,14 @@ mod tests {
                     key: SettingKey::Helpers | SettingKey::HelpersAtOnce,
                     ..
                 }) => HELPER_SETTINGS_SINCE,
+                ClientMsg::Command(Command::SetSetting {
+                    key: SettingKey::WorktreePerAgent | SettingKey::WorktreeFromDefault,
+                    ..
+                }) => WORKTREE_SETTINGS_SINCE,
+                ClientMsg::Command(Command::SetSetting {
+                    key: SettingKey::SoundNeeds | SettingKey::SoundDone | SettingKey::SoundVolume,
+                    ..
+                }) => SOUND_SETTINGS_SINCE,
                 ClientMsg::Command(
                     Command::ConversationMarkSeen { .. }
                     | Command::ConversationSetPermissions { .. }
@@ -5180,6 +5215,11 @@ mod tests {
             update_machines: false,
             helpers: HelpersMay::Never,
             helpers_at_once: 8,
+            worktree_per_agent: false,
+            worktree_from_default: true,
+            sound_needs: "bell".into(),
+            sound_done: "off".into(),
+            sound_volume: "loud".into(),
             config_problem: "parsing config.toml".into(),
         }
     }
@@ -5223,6 +5263,11 @@ mod tests {
                 update_machines: true,
                 helpers: HelpersMay::Ask,
                 helpers_at_once: HELPERS_AT_ONCE_UNSAID,
+                worktree_per_agent: true,
+                worktree_from_default: false,
+                sound_needs: crate::sounds::DEFAULT_NEEDS.into(),
+                sound_done: crate::sounds::DEFAULT_DONE.into(),
+                sound_volume: "normal".into(),
                 config_problem: String::new(),
                 ..now
             }
@@ -5278,6 +5323,106 @@ mod tests {
         }
         assert!(decode::<KeyBefore123>(&encode(&SettingKey::UpdateMachines).unwrap()).is_ok());
         assert!(speaks_with(HELPER_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
+    }
+
+    /// The worktree settings are new in 140 and nothing else moved, so `COMPATIBLE_SINCE` stays: a
+    /// daemon on 137 cannot decode either key and passes over the request, and a client that
+    /// checks `introduced_in` never sends it one. Settings from before them read as the defaults.
+    #[test]
+    fn a_daemon_from_before_the_worktree_settings_is_never_sent_them_and_cannot_read_them() {
+        use crate::settings_view::*;
+        const { assert!(COMPATIBLE_SINCE < WORKTREE_SETTINGS_SINCE && WORKTREE_SETTINGS_SINCE <= PROTOCOL_VERSION) };
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        enum KeyBefore140 {
+            DefaultAgent,
+            NewSessionView,
+            SidebarSide,
+            ThemeDark,
+            ThemeLight,
+            Appearance,
+            Spinner,
+            StartDir,
+            ReduceMotion,
+            WindowStyle,
+            BypassOff,
+            UpdateMachines,
+            Helpers,
+            HelpersAtOnce,
+        }
+        for key in [SettingKey::WorktreePerAgent, SettingKey::WorktreeFromDefault] {
+            assert!(decode::<KeyBefore140>(&encode(&key).unwrap()).is_err(), "{key:?}");
+            let set = ClientMsg::Command(Command::SetSetting { key, value: SettingValue::Bool(true) });
+            assert_eq!(set.introduced_in(), WORKTREE_SETTINGS_SINCE);
+            round_trips(&set);
+        }
+        assert!(decode::<KeyBefore140>(&encode(&SettingKey::HelpersAtOnce).unwrap()).is_ok());
+        assert!(speaks_with(WORKTREE_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
+        let mut wire = serde_json::to_value(sample_settings()).unwrap();
+        let fields = wire.as_object_mut().unwrap();
+        fields.remove("worktree_per_agent");
+        fields.remove("worktree_from_default");
+        let old: SharedSettings = decode(&rmp_serde::to_vec_named(&wire).unwrap()).unwrap();
+        assert!(old.worktree_per_agent && !old.worktree_from_default, "the defaults, as config.toml has them");
+    }
+
+    /// The sound settings are new in 141 and nothing else moved, so `COMPATIBLE_SINCE` stays; settings from before them
+    /// read as the config defaults, and a daemon on 140 is never sent a key it cannot decode.
+    #[test]
+    fn a_daemon_from_before_the_sound_settings_is_never_sent_them_and_cannot_read_them() {
+        use crate::settings_view::*;
+        const { assert!(COMPATIBLE_SINCE < SOUND_SETTINGS_SINCE && SOUND_SETTINGS_SINCE <= PROTOCOL_VERSION) };
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        enum KeyBefore141 {
+            DefaultAgent,
+            NewSessionView,
+            SidebarSide,
+            ThemeDark,
+            ThemeLight,
+            Appearance,
+            Spinner,
+            StartDir,
+            ReduceMotion,
+            WindowStyle,
+            BypassOff,
+            UpdateMachines,
+            Helpers,
+            HelpersAtOnce,
+            WorktreePerAgent,
+            WorktreeFromDefault,
+        }
+        for key in [SettingKey::SoundNeeds, SettingKey::SoundDone, SettingKey::SoundVolume] {
+            assert!(decode::<KeyBefore141>(&encode(&key).unwrap()).is_err(), "{key:?}");
+            let set = ClientMsg::Command(Command::SetSetting { key, value: SettingValue::Text("quiet".into()) });
+            assert_eq!(set.introduced_in(), SOUND_SETTINGS_SINCE);
+            round_trips(&set);
+        }
+        assert!(decode::<KeyBefore141>(&encode(&SettingKey::WorktreePerAgent).unwrap()).is_ok());
+        assert!(speaks_with(SOUND_SETTINGS_SINCE - 1, 0), "a daemon from before them is still talked to");
+        let mut wire = serde_json::to_value(sample_settings()).unwrap();
+        let fields = wire.as_object_mut().unwrap();
+        for field in ["sound_needs", "sound_done", "sound_volume"] {
+            fields.remove(field);
+        }
+        let old: SharedSettings = decode(&rmp_serde::to_vec_named(&wire).unwrap()).unwrap();
+        assert_eq!((old.sound_needs.as_str(), old.sound_done.as_str(), old.sound_volume.as_str()), ("rising", "soft", "normal"));
+    }
+
+    /// `TermInfo.waiting_on_background` is a defaulted field (no bump of its own): a pane from a daemon
+    /// that does not say it reads as not waiting, and an older client goes without the mark and shows
+    /// the status the daemon reports.
+    #[test]
+    fn a_pane_from_before_waiting_on_background_reads_as_not_waiting() {
+        let mut waiting = pane_from(serde_json::json!({ "status": "Done" }));
+        waiting.waiting_on_background = true;
+        let mut wire = serde_json::to_value(&waiting).unwrap();
+        assert_eq!(wire["waiting_on_background"], true);
+        wire.as_object_mut().unwrap().remove("waiting_on_background");
+        let old: TermInfo = decode(&rmp_serde::to_vec_named(&wire).unwrap()).unwrap();
+        assert!(!old.waiting_on_background);
+        let back: TermInfo = decode(&encode(&waiting).unwrap()).unwrap();
+        assert!(back.waiting_on_background);
     }
 
     /// `TermInfo.waiting_for_slot` is a defaulted field (no bump of its own): a pane from a daemon

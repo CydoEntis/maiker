@@ -131,7 +131,19 @@ export function happenedLine(session: SessionView, now: number = Date.now()): st
   return code === null ? STATUS_WORD.error : `${STATUS_WORD.error} (exit code ${String(code)})`
 }
 
-/** The state a session is listed and counted as (`markOf`), so only a question the person can answer is under needs you. */
-export function sectionOf(session: Pick<SessionView, 'status'>): StatusMarkKind {
-  return markOf(session.status)
+/**
+ * Whether a session is paused on background work it started: it stopped, but carries on by itself when that ends, so it is
+ * neither finished nor idle. Only while it is not working and asks nothing: those two say more.
+ */
+export function isWaitingOnBackground(session: Pick<SessionView, 'status' | 'waitingOnBackground'>): boolean {
+  const mark = markOf(session.status)
+  return session.waitingOnBackground && mark !== 'working' && mark !== 'needs'
+}
+
+/**
+ * The state a session is listed and counted as (`markOf`), so only a question the person can answer is under needs you. A
+ * session paused on background work is counted as idle: it is not done, and nothing is asked of the person.
+ */
+export function sectionOf(session: Pick<SessionView, 'status' | 'waitingOnBackground'>): StatusMarkKind {
+  return isWaitingOnBackground(session) ? 'idle' : markOf(session.status)
 }

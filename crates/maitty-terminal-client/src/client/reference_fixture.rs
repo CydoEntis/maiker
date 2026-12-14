@@ -132,6 +132,7 @@ pub(super) fn term(
         pr: None,
         queued: Vec::new(),
         waiting_for_slot: false,
+        waiting_on_background: false,
         own_turn_over: false,
         root: None,
         top: None,

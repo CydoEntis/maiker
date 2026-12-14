@@ -20,7 +20,7 @@ vi.mock('@/api/sharedSettings', async (importOriginal) => ({
   setHelperSetting: daemon.setHelperSetting,
 }))
 
-const SHARED: SharedSettings = { default_agent: 'claude', new_session_view: 'chat', sidebar_side: 'left', theme_dark: 'night', theme_light: 'day', appearance: 'dark', spinner: ['a'], start_dir: '', reduce_motion: false, bypass_off: [], update_machines: true, helpers: 'ask', helpers_at_once: 4, config_problem: '' }
+const SHARED: SharedSettings = { default_agent: 'claude', new_session_view: 'chat', sidebar_side: 'left', theme_dark: 'night', theme_light: 'day', appearance: 'dark', spinner: ['a'], start_dir: '', reduce_motion: false, bypass_off: [], update_machines: true, helpers: 'ask', helpers_at_once: 4, worktree_per_agent: true, worktree_from_default: false, sound_needs: 'rising', sound_done: 'soft', sound_volume: 'normal', config_problem: '' }
 
 function daemonSays(settings: SharedSettings) {
   act(() => { daemon.said?.(settings) })

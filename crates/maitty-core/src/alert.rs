@@ -10,6 +10,7 @@
 //! shown must never get in the way. A notification can carry a `<app>://` link (see
 //! `reveal`): clicking it takes you to the session.
 
+use maitty_shared::sounds::{self, Sound, Volume};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -21,31 +22,17 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Its sound as notes (pitch in Hz, length in ms): two rising for "needs you".
-    fn notes(self) -> &'static [(f32, u32)] {
-        match self {
-            Kind::Needs => &[(659.25, 130), (987.77, 240)],
-            Kind::Done => &[(523.25, 320)],
-        }
-    }
-
-    /// The number changes with the sound, so an older file isn't played in its place; each
-    /// loudness is a file of its own.
-    fn file_name(self, volume: Volume) -> String {
-        let sound = match self {
-            Kind::Needs => "needs-you-1",
-            Kind::Done => "finished-1",
+    /// The sound the person wants for this: none when sounds are off, this one is switched off, or it is set to `off`.
+    /// A name this build does not know plays the kind's own default.
+    pub fn sound(self, cfg: &crate::config::Notify) -> Option<&'static Sound> {
+        let (on, chosen, default) = match self {
+            Kind::Needs => (cfg.sound_on_needs, cfg.sound_needs.as_str(), sounds::DEFAULT_NEEDS),
+            Kind::Done => (cfg.sound_on_done, cfg.sound_done.as_str(), sounds::DEFAULT_DONE),
         };
-        format!("{}-{sound}-{}.wav", env!("APP_COMMAND"), volume.word())
-    }
-
-    /// Whether the person wants this sound: sounds are on, and so is this one.
-    fn wanted(self, cfg: &crate::config::Notify) -> bool {
-        cfg.sound
-            && match self {
-                Kind::Needs => cfg.sound_on_needs,
-                Kind::Done => cfg.sound_on_done,
-            }
+        if !cfg.sound || !on || chosen == sounds::OFF {
+            return None;
+        }
+        sounds::find(chosen).or_else(|| sounds::find(default))
     }
 
     /// The sound for a user-facing status change, if that change needs the user to act.
@@ -59,87 +46,17 @@ impl Kind {
 }
 
 /// How loud the sounds are (`notify.volume`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Volume {
-    Quiet,
-    Normal,
-    Loud,
+pub fn volume_of(cfg: &crate::config::Notify) -> Volume {
+    Volume::of_word(&cfg.volume)
 }
 
-impl Volume {
-    /// The setting's word as a loudness; anything unknown is `normal`.
-    pub fn of(cfg: &crate::config::Notify) -> Volume {
-        match cfg.volume.as_str() {
-            "quiet" => Volume::Quiet,
-            "loud" => Volume::Loud,
-            _ => Volume::Normal,
-        }
-    }
-
-    fn word(self) -> &'static str {
-        match self {
-            Volume::Quiet => "quiet",
-            Volume::Normal => "normal",
-            Volume::Loud => "loud",
-        }
-    }
-
-    /// Of full scale. Normal is heard, not startling.
-    fn level(self) -> f32 {
-        match self {
-            Volume::Quiet => 0.12,
-            Volume::Normal => 0.3,
-            Volume::Loud => 0.6,
-        }
-    }
-}
-
-const SAMPLE_RATE: u32 = 22_050;
-/// Each note fades in over this long, so it doesn't click.
-const ATTACK_MS: f32 = 6.0;
-
-/// `kind`'s sound at `volume` as a WAV file's bytes (16-bit mono).
-pub fn tone(kind: Kind, volume: Volume) -> Vec<u8> {
-    let mut pcm: Vec<i16> = Vec::new();
-    for (hz, ms) in kind.notes() {
-        let n = SAMPLE_RATE * ms / 1000;
-        for i in 0..n {
-            let t = i as f32 / SAMPLE_RATE as f32;
-            // Rings like a struck note: quick in, dying away; an octave above for colour.
-            let fade_in = (t * 1000.0 / ATTACK_MS).min(1.0);
-            let fade_out = (-4.0 * i as f32 / n as f32).exp();
-            let wave = (std::f32::consts::TAU * hz * t).sin()
-                + 0.25 * (std::f32::consts::TAU * hz * 2.0 * t).sin();
-            pcm.push((wave / 1.25 * fade_in * fade_out * volume.level() * f32::from(i16::MAX)) as i16);
-        }
-    }
-    let data_len = (pcm.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + pcm.len() * 2);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    // PCM, one channel.
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
-    out.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for s in pcm {
-        out.extend_from_slice(&s.to_le_bytes());
-    }
-    out
-}
-
-/// `kind`'s sound as a file the system's player can open: written to the app's data folder the
-/// first time it's needed.
-pub fn tone_file(kind: Kind, volume: Volume) -> Option<PathBuf> {
-    let path = crate::config::data_dir().join(kind.file_name(volume));
+/// `sound` as a file the system's player can open: written to the app's data folder the first time it's needed. The
+/// file's name holds the sound and the loudness, so changing either plays the right one.
+pub fn tone_file(sound: &Sound, volume: Volume) -> Option<PathBuf> {
+    let name = format!("{}-sound-{}-{}.wav", env!("APP_COMMAND"), sound.id, volume.word());
+    let path = crate::config::data_dir().join(name);
     if !path.is_file()
-        && let Err(e) = crate::config::write_atomic(&path, tone(kind, volume))
+        && let Err(e) = crate::config::write_atomic(&path, sounds::wav(sound, volume))
     {
         tracing::warn!("writing {}: {e}", path.display());
         return None;
@@ -186,12 +103,12 @@ pub fn should_alert<S: PartialEq>(
 /// ring once per process; the shared claim lets the first of them ring and the rest stay quiet.
 pub fn ring(cfg: &crate::config::Notify, kind: Kind) {
     // Tests drive real status changes: they must not ring the machine they run on.
-    if kind.wanted(cfg)
+    if let Some(sound) = kind.sound(cfg)
         && !cfg!(test)
         && claim_ring(&crate::config::data_dir().join(RING_CLAIM), ANY_AGAIN_AFTER)
     {
-        let volume = Volume::of(cfg);
-        std::thread::spawn(move || play(kind, volume));
+        let volume = volume_of(cfg);
+        std::thread::spawn(move || play(sound, volume));
     }
 }
 
@@ -417,9 +334,9 @@ fn on_path(tool: &str) -> bool {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
 }
 
-/// Play `kind`'s sound. Blocks until it has played.
-pub fn play(kind: Kind, volume: Volume) {
-    let Some(file) = tone_file(kind, volume) else {
+/// Play `sound`. Blocks until it has played.
+pub fn play(sound: &Sound, volume: Volume) {
+    let Some(file) = tone_file(sound, volume) else {
         return;
     };
     if cfg!(windows) {
@@ -513,50 +430,6 @@ mod tests {
     }
 
     #[test]
-    fn the_two_sounds_are_wav_files_you_can_tell_apart() {
-        let (needs, done) = (
-            tone(Kind::Needs, Volume::Normal),
-            tone(Kind::Done, Volume::Normal),
-        );
-        for wav in [&needs, &done] {
-            assert_eq!((&wav[..4], &wav[8..16]), (&b"RIFF"[..], &b"WAVEfmt "[..]));
-            let riff = u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize;
-            let data = u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize;
-            assert_eq!(
-                (riff, data),
-                (wav.len() - 8, wav.len() - 44),
-                "the sizes it declares are its own"
-            );
-            let samples: Vec<i16> = wav[44..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| i16::from_le_bytes(*b))
-                .collect();
-            let peak = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
-            assert!(
-                peak > 2000 && f32::from(peak) <= Volume::Normal.level() * f32::from(i16::MAX) + 1.0,
-                "audible, and no louder than its level: {peak}"
-            );
-            assert!(
-                samples[0].unsigned_abs() < 200 && samples[samples.len() - 1].unsigned_abs() < 800,
-                "it starts and ends near silence (no click)"
-            );
-            let secs = samples.len() as f32 / SAMPLE_RATE as f32;
-            assert!((0.2..0.6).contains(&secs), "short: {secs}s");
-        }
-        assert!(
-            needs != done && Kind::Needs.notes().len() == 2 && Kind::Done.notes().len() == 1,
-            "two notes for needs you, one for finished"
-        );
-        assert!(
-            Kind::Needs.notes()[0].0 < Kind::Needs.notes()[1].0,
-            "needs you rises"
-        );
-        assert!(Kind::Needs.file_name(Volume::Normal) != Kind::Done.file_name(Volume::Normal));
-    }
-
-    #[test]
     fn a_phone_alert_says_who_and_where_and_the_task_only_when_asked() {
         assert_eq!(
             phone_url("", concat!(env!("APP_COMMAND"), "-x7k2")).as_deref(),
@@ -619,37 +492,40 @@ mod tests {
     #[test]
     fn each_sound_has_its_own_switch_and_the_main_one_silences_both() {
         let mut cfg = crate::config::Notify::default();
-        assert!(Kind::Needs.wanted(&cfg) && Kind::Done.wanted(&cfg));
+        let wanted = |cfg: &crate::config::Notify| (Kind::Needs.sound(cfg).is_some(), Kind::Done.sound(cfg).is_some());
+        assert_eq!(wanted(&cfg), (true, true));
         cfg.sound_on_done = false;
-        assert!(Kind::Needs.wanted(&cfg) && !Kind::Done.wanted(&cfg));
+        assert_eq!(wanted(&cfg), (true, false));
         (cfg.sound_on_done, cfg.sound_on_needs) = (true, false);
-        assert!(!Kind::Needs.wanted(&cfg) && Kind::Done.wanted(&cfg));
+        assert_eq!(wanted(&cfg), (false, true));
         (cfg.sound_on_needs, cfg.sound) = (true, false);
-        assert!(!Kind::Needs.wanted(&cfg) && !Kind::Done.wanted(&cfg));
+        assert_eq!(wanted(&cfg), (false, false));
     }
 
     #[test]
-    fn the_volume_setting_changes_how_loud_the_sound_is_and_which_file_holds_it() {
-        let peak = |volume| {
-            tone(Kind::Done, volume)[44..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| i16::from_le_bytes(*b).unsigned_abs())
-                .max()
-                .unwrap_or(0)
-        };
-        assert!(peak(Volume::Quiet) < peak(Volume::Normal));
-        assert!(peak(Volume::Normal) < peak(Volume::Loud));
-        assert_ne!(
-            Kind::Done.file_name(Volume::Quiet),
-            Kind::Done.file_name(Volume::Loud)
-        );
+    fn the_chosen_sound_plays_and_off_or_an_unknown_name_is_handled() {
         let mut cfg = crate::config::Notify::default();
-        assert_eq!(Volume::of(&cfg), Volume::Normal);
+        assert_eq!(Kind::Needs.sound(&cfg).map(|s| s.id), Some("rising"));
+        assert_eq!(Kind::Done.sound(&cfg).map(|s| s.id), Some("soft"));
+        cfg.sound_needs = "bell".into();
+        assert_eq!(Kind::Needs.sound(&cfg).map(|s| s.id), Some("bell"));
+        cfg.sound_needs = sounds::OFF.into();
+        assert!(Kind::Needs.sound(&cfg).is_none(), "off plays nothing");
+        cfg.sound_done = "from-a-newer-build".into();
+        assert_eq!(Kind::Done.sound(&cfg).map(|s| s.id), Some("soft"), "an unknown name plays the default");
+    }
+
+    #[test]
+    fn the_sound_and_the_volume_choose_the_file() {
+        let sound = |id| sounds::find(id).expect("a built-in sound");
+        let name = |sound, volume| tone_file(sound, volume).and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()));
+        assert_ne!(name(sound("bell"), Volume::Normal), name(sound("ping"), Volume::Normal));
+        assert_ne!(name(sound("bell"), Volume::Quiet), name(sound("bell"), Volume::Loud));
+        let mut cfg = crate::config::Notify::default();
+        assert_eq!(volume_of(&cfg), Volume::Normal);
         for (word, volume) in [("quiet", Volume::Quiet), ("loud", Volume::Loud), ("?", Volume::Normal)] {
             cfg.volume = word.into();
-            assert_eq!(Volume::of(&cfg), volume, "{word}");
+            assert_eq!(volume_of(&cfg), volume, "{word}");
         }
     }
 }

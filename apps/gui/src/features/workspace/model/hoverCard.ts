@@ -3,8 +3,8 @@ import { messagePreview } from '@/features/agents/messagePreview'
 import type { StatusMarkKind } from '@/lib/statusMark'
 import { versionWord, type MachineHead } from './machines'
 import { agentLabel, askWords, SHELL_PROCESS, STATUS_WORD, type SessionView } from './session'
-import { happenedLine, projectOf, sectionOf } from './sidebar'
-import { helpersWord, WAITING_FOR_SLOT, waitingOnHelpers, type HelperCount } from './helpers'
+import { happenedLine, isWaitingOnBackground, projectOf, sectionOf } from './sidebar'
+import { helpersWord, WAITING_FOR_SLOT, WAITING_ON_BACKGROUND, waitingOnHelpers, type HelperCount } from './helpers'
 import { formatAgo } from './tracking'
 
 export const HOVER_CARD_DELAY_MS = 380
@@ -134,7 +134,7 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
   return {
     title: facts.title,
     state: sectionOf(session),
-    word: sentence(STATUS_WORD[sectionOf(session)]),
+    word: isWaitingOnBackground(session) ? 'Waiting' : sentence(STATUS_WORD[sectionOf(session)]),
     activity: activityOf(session, helpers, happened, shell ? '' : clipped(said)),
     rows: rows.filter((row) => row !== null),
     context: percent === null ? null : { percent, hot: percent >= CONTEXT_HOT_FROM },
@@ -147,6 +147,7 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
  */
 function activityOf(session: SessionView, helpers: HelperCount | null, happened: string, said: string): string | null {
   if (session.waitingForSlot) return WAITING_FOR_SLOT
+  if (isWaitingOnBackground(session)) return WAITING_ON_BACKGROUND
   if (happened !== '') return sentence(happened)
   return waitingOnHelpers(session, helpers) ?? (said === '' ? null : said)
 }
