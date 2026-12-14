@@ -397,16 +397,17 @@ describe('the priority list in the sidebar', () => {
     expect(row.querySelector('.mx-sb-row-tree')).not.toBeNull()
   })
 
-  it('offers a button that flips between the list and the projects, and none when the window gives no way to', async () => {
+  it('offers both ways to list, the picked one lit, and none when the window gives no way to', async () => {
     const user = userEvent.setup()
     const onGrouping = vi.fn()
     show(work, { grouping: 'priority', onGrouping })
-    expect(screen.getByRole('button', { name: 'Sort by priority' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Sort by priority' }))
+    expect(screen.getByRole('radio', { name: 'By priority' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'By project' })).not.toBeChecked()
+    await user.click(screen.getByRole('radio', { name: 'By project' }))
     expect(onGrouping).toHaveBeenLastCalledWith('project')
     cleanup()
     show(work, {})
-    expect(screen.queryByRole('button', { name: 'Sort by priority' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'By priority' })).toBeNull()
   })
 })
 
