@@ -41,8 +41,10 @@
 
 /* ---- toasts (the handoff's "Maiker Current", Toasts): bottom right, clear of the 26px status bar (or top right, Settings › Notifications), 380px, newest above
    the others. The floating surface with the panel radius and the status mark, no coloured edge; the status colour is the mark's. ---- */
-.mx-toaster { position: fixed; right: 18px; bottom: 40px; z-index: 85; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
-.mx-toast-slot { position: relative; isolation: isolate; pointer-events: none; }
+/* No flex gap: the room between toasts is each slot's own padding, which the pointer lands on, so crossing from one toast
+   to the next never leaves the stack (a gap the pointer fell through folded it, and the stack flickered). */
+.mx-toaster { position: fixed; right: 18px; bottom: 40px; z-index: 85; width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; pointer-events: none; }
+.mx-toast-slot { position: relative; isolation: isolate; pointer-events: auto; padding-block: 5px; }
 .mx-toast-slot[data-ghosts="1"] { margin-top: 9px; }
 .mx-toast-slot[data-ghosts="2"] { margin-top: 18px; }
 .mx-toast[data-float] { position: relative; z-index: 1; pointer-events: auto; display: flex; align-items: flex-start; gap: 9px; padding: 10px 8px 12px 11px; color: var(--fg); border-radius: var(--r-panel); overflow: hidden; animation: mx-toast-in .22s cubic-bezier(.2, .8, .2, 1); }

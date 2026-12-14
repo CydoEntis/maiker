@@ -962,7 +962,8 @@ describe('desktop overlays and pane tools', () => {
     renderDesktopApp()
 
     const dialog = await screen.findByRole('dialog', { name: 'Bring in sessions' })
-    expect(within(dialog).getByRole('checkbox', { name: /Login bug/ })).toBeChecked()
+    // The list fills in after the dialog opens: wait for the row, as a slow machine shows the empty dialog first.
+    expect(await within(dialog).findByRole('checkbox', { name: /Login bug/ })).toBeChecked()
     await user.click(within(dialog).getByRole('button', { name: 'Bring in 1 session' }))
     await user.click(await screen.findByRole('button', { name: 'Stop there and bring in' }))
 
