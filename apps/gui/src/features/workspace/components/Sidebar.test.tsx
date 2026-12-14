@@ -40,7 +40,7 @@ function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened:
   } satisfies ProjectActions
   const props: SidebarProps = {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: grouping.machines, opened: grouping.opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: ['claude', 'codex', 'gemini'], focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
-    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none, projectActions,
+    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, projectActions,
     onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
     ...more,
@@ -488,14 +488,12 @@ describe('the header and the foot', () => {
     expect(calls.onOpenSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('opens the command palette from Search, with no search field of its own', async () => {
-    const user = userEvent.setup()
-    const onSearch = vi.fn()
-    show([session(1, 'Cart total', { status: 'working' })], { onSearch })
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(onSearch).toHaveBeenCalledTimes(1)
+  it('has no search button or field of its own: the title bar\'s search opens the command palette', () => {
+    show([session(1, 'Cart total', { status: 'working' })])
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
   })
+
 })
 
 describe('machine headings', () => {
@@ -593,7 +591,7 @@ function propsOf(sessions: SessionView[]): SidebarProps {
   const none = () => undefined
   return {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: groupByProject(sessions, []).machines, opened: groupByProject(sessions, []).opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: null, focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
-    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none,
+    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, 
     onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
   }
