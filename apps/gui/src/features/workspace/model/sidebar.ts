@@ -1,6 +1,6 @@
 import { AUTOMATIC_COLOURS, colourChoice, machineColourKey, projectColourKey } from '@/data/colourChoices'
 import { markOf, type StatusMarkKind } from '@/lib/statusMark'
-import { displayName, folderNameOf, inCreationOrder, isSplitMark, limitedWord, SHELL_PROCESS, type SessionView, STATUS_WORD } from './session'
+import { agentLabel, displayName, folderNameOf, inCreationOrder, isSplitMark, limitedWord, SHELL_PROCESS, type SessionView, STATUS_WORD } from './session'
 
 /**
  * The most urgent first, by the state each is shown as (`markOf`): what needs you, what is working, what finished, then
@@ -101,6 +101,15 @@ function shortened(text: string): string {
 /** The folder name of the linked worktree a session works in; null in the project's own checkout. */
 export function worktreeName(session: Pick<SessionView, 'worktree' | 'checkout' | 'cwd'>): string | null {
   return session.worktree ? folderNameOf({ repoRoot: session.checkout, cwd: session.cwd }) : null
+}
+
+/**
+ * The second line of a detailed row: what runs in it (for an agent) and where it works, as `Claude · maiker / feat/x ·
+ * worktree`. A shell has no agent to name, so it is only where it works.
+ */
+export function detailLine(session: SessionView): string {
+  const agent = session.conversation.agent ? agentLabel(session.process === '' ? session.conversation.agent : session.process) : null
+  return agent === null ? placeLine(session) : `${agent} · ${placeLine(session)}`
 }
 
 /**
