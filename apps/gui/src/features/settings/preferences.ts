@@ -8,7 +8,7 @@ import { readThemePreference, type ThemePreference } from '@/data/themePreferenc
 import { DEFAULT_LIGHT_THEME, DEFAULT_THEME, THEMES, type ThemeMode } from '@/features/workspace/theme/themes'
 import { detectPlatform, NO_OVERRIDES, readKeyOverrides, type KeyOverrides } from '@/features/workspace/model/shortcuts'
 import { type ChatAgent } from '@/features/workspace/model/chatView'
-import { SIDEBAR_SORTS, type SidebarSort } from '@/features/workspace/model/sidebarTree'
+import { SIDEBAR_GROUPINGS, SIDEBAR_SORTS, type SidebarGrouping, type SidebarSort } from '@/features/workspace/model/sidebarTree'
 import { skippedConfirmsOf, type SkippedConfirms } from '@/features/confirm/confirm'
 
 export type CursorStyle = 'block' | 'bar' | 'underline'
@@ -106,6 +106,8 @@ export type SettingsPreferences = {
   sidebarSide: SidebarSide
   /** How the sidebar orders its projects, picked in its filter menu. */
   sidebarSort: SidebarSort
+  /** The sidebar lists sessions under their projects, or in one list by state (needs you, working, done, idle). */
+  sidebarGrouping: SidebarGrouping
   terminalDock: TerminalDock
   /** The keys chosen in Settings › Hotkeys, in place of the actions' own. */
   keyOverrides: KeyOverrides
@@ -187,6 +189,7 @@ function defaults(): SettingsPreferences {
     sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
     sidebarSide: 'left',
     sidebarSort: 'recent',
+    sidebarGrouping: 'project',
     terminalDock: 'bottom',
     keyOverrides: NO_OVERRIDES,
     interfaceSize: INTERFACE_SIZE_DEFAULT,
@@ -291,6 +294,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       sidebarWidth: clampNumber(preferences.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, fallback.sidebarWidth),
       sidebarSide: preferences.sidebarSide === 'left' || preferences.sidebarSide === 'right' ? preferences.sidebarSide : fallback.sidebarSide,
       sidebarSort: SIDEBAR_SORTS.find((sort) => sort === preferences.sidebarSort) ?? fallback.sidebarSort,
+      sidebarGrouping: SIDEBAR_GROUPINGS.find((grouping) => grouping === preferences.sidebarGrouping) ?? fallback.sidebarGrouping,
       terminalDock: terminalDockOf(preferences.terminalDock) ?? fallback.terminalDock,
       interfaceSize: INTERFACE_SIZES.find((size) => size === preferences.interfaceSize) ?? fallback.interfaceSize,
       defaultAgent: preferences.defaultAgent === 'claude' || preferences.defaultAgent === 'codex' ? preferences.defaultAgent : fallback.defaultAgent,

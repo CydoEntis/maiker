@@ -37,6 +37,8 @@ type Props = {
   helpers?: HelperCount | null
   /** What a finished helper changed, written before its mark. */
   diff?: HelperDiff | null
+  /** The project it works in, said after its name where the list has no project headings to say it. */
+  where?: string | undefined
   onShow: () => void
   onRename: () => void
   onContextMenu: (event: MouseEvent) => void
@@ -57,7 +59,7 @@ function spokenState(session: SessionView, starter: string | null, helpers: Help
  * One session in the sidebar: its name at the left and its status mark at the right, and nothing else but a finished
  * helper's line counts before its mark (a long name is cut short first). An idle session is dimmed and has an empty ring, and one paused on background work has a half-lit one; where it runs, what it is doing and for how long are the hover card's.
  */
-export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, onShow, onRename, onContextMenu, onMenuKey }: Props) {
+export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, where, onShow, onRename, onContextMenu, onMenuKey }: Props) {
   const title = rowTitle(session)
   const detailed = useContext(SessionCardsContext) === 'detailed'
   const mark = sectionOf(session)
@@ -93,6 +95,7 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
       {detailed
         ? <span className="mx-sb-row-text"><span className="mx-sb-row-name">{title}</span><span className="mx-sb-row-detail">{detailLine(session)}</span></span>
         : <span className="mx-sb-row-name">{title}</span>}
+      {where !== undefined && <span className="mx-sb-row-where" title={where}>{where}</span>}
       {diff !== null && <span className="mx-sb-row-diff">{diffText(diff)}</span>}
       {session.interrupted
         ? <span className="mx-sb-row-paused" title="Paused"><PauseMark /></span>
