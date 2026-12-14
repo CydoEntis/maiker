@@ -2,6 +2,8 @@ import { ProjectBadge } from '@/features/workspace/components/ProjectBadge'
 import { STATUS_MARK_STYLES, StatusMarkStyleContext } from '@/components/ui/statusMarkStyle'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { PROJECT_ICON_STYLES, type ProjectIconStyle } from '@/features/workspace/components/projectIconContext'
+import type { SidebarGrouping } from '@/features/workspace/model/sidebarTree'
+import { type SessionCards } from '@/features/workspace/components/sessionCardsContext'
 import { HelpersSection } from './HelpersSection'
 import { WorktreesSection } from './WorktreesSection'
 import { SoundsSection } from './SoundsSection'
@@ -620,6 +622,16 @@ function AppearanceSection({ preferences, update, systemDark, onPreviewTheme }: 
           <SegmentedChoice label="Status marks" value={preferences.statusMarks} options={STATUS_MARK_OPTIONS} onChange={(value) => { update('statusMarks', value) }} />
         </Row>
       </Card>
+      <Card title="Sidebar order">
+        <Row label="List sessions" detail="Under their projects, or in one list by state: needs you first, then working, done, and idle at the bottom, each with its project's name. The list holds still while the pointer is on it. The button at the top of the sidebar flips it too.">
+          <SegmentedChoice label="List sessions" value={preferences.sidebarGrouping} options={SIDEBAR_GROUPING_OPTIONS} onChange={(value) => { update('sidebarGrouping', value) }} />
+        </Row>
+      </Card>
+      <Card title="Session rows">
+        <Row label="Detail" detail="Compact is the session's name and mark. Detailed adds a second line: the agent, the project, its branch, and whether it is in a worktree.">
+          <SegmentedChoice label="Session rows" value={preferences.sessionCards} options={SESSION_CARD_OPTIONS} onChange={(value) => { update('sessionCards', value) }} />
+        </Row>
+      </Card>
       <Card title="Project icons">
         <Row label="Style" detail="What sits beside each project's name in the sidebar.">
           <SegmentedChoice label="Project icons" value={preferences.projectIconStyle} options={PROJECT_ICON_STYLES.map((style) => [style, <span key={style} className="mx-icon-choice"><ProjectBadge name="Maiker" look={{ style, tint: preferences.projectIconTint }} />{PROJECT_ICON_NAMES[style]}</span>] as const)} onChange={(value) => { update('projectIconStyle', value) }} />
@@ -657,6 +669,9 @@ const STATUS_MARK_OPTIONS = STATUS_MARK_STYLES.map((style) => [style, (
     {style === 'icons' ? 'Icons' : 'Dots'}
   </span>
 )] as const)
+
+const SIDEBAR_GROUPING_OPTIONS: readonly (readonly [SidebarGrouping, string])[] = [['project', 'By project'], ['priority', 'By priority']]
+const SESSION_CARD_OPTIONS: readonly (readonly [SessionCards, string])[] = [['compact', 'Compact'], ['detailed', 'Detailed']]
 
 const ACCOUNT_AGENTS = [['claude', 'Claude'], ['codex', 'Codex']] as const
 type AccountAgent = (typeof ACCOUNT_AGENTS)[number][0]

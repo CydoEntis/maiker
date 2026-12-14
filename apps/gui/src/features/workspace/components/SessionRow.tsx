@@ -1,17 +1,18 @@
 import { GitBranch } from 'lucide-react'
-import { useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useContext, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useShortcutText } from '@/features/shortcuts/platform'
 import { SESSION_ROW_ATTRIBUTE, sidebarRowOrder } from '../keyTargets'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { diffSpoken, diffText, helpersSpoken, WAITING_FOR_SLOT, WAITING_ON_BACKGROUND, type HelperCount, type HelperDiff } from '../model/helpers'
 import { limitedWord, STATUS_WORD, type SessionView } from '../model/session'
-import { isFreshSession, isWaitingOnBackground, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
+import { detailLine, isFreshSession, isWaitingOnBackground, rowTitle, sectionOf, worktreeName } from '../model/sidebar'
 import { DIGIT_RANGE } from '../model/shortcuts'
 import { useNow } from '@/lib/clock'
 import { formatAgo, formatAge } from '../model/tracking'
 import { beginPointerDrag } from './dragSession'
 import { isMenuKey } from './menuPoint'
 import { PauseMark } from './PauseMark'
+import { SessionCardsContext } from './sessionCardsContext'
 
 /** The status mark at a row's right edge. */
 const MARK_PX = 14
@@ -36,6 +37,8 @@ type Props = {
   helpers?: HelperCount | null
   /** What a finished helper changed, written before its mark. */
   diff?: HelperDiff | null
+  /** The project it works in, said after its name where the list has no project headings to say it. */
+  where?: string | undefined
   onShow: () => void
   onRename: () => void
   onContextMenu: (event: MouseEvent) => void
@@ -56,11 +59,12 @@ function spokenState(session: SessionView, starter: string | null, helpers: Help
  * One session in the sidebar: its name at the left and its status mark at the right, and nothing else but a finished
  * helper's line counts before its mark (a long name is cut short first). An idle session is dimmed and has an empty ring, and one paused on background work has a half-lit one; where it runs, what it is doing and for how long are the hover card's.
  */
-export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, onShow, onRename, onContextMenu, onMenuKey }: Props) {
+export function SessionRow({ session, selected, starter = null, helpers = null, diff = null, where, onShow, onRename, onContextMenu, onMenuKey }: Props) {
   const title = rowTitle(session)
+  const detailed = useContext(SessionCardsContext) === 'detailed'
   const mark = sectionOf(session)
   const fresh = isFreshSession(session)
-  const className = `mx-sb-row is-${mark}${selected ? ' is-selected' : ''}${fresh ? ' is-fresh' : ''}`
+  const className = `mx-sb-row is-${mark}${selected ? ' is-selected' : ''}${fresh ? ' is-fresh' : ''}${detailed ? ' is-detailed' : ''}`
   // Which number key goes to this row, read when the pointer reaches it: rows move.
   const [slot, setSlot] = useState<number | null>(null)
   const numberKeys = useShortcutText()('go-to-session')
@@ -88,7 +92,10 @@ export function SessionRow({ session, selected, starter = null, helpers = null, 
     >
       {/* A session in a worktree of its own is marked before its name; one in the project's own checkout has no mark. */}
       {session.worktree && <span className="mx-sb-row-tree" title={`worktree: ${worktreeName(session) ?? ''}`}><GitBranch aria-hidden="true" /></span>}
-      <span className="mx-sb-row-name">{title}</span>
+      {detailed
+        ? <span className="mx-sb-row-text"><span className="mx-sb-row-name">{title}</span><span className="mx-sb-row-detail">{detailLine(session)}</span></span>
+        : <span className="mx-sb-row-name">{title}</span>}
+      {where !== undefined && <span className="mx-sb-row-where" title={where}>{where}</span>}
       {diff !== null && <span className="mx-sb-row-diff">{diffText(diff)}</span>}
       {session.interrupted
         ? <span className="mx-sb-row-paused" title="Paused"><PauseMark /></span>

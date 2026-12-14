@@ -83,6 +83,8 @@ export function WorkspaceSidebars() {
       opened={openedProjects.opened}
       sort={preferences.sidebarSort}
       onSort={(sort) => { setPreferences((current) => ({ ...current, sidebarSort: sort })) }}
+      grouping={preferences.sidebarGrouping}
+      onGrouping={(grouping) => { setPreferences((current) => ({ ...current, sidebarGrouping: grouping })) }}
       installedAgents={installedAgents}
       onSearch={() => { afterPick(); setPaletteOpen(true) }}
       width={sidebarWidth}

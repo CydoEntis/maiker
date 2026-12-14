@@ -41,6 +41,12 @@ function ToastMark({ kind }: { kind: ToastKind }) {
   )
 }
 
+/**
+ * How long the pointer may be off the stack before it folds. Opening the stack moves the toasts, so the pointer can find
+ * itself on a gap for a frame; folding at once moved them back under it, and the stack flickered open and shut.
+ */
+const FOLD_DELAY_MS = 150
+
 /** How many layers show behind the newest toast while the stack is folded. */
 const MAX_GHOSTS = 2
 
@@ -111,6 +117,14 @@ function Toaster() {
   const { items, held } = useToasts()
   const region = React.useRef<HTMLElement>(null)
   const [open, setOpen] = React.useState(false)
+  const foldTimer = React.useRef<number | undefined>(undefined)
+  const stopFolding = () => { window.clearTimeout(foldTimer.current) }
+  const keepReading = () => { stopFolding(); readingToasts(true); setOpen(true) }
+  const foldSoon = () => {
+    stopFolding()
+    foldTimer.current = window.setTimeout(() => { readingToasts(false); setOpen(false) }, FOLD_DELAY_MS)
+  }
+  React.useEffect(() => stopFolding, [])
   // What needs you sits at the bottom of the stack, nearest the corner, and is the one a folded stack shows.
   const visible = held ? [] : [...items.filter((item) => item.kind !== "needs"), ...items.filter((item) => item.kind === "needs")]
   const collapsed = visible.length >= COLLAPSE_AT && !open
@@ -143,10 +157,10 @@ function Toaster() {
       className="mx-toaster"
       aria-label="Notifications"
       aria-live="polite"
-      onPointerEnter={() => { readingToasts(true); setOpen(true) }}
-      onPointerLeave={() => { readingToasts(false); setOpen(false) }}
-      onFocus={() => { readingToasts(true); setOpen(true) }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { readingToasts(false); setOpen(false) } }}
+      onPointerEnter={keepReading}
+      onPointerLeave={foldSoon}
+      onFocus={keepReading}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) foldSoon() }}
     >
       {collapsed && <span className="mx-toast-more">{visible.length - 1} more, hover to see all</span>}
       {rows.map(({ item, leaving: gone }, index) => (

@@ -17,6 +17,7 @@ import { AppTitleBar } from './components/AppTitleBar'
 import { WorkspaceSidePanel } from './components/WorkspaceSidePanel'
 import { WindowServiceStatus } from './components/WindowServiceStatus'
 import { ProjectIconContext } from './components/projectIconContext'
+import { SessionCardsContext } from './components/sessionCardsContext'
 import { StatusMarkStyleContext } from '@/components/ui/statusMarkStyle'
 import './workspace.css'
 import './components/sidebar.css'
@@ -41,6 +42,7 @@ export function DesktopApp() {
     <KeyOverridesContext.Provider value={preferences.keyOverrides}>
     <StatusMarkStyleContext.Provider value={preferences.statusMarks}>
     <ProjectIconContext.Provider value={{ style: preferences.projectIconStyle, tint: preferences.projectIconTint }}>
+    <SessionCardsContext.Provider value={preferences.sessionCards}>
         <div ref={setRoot} className={`mx-app${narrow ? ' is-narrow' : ''}`} style={rootStyle} data-motion={reducedMotion ? 'reduced' : 'full'} data-theme-kind={theme.light ? 'light' : 'dark'} data-side={preferences.sidebarSide}>
           <AppTitleBar />
           <div className="mx-window" role="application" aria-label={APP_NAME}>
@@ -59,6 +61,7 @@ export function DesktopApp() {
           {splash && <Splash ready={!sessionsQuery.isPending} reducedMotion={reducedMotion} />}
           <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{machineSaid}</div>
         </div>
+    </SessionCardsContext.Provider>
     </ProjectIconContext.Provider>
     </StatusMarkStyleContext.Provider>
     </KeyOverridesContext.Provider>

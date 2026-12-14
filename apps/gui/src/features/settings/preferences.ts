@@ -1,3 +1,4 @@
+import { SESSION_CARDS, type SessionCards } from '@/features/workspace/components/sessionCardsContext'
 import { PROJECT_ICON_STYLES, PROJECT_ICON_TINTS, type ProjectIconStyle, type ProjectIconTint } from '@/features/workspace/components/projectIconContext'
 import { STATUS_MARK_STYLES, type StatusMarkStyle } from '@/components/ui/statusMarkStyle'
 import { PANE_COLOUR_CHOICES, type PaneColourBy } from '@/features/workspace/model/paneColour'
@@ -7,7 +8,7 @@ import { readThemePreference, type ThemePreference } from '@/data/themePreferenc
 import { DEFAULT_LIGHT_THEME, DEFAULT_THEME, THEMES, type ThemeMode } from '@/features/workspace/theme/themes'
 import { detectPlatform, NO_OVERRIDES, readKeyOverrides, type KeyOverrides } from '@/features/workspace/model/shortcuts'
 import { type ChatAgent } from '@/features/workspace/model/chatView'
-import { SIDEBAR_SORTS, type SidebarSort } from '@/features/workspace/model/sidebarTree'
+import { SIDEBAR_GROUPINGS, SIDEBAR_SORTS, type SidebarGrouping, type SidebarSort } from '@/features/workspace/model/sidebarTree'
 import { skippedConfirmsOf, type SkippedConfirms } from '@/features/confirm/confirm'
 
 export type CursorStyle = 'block' | 'bar' | 'underline'
@@ -67,6 +68,8 @@ export type SettingsPreferences = {
   projectIconTint: ProjectIconTint
   /** How status marks are drawn everywhere: the shaped icons or small dots. */
   statusMarks: StatusMarkStyle
+  /** How much a session row in the sidebar shows: just its name, or a second line of where it works and what runs in it. */
+  sessionCards: SessionCards
   /** After a restart, resume what was cut off without asking. */
   autoResume: boolean
   /** File names are drawn in the colour of their type. */
@@ -103,6 +106,8 @@ export type SettingsPreferences = {
   sidebarSide: SidebarSide
   /** How the sidebar orders its projects, picked in its filter menu. */
   sidebarSort: SidebarSort
+  /** The sidebar lists sessions under their projects, or in one list by state (needs you, working, done, idle). */
+  sidebarGrouping: SidebarGrouping
   terminalDock: TerminalDock
   /** The keys chosen in Settings › Hotkeys, in place of the actions' own. */
   keyOverrides: KeyOverrides
@@ -184,6 +189,7 @@ function defaults(): SettingsPreferences {
     sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
     sidebarSide: 'left',
     sidebarSort: 'recent',
+    sidebarGrouping: 'project',
     terminalDock: 'bottom',
     keyOverrides: NO_OVERRIDES,
     interfaceSize: INTERFACE_SIZE_DEFAULT,
@@ -195,6 +201,7 @@ function defaults(): SettingsPreferences {
     projectIconStyle: 'letters',
     projectIconTint: 'colour',
     statusMarks: 'icons',
+    sessionCards: 'compact',
     autoResume: false,
     colourFileNames: true,
     wrapLines: false,
@@ -287,6 +294,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       sidebarWidth: clampNumber(preferences.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, fallback.sidebarWidth),
       sidebarSide: preferences.sidebarSide === 'left' || preferences.sidebarSide === 'right' ? preferences.sidebarSide : fallback.sidebarSide,
       sidebarSort: SIDEBAR_SORTS.find((sort) => sort === preferences.sidebarSort) ?? fallback.sidebarSort,
+      sidebarGrouping: SIDEBAR_GROUPINGS.find((grouping) => grouping === preferences.sidebarGrouping) ?? fallback.sidebarGrouping,
       terminalDock: terminalDockOf(preferences.terminalDock) ?? fallback.terminalDock,
       interfaceSize: INTERFACE_SIZES.find((size) => size === preferences.interfaceSize) ?? fallback.interfaceSize,
       defaultAgent: preferences.defaultAgent === 'claude' || preferences.defaultAgent === 'codex' ? preferences.defaultAgent : fallback.defaultAgent,
@@ -297,6 +305,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       projectIconStyle: PROJECT_ICON_STYLES.find((choice) => choice === preferences.projectIconStyle) ?? fallback.projectIconStyle,
       projectIconTint: PROJECT_ICON_TINTS.find((choice) => choice === preferences.projectIconTint) ?? fallback.projectIconTint,
       statusMarks: STATUS_MARK_STYLES.find((choice) => choice === preferences.statusMarks) ?? fallback.statusMarks,
+      sessionCards: SESSION_CARDS.find((choice) => choice === preferences.sessionCards) ?? fallback.sessionCards,
       autoResume: bool(preferences.autoResume, fallback.autoResume),
       colourFileNames: bool(preferences.colourFileNames, fallback.colourFileNames),
       wrapLines: bool(preferences.wrapLines, fallback.wrapLines),
