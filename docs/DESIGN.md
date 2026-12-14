@@ -164,7 +164,11 @@ until its screen is rebuilt; where the two disagree, the design language wins.
   | Needs you | amber speech bubble with `?` (dots: an amber dot with a halo) | the agent stopped and waits for your answer: an approval, a question, a helpers request |
   | Working | teal spinner (dots: a dot that pulses) | it is doing something, starting up and waiting on helpers or a free slot included |
   | Done | green speech bubble with a tick (dots: a green tick) | it finished its turn; its changes are there to review |
-  | Idle | no mark, the row dimmed | nothing going on |
+  | Idle | a dim empty ring (dots: a dim dot), the row dimmed | nothing going on |
+
+  A session that stopped while background work it started still runs (`TermInfo.waiting_on_background`) is drawn with a
+  still half-lit ring (the spinner's ring, not turning) instead of the idle ring or the tick, and its hover card says "Waiting on a background task". It is counted as
+  idle, so it never adds to Needs you or Done. Only Claude Code reports its background work, so no other agent gets it.
 
   **Needs you means a question only you can answer.** The daemon alone decides status
   ([ADR 0003](adr/0003-status-and-conversation-trust.md)) and still reports `error`, `limited` and `unknown`; the
