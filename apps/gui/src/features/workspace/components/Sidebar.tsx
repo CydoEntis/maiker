@@ -56,8 +56,6 @@ export type SidebarProps = {
   onGrouping?: ((grouping: SidebarGrouping) => void) | undefined
   /** The agent programs on this computer, for a project's `+` menu; null while that is unknown. */
   installedAgents: readonly string[] | null
-  /** Opens the search over every session, project and action. */
-  onSearch: () => void
   focusedId: string | null
   mode: 'docked' | 'rail'
   online: boolean
@@ -270,11 +268,10 @@ function Expanded(props: SidebarProps) {
         <IconButton large label="Hide sidebar" tip={tip('Hide sidebar', 'toggle-sidebar')} onClick={props.onToggleRail}><Icon name="panelLeft" /></IconButton>
         <span className="mx-sb-title">Sessions</span>
         <span className="mx-spacer" />
-        {/* One search for the whole window: the command palette, as the title bar's search bar opens it. */}
+        {/* No search here: the title bar's search bar opens the command palette, the one search for the whole window. */}
         {props.onGrouping !== undefined && (
           <IconButton large label="Sort by priority" tip={byPriority ? 'Sorted by priority; press to group by project' : 'List sessions by priority: needs you, working, done, idle'} on={byPriority} aria-pressed={byPriority} onClick={() => { props.onGrouping?.(byPriority ? 'project' : 'priority') }}><ArrowDownWideNarrow strokeWidth={1.9} aria-hidden="true" /></IconButton>
         )}
-        <IconButton large label="Search" tip={tip('Search sessions, projects and actions', 'palette')} onClick={props.onSearch}><Icon name="search" /></IconButton>
         <IconButton large label="New session" tip={tip('New session', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       </div>
       <div className="mx-sb-body">
