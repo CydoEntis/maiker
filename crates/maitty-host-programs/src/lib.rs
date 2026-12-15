@@ -3,6 +3,7 @@
 
 #[cfg(windows)]
 pub mod ordinary;
+pub mod sound;
 #[cfg(any(windows, test))]
 mod start_parts;
 #[cfg(windows)]

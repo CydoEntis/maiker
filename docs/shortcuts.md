@@ -174,9 +174,18 @@ the reason:
 A key saved earlier that is reserved now, or that another action has, is dropped when the app starts, and its action
 goes back to the key in the table.
 
+## While you were away
+
+| Keys | Action |
+| --- | --- |
+| 1–9 | Go to that agent's session |
+| ↑ ↓, Enter | Pick a row, go to it |
+| Esc, q | Close |
+
 ## Status log
 
-The status log scrolls with `↑` `↓` and `PgUp` `PgDn`; `Esc` closes it.
+The status log lists every status change with what set it and the reports Maiker ignored, newest first. It scrolls
+with `↑` `↓` and `PgUp` `PgDn`; `Esc` closes it.
 
 ## How key mode works
 
@@ -280,6 +289,7 @@ menu runs its items by letter while it is open.
 | Right | Enter the selected session |
 | `1`–`9` | Open that session |
 | `d` | Show the selected session's details beside it (name, state, what it is doing, who started it, folder, branch, machine, agent and model, last active, why, helpers, context); it follows the cursor, `d` or Esc hides it |
+| `h` | While the details are shown: open that session's status log |
 | Space | Fold the helpers under the selected session, or bring them back; on a helper, fold the ones it sits among |
 | `p` | The selected session's project menu: New terminal, New worktree, Open worktree…, Copy path, Rename project…, Colour…, Close project… |
 | `g` | Group by project, by status, by machine, and round again |
@@ -490,7 +500,7 @@ the project, then your own; this computer's sessions only.
 | y, a, n | On a question: yes once, yes for the session, no, sent to that session's terminal as typed; empty search |
 | c | Clear the finished and exited cards (each session stays); empty search |
 | m | Follow-up to selected asking/finished agent when search is empty; on a failed check, the message with the failure written in (sent only on Enter) |
-| d, M, x | Finished worktree: diff, ask to merge, ask to discard; empty search |
+| d, M, x | Finished worktree: the turn it finished (its changes, between its snapshots), ask to merge, ask to discard; empty search |
 | d, m, k | Shared-file warning: diff, message its agent, dismiss; empty search |
 | r, O, u, , | The selected item's check: run it again, override it (asks first), undo an override, its settings; only where they apply, else typed; empty search |
 | Click a button | The key it shows |
@@ -573,6 +583,7 @@ Search commands → **Find in every session**.
 | PgUp, PgDn, Space | Read diff; Space pages down |
 | v | Draw the diff old beside new, or unified again; kept for next time (a panel under 70 columns stays unified: `]` widens it) |
 | a | Show only what the agent's last finished turn changed (between the snapshots around it; nothing is ticked, committed or discarded there), or all changes again |
+| R | While that turn shows: rewind the checkout to before it. It lists the files that change back and asks first (Enter says yes); the agent is told its files were rewound, and **Snapshots…** has what was there, to take it back. Refused while an agent works in the checkout |
 | x, e, r | Mark reviewed, open editor, return to agent |
 | t | Tick the file for the next commit (none ticked: the commit takes every change) |
 | g | Tick every file in the chosen file's folder, or untick them all when all are ticked (or click the folder's box) |
@@ -589,7 +600,7 @@ Search commands → **Find in every session**.
 | m, M, k in shared-file diffs | Message first agent, message second agent, dismiss warning |
 | Esc | Close Changes or shared-file diffs |
 
-On a pane of another machine Changes reads and commits through that machine: c, t, g, z, v, a, p, f, u, P, x,
+On a pane of another machine Changes reads and commits through that machine: c, t, g, z, v, a, R, p, f, u, P, x,
 l and s work as here; m, M, d and e are local-only.
 
 ## Check evidence sheet

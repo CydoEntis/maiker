@@ -307,6 +307,8 @@ pub(crate) struct TidyStay {
 #[derive(Debug)]
 pub(crate) struct TidyGone {
     pub asked: PathBuf,
+    /// The worktree that went: its ports are freed.
+    pub top: PathBuf,
     pub branch_went: bool,
 }
 
@@ -362,18 +364,30 @@ impl Daemon {
     }
 
     /// [`hook_job`] for a worktree just made.
-    pub(super) fn creation_hook(&self, dir: &std::path::Path) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
-        hook_job(dir, true, self.cfg.shell_command())
+    pub(super) fn creation_hook(&mut self, dir: &std::path::Path) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
+        let ports = self.worktree_ports(dir);
+        hook_job(dir, true, self.cfg.shell_command(), ports)
     }
 
     /// Run a worktree hook in the background and say how it went.
-    pub(super) fn worktree_hook(&self, dir: &std::path::Path, create: bool) {
+    pub(super) fn worktree_hook(&mut self, dir: &std::path::Path, create: bool) {
+        let ports = if create { self.worktree_ports(dir) } else { self.ports.of(dir).to_vec() };
         let (dir, shell, tx) = (dir.to_path_buf(), self.cfg.shell_command(), self.tx.clone());
         tokio::task::spawn_blocking(move || {
-            if let Some(job) = hook_job(&dir, create, shell) {
+            if let Some(job) = hook_job(&dir, create, shell, ports) {
                 let _ = tx.blocking_send(Ev::HookRan(job()));
             }
         });
+    }
+
+    /// The ports of the linked worktree `dir` is in, given now if its project names ports it has
+    /// none for yet; none in a main checkout or a project that names none (MAITTY-692).
+    pub(super) fn worktree_ports(&mut self, dir: &std::path::Path) -> Vec<crate::protocol::WorktreePort> {
+        let Some(head) = super::answering::head(dir).filter(|h| h.linked) else {
+            return Vec::new();
+        };
+        let names = crate::project::load(&head.top).port_names();
+        self.ports.give(&head.top, &names, super::ports::free_here)
     }
 
     /// The linked worktrees these terminals are in.
@@ -548,6 +562,7 @@ pub(super) fn hook_job(
     dir: &std::path::Path,
     create: bool,
     shell: Vec<String>,
+    ports: Vec<crate::protocol::WorktreePort>,
 ) -> Option<impl FnOnce() -> String + Send + 'static + use<>> {
     let proj = crate::project::load(dir);
     let cmd = if create {
@@ -577,7 +592,7 @@ pub(super) fn hook_job(
             values.push(("BRANCH", h.branch.clone()));
             values.push(("REPO", h.main_root.display().to_string()));
         }
-        let named: Vec<(String, String)> = values
+        let mut named: Vec<(String, String)> = values
             .into_iter()
             .flat_map(|(key, value)| {
                 maitty_shared::brand::env_names(key)
@@ -585,6 +600,8 @@ pub(super) fn hook_job(
                     .map(move |name| (name, value.clone()))
             })
             .collect();
+        // It sets up what runs in the worktree, so it is told the worktree's ports as its panes are.
+        named.extend(super::ports::env_of(&ports));
         let vars: Vec<(&str, String)> = named
             .iter()
             .map(|(name, value)| (name.as_str(), value.clone()))

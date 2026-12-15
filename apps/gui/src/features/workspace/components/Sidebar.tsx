@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { ArrowDownWideNarrow, Plus } from 'lucide-react'
+import { ArrowDownWideNarrow, FolderTree, Plus } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
+import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { helperDiff, helperLinks, helpersWord, helperSummary, summarySpoken } from '../model/helpers'
@@ -56,8 +57,6 @@ export type SidebarProps = {
   onGrouping?: ((grouping: SidebarGrouping) => void) | undefined
   /** The agent programs on this computer, for a project's `+` menu; null while that is unknown. */
   installedAgents: readonly string[] | null
-  /** Opens the search over every session, project and action. */
-  onSearch: () => void
   focusedId: string | null
   mode: 'docked' | 'rail'
   online: boolean
@@ -94,6 +93,10 @@ export type SidebarProps = {
   onUpdateMachine: (name: string, action: UpdateAction) => void
   onShowSession: (id: string) => void
   onRenameSession: (id: string | null) => void
+  /** Opens the session's status history: every status change with what set it, and the reports ignored. */
+  onStatusHistory?: (id: string) => void
+  /** Opens the move of this session's agent to another machine. */
+  onMoveToMachine?: (id: string) => void
   onCopyPath: (id: string) => void
   /** The pointer or keyboard is on this session's row (`null`: it left), so its chat can be read ahead of a click. */
   onHoverSession?: ((id: string | null) => void) | undefined
@@ -270,11 +273,14 @@ function Expanded(props: SidebarProps) {
         <IconButton large label="Hide sidebar" tip={tip('Hide sidebar', 'toggle-sidebar')} onClick={props.onToggleRail}><Icon name="panelLeft" /></IconButton>
         <span className="mx-sb-title">Sessions</span>
         <span className="mx-spacer" />
-        {/* One search for the whole window: the command palette, as the title bar's search bar opens it. */}
+        {/* No search here: the title bar's search bar opens the command palette, the one search for the whole window. */}
         {props.onGrouping !== undefined && (
-          <IconButton large label="Sort by priority" tip={byPriority ? 'Sorted by priority; press to group by project' : 'List sessions by priority: needs you, working, done, idle'} on={byPriority} aria-pressed={byPriority} onClick={() => { props.onGrouping?.(byPriority ? 'project' : 'priority') }}><ArrowDownWideNarrow strokeWidth={1.9} aria-hidden="true" /></IconButton>
+          // Both ways to list sessions are shown and the picked one is lit, so the control says what it is doing and what the other does.
+          <Segmented aria-label="List sessions" value={byPriority ? 'priority' : 'project'} onValueChange={(value) => { props.onGrouping?.(value === 'priority' ? 'priority' : 'project') }}>
+            <SegmentedItem value="project" title="By project: sessions under their projects" aria-label="By project" icon={<FolderTree size={14} strokeWidth={1.9} aria-hidden="true" />} />
+            <SegmentedItem value="priority" title="By priority: needs you, working, done, idle" aria-label="By priority" icon={<ArrowDownWideNarrow size={14} strokeWidth={1.9} aria-hidden="true" />} />
+          </Segmented>
         )}
-        <IconButton large label="Search" tip={tip('Search sessions, projects and actions', 'palette')} onClick={props.onSearch}><Icon name="search" /></IconButton>
         <IconButton large label="New session" tip={tip('New session', 'new-terminal')} disabled={!props.canStart} onClick={() => { props.onNewTerminal(null) }}><Plus strokeWidth={1.9} aria-hidden="true" /></IconButton>
       </div>
       <div className="mx-sb-body">

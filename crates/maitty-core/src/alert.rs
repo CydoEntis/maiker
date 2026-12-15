@@ -1,7 +1,7 @@
 //! Alerts: the app's needs-you sound, and a desktop notification for when no the app window is
 //! open to say it. Each system's own tools show and play them, so nothing extra is needed: a
 //! Windows toast through PowerShell, `osascript` on macOS, `notify-send` on Linux; sounds
-//! through PowerShell's media player, `afplay`, or `paplay` / `pw-play`.
+//! through the system's own player (`maitty_host_programs::sound`), which the desktop app uses too.
 //!
 //! The sounds are made here rather than borrowed from the system: a system sound means
 //! something else already (on Windows, "you can't do that").
@@ -334,39 +334,13 @@ fn on_path(tool: &str) -> bool {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
 }
 
-/// Play `sound`. Blocks until it has played.
+/// Play `sound`. Blocks until it has played. A sound that cannot play is logged: an alert never gets in the way.
 pub fn play(sound: &Sound, volume: Volume) {
     let Some(file) = tone_file(sound, volume) else {
         return;
     };
-    if cfg!(windows) {
-        // MediaPlayer handles wav, mp3 and wma; it plays asynchronously, so wait a moment.
-        const PLAY: &str = concat!(
-            "Add-Type -AssemblyName PresentationCore; $p = New-Object System.Windows.Media.MediaPlayer; \
-$p.Open([Uri]$env:",
-            env!("APP_ENV"),
-            "_SOUND); $p.Volume = 1; $p.Play(); Start-Sleep -Milliseconds 2500"
-        );
-        let _ = quiet(Command::new("powershell.exe").args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            PLAY,
-        ]))
-        .env(concat!(env!("APP_ENV"), "_SOUND"), &file)
-        .status();
-    } else if cfg!(target_os = "macos") {
-        let _ = quiet(Command::new("afplay").arg(&file)).status();
-    } else {
-        for player in ["paplay", "pw-play"] {
-            if quiet(Command::new(player).arg(&file))
-                .status()
-                .is_ok_and(|s| s.success())
-            {
-                return;
-            }
-        }
-        let _ = quiet(Command::new("canberra-gtk-play").arg("-f").arg(&file)).status();
+    if let Err(e) = maitty_host_programs::sound::play_wav(&file) {
+        tracing::warn!("playing the {} sound: {e}", sound.id);
     }
 }
 

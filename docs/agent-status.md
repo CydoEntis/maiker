@@ -236,6 +236,18 @@ Every status change goes to `daemon.log` in the data folder at info level, with 
 agent, old and new status and the reason (`hook: Stop`, `screen: claude rule …`), so the
 cause of an alert is one search away: `pane 4 (claude): Working -> Done: hook: Stop`.
 
+The same change goes on the pane's timeline (`TermInfo.timeline`, the last 60 events) with that
+reason as its detail; the event that ended an agent's turn also gets the number of files the turn
+changed (`TurnEvent.files`), counted off the loop between the snapshot the turn began on and the one
+it ended on, once both are kept; the timeline is written where the status is (`Term::write_status`), so no
+change can be missing from it. A report the daemon refuses goes to `TermInfo.ignored_reports`
+instead (the last 20, a repeat of the one before folded into it): one without the pane's secret, a
+hook from a process outside the pane, from an agent the pane's agent started, or from another
+session during this one's turn. Its words are the daemon's, with the event's name only when it is
+a plain word, so a sender cannot put text of its own on a screen. Both clients show the two
+together, newest first, as the status history; an ignored report is drawn as ignored and never
+changes the status (ADR 0003).
+
 A working agent with no output and no hook report for 10 minutes is marked quiet
 (`quiet_since` on the wire): it may be stuck. Quiet never changes its status, which
 stays working. An agent waiting on helpers it reported, or asking to start helpers,

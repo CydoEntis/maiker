@@ -91,8 +91,15 @@ impl App {
 
     pub(super) fn on_event(&mut self, ev: Event) {
         self.dirty = true;
-        if matches!(&ev, Event::Key(_) | Event::Paste(_)) {
+        if matches!(&ev, Event::Key(k) if k.kind != KeyEventKind::Release) || matches!(&ev, Event::Paste(_)) {
+            let idle = self.last_input.elapsed();
             self.last_input = Instant::now();
+            // The key that brings you back opens the summary and does nothing else.
+            let after = Duration::from_secs(u64::from(self.cfg.away_after_minutes) * 60);
+            if self.came_back((idle >= after).then_some(idle)) {
+                return;
+            }
+            self.still_here();
         }
         match ev {
             Event::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
@@ -100,8 +107,12 @@ impl App {
             Event::FocusGained => {
                 self.window_focused = true;
                 self.mark_looked_pane_seen();
+                self.came_back(None);
             }
-            Event::FocusLost => self.window_focused = false,
+            Event::FocusLost => {
+                self.window_focused = false;
+                self.left();
+            }
             Event::Mouse(m) => self.on_mouse(m),
             _ => {}
         }
@@ -416,6 +427,7 @@ impl App {
             Mode::Branch(v) => self.on_branch_key(*v, &k),
             Mode::Usage => self.on_usage_key(&k),
             Mode::StatusLog { term, top } => self.on_status_log_key(term, top, &k),
+            Mode::Away { .. } => self.on_away_key(&k),
             Mode::MachineInfo(v) => self.on_machine_info_key(*v, &k),
             Mode::Report(v) => self.on_report_key(*v, &k),
             Mode::Helper(v) => self.on_helper_key(*v, &k),

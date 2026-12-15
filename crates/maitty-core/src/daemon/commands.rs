@@ -106,6 +106,14 @@ impl Daemon {
                 });
                 return Ok(false);
             }
+            Command::PrepareMove { term } => {
+                self.prepare_move(client, term)?;
+                return Ok(false);
+            }
+            Command::TakeMove { moved, transcript } => {
+                self.take_move(client, moved, transcript)?;
+                return Ok(false);
+            }
             Command::CancelClone { tag } => {
                 if let Some(cancelled) = self.clones.get(&(client, tag)) {
                     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -676,8 +684,9 @@ impl Daemon {
                 self.pending_ops += 1;
                 let shell = self.cfg.shell_command();
                 let top = head.top;
+                let ports = self.ports.of(&top).to_vec();
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook_job(&top, false, shell) {
+                    if let Some(h) = hook_job(&top, false, shell, ports) {
                         let _ = h();
                     }
                     // Give the closed programs a moment to let go of the folder (Windows locks it).
@@ -699,14 +708,15 @@ impl Daemon {
                 let shell = self.cfg.shell_command();
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
+                let go: Vec<(TidyGo, Vec<WorktreePort>)> = go.into_iter().map(|item| { let ports = self.ports.of(&item.top).to_vec(); (item, ports) }).collect();
                 tokio::task::spawn_blocking(move || {
                     let mut removed = Vec::new();
-                    for TidyGo { asked, top, force } in go {
+                    for (TidyGo { asked, top, force }, ports) in go {
                         let name = top
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        if let Some(h) = hook_job(&top, false, shell.clone()) {
+                        if let Some(h) = hook_job(&top, false, shell.clone(), ports) {
                             let _ = h();
                         }
                         let repo = crate::gitfs::head(&top).map(|h| h.main_root);
@@ -715,6 +725,7 @@ impl Daemon {
                             // A branch already merged has nothing left in it: it goes too.
                             Ok(()) => removed.push(TidyGone {
                                 asked,
+                                top: top.clone(),
                                 branch_went: repo
                                     .zip(branch)
                                     .is_some_and(|(repo, b)| git::delete_if_merged(&repo, &b)),
@@ -756,8 +767,9 @@ impl Daemon {
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
                 let shell = self.cfg.shell_command();
+                let ports = self.ports.of(&path).to_vec();
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook_job(&path, false, shell) {
+                    if let Some(h) = hook_job(&path, false, shell, ports) {
                         let _ = h();
                     }
                     let result = git::remove_worktree(&path, force, delete_branch)
@@ -770,22 +782,26 @@ impl Daemon {
                 });
                 return Ok(false);
             }
-            Command::RestoreSnapshot { term, tag, commit } => {
+            Command::RestoreSnapshot { term, tag, commit, tell_agent } => {
                 let dir = self.folder_of(term)?;
                 // Its agent would keep writing into files being rolled back, even after you confirmed.
                 anyhow::ensure!(
                     self.terms.get(&term).is_none_or(|pane| pane.status != Status::Working),
                     "Its agent is working; wait for it to finish before restoring"
                 );
+                // So would any other agent working in the same checkout: `restore` compares their tops.
+                let working: Vec<PathBuf> = self
+                    .terms
+                    .iter()
+                    .filter(|(id, pane)| **id != term && pane.status == Status::Working)
+                    .map(|(_, pane)| pane.cwd.clone())
+                    .collect();
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
                     let result =
-                        repo::restore(&dir, &commit, &[]).map_err(|e| format!("{e:#}"));
-                    let _ = tx.blocking_send(Ev::RepoReady {
-                        client,
-                        tag,
-                        result,
-                    });
+                        repo::restore(&dir, &commit, &working).map_err(|e| format!("{e:#}"));
+                    let tell = tell_agent.then_some(term);
+                    let _ = tx.blocking_send(Ev::Rewound { client, tag, tell, result });
                 });
                 return Ok(false);
             }
@@ -1180,6 +1196,21 @@ impl Daemon {
     }
 
     /// The repo (main checkout) a workspace stands for, or its folder outside git.
+    /// After a rewind it asked for, the pane's agent is told its files went back, typed in when it
+    /// takes input as any held message is. A message of yours already waiting goes first, and the
+    /// note is left out rather than put in its place; the window already said what was rewound.
+    pub(super) fn tell_rewound(&mut self, term: TermId) {
+        let Some(pane) = self.terms.get_mut(&term) else { return };
+        if pane.agent.is_none() {
+            return;
+        }
+        if pane.held_message.is_some() {
+            tracing::info!("pane {term}: rewound, and a message already waits for its agent, so the rewind note is not added");
+            return;
+        }
+        pane.held_message = Some(term::HeldMessage::new(crate::snapshot::REWOUND_NOTE));
+    }
+
     pub(super) fn ws_repo(&self, w: &WorkspaceInfo) -> PathBuf {
         w.git
             .as_ref()

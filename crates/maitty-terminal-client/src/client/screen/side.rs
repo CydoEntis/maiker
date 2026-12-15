@@ -1524,9 +1524,9 @@ mod tests {
         }))
         .unwrap();
         info.timeline = vec![
-            TurnEvent { at: 10, kind: TurnKind::Working, detail: String::new() },
-            TurnEvent { at: 20, kind: TurnKind::Done, detail: String::new() },
-            TurnEvent { at: 50, kind: TurnKind::Working, detail: String::new() },
+            TurnEvent { at: 10, kind: TurnKind::Working, detail: String::new(), files: None },
+            TurnEvent { at: 20, kind: TurnKind::Done, detail: String::new(), files: None },
+            TurnEvent { at: 50, kind: TurnKind::Working, detail: String::new(), files: None },
         ];
         info.subagent_activity = vec![
             activity("old", SubagentState::Completed, 12),

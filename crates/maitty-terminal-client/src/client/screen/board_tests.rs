@@ -40,9 +40,9 @@ fn the_status_log_says_why_newest_first_with_how_long_each_turn_ran() {
     let info = app.snap.terms.get_mut(&2).unwrap();
     info.status_why = "hook: Stop".into();
     info.timeline = vec![
-        TurnEvent { at: 1_000, kind: TurnKind::Working, detail: "hook: UserPromptSubmit".into() },
-        TurnEvent { at: 1_192, kind: TurnKind::Done, detail: "hook: Stop".into() },
-        TurnEvent { at: 1_200, kind: TurnKind::CommandFinished, detail: "1".into() },
+        TurnEvent { at: 1_000, kind: TurnKind::Working, detail: "hook: UserPromptSubmit".into(), files: None },
+        TurnEvent { at: 1_192, kind: TurnKind::Done, detail: "hook: Stop".into(), files: None },
+        TurnEvent { at: 1_200, kind: TurnKind::CommandFinished, detail: "1".into(), files: None },
     ];
     app.act(Action::StatusLog);
     let rows = text(&mut app, 100, 30);

@@ -270,6 +270,20 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_service_log)
     }
 
+    /// The name of another machine the window names by number, for a step that reaches it by name
+    /// (a file sent over its ssh line): refused for this computer and for one not connected.
+    pub fn remote_name(&self, machine: Option<u16>) -> Result<String, String> {
+        if !routing::is_remote(machine) {
+            return Err("that is this computer".into());
+        }
+        let id = machine_of(machine);
+        let handle = self.handle()?;
+        if !handle.takes_requests(id) {
+            return Err(refusal(handle, id));
+        }
+        handle.name_of(id).ok_or_else(|| refusal(handle, id))
+    }
+
     /// Where a request for a branch's worktree goes: `daemon`, taking only the new folder, one
     /// plain absolute path, from another machine.
     pub fn worktree_daemon(
@@ -348,6 +362,21 @@ impl Wire {
         let not_here = || Err("This computer's checkouts are not asked of its daemon".to_string());
         let asked = request.clone();
         self.daemon_vetting(machine, not_here, move |reply| maitty_machines::remote_repo::vet_git_reply(&asked, reply))
+    }
+
+    /// Where a rewind of a pane's checkout goes: this computer's daemon, or another machine's when
+    /// it names one of that daemon's snapshots by its whole commit id, whose answer is how many
+    /// files changed and nothing else (ADR 0014).
+    pub fn restore_daemon(
+        &self,
+        machine: Option<u16>,
+        commit: &str,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        if routing::is_remote(machine) && !maitty_machines::remote_repo::may_restore(commit) {
+            return Err("That is not one of this checkout's snapshots".into());
+        }
+        self.daemon_vetting(machine, local, maitty_machines::remote_repo::vet_restore_reply)
     }
 
     /// Where discarding one file's changes in a pane's checkout on another machine is asked: that

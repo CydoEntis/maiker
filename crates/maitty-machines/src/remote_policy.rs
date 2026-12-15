@@ -99,6 +99,10 @@ pub fn allow(opts: &MachineOpts, msg: &ServerMsg) -> Verdict {
         ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => {
             Verdict::Ignore("a closed session's folder is made again on this computer only")
         }
+        // It names a file on the machine it came from, for this computer to send on.
+        ServerMsg::Reply(Reply::MovePrepared(_)) => {
+            Verdict::Ignore("an agent is moved from this computer only")
+        }
         ServerMsg::Reply(Reply::Extensions { .. } | Reply::SkillFile { .. }) => {
             Verdict::Ignore("skills are read and changed on this computer only")
         }
@@ -1110,6 +1114,18 @@ mod tests {
             ServerMsg::Reply(Reply::Workspace(Vec::new())),
             ServerMsg::Reply(Reply::WorktreesTidied { removed: Vec::new(), kept: Vec::new() }),
             ServerMsg::Reply(Reply::ClosedFolderReady { folder: PathBuf::from("/home/me/repo-wt") }),
+            ServerMsg::Reply(Reply::MovePrepared(maitty_shared::protocol::PreparedMove {
+                moved: maitty_shared::protocol::MovedAgent {
+                    agent: "claude".into(),
+                    session: "abc".into(),
+                    branch: "feat/x".into(),
+                    commit: "a".repeat(40),
+                    origin: "github.com/me/app".into(),
+                    bypass: false,
+                },
+                transcript: PathBuf::from("/home/me/.ssh/id_ed25519"),
+                committed: false,
+            })),
             ServerMsg::Notice("n".into()),
             ServerMsg::AskRemoveWorktree {
                 path: PathBuf::from("/home/me/repo-wt"),
@@ -1165,6 +1181,7 @@ mod tests {
             ServerMsg::Reply(Reply::Workspace(_)) => "Workspace",
             ServerMsg::Reply(Reply::WorktreesTidied { .. }) => "WorktreesTidied",
             ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => "ClosedFolderReady",
+            ServerMsg::Reply(Reply::MovePrepared(_)) => "MovePrepared",
             ServerMsg::Reply(_) => "Reply",
             ServerMsg::Error(_) => "Error",
             ServerMsg::Notice(_) => "Notice",
@@ -1218,6 +1235,7 @@ mod tests {
                 "Workspace",
                 "WorktreesTidied",
                 "ClosedFolderReady",
+                "MovePrepared",
                 "Notice",
                 "AskRemoveWorktree",
                 "Clipboard",

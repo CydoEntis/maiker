@@ -251,6 +251,7 @@ button.mx-inspect-row:hover { background: rgba(var(--hl), calc(.05 * var(--hk)))
 .mx-changes-folder-count { flex: none; font: 500 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mx-changes-guide { list-style: none; margin: 0 0 2px 13px; padding: 0 0 0 8px; border-left: 1px solid color-mix(in srgb, var(--project, var(--muted)) 45%, transparent); display: flex; flex-direction: column; gap: 2px; }
 .mx-changes-scope { flex: none; margin: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--fg2); min-width: 0; overflow-wrap: anywhere; }
+.mx-changes-rewind { flex: none; display: flex; justify-content: flex-end; padding: 2px 12px; }
 .mx-changes-scope h3 { flex: 1; min-width: 0; margin: 0; font: inherit; }
 
 /* The Changes view's top bar: the branch menu, how far it is from origin, and the remote as a split button. */

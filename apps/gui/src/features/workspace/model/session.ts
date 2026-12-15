@@ -74,6 +74,10 @@ export type SessionView = {
   /** When a snooze ends, in milliseconds; null when it is awake or the time has passed (`TermInfo.snoozed_until`). */
   snoozedUntil: number | null
   timeline: TerminalDetails['timeline']
+  /** Status reports the daemon refused, oldest first: the status history shows them as ignored. */
+  ignoredReports: NonNullable<TerminalDetails['ignored']>
+  /** The ports the worktree it runs in was given, in its project's order; empty outside such a worktree. */
+  ports: NonNullable<TerminalDetails['ports']>
   usage: TerminalDetails['usage']
   /** The plan limits of its agent, as last reported; empty when it reported none. */
   limits: NonNullable<TerminalDetails['limits']>
@@ -374,6 +378,8 @@ export function toSessionView(conversation: Conversation, home: string, now: num
     resumeAt,
     snoozedUntil: snoozedUntilOf(conversation, now),
     timeline: conversation.details?.timeline ?? [],
+    ignoredReports: conversation.details?.ignored ?? [],
+    ports: conversation.details?.ports ?? [],
     usage: conversation.details?.usage ?? { context: null, cost: null, tokens: null },
     limits: conversation.details?.limits ?? [],
     pr: conversation.details?.pr ?? null,
@@ -413,4 +419,13 @@ export function folderNameOf(session: Pick<SessionView, 'repoRoot' | 'cwd'>): st
  */
 export function takesKeys(session: Pick<SessionView, 'interrupted'>, online: boolean): boolean {
   return online && session.interrupted === null
+}
+
+/**
+ * Whether a pane runs an agent on another machine. Its own image-paste key would make it read that machine's clipboard,
+ * so the pane reads this computer's first (`TerminalView`'s `agentElsewhere`). A plain shell or another program there
+ * (vim's Ctrl+V) is left alone.
+ */
+export function agentElsewhere(session: Pick<SessionView, 'machineName' | 'conversation'>): boolean {
+  return session.machineName !== null && Boolean(session.conversation.agent)
 }

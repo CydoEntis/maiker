@@ -32,7 +32,7 @@ function clipped(text: string): string {
 const lastPart = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
 /** What a row of the card is about; the card picks the row's icon by it. */
-export type HoverRowKind = 'starter' | 'place' | 'branch' | 'machine' | 'agent' | 'active' | 'why' | 'helpers'
+export type HoverRowKind = 'starter' | 'place' | 'branch' | 'ports' | 'machine' | 'agent' | 'active' | 'why' | 'helpers'
 
 export type HoverRow =
   | {
@@ -58,7 +58,12 @@ export type HoverCardText = {
   rows: HoverRow[]
   /** How full the agent's context is; null when it has not said. */
   context: { percent: number; hot: boolean } | null
+  /** Where the whole status history is, when there is any: the card takes no pointer input, so it says where to look. */
+  history: string | null
 }
+
+/** Where the card sends a person for the whole status history (the row's right-click menu). */
+export const HISTORY_HINT = 'Right-click › Status history… for every change'
 
 export type HoverCardFacts = {
   title: string
@@ -84,6 +89,11 @@ function machineRow(session: SessionView, head: MachineHead | null): HoverRow {
   const label = machineLabel(session.machineName)
   if (head?.down === true) return { kind: 'machine', text: `${label} · ${versionWord(head) ?? 'offline'}`, tone: 'needs' }
   return { kind: 'machine', text: label, tone: 'remote', ...(head?.target ? { detail: head.target } : {}) }
+}
+
+/** The word for the state a session is in, as the card and the status history say it. */
+export function stateWord(session: SessionView): string {
+  return isWaitingOnBackground(session) ? 'Waiting' : sentence(STATUS_WORD[sectionOf(session)])
 }
 
 /**
@@ -125,6 +135,7 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
       ? { kind: 'place', text: session.cwdLabel, mono: true }
       : { kind: 'place', text: session.worktree && session.checkout !== null ? `${projectOf(session)} / ${lastPart(session.checkout)}` : projectOf(session) },
     shell || session.branch === null ? null : { kind: 'branch', text: session.branch, mono: true },
+    session.ports.length === 0 ? null : { kind: 'ports', text: session.ports.map((p) => `${p.name} ${String(p.port)}`).join(' · '), mono: true },
     facts.namesMachine ? machineRow(session, machine) : null,
     { kind: 'agent', text: session.agentModel === '' ? agent : `${agent} · ${session.agentModel}` },
     session.statusSince === null ? null : { kind: 'active', at: session.statusSince },
@@ -134,10 +145,11 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
   return {
     title: facts.title,
     state: sectionOf(session),
-    word: isWaitingOnBackground(session) ? 'Waiting' : sentence(STATUS_WORD[sectionOf(session)]),
+    word: stateWord(session),
     activity: activityOf(session, helpers, happened, shell ? '' : clipped(said)),
     rows: rows.filter((row) => row !== null),
     context: percent === null ? null : { percent, hot: percent >= CONTEXT_HOT_FROM },
+    history: session.timeline.length > 0 || session.ignoredReports.length > 0 ? HISTORY_HINT : null,
   }
 }
 

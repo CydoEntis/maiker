@@ -24,49 +24,14 @@ export async function listSounds(): Promise<SoundChoice[]> {
   return SoundListSchema.parse(await invoke<unknown>('list_sounds'))
 }
 
-let audioContext: AudioContext | null = null
-/** A sound's decoded audio by `id` and loudness, so an alert plays the moment it is asked for. */
-const decoded = new Map<string, Promise<AudioBuffer>>()
-
-/** A window may play audio only once the person has clicked or typed in it; this starts it, and is safe to call again. */
-export function enableNotificationSound(): boolean {
-  try {
-    audioContext ??= new AudioContext()
-    if (audioContext.state === 'suspended') {
-      void audioContext.resume().catch((error: unknown) => {
-        console.error('Could not resume notification sound', error)
-      })
-    }
-    return true
-  } catch (error) {
-    console.error('Could not enable notification sound', error)
-    return false
-  }
-}
-
-function bufferOf(context: AudioContext, id: string, volume: string): Promise<AudioBuffer> {
-  const key = `${id}:${volume}`
-  let buffer = decoded.get(key)
-  if (buffer === undefined) {
-    buffer = invoke<number[]>('sound_wav', { id, volume }).then((bytes) => context.decodeAudioData(new Uint8Array(bytes).buffer))
-    // A failure is not kept: the next ask tries again.
-    buffer.catch(() => { decoded.delete(key) })
-    decoded.set(key, buffer)
-  }
-  return buffer
-}
-
-/** Plays the sound `id` at `volume` (`quiet`, `normal`, `loud`). Rejects when it cannot be made or played. */
+/**
+ * Plays the sound `id` at `volume` (`quiet`, `normal`, `loud`) with this computer's own player, as the daemon plays it
+ * when no window is open; resolves once it has played. Rejects with the host's words when it cannot be played.
+ */
 export async function playSound(id: string, volume: string): Promise<void> {
   if (id === SOUND_OFF) return
-  if (!isTauri()) throw new Error('Sounds are made by the desktop app')
-  if (!enableNotificationSound() || audioContext === null) throw new Error('This window cannot play sound')
-  const context = audioContext
-  if (context.state !== 'running') throw new Error('Click or type in the window first, then try again')
-  const source = context.createBufferSource()
-  source.buffer = await bufferOf(context, id, volume)
-  source.connect(context.destination)
-  source.start()
+  if (!isTauri()) throw new Error('Sounds are played by the desktop app')
+  await invoke('play_sound', { id, volume })
 }
 
 /** The sound the person picked for an agent that needs them (`needs`) or finished (`done`), at their volume. A failure is logged: an alert never gets in the way. */

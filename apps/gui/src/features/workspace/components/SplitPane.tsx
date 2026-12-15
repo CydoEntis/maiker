@@ -4,7 +4,7 @@ import { TerminalView } from '@/TerminalView'
 import { IconButton } from '@/components/ui/icon-button'
 import { toast } from '@/lib/toast'
 import { useShortcutText, useTipWithKeys } from '@/features/shortcuts/platform'
-import { takesKeys, type SessionView } from '../model/session'
+import { agentElsewhere, takesKeys, type SessionView } from '../model/session'
 import { projectOf } from '../model/sidebar'
 import type { SplitDir } from '../model/splitTree'
 import { splitName } from '../useSessionSplits'
@@ -112,6 +112,7 @@ export function SplitPane({ slotId, leaf, owner, shell, number, focused, splitRe
             // Found in the session's repository and opened beside the session's pane: the split has no pane of the arrangement.
             onOpenPath={(path, line) => { openPath(owner, path, line) }}
             onPasteImage={(image) => { pasteImage(shell.id, image) }}
+            agentElsewhere={agentElsewhere(shell)}
             onHandle={(handle) => {
               if (handle) terminalHandles.current.set(shell.id, handle)
               else terminalHandles.current.delete(shell.id)

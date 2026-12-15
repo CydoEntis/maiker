@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { Play } from 'lucide-react'
 import { listenSharedSettings, requestSharedSettings, setSoundSetting, type SoundSettingKey } from '@/api/sharedSettings'
 import { listSounds, playSound, SOUND_OFF, type SoundChoice } from '@/data/notificationSound'
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/icon-button'
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { errorMessage } from '@/lib/error-message'
@@ -15,13 +16,15 @@ const VOLUMES: ReadonlyArray<readonly [string, string]> = [['quiet', 'Quiet'], [
 /**
  * The sound for an agent that needs you and for one that finished, and how loud they are. They are this computer's
  * daemon's (`[notify] sound_needs`, `sound_done` and `volume`), shared with the terminal app: the page shows what the
- * daemon says, asks it for a change, and shows the change only once the daemon says it. Preview plays a sound here, from
- * the same table the daemon plays from.
+ * daemon says, asks it for a change, and shows the change only once the daemon says it. The play button beside each plays it
+ * here, with the same player and from the same table the daemon plays from.
  */
 export function SoundsSection() {
   const [said, setSaid] = useState<Said | null>(null)
   const [sounds, setSounds] = useState<SoundChoice[]>([])
   const [failure, setFailure] = useState<string | null>(null)
+  // The picker whose sound is playing: its button waits until the sound has played.
+  const [playing, setPlaying] = useState<string | null>(null)
 
   useEffect(() => {
     let stop: (() => void) | undefined
@@ -46,9 +49,12 @@ export function SoundsSection() {
     setFailure(null)
     setSoundSetting(key, value).catch((error: unknown) => { setFailure(errorMessage(error, 'Could not save that')) })
   }
-  const preview = (id: string) => {
+  const play = (key: string, id: string) => {
     setFailure(null)
-    playSound(id, said?.sound_volume ?? 'normal').catch((error: unknown) => { setFailure(errorMessage(error, 'Could not play that')) })
+    setPlaying(key)
+    playSound(id, said?.sound_volume ?? 'normal')
+      .catch((error: unknown) => { setFailure(errorMessage(error, 'Could not play that')) })
+      .finally(() => { setPlaying((current) => (current === key ? null : current)) })
   }
   const picker = (label: string, key: 'sound_needs' | 'sound_done') => {
     const picked = said?.[key] ?? ''
@@ -66,7 +72,7 @@ export function SoundsSection() {
             {!known && picked !== '' && <SelectItem value={picked} text={picked} className="min-h-8" disabled />}
           </SelectContent>
         </Select>
-        <Button variant="ghost" aria-label={`Preview ${label.toLowerCase()}`} disabled={said === null || picked === SOUND_OFF || !known} onClick={() => { preview(picked) }}>Preview</Button>
+        <IconButton label={`Play ${label.toLowerCase()}`} disabled={said === null || picked === SOUND_OFF || !known || playing === key} onClick={() => { play(key, picked) }}><Play /></IconButton>
       </div>
     )
   }

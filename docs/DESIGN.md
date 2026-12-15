@@ -112,7 +112,7 @@ code beside it (the code is the button's name and tooltip, and is listed in Sett
 - **Toasts** are the floating surface with **no coloured edge**: the status colour is the status mark at the head (an
   error or warning is a `!` in a circle, the toast's own mark, since neither is a session state; a confirmation such as
   committed or resumed is a green dot). Bottom right, 10px apart, newest on top and what needs you at the bottom, nearest
-  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes show a countdown line. An error
+  the corner; from 3 on only one shows with two layers behind it, the one that needs you if any. A toast rises 8px in. Success and notes hide after 5 seconds and an error or a warning after 10, each with a countdown line that the pointer or keys on the stack pause; a needs-you and a progress toast stay. An error
   toast's title is what failed and its reason why in plain words (`explainError`). A needs-you toast names the session
   and offers **Allow** only when the window can answer. A progress toast has no ✕, only **Cancel**, and becomes its
   outcome in place. Under software painting or reduced motion toasts only fade or slide.
@@ -328,7 +328,7 @@ off this computer (on the machine heading instead, where there is one) and, only
 weight; hover, focus and selection take their colours back, colour only. A helper is named by its task, never "New
 session". There is no × on a row; Rename opens the Rename session dialog. The hover card (`RowHoverCard`) shows the
 state word in its colour and the activity in the daemon's words, takes no pointer input, and is never a native `title`.
-A **limited** session is idle and never counted as needs you. A row is **compact** (name and mark) unless Settings › Appearance › Session rows is **Detailed**, which adds a `--dim` second line, `Claude · project / branch · worktree`, and changes nothing else about the row. **By priority** (the button at the top of the sidebar, or Settings › Appearance › Sidebar order) replaces the project headings with one list: needs you, working, done, idle, the most recent change first within a state, each row saying its project after its name. The list holds its order while the pointer or keyboard is in it, and takes the true order when they leave; a session paused on background work counts as idle. The rail lists every session, idle ones as an empty ring, and no helper. The Pull
+A **limited** session is idle and never counted as needs you. A row is **compact** (name and mark) unless Settings › Appearance › Session rows is **Detailed**, which adds a `--dim` second line, `Claude · project / branch · worktree`, and changes nothing else about the row. **By priority** (the two-icon switch at the top of the sidebar, by project or by priority, or Settings › Appearance › Sidebar order) replaces the project headings with one list: needs you, working, done, idle, the most recent change first within a state, each row a two-line card: its name, then `project / branch · worktree`. The list holds its order while the pointer or keyboard is in it, and takes the true order when they leave; a session paused on background work counts as idle. The rail lists every session, idle ones as an empty ring, and no helper. The Pull
 requests badge counts only those that need you, quiet, not amber. Sidebar on the right mirrors the window.
 
 **Pane** (`PaneCard.tsx`): one header line with a breadcrumb (a remote session starts it with a dot and the machine's

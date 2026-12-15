@@ -325,7 +325,8 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
   setting's list are refused when the config loads. `/` searches every page but Check with the desktop's rule: a page
   or heading whose name matches shows whole, otherwise the rows whose label, description or config key match. Esc
   empties the search before it leaves the rows.
-- **Status log** explains the status from the daemon's reason and timeline; it never sets one (ADR 0003).
+- **Status log** (desktop: **Status history…** in a session's menu) explains the status from the daemon's reason, its
+  timeline and the reports it ignored (`ignored_reports`, drawn as ignored); it never sets one (ADR 0003).
 - A daemon older than a request is not asked (`ClientMsg::introduced_in`); a toast says to restart it. A resume id that
   is not letters, digits, `-` and `_` is refused.
 - **Secret requests** open once per request id and ignore keys for 1.5 s, so a line being typed is not given away.
@@ -636,7 +637,7 @@ system's, so it takes no theme. Closing the window still closes the app.
 
 The window title says "Maiker · N need you" and the app icon carries the count where the system has one
 (`useAttentionBadge`). The TUI sets its host terminal's tab title to the focused session's mark and name, then the same
-words (`window_title`), and writes it only when it changes. With **Notification sound** on, a session that needs you or finishes rings. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
+words (`window_title`), and writes it only when it changes. A session that needs you or finishes plays the sound picked for it in Settings › Notifications › Sounds (each row's play button plays it there); the host plays it, not the web view. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
 
 ## Project-specific: closing, service and update states
 

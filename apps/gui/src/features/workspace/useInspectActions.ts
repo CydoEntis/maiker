@@ -65,6 +65,10 @@ export function useInspectActions({ focusedSession, inspectOpen, setInspectOpen,
     setTurnDiff(turn === undefined ? null : { sessionId, turn })
     openSurface(sessionId, 'changes')
   }, [sessionMap, openSurface, setTurnDiff])
+  // A session's turn from a list (the review queue): the session comes to the front with that turn's changes beside it.
+  const openTurnChanges = useCallback((sessionId: string, turn: TurnSpan | null) => {
+    openChanges(sessionId, () => { showSessionById(sessionId) }, turn)
+  }, [openChanges, showSessionById])
   // A chat's edit block or changes row: its own pane takes the focus, so a helper agent's chat open there stays open.
   const showChanges = useCallback((paneId: string, sessionId: string, _file?: string, turn?: TurnSpan | null) => {
     openChanges(sessionId, () => { setLayout((current) => focusPane(current, paneId)) }, turn)
@@ -102,5 +106,5 @@ export function useInspectActions({ focusedSession, inspectOpen, setInspectOpen,
     setTurnDiff(null)
     openSurface(focusedSession.id, view)
   }, [focusedSession, inspectRefusal, setTurnDiff, openSurface])
-  return { toggleInspect, inspectRefusal, showFilesOf, showChanges, openPanel, showPanelView }
+  return { toggleInspect, inspectRefusal, showFilesOf, showChanges, openPanel, showPanelView, openTurnChanges }
 }

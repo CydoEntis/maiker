@@ -79,6 +79,13 @@ pub fn answer(dir: &Path, request: &RepoRequest) -> Result<RepoReply> {
                 crate::snapshot::restore_count(root, commit).map_err(anyhow::Error::msg)?,
             )
         }
+        RepoRequest::RestoreFiles { commit } => {
+            known_snapshot(root, commit)?;
+            let mut paths = crate::snapshot::restore_files(root, commit).map_err(anyhow::Error::msg)?;
+            let total = paths.len();
+            paths.truncate(maitty_shared::repo::RESTORE_FILES_LISTED);
+            RepoReply::RestoreFiles { paths, total }
+        }
         RepoRequest::References => RepoReply::References(references(root)?),
         RepoRequest::FindFiles { query, limit } => find_files(root, query, *limit)?,
     })
@@ -590,6 +597,9 @@ mod tests {
             repo.path(),
             &["config", "user.email", "test@example.invalid"],
         );
+        // Windows runners turn autocrlf on globally, so a restored file would come back with CRLF;
+        // these tests are about what git keeps, not about that setting.
+        run(repo.path(), &["config", "core.autocrlf", "false"]);
         std::fs::write(repo.path().join("a.txt"), "one\n").expect("file");
         run(repo.path(), &["add", "a.txt"]);
         run(repo.path(), &["commit", "--quiet", "-m", "first"]);
@@ -795,6 +805,37 @@ mod tests {
             restore(repo.path(), &snapshot.commit, &[]).unwrap(),
             RepoReply::Restored(2)
         );
+    }
+
+    #[test]
+    fn a_rewind_lists_what_it_will_change_and_its_undo_brings_the_turn_back() {
+        let repo = repository();
+        let before = crate::snapshot::take(repo.path(), "before claude's turn")
+            .unwrap()
+            .expect("a repository takes snapshots");
+        std::fs::write(repo.path().join("a.txt"), "the agent's edit\n").expect("edit");
+        std::fs::write(repo.path().join("made.txt"), "made by the turn\n").expect("new file");
+        let files = |commit: &str| answer(repo.path(), &RepoRequest::RestoreFiles { commit: commit.into() });
+
+        assert!(files("0000000000000000000000000000000000000000").is_err());
+        assert_eq!(
+            files(&before.commit).unwrap(),
+            RepoReply::RestoreFiles { paths: vec!["a.txt".into(), "made.txt".into()], total: 2 }
+        );
+        assert!(repo.path().join("made.txt").exists(), "listing changes nothing");
+
+        assert_eq!(restore(repo.path(), &before.commit, &[]).unwrap(), RepoReply::Restored(2));
+        assert_eq!(std::fs::read_to_string(repo.path().join("a.txt")).unwrap().trim_end(), "one");
+        assert!(!repo.path().join("made.txt").exists(), "a file the turn made goes");
+
+        // The undo is the snapshot the rewind took of what was there.
+        let undo = crate::snapshot::list(repo.path())
+            .into_iter()
+            .find(|s| s.why == crate::snapshot::BEFORE_RESTORE)
+            .expect("a rewind keeps what it replaced");
+        assert_eq!(restore(repo.path(), &undo.commit, &[]).unwrap(), RepoReply::Restored(2));
+        assert_eq!(std::fs::read_to_string(repo.path().join("a.txt")).unwrap(), "the agent's edit\n");
+        assert_eq!(std::fs::read_to_string(repo.path().join("made.txt")).unwrap(), "made by the turn\n");
     }
 
     #[test]

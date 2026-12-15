@@ -210,6 +210,9 @@
 
 /* Settings */
 .mx-settings-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; animation: v7scrim .2s ease-out; }
+/* A question is asked about what is on screen, often from inside a dialog: it sits over every dialog, palette and menu, or
+   it opens under the dialog that asked it, which Radix has then made inert, and the window looks frozen. */
+.mx-question-scrim { z-index: 93; }
 .mx-settings { width: 100%; max-width: 880px; height: 100%; max-height: 620px; display: flex; border-radius: var(--r-dialog); background: var(--m-pane); border: 1px solid var(--line2); box-shadow: var(--sh-pop); overflow: hidden; animation: v8pane .18s var(--ease-out); }
 .mx-settings-nav { width: 212px; flex: none; display: flex; flex-direction: column; padding: 18px 10px 0; overflow-y: auto; background: transparent; }
 .mx-app.is-narrow .mx-settings-nav { width: 176px; }
@@ -406,6 +409,52 @@
 
 .mx-recent-row.is-fixed { cursor: default; }
 .mx-recent-when.is-running { color: var(--fg2); }
+/* A session's status history: the status now, then one line per change, newest first; a refused report is quieter than a change. */
+.mx-history-now { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mx-history-list { max-height: 420px; }
+.mx-history-line { display: flex; align-items: baseline; gap: 10px; padding: 4px 10px; font-size: 12.5px; color: var(--fg); }
+.mx-history-at { flex: none; font-variant-numeric: tabular-nums; color: var(--dim); }
+.mx-history-label { flex: none; }
+.mx-history-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--text-meta); }
+.mx-history-line.is-needs .mx-history-label { color: var(--needs); }
+.mx-history-line.is-done .mx-history-label { color: var(--done); }
+.mx-history-line.is-err .mx-history-label { color: var(--err); }
+.mx-history-line.is-ignored :is(.mx-history-label, .mx-history-detail) { color: var(--dim); }
+/* Rewind: the turns kept as rows, the files a rewind changes back as quiet lines under them. */
+.mx-rewind-files { max-height: 200px; }
+.mx-rewind-file { padding: 2px 10px; font: var(--text-meta); color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-rewind-file.is-more { color: var(--dim); }
+.mx-rewind-tell { display: flex; align-items: center; gap: 8px; color: var(--fg2); }
+.mx-recent-row.is-current { background: var(--m-sel); }
+/* While you were away: a row per agent, its number key first, what it needs from you above what it did. */
+.mx-away-row { align-items: flex-start; }
+.mx-away-row .mx-keycap { margin-top: 1px; }
+.mx-away-place { color: var(--dim); font-weight: 400; }
+.mx-away-needs { font-size: 12px; color: var(--needs); }
+/* The review queue: a row per finished turn, its actions at the right, feedback written under it. */
+.mx-review-row { align-items: center; cursor: default; }
+.mx-review-acts { display: flex; gap: 2px; margin-left: auto; flex: none; }
+.mx-review-feedback { width: calc(100% - 24px); min-height: 56px; margin: 4px 12px 8px; padding: 8px 10px; border-radius: var(--r-control); border: 1px solid var(--line2); background: var(--c-field-bg); color: var(--fg); font: inherit; font-size: 13px; resize: vertical; }
+.mx-review-empty { margin: 8px 0; font-size: 13px; color: var(--muted); }
+.mx-review-keys { display: flex; gap: 12px; margin-right: auto; font-size: 12px; color: var(--muted); }
+/* Fan-out: the prompt and how many of each agent; then their work side by side. */
+.mx-fan-lead, .mx-fan-where { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.mx-fan-prompt { width: 100%; min-height: 96px; margin-bottom: 12px; padding: 8px 10px; border-radius: var(--r-control); border: 1px solid var(--line2); background: var(--c-field-bg); color: var(--fg); font: inherit; font-size: 13px; resize: vertical; }
+.mx-fan-count { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--fg2); }
+.mx-fan-problem { margin-right: auto; font-size: 12px; color: var(--muted); }
+/* Moving an agent to another machine: why a move failed stays in the dialog until another is tried. */
+.mx-move-failed { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--danger); overflow-wrap: anywhere; }
+.mx-rename.mx-modal.mx-fan-compare { width: 1100px; }
+.mx-fan-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.mx-fan-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: var(--r-panel); border: 1px solid var(--line); }
+.mx-fan-col-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg); }
+.mx-fan-col-branch { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+.mx-fan-col-note, .mx-fan-totals { margin: 0; font-size: 12px; color: var(--muted); }
+.mx-fan-files { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 11.5px; color: var(--fg2); }
+.mx-fan-path { overflow-wrap: anywhere; }
+.mx-fan-add { color: var(--ok); }
+.mx-fan-del { color: var(--danger); }
+.mx-fan-col-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: auto; }
 
 .mx-text-button.is-primary { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 600; }
 .mx-text-button.is-primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent) 90%, white); color: var(--on-accent); }

@@ -1,8 +1,9 @@
 //! What this window may ask another machine's daemon about a pane's repository, and what that
 //! daemon may answer. The machine is someone else's computer (ADR 0007, widened by ADR 0014): what
 //! changed, the diff of it, a folder's listing and markdown documents (read and saved back, never
-//! another kind of file) are asked for, only those answers are accepted, and every string in them
-//! is made safe to draw before anything reads it. A fetch, pull, push, commit or pull request there answers
+//! another kind of file) are asked for, and a rewind of the checkout to one of the daemon's own
+//! snapshots (ADR 0014). Only those answers are accepted, and every string in them is made safe to
+//! draw before anything reads it. A fetch, pull, push, commit or pull request there answers
 //! one line, cleaned the same way and checked against what was asked.
 
 use crate::remote_chat::cleaned;
@@ -40,13 +41,19 @@ pub fn is_document_path(path: &str) -> bool {
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
+/// How many snapshots are kept from another machine's list: its daemon keeps fewer.
+const SNAPSHOTS_MAX: usize = 100;
+/// Longest note kept of why a snapshot was taken ("before claude's turn"), in characters.
+const SNAPSHOT_WHY_MAX_CHARS: usize = 120;
+
 /// Whether `request` may be asked of another machine: the changed files and their diff, a folder's
-/// listing, and one markdown document with its version. Reading any other file whole, branches and
-/// the rest stay this computer's.
+/// listing, one markdown document with its version, and for a rewind its snapshots and the files
+/// one would change. Reading any other file whole, branches and the rest stay this computer's.
 pub fn may_ask(request: &RepoRequest) -> bool {
     match request {
-        RepoRequest::Status | RepoRequest::Diff { .. } | RepoRequest::Tree { .. } => true,
+        RepoRequest::Status | RepoRequest::Diff { .. } | RepoRequest::Tree { .. } | RepoRequest::Snapshots => true,
         RepoRequest::FileStamped { path } => is_document_path(path),
+        RepoRequest::RestoreFiles { commit } => is_commit_id(commit),
         _ => false,
     }
 }
@@ -110,7 +117,11 @@ pub fn vet_repo_reply(request: &RepoRequest, reply: Reply) -> Result<Reply, Stri
     }
     let asked_for = matches!(
         (request, &reply),
-        (RepoRequest::Status, RepoReply::Status(_)) | (RepoRequest::Diff { .. }, RepoReply::Diff(_)) | (RepoRequest::Tree { .. }, RepoReply::Tree(_))
+        (RepoRequest::Status, RepoReply::Status(_))
+            | (RepoRequest::Diff { .. }, RepoReply::Diff(_))
+            | (RepoRequest::Tree { .. }, RepoReply::Tree(_))
+            | (RepoRequest::Snapshots, RepoReply::Snapshots(_))
+            | (RepoRequest::RestoreFiles { .. }, RepoReply::RestoreFiles { .. })
     );
     if !asked_for {
         return Err("it is not what was asked about the repository".into());
@@ -134,6 +145,24 @@ pub fn vet_repo_reply(request: &RepoRequest, reply: Reply) -> Result<Reply, Stri
                 file.path = one_line(std::mem::take(&mut file.path));
             }
             RepoReply::Diff(diff)
+        }
+        // A snapshot's id is sent back to restore it, so one that is not a commit's id is refused, not cleaned.
+        RepoReply::Snapshots(mut kept) => {
+            if kept.iter().any(|snapshot| !is_commit_id(&snapshot.commit)) {
+                return Err("a snapshot it named is not a commit".into());
+            }
+            kept.truncate(SNAPSHOTS_MAX);
+            for snapshot in &mut kept {
+                snapshot.why = one_line(std::mem::take(&mut snapshot.why)).chars().take(SNAPSHOT_WHY_MAX_CHARS).collect();
+            }
+            RepoReply::Snapshots(kept)
+        }
+        RepoReply::RestoreFiles { mut paths, total } => {
+            paths.truncate(maitty_shared::repo::RESTORE_FILES_LISTED);
+            for path in &mut paths {
+                *path = one_line(std::mem::take(path));
+            }
+            RepoReply::RestoreFiles { total: total.max(paths.len()), paths }
         }
         _ => return Err("it is not what was asked about the repository".into()),
     };
@@ -169,6 +198,25 @@ pub fn vet_discard_reply(reply: Reply) -> Result<Reply, String> {
     Ok(Reply::GitDone { tag, outcome: outcome.map(line).map_err(line) })
 }
 
+/// Whether a rewind of a checkout on another machine may be sent: to one of its snapshots, named by
+/// a full commit id, never a branch or any other name git would also take.
+pub fn may_restore(commit: &str) -> bool {
+    is_commit_id(commit)
+}
+
+/// The answer to a rewind made safe, or why it is refused: how many files it changed, and nothing else.
+pub fn vet_restore_reply(reply: Reply) -> Result<Reply, String> {
+    match reply {
+        Reply::Repo { tag, reply: RepoReply::Restored(changed) } => Ok(Reply::Repo { tag, reply: RepoReply::Restored(changed) }),
+        _ => Err("it is not how a rewind ended".into()),
+    }
+}
+
+/// Whether `id` is a whole commit id as git writes it (SHA-1 or SHA-256), lower-case hexadecimal.
+fn is_commit_id(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
 /// Whether `line` opens with a commit's short id: hexadecimal digits, then a space or the end.
 fn starts_with_commit_id(line: &str) -> bool {
     let id = line.split(' ').next().unwrap_or("");
@@ -199,6 +247,8 @@ mod tests {
             RepoRequest::Log { limit: 5 },
             RepoRequest::Worktrees,
             RepoRequest::References,
+            RepoRequest::RestoreFiles { commit: "main".into() },
+            RepoRequest::RestoreCount { commit: "0123456789abcdef0123456789abcdef01234567".into() },
         ] {
             assert!(!may_ask(&local), "{local:?}");
         }
@@ -365,5 +415,41 @@ mod tests {
         for other in [Reply::Ok, Reply::Repo { tag: 1, reply: RepoReply::Written }, Reply::Repo { tag: 1, reply: RepoReply::File("x".into()) }] {
             assert!(vet_save_reply(other).is_err());
         }
+    }
+
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn a_rewind_on_another_machine_names_a_whole_commit_and_its_answers_are_cleaned() {
+        assert!(may_ask(&RepoRequest::Snapshots));
+        assert!(may_ask(&RepoRequest::RestoreFiles { commit: COMMIT.into() }));
+        assert!(may_restore(COMMIT));
+        for name in ["main", "HEAD~1", "0123abc", "--hard", &COMMIT.to_uppercase()] {
+            assert!(!may_restore(name), "{name}");
+        }
+
+        let kept = vec![maitty_shared::repo::RepoSnapshot { commit: COMMIT.into(), at: 5, why: "before \u{1b}[31mclaude's turn\n".into() }];
+        let Ok(Reply::Repo { reply: RepoReply::Snapshots(kept), .. }) =
+            vet_repo_reply(&RepoRequest::Snapshots, Reply::Repo { tag: 1, reply: RepoReply::Snapshots(kept) })
+        else {
+            panic!("expected the snapshots");
+        };
+        assert!(!kept[0].why.contains('\u{1b}') && !kept[0].why.contains('\n'), "{:?}", kept[0].why);
+
+        let forged = vec![maitty_shared::repo::RepoSnapshot { commit: "main".into(), at: 5, why: "x".into() }];
+        assert!(vet_repo_reply(&RepoRequest::Snapshots, Reply::Repo { tag: 1, reply: RepoReply::Snapshots(forged) }).is_err());
+
+        let files = RepoReply::RestoreFiles { paths: vec!["src/a.rs\u{1b}]0;title\u{7}".into()], total: 0 };
+        let Ok(Reply::Repo { reply: RepoReply::RestoreFiles { paths, total }, .. }) =
+            vet_repo_reply(&RepoRequest::RestoreFiles { commit: COMMIT.into() }, Reply::Repo { tag: 1, reply: files })
+        else {
+            panic!("expected the files");
+        };
+        assert!(!paths[0].contains('\u{1b}') && !paths[0].contains('\u{7}'), "{paths:?}");
+        assert_eq!(total, 1, "never fewer than it listed");
+
+        assert!(vet_restore_reply(Reply::Repo { tag: 1, reply: RepoReply::Restored(3) }).is_ok());
+        assert!(vet_restore_reply(Reply::Repo { tag: 1, reply: RepoReply::Written }).is_err());
+        assert!(vet_restore_reply(Reply::Ok).is_err());
     }
 }

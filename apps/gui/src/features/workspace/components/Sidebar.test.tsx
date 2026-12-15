@@ -40,7 +40,7 @@ function show(sessions: SessionView[], more: Partial<SidebarProps> = {}, opened:
   } satisfies ProjectActions
   const props: SidebarProps = {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: grouping.machines, opened: grouping.opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: ['claude', 'codex', 'gemini'], focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
-    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none, projectActions,
+    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, projectActions,
     onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
     ...more,
@@ -386,20 +386,28 @@ describe('the priority list in the sidebar', () => {
   it('lists every session in one list by state with its project\'s name, and no project headings', () => {
     show(work, { grouping: 'priority', machines: [LOCAL_HEAD, DEVBOX], onGrouping: vi.fn() })
     expect(rowsIn(screen.getByRole('navigation', { name: 'Sessions' }))).toEqual(['Which db?', 'Fix cart', 'Old news'])
-    expect(screen.getByRole('button', { name: /^Which db\?,/ }).querySelector('.mx-sb-row-where')).toHaveTextContent('api')
+    expect(screen.getByRole('button', { name: /^Which db\?,/ }).querySelector('.mx-sb-row-detail')).toHaveTextContent(/^api/)
     expect(screen.queryByRole('button', { name: /^shop, \d+ sessions?/ })).toBeNull()
   })
 
-  it('offers a button that flips between the list and the projects, and none when the window gives no way to', async () => {
+  it('draws each row as a card saying its project, its branch and its worktree, though Settings keeps rows compact', () => {
+    show([session(1, 'Fix cart', { status: 'working', repo: 'shop', branch: 'feat/cart', linked: true })], { grouping: 'priority', onGrouping: vi.fn() })
+    const row = screen.getByRole('button', { name: /^Fix cart,/ })
+    expect(row.querySelector('.mx-sb-row-detail')).toHaveTextContent('shop / feat/cart · worktree')
+    expect(row.querySelector('.mx-sb-row-tree')).not.toBeNull()
+  })
+
+  it('offers both ways to list, the picked one lit, and none when the window gives no way to', async () => {
     const user = userEvent.setup()
     const onGrouping = vi.fn()
     show(work, { grouping: 'priority', onGrouping })
-    expect(screen.getByRole('button', { name: 'Sort by priority' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Sort by priority' }))
+    expect(screen.getByRole('radio', { name: 'By priority' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'By project' })).not.toBeChecked()
+    await user.click(screen.getByRole('radio', { name: 'By project' }))
     expect(onGrouping).toHaveBeenLastCalledWith('project')
     cleanup()
     show(work, {})
-    expect(screen.queryByRole('button', { name: 'Sort by priority' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'By priority' })).toBeNull()
   })
 })
 
@@ -417,17 +425,17 @@ describe('a detailed session row', () => {
 })
 
 describe('a session row\'s menu', () => {
-  it('holds Rename, New worktree, Open worktree, Copy path and Close session, and nothing else', () => {
+  it('holds Rename, New worktree, Open worktree, Copy path, Status history, Move to another machine and Close session, and nothing else', () => {
     show([session(1, 'Shipped', { status: 'done' }), onDevbox(2, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX], onNewWorktree: vi.fn(), onOpenWorktree: vi.fn() })
     for (const row of [/^Shipped,/, /^There,/]) {
       fireEvent.contextMenu(screen.getByRole('button', { name: row }))
-      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Close session…'])
+      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Status history…', 'Move to another machine…', 'Close session…'])
     }
   })
 
   it('does each item\'s own action once, for the row it was opened on', async () => {
     const user = userEvent.setup()
-    const calls = { onNewWorktree: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onEndSession: vi.fn() }
+    const calls = { onNewWorktree: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onStatusHistory: vi.fn(), onEndSession: vi.fn() }
     show([session(1, 'One', { status: 'working', repo: 'shop' }), session(2, 'Two', { status: 'working', repo: 'shop' })], calls)
     const pick = async (item: RegExp) => {
       fireEvent.contextMenu(screen.getByRole('button', { name: /^Two,/ }))
@@ -436,6 +444,7 @@ describe('a session row\'s menu', () => {
     await pick(/^New worktree/)
     await pick(/^Open worktree/)
     await pick(/^Copy path/)
+    await pick(/^Status history/)
     await pick(/^Close session/)
     for (const action of Object.values(calls)) {
       expect(action).toHaveBeenCalledTimes(1)
@@ -488,14 +497,12 @@ describe('the header and the foot', () => {
     expect(calls.onOpenSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('opens the command palette from Search, with no search field of its own', async () => {
-    const user = userEvent.setup()
-    const onSearch = vi.fn()
-    show([session(1, 'Cart total', { status: 'working' })], { onSearch })
-    await user.click(screen.getByRole('button', { name: 'Search' }))
-    expect(onSearch).toHaveBeenCalledTimes(1)
+  it('has no search button or field of its own: the title bar\'s search opens the command palette', () => {
+    show([session(1, 'Cart total', { status: 'working' })])
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
   })
+
 })
 
 describe('machine headings', () => {
@@ -593,7 +600,7 @@ function propsOf(sessions: SessionView[]): SidebarProps {
   const none = () => undefined
   return {
     sessions, listed: true, machines: [LOCAL_HEAD], projects: groupByProject(sessions, []).machines, opened: groupByProject(sessions, []).opened, sort: 'recent', onSort: none, selectedProject: null, installedAgents: null, focusedId: null, mode: 'docked', online: true, canStart: true, portalContainer: null,
-    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, onSearch: none,
+    onToggleRail: none, side: 'left', width: 264, onResize: none, onResizeEnd: none, 
     onNewTerminal: none, onAddMachine: none, onMachineSettings: none, onRetryMachine: none, onSignInMachine: none, onCopyCommand: none, onRenameMachine: none, onUpdateMachine: none, onShowSession: none, onRenameSession: none,
     onCopyPath: none, onEndSession: none, onOpenSettings: none,
   }

@@ -39,7 +39,11 @@ export type TerminalDetails = {
   /** Snoozed until this time, in unix seconds (`TermInfo.snoozed_until`); null or absent when it is awake. */
   snoozedUntil?: number | null
   /** The latest turn events, oldest first; `at` is unix seconds. */
-  timeline: Array<{ at: number; kind: TurnKind; detail: string }>
+  timeline: Array<{ at: number; kind: TurnKind; detail: string; files?: number | null }>
+  /** Status reports the daemon refused, oldest first (`TermInfo.ignored_reports`); `at` is unix seconds. Absent or empty when none were. */
+  ignored?: Array<{ at: number; why: string }>
+  /** The ports its worktree was given (`TermInfo.ports`); absent or empty outside such a worktree. */
+  ports?: Array<{ name: string; port: number }>
   /** The last command ended in failure, as the shell reported it (a non-zero exit code); null when nothing failed. Only the daemon sets it. */
   exit?: { code: number | null; at: number } | null
   /** Why a chat's agent stopped, in the daemon's words (`ConversationSummary.error`); null when nothing is wrong, absent for a terminal and from an older daemon. */

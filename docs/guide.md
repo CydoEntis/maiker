@@ -183,6 +183,14 @@ finished ones. Alerts say which agent and where; `phone_text` adds what it's doi
 public server the topic name is all that keeps them private (`phone_server` for your own).
 `maiker test-alert` sends a test.
 
+**While you were away.** Come back to maiker after a while (15 minutes unless you change it) and
+it lists what each agent did meanwhile, on every machine: turns finished, the files those turns
+changed (counted from their snapshots), what they cost, and whether it needs you now and why.
+Those that need you come first; click one, or press its number, to go to it. Away is the window in
+the background or hidden; in the terminal app also no key pressed for that long, and in the
+desktop app also the app closed. Set how long in Settings › Notifications › While you were away
+(desktop) or `away_after_minutes` in `config.toml` (terminal app; `0` never shows it).
+
 Click a notification to go to its session: maiker comes to the front on it (its split too).
 That works for the note inside maiker and the desktop notification on Windows and Linux (on
 Omarchy / Hyprland the window is brought forward too); on macOS, install
@@ -235,8 +243,15 @@ agent, its changes and, under **Set by**, the reason and how long ago it happene
 out where it would be about some other status: when the status is not known, for a stopped or a limited session, and
 for one waiting for you to allow helpers.
 
-**In the terminal app** there is no such card. The reason goes to `daemon.log` in the data folder, one line per change
-(`pane 4 (claude): Working -> Done: hook: Stop`), and `maiker ls --json` carries it as `status_why`.
+**The whole history** of a session's status is one step further: right-click its row and pick **Status history…** in the
+desktop app, or press `d` on its row and then `h` in the terminal app (the **Status log** command opens it too). It lists
+every change, newest first, with its time and what set it, and the status reports Maiker refused, each marked
+**Ignored**: one without the pane's secret, one from a process outside the pane, one from an agent this one started, or
+one from another session in the middle of this one's turn. An ignored report never changes the status; it is listed so
+you can see it was not trusted.
+
+Each change also goes to `daemon.log` in the data folder, one line per change (`pane 4 (claude): Working -> Done: hook:
+Stop`), and `maiker ls --json` carries the current reason as `status_why`.
 
 ### Limited
 
@@ -320,6 +335,15 @@ commits under the worktree's own refs (`refs/worktree/maiker/snapshots`): no bra
 in your history, your staging untouched, the newest 60 kept (at least thirty turns).
 `[snapshots] enabled = false` turns them off.
 
+**Rewind to before a turn** puts the files back as they were when one of the agent's turns began,
+later turns' changes included. In the desktop app it is **Rewind to before a turn…** in the Changes
+tab: pick a turn, read which files change back, then **Rewind**. In the terminal app, show the last
+turn's changes in Changes (`a`) and press `R`. Either way it asks first, keeps what is there so the
+rewind can be undone (the desktop's **Undo the rewind** row, or **Snapshots…**), is refused while any
+agent works in that checkout, and types a short note into the agent so it reads its files again (the
+desktop lets you leave that out). A session on another machine is rewound there, by that machine's
+own Maiker.
+
 ## Checks
 
 A check is a command Maiker runs after each agent turn, such as your tests: a session whose
@@ -345,6 +369,23 @@ checkpoint), or let a repo ship its own in `.maiker/checks.toml`.
 In Changes, `m` merges a worktree's branch into the main one, then closes its
 sessions and removes the worktree and the branch. Closing the last session in a worktree
 maiker made removes the folder; its branch goes too when it's already merged.
+
+## Reviewing what agents finished
+
+Every agent that finished a turn you have not looked at, on every machine, waits to be
+reviewed. In the terminal app it is the Inbox's FINISHED group (`Ctrl+J`): `d` shows the turn
+it finished, `M` merges its worktree, `m` tells it what to change, and Delete marks it reviewed.
+In the desktop app, **Review finished turns…** in the command palette lists them the oldest
+first: Enter reads the turn's changes, `A` approves it (off the list), `M` merges its worktree
+into the main checkout (a worktree on this computer), and `F` writes feedback that is typed into
+the agent, which starts its next turn. An agent that starts again leaves the list by itself.
+
+**Fan out** (desktop app, command palette, with a project of this computer in front) gives one
+prompt to two to four agents, Claude and Codex in any mix, each in a new worktree of its own on
+a `fan/<words of the prompt>-N` branch. **Compare** shows what each changed side by side and
+reads it again while they work; **Keep this one** asks, then stops the others and removes their
+worktrees with any uncommitted changes (a branch with commits of its own stays). The kept one
+is reviewed and merged like any other.
 
 ## Recipes
 
@@ -639,6 +680,22 @@ Text needs no special command.
   machine's private cache folder (`~/.cache/maiker/pastes`, readable only by you, cleared after a week)
   and its path is typed into the session. To bring a file back, use `scp`.
 
+### Moving an agent to another machine
+
+In the desktop app, right-click a session › **Move to another machine…** (or *Move to another machine…* in the
+command palette), pick the machine and press **Move**. Use it to carry an agent from your laptop to a server
+before you close the lid.
+
+- It works for Claude Code and Codex on this computer, between turns: an agent that is working or waiting on you
+  says so, and moves once its turn ends.
+- Work not yet committed is committed on its branch (`Maiker: work in progress, moved to another machine`), and the
+  branch is pushed to `origin`. Files git ignores (`.env`, build output) stay behind.
+- The other machine needs a checkout of the same repository open in Maiker (a session in it is enough). It fetches
+  the branch into a new worktree, puts the conversation where the agent looks for it, and resumes it there. The
+  agent is told where it now is.
+- This session closes once the new one runs (Undo brings it back for a few seconds). If any step fails, it keeps
+  running here and the window says which step failed and why.
+
 ### Machines in the desktop app
 
 The desktop app uses the same machine list as the terminal app (`config.local.toml`), so a machine added in
@@ -728,7 +785,9 @@ path is typed; on a session of another machine it is sent over ssh (up to 25 MB,
 `~/.cache/maiker/pastes` there, with the same progress toast and **Cancel** as a file, and its path there is typed.
 If the clipboard holds text as well, the text is pasted and the image is left alone. On Linux and Windows
 plain Ctrl+V still goes to the program in the pane as the raw `^V`, so Claude Code and vim see it; use Ctrl+Shift+V
-to paste.
+to paste. In an agent on another machine, the agent's own image key, Ctrl+V or Alt+V (Claude Code on Windows; not
+on a Mac, where Option+V types a letter), sends this computer's image the same way when the clipboard holds one;
+with no image the key reaches the agent as typed. A plain shell or another program there still gets the key.
 
 ## Never leave maiker
 
@@ -861,6 +920,21 @@ asks Maiker, which checks the pane's own secret, so only a plain shell in that p
 cases it cannot cover: an alias that runs another command or an absolute path (`alias
 claude=~/bin/claude`), and a shell that rebuilds `PATH` without the launcher folder and never
 puts it back.
+
+**Ports of its own.** Worktrees keep files apart, not ports: two agents each starting the app on
+port 3000 fight over it. A project can name the ports it needs in a `.maiker.toml` at its root:
+
+```toml
+ports = ["web", "api"]
+```
+
+Each linked worktree of it then gets a free port for each, from 41000 to 41999, kept for it while
+it lives and given back when it is removed (or its folder is gone). Every terminal and agent started
+in the worktree, and its `on_create` / `on_remove` hooks, find them as `PORT` (the first one) and
+`AGENT_PORT_WEB`, `AGENT_PORT_API`, so a dev server started with `--port $PORT` keeps out of the
+others' way. A port another program already listens on is skipped. The main checkout keeps the
+project's usual ports. The ports show on the session's detail card (`d`) and its hover card in the
+desktop app. A name is lowercase letters, digits, `_` and `-`; at most 8 ports.
 
 **Cleaning up.** Closing the last session in a worktree maiker made removes its folder (never
 with uncommitted changes; the branch is kept unless it's merged). One left behind by a session

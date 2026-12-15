@@ -54,8 +54,8 @@ describe('the toaster', () => {
 
   it('marks a toast that never hides itself, so its dismiss button shows at rest', () => {
     render(<Toaster />)
-    act(() => { toast.warning('kingdom is not connected') })
-    expect(screen.getByText('kingdom is not connected').closest('.mx-toast')).toHaveClass('is-sticky')
+    act(() => { toast.needs('Parser fix needs you') })
+    expect(screen.getByText('Parser fix needs you').closest('.mx-toast')).toHaveClass('is-sticky')
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
     act(() => { toast.info('Put away Parser fix') })
     expect(screen.getByText('Put away Parser fix').closest('.mx-toast')).not.toHaveClass('is-sticky')

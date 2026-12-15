@@ -167,7 +167,7 @@ mod tests {
     }
 
     fn event(at: u64, kind: TurnKind) -> TurnEvent {
-        TurnEvent { at, kind, detail: String::new() }
+        TurnEvent { at, kind, detail: String::new(), files: None }
     }
 
     #[test]

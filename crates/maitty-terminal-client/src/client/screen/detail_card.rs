@@ -1,13 +1,14 @@
 //! A session's detail card: what the desktop app shows on hovering a sidebar row (its name, state and what it is doing,
 //! who started it, where it works, its branch, machine, agent and model, when it last changed, why its status says
 //! what it does, its helpers, and how full its context is). The terminal has no hover, so `d` in the sidebar shows the
-//! card beside the row the cursor is on, and it follows the cursor until `d` or Esc puts it away. It only tells: it
-//! takes no keys and no clicks. Every line is something the daemon reported; nothing here decides a status.
+//! card beside the row the cursor is on, and it follows the cursor until `d` or Esc puts it away. It only tells; its one
+//! key, `h`, opens the session's status log (every status change with what set it, and the reports ignored). Every
+//! line is something the daemon reported; nothing here decides a status.
 
 use super::side::{Helpers as HelperCounts, SideModel, capitalised, helpers_word};
 use super::status_mark::State;
 use super::*;
-use crate::protocol::{PermissionAsk, Status};
+use crate::protocol::{PermissionAsk, Status, WorktreePort};
 
 /// The card's width, frame included.
 const CARD_W: u16 = 44;
@@ -30,6 +31,8 @@ pub(super) enum RowKind {
     Starter,
     Place,
     Branch,
+    /// The ports its worktree was given.
+    Ports,
     Machine,
     Agent,
     Active,
@@ -43,6 +46,7 @@ impl RowKind {
         match self {
             RowKind::Place => Some("folder"),
             RowKind::Branch => Some("branch"),
+            RowKind::Ports => Some("ports"),
             RowKind::Machine => Some("machine"),
             RowKind::Agent => Some("agent"),
             _ => None,
@@ -246,6 +250,15 @@ fn short_path(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// `web 41000 · api 41001`. A name is the daemon's, which may be another machine's: nothing in it can move the cursor.
+fn ports_words(ports: &[WorktreePort]) -> String {
+    ports
+        .iter()
+        .map(|p| format!("{} {}", p.name.chars().filter(|c| !c.is_control()).collect::<String>(), p.port))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn machine_row(machine: &MachineFact) -> CardRow {
     match machine {
         MachineFact::ThisComputer => CardRow::new(RowKind::Machine, "This computer"),
@@ -280,6 +293,7 @@ pub(super) fn detail_card(info: &TermInfo, facts: &CardFacts) -> DetailCard {
         facts.starter.as_ref().map(|name| CardRow::new(RowKind::Starter, format!("Started by “{name}”"))),
         Some(CardRow::new(RowKind::Place, place)),
         info.branch.as_ref().filter(|_| !shell).map(|branch| CardRow::new(RowKind::Branch, branch.clone())),
+        (!info.ports.is_empty()).then(|| CardRow::new(RowKind::Ports, ports_words(&info.ports))),
         facts.machine.as_ref().map(machine_row),
         Some(CardRow::new(RowKind::Agent, if model.is_empty() { agent.clone() } else { format!("{agent} · {model}") })),
         (info.since > 0).then(|| CardRow::new(RowKind::Active, last_active_words(facts.now.saturating_sub(info.since)))),
@@ -362,7 +376,8 @@ pub(in crate::client) fn draw_detail_card(app: &mut App, buf: &mut Buffer, scree
         return;
     }
     let activity = card.activity.as_deref().map(|a| super::popover::wrap_capped(a, inner, ACTIVITY_LINES)).unwrap_or_default();
-    let h = 2 + 2 + activity.len() as u16 + 1 + card.rows.len() as u16 + card.context.map_or(0, |_| 2);
+    // The last two lines say how to open the whole status history (`h`).
+    let h = 2 + 2 + activity.len() as u16 + 1 + card.rows.len() as u16 + card.context.map_or(0, |_| 2) + 2;
     if h > screen.height {
         return;
     }
@@ -420,6 +435,8 @@ pub(in crate::client) fn draw_detail_card(app: &mut App, buf: &mut Buffer, scree
             end,
         );
     }
+    y += 2;
+    put(buf, x, y, &[seg("h", c.fg(t.text)), seg(" status history", c.fg(t.muted))], end);
 }
 
 #[cfg(test)]

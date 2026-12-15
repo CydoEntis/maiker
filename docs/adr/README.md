@@ -38,7 +38,7 @@ holds the history; an ADR states only what is true now.
 | [0011](0011-maitty-reads-tickets-and-shows-no-workflow-runs.md) | Maiker only reads tickets and shows no workflow runs (the tickets part superseded by 0013) |
 | [0012](0012-brand-names-live-in-one-place-and-env-has-a-generic-prefix.md) | Brand-dependent names live in one place; environment variables have a generic prefix |
 | [0013](0013-no-in-app-tickets.md) | Maiker has no in-app tickets; they live in their tracker |
-| [0014](0014-markdown-documents-on-other-machines.md) | Markdown documents are read and saved on other machines, by that machine's own daemon |
+| [0014](0014-markdown-documents-on-other-machines.md) | Markdown documents are read and saved, and a checkout rewound to a snapshot, on other machines by that machine's own daemon |
 | [0015](0015-worktrees-live-in-one-folder-under-home.md) | Worktrees live in one folder under home, grouped by project and named for the task |
 | [0016](0016-a-chat-asks-before-it-starts-helpers.md) | A chat asks before it starts helpers, and the consent belongs to the conversation |
 | [0017](0017-remote-machines-rely-on-your-ssh-setup.md) | Remote machines rely on your own ssh setup and trust a new host key once |
@@ -50,3 +50,4 @@ holds the history; an ADR states only what is true now.
 | [0023](0023-the-desktop-app-shows-terminals-only.md) | The desktop app shows terminals only; there is no chat view |
 | [0024](0024-the-desktop-host-reads-markdown-outside-a-project.md) | The desktop host reads a Markdown file outside a project when the person asks (proposed) |
 | [0025](0025-the-terminal-ui-is-a-program-of-its-own.md) | The terminal UI is a program of its own, `maiker-tui`, beside the service |
+| [0026](0026-an-agent-moves-to-another-machine-through-its-branch-on-origin.md) | An agent moves to another machine through its branch on origin |

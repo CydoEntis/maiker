@@ -66,7 +66,21 @@ export const repoFindFiles = (term: number, query: string, limit: number) =>
   ask(term, { FindFiles: { query, limit } }, 'Files', z.object({ paths: z.array(z.string()), truncated: z.boolean() }))
 export const repoBranches = (term: number) => ask(term, 'Branches', 'Branches', z.array(BranchSchema))
 export const repoWorktrees = (term: number) => ask(term, 'Worktrees', 'Worktrees', z.array(WorktreeSchema))
-export const repoSnapshots = (term: number) => ask(term, 'Snapshots', 'Snapshots', z.array(SnapshotSchema))
+export const repoSnapshots = (term: number, machine: number = LOCAL_MACHINE) => ask(term, 'Snapshots', 'Snapshots', z.array(SnapshotSchema), machine)
+/** The files a rewind to `commit` (one of the checkout's snapshots) would change now, at most 200, and how many in all; nothing changes. */
+export const repoRestoreFiles = (term: number, commit: string, machine: number = LOCAL_MACHINE) =>
+  ask(term, { RestoreFiles: { commit } }, 'RestoreFiles', z.object({ paths: z.array(z.string()), total: Count }), machine)
+
+/**
+ * Rewinds the checkout `term` is in to one of its snapshots, through its own machine's daemon, which keeps what is there now as
+ * another snapshot first (so the rewind can be undone the same way) and refuses while an agent works in the checkout. With
+ * `tellAgent` that daemon types a note into the pane's agent saying its files were rewound. Answers how many files changed.
+ */
+export async function restoreSnapshot(term: number, commit: string, tellAgent: boolean, machine: number = LOCAL_MACHINE): Promise<number> {
+  if (!isTauri()) throw new Error('Rewinding is only available in the desktop app')
+  const reply = z.object({ Restored: Count }).parse(await invoke<unknown>('restore_snapshot', { ...(machine === LOCAL_MACHINE ? {} : { machine }), term, commit, tellAgent }))
+  return reply.Restored
+}
 export const repoReferences = (term: number) => ask(term, 'References', 'References', z.array(ReferenceSchema))
 
 /** What names a checkout on another machine: the pane there that is in it. Nothing on this computer, whose checkout is named by its folder. */

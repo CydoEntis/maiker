@@ -21,7 +21,12 @@ This amends [0007](0007-multiple-machines.md) for markdown documents only; the r
 
 1. a folder's listing (`RepoRequest::Tree`), so the Files tab and the README lookup have names to show;
 2. one markdown document with its version (`RepoRequest::FileStamped`);
-3. a save of that document (`Command::SaveFile`), answered `Saved { version }` or `ChangedOnDisk`.
+3. a save of that document (`Command::SaveFile`), answered `Saved { version }` or `ChangedOnDisk`;
+4. a rewind of the checkout to before an agent's turn (MAITTY-695): its snapshots (`RepoRequest::Snapshots`),
+   the files a rewind would change (`RepoRequest::RestoreFiles`), and the rewind itself
+   (`Command::RestoreSnapshot`), answered `Restored(n)`. The daemon there restores only to one of its own
+   snapshots and keeps what it replaced as another, so the rewind can be undone the same way; the window
+   names a snapshot by its whole commit id, never a branch or any other name git would take.
 
 "Markdown" is decided by the file name (`.md`, `.markdown`, `.mdx`), by the window before it asks
 (`maitty_machines::remote_repo::is_document_path`) and by the machine's own daemon again.
@@ -31,7 +36,7 @@ write, inside its own project root: relative path, no `..`, no link followed at 
 `.git`, an existing plain file only, text up to 2 MiB, a temporary file renamed over the original,
 permissions kept, the version checked again just before the rename. Nothing crosses between the two
 machines' disks; the window carries text and a version word. Reading any other file whole (`File`),
-saving any other kind of file (`WriteFile`), branches, history, snapshots, references, find and opening a
+saving any other kind of file (`WriteFile`), branches, history, references, find and opening a
 path from the output stay local-only, and the Files tab says "Only Markdown documents open from
 `<machine>`; its other files stay there."
 
@@ -46,6 +51,9 @@ path from the output stay local-only, and the Files tab says "Only Markdown docu
   it is read only here"), because saving the cleaned text would change the file. Text over 512 KiB, or a
   version longer than 64 characters, is refused; a version that is not letters, digits and dashes is not
   trusted for a save.
+- A snapshot list's ids must be whole commit ids (refused otherwise, since one is sent back), its notes are
+  one clean line each and the list is capped; a rewind's file names are clean lines, capped; a rewind's
+  answer is `Restored` with a count, and nothing else.
 - A save's answer is `Saved` with a plausible version or `ChangedOnDisk`, and nothing else. Neither
   echoes a path or the content, so there is nothing further to clean.
 - The path the window sends is the one it chose, a project path with `/` on every system (a Windows

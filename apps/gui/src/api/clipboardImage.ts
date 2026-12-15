@@ -12,7 +12,17 @@ const PNG = 'image/png'
  * paste event already carries it.
  */
 export async function readClipboardImage(userAgent: string = navigator.userAgent): Promise<File | null> {
-  if (!isTauri() || detectPlatform(userAgent) !== 'linux') return null
+  if (detectPlatform(userAgent) !== 'linux') return null
+  return readHostClipboardImage()
+}
+
+/**
+ * The picture on this computer's clipboard, read by the host on every system: for a key that has
+ * no paste event behind it (an agent's own image-paste key, typed into an agent on another machine).
+ * Null when the clipboard holds no picture, and in the browser preview, which has no host.
+ */
+export async function readHostClipboardImage(): Promise<File | null> {
+  if (!isTauri()) return null
   let image: Awaited<ReturnType<typeof readImage>>
   try {
     image = await readImage()
