@@ -17,6 +17,9 @@ const REFS: &str = concat!("refs/worktree/", env!("APP_COMMAND"), "/snapshots");
 pub const KEEP: usize = 60;
 /// Said of the snapshot a restore takes first, so the restore can itself be taken back.
 pub const BEFORE_RESTORE: &str = "before a restore";
+/// What an agent is told after you rewind its checkout (`RestoreSnapshot { tell_agent }`): typed into
+/// it when it takes input, so it reads the files again instead of trusting what it remembers.
+pub const REWOUND_NOTE: &str = "I rewound this folder's files to how they were before one of your earlier turns, so what you changed since is gone. Read a file again before you edit it.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
@@ -235,6 +238,15 @@ pub fn restore_count(dir: &Path, commit: &str) -> Result<usize, String> {
     let top = top_of(dir).ok_or("not in a git repo")?;
     let now = tree_of_now(&top)?;
     files_between(&top, commit, &now)
+}
+
+/// Which files `restore` of `commit` would change now (relative to the checkout's top, with
+/// `/`), in git's order, with nothing kept and no file touched.
+pub fn restore_files(dir: &Path, commit: &str) -> Result<Vec<String>, String> {
+    let top = top_of(dir).ok_or("not in a git repo")?;
+    let now = tree_of_now(&top)?;
+    let names = proc::git(&top, &["diff", "--name-only", "-z", commit, &now])?;
+    Ok(names.split('\0').filter(|f| !f.is_empty()).map(str::to_string).collect())
 }
 
 fn files_between(top: &Path, from: &str, to: &str) -> Result<usize, String> {

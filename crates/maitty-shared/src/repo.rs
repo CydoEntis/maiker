@@ -71,12 +71,19 @@ pub enum RepoRequest {
     Snapshots,
     /// How many files restoring one of those snapshots would change now; nothing is changed.
     RestoreCount { commit: String },
+    /// Which files restoring one of those snapshots would change now, at most
+    /// `RESTORE_FILES_LISTED` of them; nothing is changed. Answered `RestoreFiles`.
+    RestoreFiles { commit: String },
     /// The project's reference files (`.maiker/references/`), newest first.
     References,
     /// Files whose path holds `query` (case-insensitive), best match first, at most `limit`
     /// (capped at `FIND_FILES_MAX_RESULTS`). Ignored and hidden files are left out.
     FindFiles { query: String, limit: usize },
 }
+
+/// How many file names a `RestoreFiles` answer carries: enough to read before a rewind, small
+/// enough for any line between machines.
+pub const RESTORE_FILES_LISTED: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RepoReply {
@@ -101,6 +108,9 @@ pub enum RepoReply {
     Restored(usize),
     /// How many files a restore would change now.
     RestoreCount(usize),
+    /// Which files a restore would change now (paths relative to the checkout root, with `/`),
+    /// at most `RESTORE_FILES_LISTED`; `total` counts them all.
+    RestoreFiles { paths: Vec<String>, total: usize },
     /// A file was written.
     Written,
     /// What `FindFiles` matched: paths relative to the checkout root, with `/`. `truncated`: the

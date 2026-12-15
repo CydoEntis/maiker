@@ -350,6 +350,21 @@ impl Wire {
         self.daemon_vetting(machine, not_here, move |reply| maitty_machines::remote_repo::vet_git_reply(&asked, reply))
     }
 
+    /// Where a rewind of a pane's checkout goes: this computer's daemon, or another machine's when
+    /// it names one of that daemon's snapshots by its whole commit id, whose answer is how many
+    /// files changed and nothing else (ADR 0014).
+    pub fn restore_daemon(
+        &self,
+        machine: Option<u16>,
+        commit: &str,
+        local: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<maitty_desktop_client::Daemon, String> {
+        if routing::is_remote(machine) && !maitty_machines::remote_repo::may_restore(commit) {
+            return Err("That is not one of this checkout's snapshots".into());
+        }
+        self.daemon_vetting(machine, local, maitty_machines::remote_repo::vet_restore_reply)
+    }
+
     /// Where discarding one file's changes in a pane's checkout on another machine is asked: that
     /// machine's daemon, whose answer is one cleaned line. This computer runs its own git instead.
     pub fn discard_daemon(&self, machine: Option<u16>) -> Result<maitty_desktop_client::Daemon, String> {

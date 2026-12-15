@@ -1120,6 +1120,10 @@ pub enum Command {
         term: TermId,
         tag: u64,
         commit: String,
+        /// Once it is restored, type a short note into the pane's agent when it takes input, saying
+        /// its files were rewound (a rewind to before a turn). False from a peer that does not send it.
+        #[serde(default)]
+        tell_agent: bool,
     },
     /// Trade the places of two panes of one tab; each takes the other's size. An error when
     /// they are in different tabs.
@@ -3338,6 +3342,9 @@ mod tests {
             repo(crate::repo::RepoRequest::RestoreCount {
                 commit: "abc123".into(),
             }),
+            repo(crate::repo::RepoRequest::RestoreFiles {
+                commit: "abc123".into(),
+            }),
             repo(crate::repo::RepoRequest::FindFiles {
                 query: "main".into(),
                 limit: 20,
@@ -3581,6 +3588,7 @@ mod tests {
                 term: 3,
                 tag: 4,
                 commit: "abc123".into(),
+                tell_agent: true,
             }),
             ClientMsg::Command(Command::KillServer { forget: false }),
             ClientMsg::Command(Command::DropPrewarm),
@@ -4446,6 +4454,8 @@ mod tests {
             #[derive(Deserialize)]
             pub enum BeforeFindFiles { Snapshots, RestoreCount { commit: String } }
             #[derive(Deserialize)]
+            pub enum BeforeRestoreFiles { Snapshots, RestoreCount { commit: String }, FindFiles { query: String, limit: usize } }
+            #[derive(Deserialize)]
             pub enum QueryBeforeSettings { UsageReport }
             #[derive(Deserialize)]
             pub enum QueryBeforeExtensions { GitIdentities { tag: u64 } }
@@ -4511,6 +4521,9 @@ mod tests {
         unreadable_before::<old::BeforeFindFiles, _>(&crate::repo::RepoRequest::FindFiles {
             query: "main".into(),
             limit: 20,
+        });
+        unreadable_before::<old::BeforeRestoreFiles, _>(&crate::repo::RepoRequest::RestoreFiles {
+            commit: "abc123".into(),
         });
 
         unreadable_before::<old::QueryBeforeSettings, _>(&Query::Settings);
@@ -4800,6 +4813,21 @@ mod tests {
         ));
         let new = encode(&Command::QueueFollowUp { term: 3, text: "next".into(), first: false, operation: Some(9) }).unwrap();
         assert!(matches!(decode::<OldCommand>(&new).unwrap(), OldCommand::QueueFollowUp { term: 3, first: false, .. }));
+    }
+
+    /// `tell_agent` was added to `RestoreSnapshot` as a defaulted field: a restore from before it still
+    /// decodes, telling no one, and a daemon from before it reads a rewind as a plain restore.
+    #[test]
+    fn a_restore_from_before_tell_agent_still_decodes() {
+        #[derive(Serialize, Deserialize)]
+        enum OldCommand {
+            RestoreSnapshot { term: TermId, tag: u64, commit: String },
+        }
+        let old = encode(&OldCommand::RestoreSnapshot { term: 3, tag: 4, commit: "abc".into() }).unwrap();
+        assert!(matches!(decode::<Command>(&old).unwrap(), Command::RestoreSnapshot { term: 3, tell_agent: false, .. }));
+        let new = encode(&Command::RestoreSnapshot { term: 3, tag: 4, commit: "abc".into(), tell_agent: true }).unwrap();
+        assert!(matches!(decode::<Command>(&new).unwrap(), Command::RestoreSnapshot { tell_agent: true, .. }));
+        assert!(matches!(decode::<OldCommand>(&new).unwrap(), OldCommand::RestoreSnapshot { term: 3, .. }));
     }
 
     /// `choice` and `send_anyway` were added to `ConversationSend` as defaulted fields: a send from before it still

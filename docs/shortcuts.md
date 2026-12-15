@@ -575,6 +575,7 @@ Search commands → **Find in every session**.
 | PgUp, PgDn, Space | Read diff; Space pages down |
 | v | Draw the diff old beside new, or unified again; kept for next time (a panel under 70 columns stays unified: `]` widens it) |
 | a | Show only what the agent's last finished turn changed (between the snapshots around it; nothing is ticked, committed or discarded there), or all changes again |
+| R | While that turn shows: rewind the checkout to before it. It lists the files that change back and asks first (Enter says yes); the agent is told its files were rewound, and **Snapshots…** has what was there, to take it back. Refused while an agent works in the checkout |
 | x, e, r | Mark reviewed, open editor, return to agent |
 | t | Tick the file for the next commit (none ticked: the commit takes every change) |
 | g | Tick every file in the chosen file's folder, or untick them all when all are ticked (or click the folder's box) |
@@ -591,7 +592,7 @@ Search commands → **Find in every session**.
 | m, M, k in shared-file diffs | Message first agent, message second agent, dismiss warning |
 | Esc | Close Changes or shared-file diffs |
 
-On a pane of another machine Changes reads and commits through that machine: c, t, g, z, v, a, p, f, u, P, x,
+On a pane of another machine Changes reads and commits through that machine: c, t, g, z, v, a, R, p, f, u, P, x,
 l and s work as here; m, M, d and e are local-only.
 
 ## Check evidence sheet

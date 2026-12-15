@@ -301,6 +301,13 @@ pub enum Ev {
         tag: u64,
         result: Result<crate::repo::RepoReply, String>,
     },
+    /// A `RestoreSnapshot` finished; `tell` is the pane whose agent is to be told, when it asked to be.
+    Rewound {
+        client: ClientId,
+        tag: u64,
+        tell: Option<TermId>,
+        result: Result<crate::repo::RepoReply, String>,
+    },
     /// A worktree hook ran: what to tell people.
     HookRan(String),
     /// A spare worktree for prewarming: (repo, result).
@@ -2354,6 +2361,15 @@ impl Daemon {
                 result,
             } => match result {
                 Ok(reply) => self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply })),
+                Err(e) => self.send(client, ServerMsg::Error(e)),
+            },
+            Ev::Rewound { client, tag, tell, result } => match result {
+                Ok(reply) => {
+                    if let Some(term) = tell {
+                        self.tell_rewound(term);
+                    }
+                    self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply }));
+                }
                 Err(e) => self.send(client, ServerMsg::Error(e)),
             },
             Ev::MoveReady {

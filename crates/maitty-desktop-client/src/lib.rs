@@ -1010,6 +1010,18 @@ pub async fn save_project_file(term: u32, path: String, contents: String, versio
     }
 }
 
+/// Puts the checkout `term` is in back as it was in one of its daemon's own snapshots, after that
+/// daemon keeps what is there now as another one (so this can be undone the same way). The daemon
+/// refuses while an agent works in the checkout, and with `tell_agent` types a note into the pane's
+/// agent saying its files were rewound. Answers `{"Restored": n}`, the files changed.
+pub async fn restore_snapshot(term: u32, commit: String, tell_agent: bool, daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Command(Command::RestoreSnapshot { term, tag: 0, commit, tell_agent });
+    match request(message, daemon).await? {
+        Reply::Repo { reply: reply @ maitty_shared::repo::RepoReply::Restored(_), .. } => Ok(serde_json::to_value(reply)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (rewind). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
 /// not have; its answer says what to do about it instead.
 fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {

@@ -770,22 +770,26 @@ impl Daemon {
                 });
                 return Ok(false);
             }
-            Command::RestoreSnapshot { term, tag, commit } => {
+            Command::RestoreSnapshot { term, tag, commit, tell_agent } => {
                 let dir = self.folder_of(term)?;
                 // Its agent would keep writing into files being rolled back, even after you confirmed.
                 anyhow::ensure!(
                     self.terms.get(&term).is_none_or(|pane| pane.status != Status::Working),
                     "Its agent is working; wait for it to finish before restoring"
                 );
+                // So would any other agent working in the same checkout: `restore` compares their tops.
+                let working: Vec<PathBuf> = self
+                    .terms
+                    .iter()
+                    .filter(|(id, pane)| **id != term && pane.status == Status::Working)
+                    .map(|(_, pane)| pane.cwd.clone())
+                    .collect();
                 let tx = self.tx.clone();
                 tokio::task::spawn_blocking(move || {
                     let result =
-                        repo::restore(&dir, &commit, &[]).map_err(|e| format!("{e:#}"));
-                    let _ = tx.blocking_send(Ev::RepoReady {
-                        client,
-                        tag,
-                        result,
-                    });
+                        repo::restore(&dir, &commit, &working).map_err(|e| format!("{e:#}"));
+                    let tell = tell_agent.then_some(term);
+                    let _ = tx.blocking_send(Ev::Rewound { client, tag, tell, result });
                 });
                 return Ok(false);
             }
@@ -1180,6 +1184,21 @@ impl Daemon {
     }
 
     /// The repo (main checkout) a workspace stands for, or its folder outside git.
+    /// After a rewind it asked for, the pane's agent is told its files went back, typed in when it
+    /// takes input as any held message is. A message of yours already waiting goes first, and the
+    /// note is left out rather than put in its place; the window already said what was rewound.
+    pub(super) fn tell_rewound(&mut self, term: TermId) {
+        let Some(pane) = self.terms.get_mut(&term) else { return };
+        if pane.agent.is_none() {
+            return;
+        }
+        if pane.held_message.is_some() {
+            tracing::info!("pane {term}: rewound, and a message already waits for its agent, so the rewind note is not added");
+            return;
+        }
+        pane.held_message = Some(term::HeldMessage::new(crate::snapshot::REWOUND_NOTE));
+    }
+
     pub(super) fn ws_repo(&self, w: &WorkspaceInfo) -> PathBuf {
         w.git
             .as_ref()

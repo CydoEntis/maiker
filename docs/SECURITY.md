@@ -320,8 +320,9 @@ that take a machine's name or a pane number, never a program or path; `target`, 
 - Adding a machine runs the loader's checks, then the shared no-prompt probe; the entry is written only
   if that held.
 - File and repository features are refused for a remote pane by the window and the host. A machine may
-  be asked only for changes and a diff (`remote_repo::may_ask`, `vet_repo_reply`); the diff is shown as
-  text, never run or written.
+  be asked only for changes and a diff, a folder's listing, a markdown document, and a rewind to one of its
+  own snapshots named by a whole commit id (`remote_repo::may_ask`, `may_restore`, `vet_repo_reply`,
+  `vet_restore_reply`; ADR 0014); the diff is shown as text, never run or written.
 - Fetch, pull, push, commit, Create PR and discard take a word, a pane number and the commit's message,
   file names or one path. That daemon checks them and runs its own git and `gh`. Answers pass
   `vet_git_reply` or `vet_discard_reply`; a PR answer must be exactly a GitHub pull request address.

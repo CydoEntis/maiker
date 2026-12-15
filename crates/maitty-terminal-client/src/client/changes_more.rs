@@ -659,6 +659,10 @@ impl App {
             self.toggle_turn(v);
             return Some(true);
         }
+        if k.code == KeyCode::Char(super::changes_turn::REWIND) && !ctrl && v.extra.turn.is_some() {
+            self.ask_rewind(v);
+            return Some(true);
+        }
         // One turn's changes are read, not committed: what changes the checkout waits for all of them.
         if v.extra.turn.is_some()
             && (commit_key(k)

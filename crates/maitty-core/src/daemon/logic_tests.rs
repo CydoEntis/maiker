@@ -10937,3 +10937,90 @@ fn ignored_reports_are_bounded_and_a_sent_name_is_never_repeated() {
     close(&mut d, &[id]);
 }
 
+/// What a `RestoreSnapshot` answered, once its blocking task is done.
+fn restore_answer(rx: &mut mpsc::Receiver<Ev>) -> Result<crate::repo::RepoReply, String> {
+    loop {
+        match rx.blocking_recv().expect("the restore answers") {
+            Ev::Rewound { result, .. } => return result,
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn a_rewind_waits_for_every_agent_working_in_its_checkout_and_then_can_be_undone() {
+    let (mut d, mut rx) = daemon();
+    let rt = runtime();
+    let _in_rt = rt.enter();
+    let repo = temp_repo();
+    let before = crate::snapshot::take(repo.path(), "before claude's turn").unwrap().expect("a snapshot");
+    std::fs::write(repo.path().join("turn.txt"), "made in the turn\n").unwrap();
+    let mine = d.spawn(None, repo.path(), 80, 24).expect("a pane");
+    let other = d.spawn(None, repo.path(), 80, 24).expect("another pane");
+    let rewind = |commit: &str| Command::RestoreSnapshot { term: mine, tag: 1, commit: commit.into(), tell_agent: false };
+
+    d.terms.get_mut(&mine).unwrap().status = Status::Working;
+    let refused = d.command(0, rewind(&before.commit)).expect_err("its own agent works");
+    assert!(refused.to_string().contains("working"), "{refused}");
+
+    d.terms.get_mut(&mine).unwrap().status = Status::Done;
+    d.terms.get_mut(&other).unwrap().status = Status::Working;
+    d.command(0, rewind(&before.commit)).unwrap();
+    let refused = restore_answer(&mut rx).expect_err("another agent works in the same checkout");
+    assert!(refused.contains("working in this checkout"), "{refused}");
+    assert!(repo.path().join("turn.txt").exists(), "a refused rewind changes nothing");
+
+    d.terms.get_mut(&other).unwrap().status = Status::Idle;
+    d.command(0, rewind(&before.commit)).unwrap();
+    assert_eq!(restore_answer(&mut rx), Ok(crate::repo::RepoReply::Restored(1)));
+    assert!(!repo.path().join("turn.txt").exists());
+
+    let undo = crate::snapshot::list(repo.path())
+        .into_iter()
+        .find(|s| s.why == crate::snapshot::BEFORE_RESTORE)
+        .expect("the rewind kept what it replaced");
+    d.command(0, rewind(&undo.commit)).unwrap();
+    assert_eq!(restore_answer(&mut rx), Ok(crate::repo::RepoReply::Restored(1)));
+    assert_eq!(std::fs::read_to_string(repo.path().join("turn.txt")).unwrap(), "made in the turn\n");
+    close(&mut d, &[mine, other]);
+}
+
+/// What the daemon does with a `Rewound` event, as its loop would.
+fn settle_rewind(d: &mut Daemon, rx: &mut mpsc::Receiver<Ev>) {
+    loop {
+        match rx.blocking_recv().expect("the restore answers") {
+            ev @ Ev::Rewound { .. } => return d.handle(ev),
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn a_rewind_that_asks_to_tell_the_agent_holds_a_note_for_it_and_never_replaces_your_message() {
+    let (mut d, mut rx) = daemon();
+    let rt = runtime();
+    let _in_rt = rt.enter();
+    let repo = temp_repo();
+    let before = crate::snapshot::take(repo.path(), "before claude's turn").unwrap().expect("a snapshot");
+    std::fs::write(repo.path().join("turn.txt"), "made in the turn\n").unwrap();
+    let t = d.spawn(None, repo.path(), 80, 24).expect("a pane");
+    d.terms.get_mut(&t).unwrap().agent = Some("claude".into());
+    let rewind = |tell_agent| Command::RestoreSnapshot { term: t, tag: 1, commit: before.commit.clone(), tell_agent };
+
+    d.command(0, rewind(false)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert!(d.terms[&t].held_message.is_none(), "not asked to tell it");
+
+    std::fs::write(repo.path().join("turn.txt"), "made again\n").unwrap();
+    d.command(0, rewind(true)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert_eq!(d.terms[&t].held_message.as_ref().map(|m| m.text.as_str()), Some(crate::snapshot::REWOUND_NOTE));
+
+    d.terms.get_mut(&t).unwrap().held_message = Some(term::HeldMessage::new("yours"));
+    std::fs::write(repo.path().join("turn.txt"), "and again\n").unwrap();
+    d.command(0, rewind(true)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert_eq!(d.terms[&t].held_message.as_ref().map(|m| m.text.as_str()), Some("yours"), "your message stays");
+    close(&mut d, &[t]);
+}
+

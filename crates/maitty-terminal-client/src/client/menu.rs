@@ -57,6 +57,9 @@ pub enum Act {
     Snapshots(PathBuf, ClientTerm),
     /// Put a checkout's files back as a snapshot has them: (folder, commit, when, whose row).
     Restore(PathBuf, String, String, ClientTerm),
+    /// Rewind the checkout of the session's pane to the snapshot taken before one of its turns,
+    /// through the pane's own machine, and tell its agent. `paths` and `total` are what changes.
+    Rewind { term: ClientTerm, commit: String, agent: String, paths: Vec<String>, total: usize },
     Split(ClientTerm, crate::layout::Dir),
     RightClicks(ClientTerm),
     RenameProject(String, String),
@@ -909,6 +912,21 @@ impl App {
                 danger: false,
                 act: a.clone(),
             }),
+            Act::Rewind { term, .. } if self.agent_working(*term) => None,
+            Act::Rewind { agent, paths, total, .. } => Some(Confirm {
+                title: "Rewind to before this turn".into(),
+                sub: String::new(),
+                what: format!("{total} file{}", if *total == 1 { "" } else { "s" }),
+                detail: "change back".into(),
+                note: format!(
+                    "The files go back to how they were before this turn; later turns' changes go too. What's there now is kept as a snapshot first, so Snapshots… can take it back. {agent} is told its files were rewound."
+                ),
+                list: paths.clone(),
+                yes: "Rewind".into(),
+                key: '\n',
+                danger: true,
+                act: a.clone(),
+            }),
             Act::RemoveReference(_, _, name) => Some(Confirm {
                 title: "Remove reference".into(),
                 sub: String::new(),
@@ -1175,6 +1193,8 @@ impl App {
             Act::Restore(_, _, _, term) if self.agent_working(term) => {
                 self.notify(RESTORE_WHILE_WORKING.into(), true)
             }
+            Act::Rewind { term, .. } if self.agent_working(term) => self.notify(RESTORE_WHILE_WORKING.into(), true),
+            Act::Rewind { term, commit, .. } => self.start_rewind(term, commit),
             Act::Restore(dir, commit, _, _) => {
                 self.notify("restoring…".into(), false);
                 self.spawn_bg(move || {

@@ -495,3 +495,71 @@ fn a_turn_without_its_snapshots_shows_every_change_and_says_why() {
     assert!(view(&app).extra.turn.is_none() && view(&app).review.is_some());
     assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("not a git repository") && *e));
 }
+
+/// The commands sent, by machine.
+fn commands(out: &[Outgoing]) -> Vec<(MachineId, Command)> {
+    out.iter()
+        .filter_map(|o| match &o.msg {
+            ClientMsg::Command(command) => Some((o.machine, command.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The last turn's changes shown, read between the snapshots "before" and "after".
+fn turn_shown(app: &mut App, rx: &mut tokio::sync::mpsc::UnboundedReceiver<Outgoing>) {
+    one_turn_ended(app);
+    sent(rx);
+    press(app, KeyCode::Char('a'));
+    let asks = repo_asks(&sent(rx));
+    let snapshots = vec![snapshot("after", 131), snapshot("before", 100)];
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: RepoReply::Snapshots(snapshots) }));
+    let range = repo_asks(&sent(rx));
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: range[0].2, reply: diff_of(vec![edited("src/turn.rs")]) }));
+}
+
+#[test]
+fn r_rewinds_the_checkout_on_its_own_machine_to_before_the_turn_after_listing_what_changes() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    turn_shown(&mut app, &mut rx);
+    let shown = frame(&mut app, "a turn shown");
+    assert!(shown.contains("R rewind"), "{shown}");
+
+    press(&mut app, KeyCode::Char('R'));
+    let asks = repo_asks(&sent(&mut rx));
+    assert_eq!(asks.iter().map(|(m, r, _)| (*m, r.clone())).collect::<Vec<_>>(), [(THERE, RepoRequest::RestoreFiles { commit: "before".into() })]);
+    let files = RepoReply::RestoreFiles { paths: vec!["src/turn.rs".into(), "src/later.rs".into()], total: 2 };
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].2, reply: files }));
+    let asking = frame(&mut app, "the rewind asks first");
+    assert!(matches!(app.mode, Mode::Confirm(_)), "it asks first");
+    assert!(asking.contains("Rewind to before this turn") && asking.contains("src/later.rs") && asking.contains("2 files"), "{asking}");
+    assert!(commands(&sent(&mut rx)).is_empty(), "nothing is rewound before you say so");
+
+    press(&mut app, KeyCode::Enter);
+    let restore = commands(&sent(&mut rx));
+    let [(THERE, Command::RestoreSnapshot { commit, tag, tell_agent: true, .. })] = restore.as_slice() else {
+        panic!("one rewind, on the pane's machine, that tells its agent: {restore:?}");
+    };
+    assert_eq!(commit, "before");
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: *tag, reply: RepoReply::Restored(2) }));
+    assert!(view(&app).extra.turn.is_none(), "the working tree shows again");
+    assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("Rewound 2 files") && m.contains("Snapshots") && !*e), "{:?}", app.notice);
+}
+
+#[test]
+fn a_rewind_is_refused_while_the_agent_works_and_a_refusal_from_its_machine_keeps_the_turn() {
+    let (mut app, mut rx, _bg) = open_with_diff();
+    turn_shown(&mut app, &mut rx);
+    let term = view(&app).term.expect("the view's pane");
+    app.remotes.get_mut(&THERE).and_then(|r| r.snap.terms.get_mut(&term.term)).expect("build's pane").status = crate::protocol::Status::Working;
+    press(&mut app, KeyCode::Char('R'));
+    assert!(repo_asks(&sent(&mut rx)).is_empty(), "not even asked");
+    assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("working") && *e), "{:?}", app.notice);
+
+    app.remotes.get_mut(&THERE).and_then(|r| r.snap.terms.get_mut(&term.term)).expect("build's pane").status = crate::protocol::Status::Done;
+    press(&mut app, KeyCode::Char('R'));
+    sent(&mut rx);
+    app.on_machine_server(THERE, ServerMsg::Error("An agent is working in this checkout; wait for it to finish before restoring".into()));
+    assert!(view(&app).extra.turn.is_some(), "a refused rewind changed nothing, so the turn stays");
+    assert!(app.notice.as_ref().is_some_and(|(m, _, e)| m.contains("working in this checkout") && *e), "{:?}", app.notice);
+}

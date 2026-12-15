@@ -628,7 +628,7 @@ fn view_holder(app: &App) -> Option<Holder> {
         ),
         View::Changes(v) if v.extra.turn.is_some() => holder(
             "CHANGES · THIS TURN",
-            &[("↑↓", "file"), ("l", "diff"), ("v", "split")],
+            &[("↑↓", "file"), ("l", "diff"), ("v", "split"), ("R", "rewind to before it")],
             ("a", "all changes"),
         ),
         View::Changes(_) => holder(

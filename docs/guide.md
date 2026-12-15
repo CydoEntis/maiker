@@ -327,6 +327,15 @@ commits under the worktree's own refs (`refs/worktree/maiker/snapshots`): no bra
 in your history, your staging untouched, the newest 60 kept (at least thirty turns).
 `[snapshots] enabled = false` turns them off.
 
+**Rewind to before a turn** puts the files back as they were when one of the agent's turns began,
+later turns' changes included. In the desktop app it is **Rewind to before a turn…** in the Changes
+tab: pick a turn, read which files change back, then **Rewind**. In the terminal app, show the last
+turn's changes in Changes (`a`) and press `R`. Either way it asks first, keeps what is there so the
+rewind can be undone (the desktop's **Undo the rewind** row, or **Snapshots…**), is refused while any
+agent works in that checkout, and types a short note into the agent so it reads its files again (the
+desktop lets you leave that out). A session on another machine is rewound there, by that machine's
+own Maiker.
+
 ## Checks
 
 A check is a command Maiker runs after each agent turn, such as your tests: a session whose
