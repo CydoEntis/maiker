@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Segmented, SegmentedItem } from '@/components/ui/radio-group'
 import type { TerminalDock as Dock } from '@/features/settings/preferences'
 import { useWorkspace } from '../workspaceContext'
-import type { SessionView } from '../model/session'
+import { agentElsewhere, type SessionView } from '../model/session'
 import { clampDockSize, readDockSize, writeDockSize, type DockAxis } from '../model/terminalDock'
 import { MAX_SPLITS, splitCount, tabIndexOf, tabIds, terminalName } from '../model/terminalTabs'
 import { shortcutText } from '../model/shortcuts'
@@ -177,6 +177,7 @@ export function TerminalDock({ agent, leaving }: { agent: SessionView; leaving: 
                       focused={focused && dockFocused && !modalOpen && !leaving}
                       onOpenPath={(path, line) => { openPath(shell, path, line, agent.id) }}
                       onPasteImage={(image) => { pasteImage(shell.id, image) }}
+                      agentElsewhere={agentElsewhere(shell)}
                       onHandle={(handle) => {
                         if (handle) terminalHandles.current.set(shell.id, handle)
                         else terminalHandles.current.delete(shell.id)

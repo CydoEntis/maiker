@@ -728,7 +728,9 @@ path is typed; on a session of another machine it is sent over ssh (up to 25 MB,
 `~/.cache/maiker/pastes` there, with the same progress toast and **Cancel** as a file, and its path there is typed.
 If the clipboard holds text as well, the text is pasted and the image is left alone. On Linux and Windows
 plain Ctrl+V still goes to the program in the pane as the raw `^V`, so Claude Code and vim see it; use Ctrl+Shift+V
-to paste.
+to paste. In an agent on another machine, the agent's own image key, Ctrl+V or Alt+V (Claude Code on Windows; not
+on a Mac, where Option+V types a letter), sends this computer's image the same way when the clipboard holds one;
+with no image the key reaches the agent as typed. A plain shell or another program there still gets the key.
 
 ## Never leave maiker
 

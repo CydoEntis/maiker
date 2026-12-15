@@ -1,5 +1,6 @@
 import { TerminalView } from '@/TerminalView'
 import { useWorkspace } from '../workspaceContext'
+import { agentElsewhere } from '../model/session'
 
 /**
  * A terminal as a surface of the side panel: one of the focused session's own shells, edge to edge under the tabs. The
@@ -23,6 +24,7 @@ export function PanelTerminal({ terminalId, leaving }: { terminalId: string; lea
         focused={panelFocused && !modalOpen && !leaving}
         onOpenPath={(path, line) => { openPath(shell, path, line, focusedSession?.id) }}
         onPasteImage={(image) => { pasteImage(shell.id, image) }}
+        agentElsewhere={agentElsewhere(shell)}
         onHandle={(handle) => {
           if (handle) terminalHandles.current.set(shell.id, handle)
           else terminalHandles.current.delete(shell.id)

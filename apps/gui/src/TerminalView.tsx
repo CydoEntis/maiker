@@ -10,7 +10,8 @@ import { listenTerminalChunks, loadTerminalHistory, type TerminalChunk, type Ter
 import type { Conversation } from '@/data/preview'
 import type { TerminalHandle } from '@/features/terminal/handle'
 import { brightBlackGround, type Channels } from '@/features/terminal/brightBlackGround'
-import { isPasteChord, listenForImagePaste } from '@/features/terminal/clipboardImage'
+import { agentImageKey, isPasteChord, listenForImagePaste } from '@/features/terminal/clipboardImage'
+import { readHostClipboardImage } from '@/api/clipboardImage'
 import { COPY_TOAST_ID, COPY_TOAST_MS } from '@/features/terminal/copyToast'
 import { findPathLinks, findWebLinks, hyperlinkTarget } from '@/features/terminal/pathLinks'
 import { appendToScreen, cachedScreen, replaceScreen, screenKey } from '@/features/terminal/screenCache'
@@ -141,6 +142,12 @@ type TerminalViewProps = {
   onHandle?: (handle: TerminalHandle | null) => void
   /** The clipboard held an image and no text when the user pasted here. */
   onPasteImage?: (image: File) => void
+  /**
+   * The pane runs an agent on another machine. Its own image-paste key (Ctrl+V, Alt+V) would make it read that
+   * machine's clipboard, which never holds this computer's picture, so the pane reads this computer's first and sends
+   * a picture it finds through `onPasteImage`; with none, the key goes on as typed.
+   */
+  agentElsewhere?: boolean
 }
 
 type NativeConversation = Conversation & { generation: number; nativePane: number }
@@ -165,12 +172,12 @@ const RESET_SCREEN = new TextEncoder().encode('\x1bc')
 /** What Shift+Enter sends: Alt+Enter, which Claude Code and Codex take as a new line in their prompt. */
 const NEW_LINE_KEYS = '\x1b\r'
 
-export function TerminalView({ conversation, desktop, fontSize, look = {}, label, inputDisabled = false, ended = false, focused = false, paused = false, onInput, onOpenPath, onHandle, onPasteImage }: TerminalViewProps) {
+export function TerminalView({ conversation, desktop, fontSize, look = {}, label, inputDisabled = false, ended = false, focused = false, paused = false, onInput, onOpenPath, onHandle, onPasteImage, agentElsewhere = false }: TerminalViewProps) {
   if (!desktop) return null
   if (!isDesktop()) return <div className="panel-empty"><TerminalSquare size={18} /><h2>Native terminal is not available</h2><p>Open Maiker Desktop to use the terminals the Maiker service keeps.</p></div>
   if (!hasNativeTerminal(conversation)) return <NativeHandoffView conversation={conversation} />
 
-  return <ConnectedTerminalView conversation={conversation} fontSize={fontSize} look={look} label={label ?? `Native ${conversation.provider} terminal`} inputDisabled={inputDisabled || ended} ended={ended} focused={focused} paused={paused} onInput={onInput} onOpenPath={onOpenPath} onHandle={onHandle} onPasteImage={onPasteImage} />
+  return <ConnectedTerminalView conversation={conversation} fontSize={fontSize} look={look} label={label ?? `Native ${conversation.provider} terminal`} inputDisabled={inputDisabled || ended} ended={ended} focused={focused} paused={paused} onInput={onInput} onOpenPath={onOpenPath} onHandle={onHandle} onPasteImage={onPasteImage} agentElsewhere={agentElsewhere} />
 }
 
 function NativeHandoffView({ conversation }: { conversation: Conversation }) {
@@ -189,9 +196,9 @@ function NativeHandoffView({ conversation }: { conversation: Conversation }) {
   </div>
 }
 
-type ConnectedProps = { conversation: NativeConversation; fontSize: number; look: TerminalLook; label: string; inputDisabled: boolean; ended: boolean; focused: boolean; paused: boolean; onInput: ((data: string | Uint8Array) => void) | undefined; onOpenPath: ((path: string, line?: number) => void) | undefined; onHandle: ((handle: TerminalHandle | null) => void) | undefined; onPasteImage: ((image: File) => void) | undefined }
+type ConnectedProps = { conversation: NativeConversation; fontSize: number; look: TerminalLook; label: string; inputDisabled: boolean; ended: boolean; focused: boolean; paused: boolean; onInput: ((data: string | Uint8Array) => void) | undefined; onOpenPath: ((path: string, line?: number) => void) | undefined; onHandle: ((handle: TerminalHandle | null) => void) | undefined; onPasteImage: ((image: File) => void) | undefined; agentElsewhere: boolean }
 
-function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisabled, ended, focused, paused, onInput, onOpenPath, onHandle, onPasteImage }: ConnectedProps) {
+function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisabled, ended, focused, paused, onInput, onOpenPath, onHandle, onPasteImage, agentElsewhere }: ConnectedProps) {
   const term = conversation.nativePane
   // Each machine numbers its own panes: the stream and its history are kept by machine and pane.
   const machine = conversation.machine ?? 0
@@ -212,10 +219,12 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
   const onOpenPathRef = useRef(onOpenPath)
   const onHandleRef = useRef(onHandle)
   const onPasteImageRef = useRef(onPasteImage)
+  const agentElsewhereRef = useRef(agentElsewhere)
   useEffect(() => {
     onOpenPathRef.current = onOpenPath
     onHandleRef.current = onHandle
     onPasteImageRef.current = onPasteImage
+    agentElsewhereRef.current = agentElsewhere
   })
   const refitTerminal = useRef<(() => void) | null>(null)
   const pausedRef = useRef(paused)
@@ -248,6 +257,19 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
       setInputFailed(true)
     })
   }, [binding])
+
+  // An agent's image-paste key typed into an agent on another machine: this computer's picture is sent in its place, or
+  // the key itself goes when there is none (or the clipboard could not be read: the agent then says what it finds).
+  const typeImageKey = useCallback((key: string) => {
+    readHostClipboardImage().then((image) => {
+      const paste = onPasteImageRef.current
+      if (image !== null && paste) paste(image)
+      else send(key)
+    }, (error: unknown) => {
+      console.warn('Could not read the clipboard for an image', error)
+      send(key)
+    })
+  }, [send])
 
   useEffect(() => {
     const host = terminalHost.current
@@ -623,6 +645,15 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
         // Ctrl+Shift+V is left to the browser, whose paste event is how an image on the clipboard is found (ticket 19). Plain Ctrl+V still reaches the program as ^V.
         terminalInstance.attachCustomKeyEventHandler((event) => {
           if (isPasteChord(event, navigator.userAgent)) return false
+          const imageKey = agentElsewhereRef.current ? agentImageKey(event, navigator.userAgent) : null
+          if (imageKey !== null) {
+            if (event.type === 'keydown') {
+              // Kept from the browser too: its own Ctrl+V would paste the clipboard's text into the terminal.
+              event.preventDefault()
+              typeImageKey(imageKey)
+            }
+            return false
+          }
           if (event.key !== 'Enter' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return true
           if (event.type === 'keydown') send(NEW_LINE_KEYS)
           return false
@@ -684,7 +715,7 @@ function ConnectedTerminalView({ conversation, fontSize, look, label, inputDisab
       emulator?.dispose()
       terminal.current = null
     }
-  }, [binding, term, machine, send])
+  }, [binding, term, machine, send, typeImageKey])
 
   // The emulator is created once per pane, so a font change is applied to it in place.
   useEffect(() => {

@@ -7,7 +7,8 @@ import { TerminalView } from './TerminalView'
 
 type Target = Pick<Conversation, 'id'> & { generation: number }
 
-const { loadTerminalReplay, resizeTerminal, sendTerminalInput, loadTerminalHistory, listenTerminalChunks, terminalState, toastError } = vi.hoisted(() => ({
+const { loadTerminalReplay, resizeTerminal, sendTerminalInput, loadTerminalHistory, listenTerminalChunks, terminalState, toastError, readHostClipboardImage } = vi.hoisted(() => ({
+  readHostClipboardImage: vi.fn<() => Promise<File | null>>(),
   loadTerminalReplay: vi.fn<(conversation: Target) => Promise<Uint8Array>>(),
   resizeTerminal: vi.fn<(conversation: Target, cols: number, rows: number) => Promise<void>>(),
   sendTerminalInput: vi.fn<(conversation: Target, input: string | Uint8Array) => Promise<void>>(),
@@ -17,7 +18,7 @@ const { loadTerminalReplay, resizeTerminal, sendTerminalInput, loadTerminalHisto
     writes: [] as Uint8Array[],
     resets: 0,
     onData: undefined as ((data: string) => void) | undefined,
-    keyHandler: undefined as ((event: Pick<KeyboardEvent, 'type' | 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>) => boolean) | undefined,
+    keyHandler: undefined as ((event: Pick<KeyboardEvent, 'type' | 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & Partial<Pick<KeyboardEvent, 'code' | 'preventDefault'>>) => boolean) | undefined,
     onResize: undefined as (() => void) | undefined,
     watched: [] as Element[],
     resolveResize: undefined as (() => void) | undefined,
@@ -45,6 +46,8 @@ vi.mock('@/api/daemon', () => ({
 }))
 
 vi.mock('@/api/terminalStream', () => ({ listenTerminalChunks, loadTerminalHistory }))
+
+vi.mock('@/api/clipboardImage', () => ({ readHostClipboardImage, readClipboardImage: () => Promise.resolve(null) }))
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
@@ -270,6 +273,38 @@ describe('terminal view', () => {
     expect(terminalState.keyHandler?.(key({}))).toBe(true)
     expect(terminalState.keyHandler?.(key({ shiftKey: true, ctrlKey: true }))).toBe(true)
     expect(sendTerminalInput).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends this computer’s picture for an agent’s Ctrl+V on another machine, and the key itself when there is none', async () => {
+    const onPasteImage = vi.fn()
+    const picture = new File([new Uint8Array([0x89, 0x50])], 'pasted.png', { type: 'image/png' })
+    render(<TerminalView conversation={conversation} desktop fontSize={12} agentElsewhere onPasteImage={onPasteImage} />)
+    await screen.findByRole('region', { name: 'Native Codex terminal' })
+    await waitFor(() => { expect(terminalState.keyHandler).toBeDefined() })
+    const preventDefault = vi.fn()
+    const ctrlV = (type: string) => ({ type, key: 'v', code: 'KeyV', shiftKey: false, ctrlKey: true, altKey: false, metaKey: false, preventDefault })
+
+    readHostClipboardImage.mockResolvedValueOnce(picture)
+    expect(terminalState.keyHandler?.(ctrlV('keydown'))).toBe(false)
+    expect(terminalState.keyHandler?.(ctrlV('keyup'))).toBe(false)
+    await waitFor(() => { expect(onPasteImage).toHaveBeenCalledWith(picture) })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(sendTerminalInput).not.toHaveBeenCalled()
+
+    readHostClipboardImage.mockResolvedValueOnce(null)
+    expect(terminalState.keyHandler?.(ctrlV('keydown'))).toBe(false)
+    await waitFor(() => { expect(sendTerminalInput).toHaveBeenCalledWith(binding, '\u0016') })
+    expect(onPasteImage).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Ctrl+V to the program in a pane that is not an agent on another machine', async () => {
+    renderTerminal()
+    await screen.findByRole('region', { name: 'Native Codex terminal' })
+    await waitFor(() => { expect(terminalState.keyHandler).toBeDefined() })
+    const ctrlV = { type: 'keydown', key: 'v', code: 'KeyV', shiftKey: false, ctrlKey: true, altKey: false, metaKey: false }
+
+    expect(terminalState.keyHandler?.(ctrlV)).toBe(true)
+    expect(readHostClipboardImage).not.toHaveBeenCalled()
   })
 
   it('writes output at once while the window is hidden, since no animation frame will come', async () => {

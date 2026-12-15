@@ -414,3 +414,12 @@ export function folderNameOf(session: Pick<SessionView, 'repoRoot' | 'cwd'>): st
 export function takesKeys(session: Pick<SessionView, 'interrupted'>, online: boolean): boolean {
   return online && session.interrupted === null
 }
+
+/**
+ * Whether a pane runs an agent on another machine. Its own image-paste key would make it read that machine's clipboard,
+ * so the pane reads this computer's first (`TerminalView`'s `agentElsewhere`). A plain shell or another program there
+ * (vim's Ctrl+V) is left alone.
+ */
+export function agentElsewhere(session: Pick<SessionView, 'machineName' | 'conversation'>): boolean {
+  return session.machineName !== null && Boolean(session.conversation.agent)
+}
