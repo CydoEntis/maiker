@@ -44,3 +44,21 @@ export function turnRange(snapshots: readonly RepoSnapshot[], turn: TurnSpan): S
   if (after === undefined || after === before) return { missing: 'after' }
   return { from: before.commit, to: after.commit }
 }
+
+/**
+ * The last turn the timeline saw end: from the first `Working` after the turn before it ended to the `Done` or `Idle`
+ * that ended it; a stop for you (`NeedsYou`) is part of the turn. Null when none has ended. The terminal app's
+ * `turn_range::last_turn` reads it the same way.
+ */
+export function lastTurn(timeline: readonly { at: number; kind: string }[]): TurnSpan | null {
+  let started: number | null = null
+  let last: TurnSpan | null = null
+  for (const event of timeline) {
+    if (event.kind === 'Working') started ??= event.at
+    else if ((event.kind === 'Done' || event.kind === 'Idle') && started !== null) {
+      last = { startedAtMs: started * MS_PER_SECOND, endedAtMs: event.at * MS_PER_SECOND }
+      started = null
+    }
+  }
+  return last
+}

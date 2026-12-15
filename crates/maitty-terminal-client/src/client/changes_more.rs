@@ -61,6 +61,9 @@ pub struct ChangesExtra {
     pub remote: Option<RemoteChanges>,
     /// Some while the view shows the agent's last turn's changes, not the working tree's.
     pub turn: Option<super::changes_turn::TurnChanges>,
+    /// Show the last turn's changes once the working tree's are read: opened from the Inbox's
+    /// finished row, where the turn is what is being reviewed.
+    pub turn_first: bool,
 }
 
 /// A comment on one line of a file's diff.
@@ -422,6 +425,7 @@ impl App {
         v.extra.unticked.retain(|p| files.iter().any(|f| f.path == *p));
         v.reviewed.retain(|p| files.iter().any(|f| f.path == *p));
         let n = files.len();
+        let open_turn = keep.is_none() && std::mem::take(&mut v.extra.turn_first);
         v.review = Some(tasks::Review {
             task,
             merge_base: "HEAD".into(),
@@ -448,6 +452,10 @@ impl App {
                 format!("only the first {} changed files are shown", diff.files.len()),
                 false,
             );
+        }
+        if open_turn && let Some(View::Changes(mut v)) = self.view.take() {
+            self.toggle_turn(&mut v);
+            self.view = Some(View::Changes(v));
         }
     }
 

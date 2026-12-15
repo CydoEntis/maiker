@@ -1617,10 +1617,14 @@ impl App {
                     return;
                 };
                 match c {
+                    // What is being reviewed is the turn that finished, so that is what opens.
                     'd' => {
                         let dir = wt.path.clone();
                         self.mode = Mode::Normal;
                         self.open_changes(dir);
+                        if let Some(super::super::View::Changes(v)) = &mut self.view {
+                            v.extra.turn_first = true;
+                        }
                         return;
                     }
                     _ if !wt.main => self.screen.inbox_confirm = Some((term, c == 'M', false)),

@@ -439,6 +439,23 @@ fn snapshot(commit: &str, at: u64) -> maitty_shared::repo::RepoSnapshot {
 }
 
 #[test]
+fn opened_to_review_a_finished_turn_it_shows_that_turn_once_the_files_are_read() {
+    let (mut app, mut rx, _bg) = on_build();
+    sent(&mut rx);
+    app.act(Action::Changes);
+    let asks = diff_asks(&sent(&mut rx));
+    one_turn_ended(&mut app);
+    if let Some(View::Changes(v)) = &mut app.view {
+        v.extra.turn_first = true;
+    }
+    app.on_machine_server(THERE, ServerMsg::Reply(Reply::Repo { tag: asks[0].1, reply: two_files() }));
+    let asked: Vec<RepoRequest> = repo_asks(&sent(&mut rx)).into_iter().map(|(_, request, _)| request).collect();
+    assert_eq!(asked, [RepoRequest::Snapshots], "the turn's snapshots are asked for");
+    assert!(view(&app).extra.turn.is_some(), "the turn shows");
+    assert!(!view(&app).extra.turn_first, "and only the first time");
+}
+
+#[test]
 fn a_shows_what_the_last_turn_changed_between_its_snapshots_and_a_again_all_changes() {
     let (mut app, mut rx, _bg) = open_with_diff();
     press(&mut app, KeyCode::Char('a'));

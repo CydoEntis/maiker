@@ -500,7 +500,7 @@ the project, then your own; this computer's sessions only.
 | y, a, n | On a question: yes once, yes for the session, no, sent to that session's terminal as typed; empty search |
 | c | Clear the finished and exited cards (each session stays); empty search |
 | m | Follow-up to selected asking/finished agent when search is empty; on a failed check, the message with the failure written in (sent only on Enter) |
-| d, M, x | Finished worktree: diff, ask to merge, ask to discard; empty search |
+| d, M, x | Finished worktree: the turn it finished (its changes, between its snapshots), ask to merge, ask to discard; empty search |
 | d, m, k | Shared-file warning: diff, message its agent, dismiss; empty search |
 | r, O, u, , | The selected item's check: run it again, override it (asks first), undo an override, its settings; only where they apply, else typed; empty search |
 | Click a button | The key it shows |

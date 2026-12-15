@@ -24,6 +24,9 @@ import { DraftGuardHost } from '@/features/documents/DraftGuardHost'
 import { RenameDialog, RenameMachineDialog } from './RenameDialog'
 import { StatusHistoryDialog } from './StatusHistoryDialog'
 import { AwayDialog } from './AwayDialog'
+import { FanOutCompare } from './FanOutCompare'
+import { FanOutDialog } from './FanOutDialog'
+import { ReviewQueueDialog } from './ReviewQueueDialog'
 import { ImportSessions } from './ImportSessions'
 import { RecentSessionsDialog } from './RecentSessionsDialog'
 import { ResumeDialog } from './ResumeDialog'
@@ -46,7 +49,7 @@ import { projectOf as projectNameOf, rowTitle } from '../model/sidebar'
 
 /** What opens over or beside the panes: Inspect, the palette, Settings and each dialog. */
 export function WorkspaceDialogs() {
-  const { worktreeIn, setWorktreeIn, newTerminal, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, historyId, setHistoryId, away, showSessionById, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, keptWorktreesOpen, setKeptWorktreesOpen, importOpen, setImportOpen, importSessions, startNewChat, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, resumeAfterRestart, closeAllCutOff } = useWorkspace()
+  const { worktreeIn, setWorktreeIn, newTerminal, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, historyId, setHistoryId, away, reviewFan, showSessionById, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, keptWorktreesOpen, setKeptWorktreesOpen, importOpen, setImportOpen, importSessions, startNewChat, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, resumeAfterRestart, closeAllCutOff } = useWorkspace()
   // The session whose request is open, while it still asks: an answer from anywhere closes the dialog with it.
   const asker = openAsk === null ? undefined : paneSessions.get(openAsk.sessionId)
   const askedSecret = openAsk?.kind === 'secret' ? asker?.secretAsk.find((ask) => ask.id === openAsk.askId) : undefined
@@ -182,6 +185,15 @@ export function WorkspaceDialogs() {
             {recentOpen && <RecentSessionsDialog home={home} onPick={reopenSession} onStart={startNewChat} onReopened={() => { setRecentOpen(false) }} onCancel={() => { setRecentOpen(false) }} />}
             {renameId !== null && sessionMap.get(renameId) && (
               <RenameDialog session={sessionMap.get(renameId) as SessionView} onSave={(name) => { saveName(renameId, name) }} onCancel={() => { setRenameId(null) }} />
+            )}
+            {reviewFan.reviewOpen && (
+              <ReviewQueueDialog items={reviewFan.reviewItems} sessions={sessionMap} onRead={reviewFan.readTurn} onApprove={reviewFan.approve} onMerge={reviewFan.merge} onFeedback={reviewFan.feedback} onClose={() => { reviewFan.setReviewOpen(false) }} />
+            )}
+            {reviewFan.fanOutAt !== null && (
+              <FanOutDialog folder={reviewFan.fanOutAt.folder} project={reviewFan.fanOutAt.project} onStart={(prompt, agents) => { if (reviewFan.fanOutAt !== null) reviewFan.startFanOut(reviewFan.fanOutAt, prompt, agents) }} onClose={() => { reviewFan.setFanOutAt(null) }} />
+            )}
+            {reviewFan.comparing !== null && (
+              <FanOutCompare fan={reviewFan.comparing} sessions={sessions} onKeep={(id) => { if (reviewFan.comparing !== null) reviewFan.keep(reviewFan.comparing, id) }} onRead={reviewFan.readChanges} onClose={() => { reviewFan.setComparing(null) }} />
             )}
             {away.shown !== null && (
               <AwayDialog rows={away.shown.rows} gone={away.shown.gone} sessions={sessionMap} onJump={showSessionById} onClose={away.close} />

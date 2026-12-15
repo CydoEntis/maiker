@@ -37,6 +37,9 @@ and you can use either one, or both at once:
 - **Checks you can rely on.** Name a command, such as your tests, and Maiker runs it after each
   agent turn. A session whose check fails reads *failed*, not *done*.
 - **Other machines.** Add a computer you reach over ssh, and its sessions show beside your own.
+- **Review what finished.** In the desktop app, one list of every finished turn on every
+  machine to read, approve, merge or answer. Fan one prompt out to several agents, each in its
+  own worktree, compare their work side by side and keep the best.
 - **Agents that work together.** Agents can list, read, message and start other sessions through
   MCP tools, within limits you set.
 - **Your look.** 14 themes, dark and light, with every colour configurable, floating or

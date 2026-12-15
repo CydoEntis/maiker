@@ -15,9 +15,15 @@ import type { SearchHit } from '@/features/find/api'
 import { THEMES } from './theme/themes'
 import { SETUP_AGENTS } from '@/features/welcome/setup'
 import { ADD_MACHINE, type OpenProjectRequest } from './useOpenProject'
+import type { useReviewAndFanOut } from './useReviewAndFanOut'
+
+/** How much of a fan-out's prompt its palette entry shows. */
+const PROMPT_SHOWN_CHARS = 40
 
 /** The command palette's list: sessions, actions and themes. */
-export function usePaletteItems({ paletteOpen, platform, layout, sessions, projectOf, showSessionById, focusedMachineNumber, newTerminal, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject, setKeptWorktreesOpen }: {
+export function usePaletteItems({ paletteOpen, platform, layout, sessions, projectOf, showSessionById, focusedMachineNumber, newTerminal, focusedSession, addAgentTerminal, runShortcut, heads, online, preferences, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject, setKeptWorktreesOpen, reviewFan }: {
+  /** The review queue and fan-out: their windows, and the fan-outs started. */
+  reviewFan: Pick<ReturnType<typeof useReviewAndFanOut>, 'setReviewOpen' | 'reviewItems' | 'setFanOutAt' | 'fans' | 'setComparing'>
   /** The project Workspace… opens (`workspaceTargetOf`); null when no project on this computer is in front or picked. */
   /** Asks for a file to pull from the machine of a session. */
   paletteOpen: boolean
@@ -89,6 +95,12 @@ export function usePaletteItems({ paletteOpen, platform, layout, sessions, proje
       action('recent-sessions', 'Recent sessions…', () => { setRecentOpen(true) }, undefined, 'session', 'clock'),
       action('import-sessions', 'Bring in sessions…', () => { setImportOpen(true) }, undefined, 'session', 'download'),
       action('kept-worktrees', 'Worktrees…', () => { setKeptWorktreesOpen(true) }, undefined, 'session', 'worktree'),
+      action('review-queue', reviewFan.reviewItems.length === 0 ? 'Review finished turns…' : `Review finished turns (${String(reviewFan.reviewItems.length)})…`, () => { reviewFan.setReviewOpen(true) }, undefined, 'session', 'check'),
+      // A fan-out starts in the project in front, on this computer: its worktrees are made here.
+      ...(focusedSession?.repoRoot != null && focusedSession.machineName === null ? [
+        action('fan-out', 'Fan out a prompt to several agents…', () => { reviewFan.setFanOutAt({ folder: focusedSession.repoRoot ?? '', project: focusedSession.repoName ?? focusedSession.repoRoot ?? '' }) }, undefined, 'session', 'grid'),
+      ] : []),
+      ...reviewFan.fans.slice(-1).map((fan) => action('fan-out-compare', `Compare the fan-out “${fan.prompt.slice(0, PROMPT_SHOWN_CHARS)}”`, () => { reviewFan.setComparing(fan) }, undefined, 'session', 'splitRight')),
       // The side panel shows the session in front, so with none there is nothing for it to show.
       ...(focusedSession ? [
         action('show-files', 'Show files', () => { showPanelView('files') }, keys('files'), 'panel', 'files'),
@@ -105,7 +117,7 @@ export function usePaletteItems({ paletteOpen, platform, layout, sessions, proje
     ]
     for (const candidate of THEMES) items.push({ id: `theme-${candidate.name}`, label: candidate.name, detail: candidate.family, kind: 'Theme', needsQuery: true, run: () => { setPreferences((current) => ({ ...current, themeMode: candidate.light ? 'light' : 'dark', ...(candidate.light ? { lightTheme: candidate.name } : { darkTheme: candidate.name }) })) } })
     return items
-  }, [paletteOpen, layout, sessions, focusedSession, heads, preferences.keyOverrides, platform, projectOf, showSessionById, focusedMachineNumber, newTerminal, addAgentTerminal, runShortcut, online, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject, setKeptWorktreesOpen])
+  }, [paletteOpen, layout, sessions, focusedSession, heads, preferences.keyOverrides, platform, projectOf, showSessionById, focusedMachineNumber, newTerminal, addAgentTerminal, runShortcut, online, setPreferences, split, setSettingsSection, inspectRefusal, setInspectOpen, showPanelView, setFindOpen, setFocusMode, setShortcutsOpen, setLayout, startAgent, setRecentOpen, setImportOpen, setOpenProject, setKeptWorktreesOpen, reviewFan])
   /** A line some session printed, as a row that opens that session; null when the pane is not one of the window's sessions. */
   const paletteOutputItem = useCallback((hit: SearchHit, query: string): PaletteItem | null => {
     const owner = sessions.find((member) => member.machine === hit.machine && member.pane === hit.term)

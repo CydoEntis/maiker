@@ -370,6 +370,23 @@ In Changes, `m` merges a worktree's branch into the main one, then closes its
 sessions and removes the worktree and the branch. Closing the last session in a worktree
 maiker made removes the folder; its branch goes too when it's already merged.
 
+## Reviewing what agents finished
+
+Every agent that finished a turn you have not looked at, on every machine, waits to be
+reviewed. In the terminal app it is the Inbox's FINISHED group (`Ctrl+J`): `d` shows the turn
+it finished, `M` merges its worktree, `m` tells it what to change, and Delete marks it reviewed.
+In the desktop app, **Review finished turns…** in the command palette lists them the oldest
+first: Enter reads the turn's changes, `A` approves it (off the list), `M` merges its worktree
+into the main checkout (a worktree on this computer), and `F` writes feedback that is typed into
+the agent, which starts its next turn. An agent that starts again leaves the list by itself.
+
+**Fan out** (desktop app, command palette, with a project of this computer in front) gives one
+prompt to two to four agents, Claude and Codex in any mix, each in a new worktree of its own on
+a `fan/<words of the prompt>-N` branch. **Compare** shows what each changed side by side and
+reads it again while they work; **Keep this one** asks, then stops the others and removes their
+worktrees with any uncommitted changes (a branch with commits of its own stays). The kept one
+is reviewed and merged like any other.
+
 ## Recipes
 
 ```toml

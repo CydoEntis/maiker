@@ -895,6 +895,7 @@ impl App {
         };
         match (b, &mut self.mode) {
             (Bg::Changes(dir, r, now), _) => {
+                let mut open_turn = false;
                 // While a turn's changes show, the working tree is read again when it is left.
                 if let Some(View::Changes(v)) = &mut self.view
                     && v.dir == dir
@@ -915,6 +916,7 @@ impl App {
                                 r.diff_sel = None;
                             }
                             let first = keep.is_none();
+                            open_turn = first && std::mem::take(&mut v.extra.turn_first);
                             v.review = Some(r);
                             // Start on the first file not reviewed yet.
                             if first
@@ -927,6 +929,10 @@ impl App {
                         }
                         Err(e) => v.error = Some(e),
                     }
+                }
+                if open_turn && let Some(View::Changes(mut v)) = self.view.take() {
+                    self.toggle_turn(&mut v);
+                    self.view = Some(View::Changes(v));
                 }
             }
             (Bg::Diff(dir, sel, lines), _) => {
