@@ -21,7 +21,7 @@ struct Clones {
 
 fn clones(name: &str) -> Clones {
     let root = scratch(name);
-    let base = root.path().canonicalize().unwrap();
+    let base = clean_path(root.path().canonicalize().unwrap());
     let seed = base.join("seed");
     std::fs::create_dir_all(&seed).unwrap();
     git(&seed, &["init", "-q", "-b", "main"]);
@@ -96,7 +96,7 @@ fn error_of(msg: ServerMsg) -> String {
 /// and a session in its clone so the repository is one it shows.
 fn target(clones: &Clones) -> (Daemon, mpsc::Receiver<Ev>, PathBuf, PathBuf) {
     let (mut d, rx) = daemon();
-    let base = clones.root.path().canonicalize().unwrap();
+    let base = clean_path(clones.root.path().canonicalize().unwrap());
     let (claude, pastes) = (base.join("claude-there"), base.join("pastes"));
     std::fs::create_dir_all(&pastes).unwrap();
     d.claude_folder = Some(claude.clone());
@@ -119,7 +119,7 @@ fn an_agent_moves_with_its_branch_its_uncommitted_work_and_its_conversation() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _in_rt = rt.enter();
     let clones = clones("move-agent");
-    let base = clones.root.path().canonicalize().unwrap();
+    let base = clean_path(clones.root.path().canonicalize().unwrap());
     let (mut here, mut here_rx) = daemon();
     let term = claude_in(&mut here, &clones.here, &base.join("claude-here"));
 
@@ -160,7 +160,7 @@ fn an_agent_is_not_got_ready_mid_turn_unless_it_can_move_and_its_checkout_can_se
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _in_rt = rt.enter();
     let clones = clones("move-refused-here");
-    let base = clones.root.path().canonicalize().unwrap();
+    let base = clean_path(clones.root.path().canonicalize().unwrap());
     let (mut d, mut rx) = daemon();
     let term = claude_in(&mut d, &clones.here, &base.join("claude-here"));
     let pushed = git(&clones.origin, &["rev-parse", "refs/heads/feat/x"]);
@@ -189,7 +189,7 @@ fn a_move_is_refused_before_a_worktree_is_made_when_this_machine_cannot_carry_it
     let rt = tokio::runtime::Runtime::new().unwrap();
     let _in_rt = rt.enter();
     let clones = clones("move-refused-there");
-    let base = clones.root.path().canonicalize().unwrap();
+    let base = clean_path(clones.root.path().canonicalize().unwrap());
     let (mut d, mut rx, _claude, pastes) = target(&clones);
     let conversation = base.join("conversation.jsonl");
     std::fs::write(&conversation, "{}\n").unwrap();
