@@ -45,7 +45,7 @@ function useSidebarSlide(mode: SidebarMode | 'hidden'): { drawn: SidebarMode | n
 
 /** The sidebar: the docked column or the rail, and the full one in a drawer over a narrow window. */
 export function WorkspaceSidebars() {
-  const { newTerminal, updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, setPreferences, setSettingsSection, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, focusedSession } = useWorkspace()
+  const { newTerminal, updateOffer, serviceNotice, setUpdateWindowOpen, sessionsListed, sidebarSessions, sidebarMachineHeads, openedProjects, focusedId, online, canStart, root, preferences, sidebarWidth, setLiveSidebarWidth, keepSidebarWidth, setPreferences, setSettingsSection, retryNamed, openLoginNamed, copyCommand, setRenamingMachine, setUpdateAsk, showSessionById, setRenameId, setHistoryId, moveToMachine, copyPathOf, endSession, updateProgress, focusMode, sidebarMode, toggleSidebar, drawerShown, setDrawerOpen, sessionMap, setWorktreeFrom, setProjectWorktreeFrom, setOpenWorktreeFor, setOpenProject, focusedSession } = useWorkspace()
   const projectActionsFor = useProjectActions()
   const installedAgents = useInstalledAgents()
   // A session's own New worktree can move its chat into the new worktree, which only this computer's can; another
@@ -102,6 +102,8 @@ export function WorkspaceSidebars() {
       onUpdateMachine={(name, action) => { afterPick(); setUpdateAsk({ name, action }) }}
       onShowSession={(id) => { afterPick(); showSessionById(id) }}
       onRenameSession={setRenameId}
+      onStatusHistory={(id) => { afterPick(); setHistoryId(id) }}
+      onMoveToMachine={(id) => { afterPick(); moveToMachine.setMovingId(id) }}
       onCopyPath={copyPathOf}
       onNewWorktree={(id) => { afterPick(); newWorktreeFrom(id) }}
       onOpenWorktree={(id) => { afterPick(); openWorktreeOf(id) }}

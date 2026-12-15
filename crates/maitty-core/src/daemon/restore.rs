@@ -519,7 +519,7 @@ impl Daemon {
     /// An agent's resume command before model, bypass and account are applied. A Claude session
     /// with no conversation on disk (it never got a message) starts the agent fresh instead:
     /// `claude --resume` of it only prints an error, and `--continue` would pick another conversation.
-    fn resume_base(
+    pub(super) fn resume_base(
         &self,
         def: &CompiledAgent,
         session: Option<&str>,

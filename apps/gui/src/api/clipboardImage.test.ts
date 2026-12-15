@@ -1,7 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { readImage } from '@tauri-apps/plugin-clipboard-manager'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { readClipboardImage } from './clipboardImage'
+import { readClipboardImage, readHostClipboardImage } from './clipboardImage'
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn() }))
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ readImage: vi.fn() }))
@@ -39,5 +39,23 @@ describe('the picture on the system clipboard', () => {
     await readClipboardImage(LINUX)
     expect(image.rgba).toHaveBeenCalled()
     expect(close).toHaveBeenCalled()
+  })
+
+  it('is read from the host on every system for an agent’s own paste key', async () => {
+    const close = vi.fn().mockResolvedValue(undefined)
+    const image = { rgba: vi.fn().mockResolvedValue(new Uint8Array(4)), size: vi.fn().mockResolvedValue({ width: 1, height: 1 }), close }
+    vi.mocked(readImage).mockResolvedValue(image as unknown as Awaited<ReturnType<typeof readImage>>)
+    await readHostClipboardImage()
+    expect(readImage).toHaveBeenCalled()
+    expect(close).toHaveBeenCalled()
+  })
+
+  it('is nothing from the host when the clipboard holds no picture, or there is no host', async () => {
+    vi.mocked(readImage).mockRejectedValue('The clipboard contents were not available in the requested format')
+    expect(await readHostClipboardImage()).toBeNull()
+    vi.mocked(isTauri).mockReturnValue(false)
+    vi.mocked(readImage).mockClear()
+    expect(await readHostClipboardImage()).toBeNull()
+    expect(readImage).not.toHaveBeenCalled()
   })
 })

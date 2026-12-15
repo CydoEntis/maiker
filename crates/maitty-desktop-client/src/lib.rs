@@ -1010,6 +1010,57 @@ pub async fn save_project_file(term: u32, path: String, contents: String, versio
     }
 }
 
+/// Puts the checkout `term` is in back as it was in one of its daemon's own snapshots, after that
+/// daemon keeps what is there now as another one (so this can be undone the same way). The daemon
+/// refuses while an agent works in the checkout, and with `tell_agent` types a note into the pane's
+/// agent saying its files were rewound. Answers `{"Restored": n}`, the files changed.
+pub async fn restore_snapshot(term: u32, commit: String, tell_agent: bool, daemon: impl Into<Daemon>) -> Result<Value> {
+    let message = ClientMsg::Command(Command::RestoreSnapshot { term, tag: 0, commit, tell_agent });
+    match request(message, daemon).await? {
+        Reply::Repo { reply: reply @ maitty_shared::repo::RepoReply::Restored(_), .. } => Ok(serde_json::to_value(reply)?),
+        _ => bail!("The Maiker service gave an answer this app does not understand (rewind). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// How long getting an agent ready to move may take: a commit, which runs the repository's own
+/// hooks, then a push.
+const PREPARE_MOVE_TIMEOUT: Duration = Duration::from_secs(
+    maitty_shared::protocol::GIT_COMMIT_LIMIT_SECS + maitty_shared::protocol::GIT_SYNC_LIMIT_SECS + 30,
+);
+
+/// How long another machine may take to carry a moved agent on: a fetch, then a new worktree and
+/// its setup, as for any new worktree.
+const TAKE_MOVE_TIMEOUT: Duration =
+    Duration::from_secs(BRANCH_WORKTREE_TIMEOUT.as_secs() + maitty_shared::protocol::GIT_SYNC_LIMIT_SECS);
+
+/// Get the agent in `term` on this computer ready to move to another machine (ADR 0026): its work
+/// not yet committed is committed and its branch pushed to `origin`. What the other machine needs,
+/// and where its conversation file is here; or an error whose text is the daemon's reason.
+pub async fn prepare_move(term: u32) -> Result<maitty_shared::protocol::PreparedMove> {
+    let message = ClientMsg::Command(Command::PrepareMove { term });
+    let reply = answered_within(PREPARE_MOVE_TIMEOUT, async {
+        let (mut connection, version) = ipc::open_for_user_knowing_version()
+            .await
+            .context("Could not reach the Maiker service")?;
+        refuse_unless_daemon_reads(&message, version)?;
+        ask(&mut connection, &message).await
+    })
+    .await?;
+    match reply {
+        Reply::MovePrepared(prepared) => Ok(prepared),
+        _ => bail!("The Maiker service gave an answer this app does not understand (moving an agent). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
+/// Ask another machine's daemon to carry on a moved agent whose conversation file was sent to
+/// `transcript` there. The new worktree's folder once the agent's resume has started there.
+pub async fn take_move(moved: maitty_shared::protocol::MovedAgent, transcript: String, daemon: impl Into<Daemon>) -> Result<String> {
+    match request_within(ClientMsg::Command(Command::TakeMove { moved, transcript }), daemon, TAKE_MOVE_TIMEOUT).await? {
+        Reply::Text(folder) => Ok(folder),
+        _ => bail!("The Maiker service gave an answer this app does not understand (moving an agent). Restart the service in Settings, or update the app so both are the same version."),
+    }
+}
+
 /// Another machine's daemon from before `CHAT_FOLDER_SINCE` takes a chat's folder for a pane it does
 /// not have; its answer says what to do about it instead.
 fn said_of_a_chat(place: u32, error: anyhow::Error) -> anyhow::Error {

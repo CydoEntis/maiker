@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
+import { HISTORY_HINT, HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
 import { LOCAL_HEAD, type MachineHead } from './machines'
 import { toSessionView } from './session'
 import { isWaitingOnBackground } from './sidebar'
@@ -44,6 +44,13 @@ describe('what the hover card says', () => {
     const text = hoverCardText(stopped, FACTS)
     expect(text.activity).toContain('exit code 1')
     expect(text).toMatchObject({ state: 'idle', word: 'Idle' })
+  })
+
+  it('shows the ports its worktree was given after its branch, and no row without any', () => {
+    const text = hoverCardText(view({ details: { ...DETAILS, ports: [{ name: 'web', port: 41_000 }, { name: 'api', port: 41_001 }] } }), FACTS)
+    expect(kinds(text).slice(1, 3)).toEqual(['branch', 'ports'])
+    expect(rowOf(text, 'ports')).toMatchObject({ text: 'web 41000 · api 41001', mono: true })
+    expect(kinds(hoverCardText(view(), FACTS))).not.toContain('ports')
   })
 
   it('says when an agent held by its plan limit carries on', () => {
@@ -139,5 +146,15 @@ describe('why a status says what it does', () => {
     expect(whyWords('screen: idle prompt', 'Codex')).toBe('Why: read from its screen, idle prompt')
     expect(whyWords('process: an agent started', 'Codex')).toBe('Why: an agent started')
     expect(whyWords('you answered it', 'Codex')).toBe('Why: you answered it')
+  })
+})
+
+describe('where the status history is', () => {
+  it('is pointed to once there is any, and not before', () => {
+    expect(hoverCardText(view(), FACTS).history).toBeNull()
+    const changed = view({ details: { ...DETAILS, timeline: [{ at: 1, kind: 'Working', detail: 'hook: UserPromptSubmit' }] } })
+    expect(hoverCardText(changed, FACTS).history).toBe(HISTORY_HINT)
+    const refused = view({ details: { ...DETAILS, ignored: [{ at: 1, why: 'a status report without the pane’s secret' }] } })
+    expect(hoverCardText(refused, FACTS).history).toBe(HISTORY_HINT)
   })
 })

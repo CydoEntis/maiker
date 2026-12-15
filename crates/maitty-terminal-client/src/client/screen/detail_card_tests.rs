@@ -135,6 +135,15 @@ fn names_the_worktree_a_session_has_to_itself_after_its_project() {
 }
 
 #[test]
+fn shows_the_ports_its_worktree_was_given_after_its_branch() {
+    let mut own = info(Status::Working);
+    own.ports = vec![crate::protocol::WorktreePort { name: "web".into(), port: 41_000 }, crate::protocol::WorktreePort { name: "api\x1b[2J".into(), port: 41_001 }];
+    let card = detail_card(&own, &facts());
+    assert_eq!(row(&card, RowKind::Ports).text, "web 41000 · api[2J 41001");
+    assert_eq!(kinds(&card)[1..3], [RowKind::Branch, RowKind::Ports]);
+}
+
+#[test]
 fn says_this_computer_and_that_another_machine_is_offline_or_needs_an_update() {
     assert_eq!(row(&detail_card(&info(Status::Working), &facts()), RowKind::Machine).text, "This computer");
     let away = MachineFact::Other { label: "devbox".into(), down: Some("offline".into()) };
@@ -220,4 +229,34 @@ fn d_in_the_sidebar_shows_the_card_beside_the_row_and_it_follows_the_cursor_unti
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.mode, Mode::Side), "the first Esc only puts the card away");
     assert!(!frame(&mut app, 140, 36).join("\n").contains("Last active"));
+}
+
+#[test]
+fn h_on_the_card_opens_the_status_history_with_the_ignored_reports_in_it() {
+    let mut app = reference_fixture::world(Stage::None);
+    frame(&mut app, 140, 36);
+    let first = app.screen.side_items.first().cloned().expect("a row");
+    app.screen_side_set(first);
+    let key = app.screen.cursor.expect("the cursor is on a row");
+    let term = app.session_term(key).expect("the row has a terminal");
+    let info = app.snap.terms.get_mut(&term.term).expect("its pane");
+    info.status_why = "hook: Stop".into();
+    info.timeline = vec![
+        crate::protocol::TurnEvent { at: 1_000, kind: crate::protocol::TurnKind::Working, detail: "hook: UserPromptSubmit".into(), files: None },
+        crate::protocol::TurnEvent { at: 1_200, kind: crate::protocol::TurnKind::Done, detail: "hook: Stop".into(), files: None },
+    ];
+    info.ignored_reports = vec![crate::protocol::IgnoredReport { at: 1_100, why: "hook: Stop from an agent this one started".into() }];
+    let press = |app: &mut App, code| app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+
+    press(&mut app, KeyCode::Char('d'));
+    let card = frame(&mut app, 140, 36);
+    show(&card, "the card with its history key");
+    assert!(card.join("\n").contains("h status history"), "the card says how to open it: {:?}\n{}", app.screen.detail_card, card.join("\n"));
+    press(&mut app, KeyCode::Char('h'));
+    assert!(matches!(app.mode, Mode::StatusLog { .. }));
+    let rows = frame(&mut app, 140, 36);
+    show(&rows, "the status history from the card");
+    let at = |s: &str| rows.iter().position(|r| r.contains(s)).unwrap_or_else(|| panic!("{s}\n{}", rows.join("\n")));
+    assert!(rows[at("Ignored")].contains("from an agent this one started"), "a refused report is shown, and as ignored");
+    assert!(at("Finished the turn") < at("Ignored") && at("Ignored") < at("Started working"), "in time order, newest first");
 }

@@ -11,7 +11,7 @@ import { SplitTree } from './SplitTree'
 import { AGENT_LEAF, leavesOf } from '../model/splitTree'
 import { type Arrangement, focusPane, type PaneSlot, toggleMaximize } from '../model/layout'
 import { isShell } from '../model/sidebar'
-import { takesKeys } from '../model/session'
+import { agentElsewhere, takesKeys } from '../model/session'
 import { ShowSidebarButton } from './ShowSidebarButton'
 
 /** Ctrl+L: a shell clears its screen and keeps what was typed. */
@@ -79,6 +79,7 @@ export function WorkspacePane({ shown, pane, kept }: {
           onInput={(data) => { mirrorInput(session.id, data) }}
           onOpenPath={(path, line) => { openPath(session, path, line) }}
           onPasteImage={(image) => { pasteImage(session.id, image) }}
+          agentElsewhere={agentElsewhere(session)}
           onHandle={(handle) => {
             if (handle) terminalHandles.current.set(session.id, handle)
             else terminalHandles.current.delete(session.id)

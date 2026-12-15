@@ -24,7 +24,7 @@ const DEFAULTS: SettingsPreferences = {
   
   defaultAgent: 'claude',
   confirmSkipped: [],
-  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', sessionCards: 'compact', sidebarGrouping: 'project', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
+  sidebarWidth: 264, sidebarSide: 'left', sidebarSort: 'recent', terminalDock: 'bottom', terminalScreenReader: false, autoDownloadUpdates: true, restartWhenIdle: true, restartServiceWhenIdle: true, openUpdateWindow: true, monthlyBudget: null, awayAfterMinutes: 15, paneColourBy: 'machine', paneTint: false, panelPinned: false, projectIconStyle: 'letters', projectIconTint: 'colour', statusMarks: 'icons', sessionCards: 'compact', sidebarGrouping: 'project', autoResume: false, colourFileNames: true, wrapLines: false, bypassOff: ['claude', 'codex', 'gemini'], updateMachines: true, cursorBlink: false, interfaceSize: 110, keyOverrides: {},
 }
 
 describe('settings preferences', () => {
@@ -215,6 +215,14 @@ describe('settings preferences', () => {
     for (const [stored, expected] of [[50, 50], [12.5, 12.5], [0, null], [-5, null], ['50', null], [2_000_000, null], [null, null]] as const) {
       localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ monthlyBudget: stored }))
       expect(readSettingsPreferences().monthlyBudget).toBe(expected)
+    }
+  })
+
+  it('counts 15 minutes as away by default and keeps only a choice it offers', () => {
+    expect(readSettingsPreferences().awayAfterMinutes).toBe(15)
+    for (const [stored, expected] of [[0, 0], [60, 60], [7, 15], ['30', 15]] as const) {
+      localStorage.setItem('maiker.gui.settings.v1', JSON.stringify({ awayAfterMinutes: stored }))
+      expect(readSettingsPreferences().awayAfterMinutes).toBe(expected)
     }
   })
 })

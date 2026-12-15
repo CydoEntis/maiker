@@ -56,6 +56,7 @@ impl App {
             KeyCode::Char('?') if plain => self.act(Action::Help),
             KeyCode::Char(' ') if plain => return self.fold_cursor_helpers(),
             KeyCode::Char('d') if plain => self.toggle_detail_card(),
+            KeyCode::Char('h') if plain && self.screen.detail_card => return self.open_card_status_log(),
             _ => return false,
         }
         true

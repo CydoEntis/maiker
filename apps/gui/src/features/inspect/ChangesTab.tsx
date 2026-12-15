@@ -12,6 +12,7 @@ import { CommitBar, type ChangeActions } from './CommitBar'
 import { discardingOf, type FileActions, useFileMenu } from './fileMenu'
 import type { FilesProject } from './FilesTab'
 import { RepoError } from './RepoError'
+import { RewindDialog } from './RewindDialog'
 import { turnRange, type MissingSnapshot, type SnapshotRange, type TurnSpan } from './turnRange'
 import { messageOf, useRepoQuery } from './useRepoQuery'
 
@@ -157,6 +158,7 @@ export function ChangesTab({ term, machine = LOCAL_MACHINE, branch, project, fil
   // Files unticked, so left out of the commit; every changed file starts ticked.
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set())
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const [rewindOpen, setRewindOpen] = useState(false)
   if (waiting || query.isPending) return <SkeletonLines label="Reading changes" lines={5} className="mx-inspect-note" />
   if (query.isError) return <RepoError error={query.error} tab="changes" onRetry={() => { void query.refetch() }} retrying={query.isFetching} />
   const { files } = query.data
@@ -201,6 +203,10 @@ export function ChangesTab({ term, machine = LOCAL_MACHINE, branch, project, fil
     <div className="mx-changes" style={project === undefined ? undefined : { '--project': project.colour } as CSSProperties}>
       <ChangesBar term={term} machine={machine} branch={status.data?.branch ?? branch} ahead={ahead} behind={status.data?.behind ?? 0} actions={treeActions} onChanged={reread} onNotice={onNotice} />
       {scope && <ScopeLine shown={shown} why={why} onAllChanges={scope.onAllChanges} />}
+      <div className="mx-changes-rewind">
+        <button type="button" className="mx-inspect-action" onClick={() => { setRewindOpen(true) }}>Rewind to before a turn…</button>
+      </div>
+      {rewindOpen && <RewindDialog term={term} machine={machine} onNotice={onNotice} onClose={() => { setRewindOpen(false) }} />}
       {files.length > 0 ? (
         <>
           <div className="mx-changes-all">

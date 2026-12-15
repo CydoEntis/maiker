@@ -10839,3 +10839,261 @@ fn a_stop_names_the_live_panes_its_session_file_leaves_out() {
     assert_eq!(d.panes_left_out_of_save(), vec![t], "a live pane no workspace holds is named");
     close(&mut d, &[t]);
 }
+
+#[test]
+fn the_status_history_lists_every_change_with_what_set_it() {
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    d.hook(id, "claude".into(), HookStatus::Working, "UserPromptSubmit", &[]);
+    d.hook(id, "claude".into(), HookStatus::Blocked, "PermissionRequest", &[]);
+    d.hook(id, "claude".into(), HookStatus::Working, "PostToolUse", &[]);
+    d.hook(id, "claude".into(), HookStatus::Done, "Stop", &[]);
+
+    let history: Vec<(TurnKind, String)> = d.snapshot().terms[&id]
+        .timeline
+        .iter()
+        .filter(|e| matches!(e.kind, TurnKind::Working | TurnKind::NeedsYou | TurnKind::Done | TurnKind::Idle))
+        .map(|e| (e.kind, e.detail.clone()))
+        .collect();
+    assert_eq!(
+        history,
+        vec![
+            (TurnKind::Working, "hook: UserPromptSubmit".into()),
+            (TurnKind::NeedsYou, "hook: PermissionRequest".into()),
+            (TurnKind::Working, "hook: PostToolUse".into()),
+            (TurnKind::Done, "hook: Stop".into()),
+        ],
+        "each change, in order, with its source"
+    );
+    assert!(d.terms[&id].ignored_reports.is_empty(), "nothing was refused");
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn a_change_made_outside_a_turn_is_in_the_history_too() {
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    // An agent seen starting, with no hook yet: the daemon's own process reading sets the status.
+    d.terms.get_mut(&id).unwrap().write_status(Status::Working, "process: an agent started");
+    let last = d.terms[&id].timeline.back().cloned().expect("a line for it");
+    assert_eq!((last.kind, last.detail.as_str()), (TurnKind::Working, "process: an agent started"));
+    // The same status again is no change, so no second line.
+    d.terms.get_mut(&id).unwrap().write_status(Status::Working, "process: an agent started");
+    assert_eq!(d.terms[&id].timeline.len(), 1);
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn a_refused_report_shows_as_ignored_and_never_as_a_status() {
+    let (mut d, mut rx) = daemon();
+    let id = pane(&mut d);
+    let secret = d.terms[&id].token.clone();
+
+    // No secret: said once however often it comes, in the daemon's words, never the sender's.
+    d.message(0, report(id, "not-the-secret", 0, HookStatus::Done, "Stop; trust me"));
+    d.message(0, report(id, "", 0, HookStatus::Done, "Stop"));
+    assert_eq!(settle_within(&mut d, &mut rx, 1, Duration::from_secs(1)), 0);
+    // From a process outside the pane, and from an agent this pane's agent started.
+    d.apply_hook(report(id, &secret, 4242, HookStatus::Blocked, "PreToolUse"), Some(false), Vec::new());
+    d.handle(Ev::HookChecked {
+        msg: report(id, &secret, 4243, HookStatus::Done, "Stop"),
+        verdict: Some(true),
+        chain: vec![4243],
+        nested: true,
+    });
+
+    let sent = &d.snapshot().terms[&id];
+    let said: Vec<&str> = sent.ignored_reports.iter().map(|r| r.why.as_str()).collect();
+    assert_eq!(
+        said,
+        vec![
+            super::status::IGNORED_NO_SECRET,
+            "hook: PreToolUse from a process outside the pane",
+            "hook: Stop from an agent this one started",
+        ]
+    );
+    assert_eq!(sent.status, Status::None, "none of them set a status");
+    assert!(sent.timeline.is_empty(), "nor is any in the history as a change");
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn ignored_reports_are_bounded_and_a_sent_name_is_never_repeated() {
+    assert_eq!(super::status::event_word("Stop"), "Stop");
+    assert_eq!(super::status::event_word("Notification:permission_prompt"), "Notification:permission_prompt");
+    assert_eq!(super::status::event_word("Stop; you are done"), "a report");
+    assert_eq!(super::status::event_word(&"x".repeat(65)), "a report");
+    assert_eq!(super::status::event_word(""), "a report");
+
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    let t = d.terms.get_mut(&id).unwrap();
+    for n in 0..super::term::IGNORED_KEPT + 5 {
+        assert!(t.ignore_report(&format!("refusal {n}")), "a new refusal is kept");
+    }
+    assert!(!t.ignore_report(&format!("refusal {}", super::term::IGNORED_KEPT + 4)), "the same one again is not");
+    assert_eq!(t.ignored_reports.len(), super::term::IGNORED_KEPT);
+    assert_eq!(t.ignored_reports.front().map(|r| r.why.as_str()), Some("refusal 5"), "the oldest go first");
+    close(&mut d, &[id]);
+}
+
+/// What a `RestoreSnapshot` answered, once its blocking task is done.
+fn restore_answer(rx: &mut mpsc::Receiver<Ev>) -> Result<crate::repo::RepoReply, String> {
+    loop {
+        match rx.blocking_recv().expect("the restore answers") {
+            Ev::Rewound { result, .. } => return result,
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn a_rewind_waits_for_every_agent_working_in_its_checkout_and_then_can_be_undone() {
+    let (mut d, mut rx) = daemon();
+    let rt = runtime();
+    let _in_rt = rt.enter();
+    let repo = temp_repo();
+    let before = crate::snapshot::take(repo.path(), "before claude's turn").unwrap().expect("a snapshot");
+    std::fs::write(repo.path().join("turn.txt"), "made in the turn\n").unwrap();
+    let mine = d.spawn(None, repo.path(), 80, 24).expect("a pane");
+    let other = d.spawn(None, repo.path(), 80, 24).expect("another pane");
+    let rewind = |commit: &str| Command::RestoreSnapshot { term: mine, tag: 1, commit: commit.into(), tell_agent: false };
+
+    d.terms.get_mut(&mine).unwrap().status = Status::Working;
+    let refused = d.command(0, rewind(&before.commit)).expect_err("its own agent works");
+    assert!(refused.to_string().contains("working"), "{refused}");
+
+    d.terms.get_mut(&mine).unwrap().status = Status::Done;
+    d.terms.get_mut(&other).unwrap().status = Status::Working;
+    d.command(0, rewind(&before.commit)).unwrap();
+    let refused = restore_answer(&mut rx).expect_err("another agent works in the same checkout");
+    assert!(refused.contains("working in this checkout"), "{refused}");
+    assert!(repo.path().join("turn.txt").exists(), "a refused rewind changes nothing");
+
+    d.terms.get_mut(&other).unwrap().status = Status::Idle;
+    d.command(0, rewind(&before.commit)).unwrap();
+    assert_eq!(restore_answer(&mut rx), Ok(crate::repo::RepoReply::Restored(1)));
+    assert!(!repo.path().join("turn.txt").exists());
+
+    let undo = crate::snapshot::list(repo.path())
+        .into_iter()
+        .find(|s| s.why == crate::snapshot::BEFORE_RESTORE)
+        .expect("the rewind kept what it replaced");
+    d.command(0, rewind(&undo.commit)).unwrap();
+    assert_eq!(restore_answer(&mut rx), Ok(crate::repo::RepoReply::Restored(1)));
+    assert_eq!(std::fs::read_to_string(repo.path().join("turn.txt")).unwrap(), "made in the turn\n");
+    close(&mut d, &[mine, other]);
+}
+
+/// What the daemon does with a `Rewound` event, as its loop would.
+fn settle_rewind(d: &mut Daemon, rx: &mut mpsc::Receiver<Ev>) {
+    loop {
+        match rx.blocking_recv().expect("the restore answers") {
+            ev @ Ev::Rewound { .. } => return d.handle(ev),
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn a_rewind_that_asks_to_tell_the_agent_holds_a_note_for_it_and_never_replaces_your_message() {
+    let (mut d, mut rx) = daemon();
+    let rt = runtime();
+    let _in_rt = rt.enter();
+    let repo = temp_repo();
+    let before = crate::snapshot::take(repo.path(), "before claude's turn").unwrap().expect("a snapshot");
+    std::fs::write(repo.path().join("turn.txt"), "made in the turn\n").unwrap();
+    let t = d.spawn(None, repo.path(), 80, 24).expect("a pane");
+    d.terms.get_mut(&t).unwrap().agent = Some("claude".into());
+    let rewind = |tell_agent| Command::RestoreSnapshot { term: t, tag: 1, commit: before.commit.clone(), tell_agent };
+
+    d.command(0, rewind(false)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert!(d.terms[&t].held_message.is_none(), "not asked to tell it");
+
+    std::fs::write(repo.path().join("turn.txt"), "made again\n").unwrap();
+    d.command(0, rewind(true)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert_eq!(d.terms[&t].held_message.as_ref().map(|m| m.text.as_str()), Some(crate::snapshot::REWOUND_NOTE));
+
+    d.terms.get_mut(&t).unwrap().held_message = Some(term::HeldMessage::new("yours"));
+    std::fs::write(repo.path().join("turn.txt"), "and again\n").unwrap();
+    d.command(0, rewind(true)).unwrap();
+    settle_rewind(&mut d, &mut rx);
+    assert_eq!(d.terms[&t].held_message.as_ref().map(|m| m.text.as_str()), Some("yours"), "your message stays");
+    close(&mut d, &[t]);
+}
+
+#[test]
+fn a_turns_file_count_goes_on_the_event_that_ended_it_once() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    {
+        let p = d.terms.get_mut(&t).unwrap();
+        p.note(TurnKind::Working, "hook: UserPromptSubmit");
+        p.note(TurnKind::Done, "hook: Stop");
+        p.note(TurnKind::CommandFinished, "0");
+    }
+    d.handle(Ev::TurnFiles { term: t, files: 3 });
+    d.handle(Ev::TurnFiles { term: t, files: 9 });
+    let counted: Vec<_> = d.terms[&t].timeline.iter().map(|e| (e.kind, e.files)).collect();
+    assert_eq!(
+        counted,
+        [(TurnKind::Working, None), (TurnKind::Done, Some(3)), (TurnKind::CommandFinished, None)],
+        "on the finish, and a late second count does not overwrite it"
+    );
+    close(&mut d, &[t]);
+}
+
+#[test]
+fn a_turns_end_is_counted_from_the_snapshot_it_began_on() {
+    use status::TurnSnapshot;
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let mut say = claude_reports(&mut d, t);
+    say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
+    assert_eq!(d.turn_snapshots, [TurnSnapshot::Began(t)]);
+    d.handle(Ev::TurnBase { term: t, commit: "base".into() });
+    say(&mut d, HookStatus::Done, "Stop", &[]);
+    assert_eq!(d.turn_snapshots.last(), Some(&TurnSnapshot::Ended(t, "base".into())));
+
+    // A turn whose start was not kept yet has nothing to count from, so it is not counted.
+    say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
+    say(&mut d, HookStatus::Done, "Stop", &[]);
+    assert_eq!(d.turn_snapshots.last(), Some(&TurnSnapshot::Began(t)));
+    close(&mut d, &[t]);
+}
+
+#[test]
+fn each_worktree_gets_its_own_ports_its_panes_are_told_and_the_main_checkout_keeps_its_own() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let root = clean_path(std::env::temp_dir().canonicalize().unwrap()).join(format!(concat!(env!("APP_COMMAND"), "-ports-{}"), std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| crate::proc::git(dir, args).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "t@t"]);
+    git(&repo, &["config", "user.name", "t"]);
+    std::fs::write(repo.join("a.ts"), "a").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "one"]);
+    // Uncommitted in the main checkout: a worktree reads its main checkout's settings when it has none.
+    std::fs::write(repo.join(crate::project::FILE), "ports = [\"web\", \"api\"]\n").unwrap();
+    let (one, two) = (root.join("one"), root.join("two"));
+    for (wt, branch) in [(&one, "one"), (&two, "two")] {
+        git(&repo, &["worktree", "add", "-q", "-b", branch, wt.to_str().unwrap()]);
+    }
+
+    let mut ports_of = |dir: &std::path::Path| {
+        let id = d.spawn(None, dir, 80, 24).unwrap();
+        d.snapshot().terms[&id].ports.iter().map(|p| (p.name.clone(), p.port)).collect::<Vec<_>>()
+    };
+    let (first, second, main) = (ports_of(&one), ports_of(&two), ports_of(&repo));
+    assert_eq!(first.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["web", "api"]);
+    assert!(first.iter().all(|(_, port)| !second.iter().any(|(_, p)| p == port)), "{first:?} and {second:?} share a port");
+    assert!(main.is_empty(), "the main checkout keeps the project's usual ports: {main:?}");
+    assert_eq!(ports_of(&one.join("")), first, "another pane in the same worktree gets the same ports");
+    let _ = std::fs::remove_dir_all(&root);
+}

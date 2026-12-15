@@ -76,3 +76,23 @@ export function isPasteChord(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shi
   if (/Macintosh|Mac OS X/i.test(userAgent)) return false
   return event.key.toLowerCase() === 'v' && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey
 }
+
+/** What an agent's image-paste key sends when there is no image to send instead: Ctrl+V's ^V, Alt+V's ESC v. */
+const CTRL_V = '\x16'
+const ALT_V = '\x1bv'
+
+/**
+ * The bytes an agent's own image-paste key types: Ctrl+V on every system, and Alt+V, which Claude
+ * Code on Windows pastes an image with (not on macOS, where Option+V types a letter). Null for any
+ * other key. Typed into an agent on another machine, the agent reads that machine's clipboard, which
+ * never holds this computer's picture, so the pane reads this computer's first (the terminal app's
+ * `is_image_paste_key` is the same rule).
+ */
+export function agentImageKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, userAgent: string): string | null {
+  if (event.shiftKey || event.metaKey) return null
+  // Option+V on a Mac reports `√` as the key, so the key's place is asked as well.
+  if (event.key.toLowerCase() !== 'v' && event.code !== 'KeyV') return null
+  if (event.ctrlKey && !event.altKey) return CTRL_V
+  if (event.altKey && !event.ctrlKey && !/Macintosh|Mac OS X/i.test(userAgent)) return ALT_V
+  return null
+}

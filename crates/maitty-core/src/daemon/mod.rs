@@ -37,9 +37,11 @@ mod last_lines;
 mod leftover_tickets;
 mod machine_facts;
 mod machine_updates;
+mod move_agent;
 mod pane_terminal;
 mod permission_ask;
 mod persist;
+mod ports;
 mod pr;
 mod pr_list;
 mod pr_read;
@@ -203,6 +205,19 @@ pub enum Ev {
         set_up: bool,
         result: Result<(PathBuf, String), String>,
     },
+    /// An agent got ready to move to another machine (`Command::PrepareMove`), or why not.
+    MovePrepared {
+        client: ClientId,
+        result: Result<PreparedMove, String>,
+    },
+    /// The worktree of an agent moved here (`Command::TakeMove`), or why there is none; `set_up`
+    /// once the repo's setup hook has run in it.
+    MoveCarried {
+        client: ClientId,
+        moved: MovedAgent,
+        set_up: bool,
+        result: Result<PathBuf, String>,
+    },
     /// What became of a worktree after you closed its last pane.
     WorktreeAutoRemoved {
         client: ClientId,
@@ -299,6 +314,17 @@ pub enum Ev {
     RepoReady {
         client: ClientId,
         tag: u64,
+        result: Result<crate::repo::RepoReply, String>,
+    },
+    /// The snapshot a turn of `term` began from was kept.
+    TurnBase { term: TermId, commit: String },
+    /// A turn's end snapshot was counted: how many files that turn of `term` changed.
+    TurnFiles { term: TermId, files: u32 },
+    /// A `RestoreSnapshot` finished; `tell` is the pane whose agent is to be told, when it asked to be.
+    Rewound {
+        client: ClientId,
+        tag: u64,
+        tell: Option<TermId>,
         result: Result<crate::repo::RepoReply, String>,
     },
     /// A worktree hook ran: what to tell people.
@@ -507,12 +533,21 @@ struct Daemon {
     helper_projects_file: PathBuf,
     /// Worktrees the app created; closing the last thing in one removes it.
     made_worktrees: Vec<PathBuf>,
+    /// The ports each worktree holds (MAITTY-692).
+    ports: ports::PortBook,
+    /// Where Codex keeps its conversations, for one moved here (ADR 0026).
+    codex_sessions: Option<PathBuf>,
+    /// Where a window's uploads land on this machine, the only place a moved conversation is taken from.
+    pastes: Vec<PathBuf>,
     refusals: failure::Refusals,
     /// Follow-ups and held messages sent with an operation, so a retry is not typed twice.
     terminal_sends: terminal_sends::TerminalSends,
     /// Tests note why each pane snapshot was asked for instead of taking it.
     #[cfg(test)]
     pane_snapshots: Vec<String>,
+    /// And which end of a turn each was, when it was one.
+    #[cfg(test)]
+    turn_snapshots: Vec<status::TurnSnapshot>,
     session_path: PathBuf,
     session_saved_ticket: u64,
     /// Session writes dispatched and not yet reported back (see `dispatch_session_save`).
@@ -1011,6 +1046,11 @@ impl Daemon {
                 anyhow::bail!("stopping a session outside Maiker is yours to do, not a pane's")
             }
             Command::StopElsewhere { .. } => self.may(client, Grant::Start, None),
+            Command::PrepareMove { .. } | Command::TakeMove { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("moving an agent to another machine is yours to do, not a pane's")
+            }
+            Command::PrepareMove { term } => self.may(client, Grant::Write, Some(*term)),
+            Command::TakeMove { .. } => self.may(client, Grant::Start, None),
             Command::CancelClone { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("Only a human client can cancel a clone")
             }
@@ -1240,10 +1280,17 @@ impl Daemon {
             helper_projects: helpers::Projects::default(),
             helper_projects_file: helpers::path(),
             made_worktrees: Vec::new(),
+            // Tests never write the machine's book.
+            ports: if cfg!(test) { ports::PortBook::kept_in(None) } else { ports::PortBook::on_this_machine() },
+            // Tests never touch this machine's Codex folder or uploads.
+            codex_sessions: if cfg!(test) { None } else { usage::codex_sessions() },
+            pastes: if cfg!(test) { Vec::new() } else { move_agent::paste_folders() },
             refusals: failure::Refusals::default(),
             terminal_sends: terminal_sends::TerminalSends::default(),
             #[cfg(test)]
             pane_snapshots: Vec::new(),
+            #[cfg(test)]
+            turn_snapshots: Vec::new(),
             session_path: if cfg!(test) {
                 PathBuf::new()
             } else {
@@ -2197,6 +2244,11 @@ impl Daemon {
                 set_up,
                 result,
             } => self.branch_worktree_made(client, set_up, result),
+            Ev::MovePrepared { client, result } => match result {
+                Ok(prepared) => self.send(client, ServerMsg::Reply(Reply::MovePrepared(prepared))),
+                Err(why) => self.send(client, ServerMsg::Error(why)),
+            },
+            Ev::MoveCarried { client, moved, set_up, result } => self.move_carried(client, moved, set_up, result),
             Ev::ClosedSessionReady { client, cmd, result } => {
                 self.closed_session_ready(client, cmd, result)
             }
@@ -2232,6 +2284,8 @@ impl Daemon {
                 if nested {
                     if let ClientMsg::Hook { term, event, .. } = &msg {
                         tracing::debug!("pane {term}: ignoring {event} from an agent its agent started");
+                        let why = format!("hook: {} from an agent this one started", status::event_word(event));
+                        self.ignore_report(*term, &why);
                     }
                     return;
                 }
@@ -2354,6 +2408,17 @@ impl Daemon {
                 Ok(reply) => self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply })),
                 Err(e) => self.send(client, ServerMsg::Error(e)),
             },
+            Ev::TurnBase { term, commit } => self.turn_base_kept(term, commit),
+            Ev::TurnFiles { term, files } => self.turn_files_counted(term, files),
+            Ev::Rewound { client, tag, tell, result } => match result {
+                Ok(reply) => {
+                    if let Some(term) = tell {
+                        self.tell_rewound(term);
+                    }
+                    self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply }));
+                }
+                Err(e) => self.send(client, ServerMsg::Error(e)),
+            },
             Ev::MoveReady {
                 client,
                 term,
@@ -2418,6 +2483,9 @@ impl Daemon {
             Ev::WorktreesVanished { gone } => {
                 self.made_worktrees
                     .retain(|m| !gone.iter().any(|g| same_path(g, m)));
+                for top in &gone {
+                    self.ports.free(top);
+                }
             }
             Ev::WorktreesTidied {
                 client,
@@ -2426,6 +2494,9 @@ impl Daemon {
                 answer_each,
             } => {
                 self.pending_ops -= 1;
+                for gone in &removed {
+                    self.ports.free(&gone.top);
+                }
                 if answer_each {
                     self.send(client, ServerMsg::Reply(tidied_answer(removed, kept)));
                 } else {
@@ -2445,6 +2516,7 @@ impl Daemon {
                 self.pending_ops -= 1;
                 match result {
                     Ok(()) => {
+                        self.ports.free(&path);
                         self.send(
                             client,
                             ServerMsg::Notice(format!("removed worktree {}", path.display())),
@@ -2572,6 +2644,7 @@ impl Daemon {
                 };
                 if !term::same_secret(&pane.token, token) {
                     tracing::info!("ignoring a status report for pane {term} without its secret");
+                    self.ignore_report(term, status::IGNORED_NO_SECRET);
                     return;
                 }
                 let job = HookJob {
@@ -3419,6 +3492,13 @@ impl Daemon {
                         exit: t.exit,
                         began_as_agent: t.began_as_agent,
                         timeline: t.timeline.iter().cloned().collect(),
+                        ignored_reports: t.ignored_reports.iter().cloned().collect(),
+                        // A pane found again after a restart was not started here: its worktree's ports are looked up.
+                        ports: if t.ports.is_empty() {
+                            t.head.as_ref().filter(|h| h.linked).map(|h| self.ports.of(&h.top).to_vec()).unwrap_or_default()
+                        } else {
+                            t.ports.clone()
+                        },
                         subagents: t.subagents.iter().map(|(_, k)| k.clone()).collect(),
                         started_by: t.started_by,
                         started_by_chat: t.started_by_chat,
@@ -3665,6 +3745,8 @@ impl Daemon {
             self.adopt = Some((dir, term));
         }
         let once = std::mem::take(&mut self.next_once);
+        let worktree_ports = self.worktree_ports(cwd);
+        let env = ports::env_of(&worktree_ports);
         let mut t = Term::spawn(
             &self.cfg,
             SpawnSpec {
@@ -3676,10 +3758,12 @@ impl Daemon {
                 cols,
                 rows,
                 once,
+                env: &env,
             },
             self.tx.clone(),
         )?;
         t.account = account;
+        t.ports = worktree_ports;
         let agent_here = self.agent_in_cmd(inner);
         t.began_as_agent = agent_here.is_some();
         self.terms.insert(id, t);
@@ -3929,6 +4013,8 @@ mod branch_agent_tests;
 mod helper_queue_tests;
 #[cfg(test)]
 mod logic_tests;
+#[cfg(test)]
+mod move_agent_tests;
 #[cfg(test)]
 mod status_writers;
 #[cfg(test)]

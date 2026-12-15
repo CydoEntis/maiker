@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RepoSnapshot } from './api'
-import { SNAPSHOT_SKEW_MS, turnRange } from './turnRange'
+import { lastTurn, SNAPSHOT_SKEW_MS, turnRange } from './turnRange'
 
 const SECOND = 1000
 const snap = (commit: string, atSeconds: number, why = 'before claude\'s turn'): RepoSnapshot => ({ commit, at: atSeconds, why })
@@ -42,5 +42,21 @@ describe('picking the snapshots around a turn', () => {
   it('says the start snapshot is missing when none was taken by the start of the turn', () => {
     expect(turnRange([snap('later', 200)], turn(100, 130))).toEqual({ missing: 'before' })
     expect(turnRange([], turn(100, 130))).toEqual({ missing: 'before' })
+  })
+})
+
+describe('the last turn', () => {
+  it('runs from the first Working after the turn before to what ended it, a stop for you inside it', () => {
+    const timeline = [
+      { at: 10, kind: 'Working' }, { at: 20, kind: 'Done' },
+      { at: 30, kind: 'Working' }, { at: 35, kind: 'NeedsYou' }, { at: 40, kind: 'Working' }, { at: 50, kind: 'Done' },
+      { at: 60, kind: 'Prompt' },
+    ]
+    expect(lastTurn(timeline)).toEqual({ startedAtMs: 30_000, endedAtMs: 50_000 })
+  })
+
+  it('is none before a turn has ended', () => {
+    expect(lastTurn([])).toBeNull()
+    expect(lastTurn([{ at: 1, kind: 'Working' }])).toBeNull()
   })
 })

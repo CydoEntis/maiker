@@ -112,7 +112,38 @@ const SCREEN_DONE_QUIET: Duration = Duration::from_secs(5);
 /// prompt "recovers" the end two seconds later, which rang for nothing.
 const SCREEN_FINISH_MIN_TURN_SECS: u64 = 5;
 
+/// The longest hook event name a refused report is shown with.
+const IGNORED_EVENT_MAX: usize = 64;
+/// A refused report from a sender without the pane's secret: nothing it sent is repeated.
+pub(super) const IGNORED_NO_SECRET: &str = "a status report without the pane's secret";
+
+/// A hook's event as a refused report names it: its own name when it is a plain one (`Stop`,
+/// `Notification:permission_prompt`), else `a report`, so a sender cannot put words in the history.
+pub(super) fn event_word(event: &str) -> &str {
+    let plain = !event.is_empty()
+        && event.len() <= IGNORED_EVENT_MAX
+        && event.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c));
+    if plain { event } else { "a report" }
+}
+
+/// Which end of an agent's turn a snapshot keeps: its start, whose commit the end counts from, or
+/// its end, counted from that start.
+#[derive(Debug, PartialEq)]
+pub(super) enum TurnSnapshot {
+    Began(TermId),
+    Ended(TermId, String),
+}
+
 impl Daemon {
+    /// Keep a refused report on `term` for its status history; the pane is sent again only when it is new.
+    pub(super) fn ignore_report(&mut self, term: TermId, why: &str) {
+        if let Some(t) = self.terms.get_mut(&term)
+            && t.ignore_report(why)
+        {
+            self.dirty = true;
+        }
+    }
+
     /// A status report whose sender checked out (`verdict`: did its process chain lead to
     /// the pane; None when it couldn't be traced and the secret decides).
     pub(super) fn apply_hook(&mut self, msg: ClientMsg, verdict: Option<bool>, chain: Vec<u32>) {
@@ -146,6 +177,7 @@ impl Daemon {
                 tracing::info!(
                     "ignoring a status report for pane {term} from pid {pid} outside it"
                 );
+                self.ignore_report(term, &format!("hook: {} from a process outside the pane", event_word(&event)));
                 return;
             }
             Some(true) => {
@@ -172,6 +204,7 @@ impl Daemon {
             && t.session.as_deref().is_some_and(|own| own != id)
         {
             tracing::debug!("pane {term}: ignoring {event} from session {id} inside its own agent's turn");
+            self.ignore_report(term, &format!("hook: {} from another session during this one's turn", event_word(&event)));
             return;
         }
         if let Some(t) = self.terms.get_mut(&term) {
@@ -682,18 +715,28 @@ impl Daemon {
     /// Keep a pane's folder as its turn left it, at most once a turn: called where its checks
     /// start, and when it was cancelled, which starts none (a late turn end may follow).
     pub(super) fn snapshot_after_turn(&mut self, term: TermId) {
-        let Some((agent, dir)) = self.terms.get_mut(&term).and_then(|t| {
+        let Some((agent, dir, base)) = self.terms.get_mut(&term).and_then(|t| {
             let due = std::mem::replace(&mut t.after_snapshot_due, false);
-            Some((t.agent.clone().filter(|_| due)?, t.cwd.clone()))
+            let base = t.turn_base.take();
+            Some((t.agent.clone().filter(|_| due)?, t.cwd.clone(), base))
         }) else {
             return;
         };
-        self.snapshot_pane(format!("after {agent}'s turn"), dir);
+        let counted = base.map(|base| TurnSnapshot::Ended(term, base));
+        self.snapshot_pane(format!("after {agent}'s turn"), dir, counted);
     }
 
-    /// Keep a pane's folder as it is now. Tests only note it: they'd write refs into whatever
-    /// repo they run from.
-    fn snapshot_pane(&mut self, why: String, dir: std::path::PathBuf) {
+    /// The snapshot a turn of `term` began from was kept: its end counts the files changed since.
+    pub(super) fn turn_base_kept(&mut self, term: TermId, commit: String) {
+        if let Some(t) = self.terms.get_mut(&term) {
+            t.turn_base = Some(commit);
+        }
+    }
+
+    /// Keep a pane's folder as it is now; `turn` says which end of a turn it is, so the files the
+    /// turn changed can be counted. Tests only note it: they'd write refs into whatever repo they
+    /// run from.
+    fn snapshot_pane(&mut self, why: String, dir: std::path::PathBuf, turn: Option<TurnSnapshot>) {
         if !self.cfg.snapshots.enabled {
             return;
         }
@@ -701,9 +744,23 @@ impl Daemon {
         {
             let _ = dir;
             self.pane_snapshots.push(why);
+            self.turn_snapshots.extend(turn);
         }
         #[cfg(not(test))]
-        self.snapshot_off_loop(why, dir);
+        self.snapshot_off_loop(why, dir, turn);
+    }
+
+    /// How many files a turn of `term` changed, now that its end snapshot is counted: it goes on the
+    /// event that ended the turn, the newest finish or idle in its timeline.
+    pub(super) fn turn_files_counted(&mut self, term: TermId, files: u32) {
+        let Some(t) = self.terms.get_mut(&term) else { return };
+        let ended = t.timeline.iter_mut().rev().find(|e| matches!(e.kind, TurnKind::Done | TurnKind::Idle));
+        if let Some(event) = ended
+            && event.files.is_none()
+        {
+            event.files = Some(files);
+            self.dirty = true;
+        }
     }
 
     /// Keep `dir`'s files as they are, off the loop. Outside git nothing is kept, and a
@@ -711,14 +768,29 @@ impl Daemon {
     /// newest snapshot's, that one stands, so a turn's end and the next one's start, taken
     /// together, may be kept under either label.
     #[cfg(not(test))]
-    fn snapshot_off_loop(&self, why: String, dir: std::path::PathBuf) {
+    fn snapshot_off_loop(&self, why: String, dir: std::path::PathBuf, turn: Option<TurnSnapshot>) {
         let tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
-            if let Err(e) = crate::snapshot::take(&dir, &why) {
-                let _ = tx.blocking_send(Ev::HookRan(format!(
-                    "couldn't snapshot {}: {e}",
-                    dir.display()
-                )));
+            let kept = match crate::snapshot::take(&dir, &why) {
+                Ok(Some(kept)) => kept,
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.blocking_send(Ev::HookRan(format!("couldn't snapshot {}: {e}", dir.display())));
+                    return;
+                }
+            };
+            match turn {
+                Some(TurnSnapshot::Began(term)) => {
+                    let _ = tx.blocking_send(Ev::TurnBase { term, commit: kept.commit });
+                }
+                Some(TurnSnapshot::Ended(term, base)) => match crate::snapshot::files_between_commits(&dir, &base, &kept.commit) {
+                    Ok(files) => {
+                        let _ = tx.blocking_send(Ev::TurnFiles { term, files });
+                    }
+                    // Only the count is missing: the turn's snapshots are kept all the same.
+                    Err(e) => tracing::warn!("couldn't count the files pane {term}'s turn changed: {e}"),
+                },
+                None => {}
             }
         });
     }
@@ -771,15 +843,6 @@ impl Daemon {
         if new == Status::Working {
             t.exit = None;
         }
-        if let Some(kind) = match new {
-            Status::Working => Some(TurnKind::Working),
-            Status::Blocked => Some(TurnKind::NeedsYou),
-            Status::Done => Some(TurnKind::Done),
-            Status::Idle => Some(TurnKind::Idle),
-            Status::None | Status::Unknown => None,
-        } {
-            t.note(kind, why);
-        }
         if new == Status::Working {
             t.turn_end_handled = false;
             t.after_snapshot_due = true;
@@ -805,7 +868,7 @@ impl Daemon {
             self.snapshot_after_turn(term);
         }
         if let Some((agent, dir)) = before_turn {
-            self.snapshot_pane(format!("before {agent}'s turn"), dir);
+            self.snapshot_pane(format!("before {agent}'s turn"), dir, Some(TurnSnapshot::Began(term)));
         }
         // Whatever it was about to say is out of date now.
         if let Some(t) = self.terms.get_mut(&term) {

@@ -122,7 +122,7 @@ pub(in crate::client) fn draw_changes(app: &mut App, buf: &mut Buffer, area: Rec
     let dim = Style::default().fg(t.muted).bg(t.bg);
     put(buf, inner.x, inner.y, &[seg(branch_line(r, v.extra.remote.as_ref().map(|m| m.machine.as_str())), Style::default().fg(t.strong).bg(t.bg))], inner.right());
     if turn {
-        let scope = [seg("This turn's changes", Style::default().fg(t.accent).bg(t.bg).add_modifier(Modifier::BOLD)), seg(" · a all changes", dim)];
+        let scope = [seg("This turn's changes", Style::default().fg(t.accent).bg(t.bg).add_modifier(Modifier::BOLD)), seg(" · a all changes · R rewind to before it", dim)];
         put(buf, inner.x, inner.y + 1, &scope, inner.right());
     }
     if r.files.is_empty() {

@@ -11,6 +11,11 @@ pub fn ago(d: Duration) -> Instant {
     now.checked_sub(d).unwrap_or(now)
 }
 
+/// Now, in unix seconds; 0 on a clock set before 1970.
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// The local wall-clock time of `unix` (seconds) as `14:22`.
 pub fn local_hm(unix: u64) -> String {
     let (h, m, _) = time_of_day(unix, local_offset(unix));

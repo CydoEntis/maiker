@@ -229,6 +229,10 @@ fn draw_overlays(app: &mut App, f: &mut Frame, area: Rect, t: &crate::theme::The
             let (term, top) = (*term, *top);
             super::screen::draw_status_log(app, f, area, &t, term, top);
         }
+        Mode::Away { rows, gone, sel } => {
+            let (rows, gone, sel) = (rows.clone(), *gone, *sel);
+            super::screen::draw_away(app, f, area, &t, &rows, gone, sel);
+        }
         Mode::History { sel } => {
             let sel = *sel;
             super::screen::draw_history(app, f, area, &t, sel);

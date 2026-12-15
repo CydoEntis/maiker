@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isPasteChord, listenForImagePaste, pickFromClipboard, unsupportedMessage } from './clipboardImage'
+import { agentImageKey, isPasteChord, listenForImagePaste, pickFromClipboard, unsupportedMessage } from './clipboardImage'
 import { readClipboardImage } from '@/api/clipboardImage'
 
 vi.mock('@/api/clipboardImage', () => ({ readClipboardImage: vi.fn(() => Promise.resolve(null)) }))
@@ -153,5 +153,29 @@ describe('the paste chord', () => {
     ['Shift+V without Ctrl is typing', linux, key({ ctrlKey: false, shiftKey: true }), false],
   ])('%s', (_name, agent, event, expected) => {
     expect(isPasteChord(event, agent)).toBe(expected)
+  })
+})
+
+describe('an agent’s own image-paste key', () => {
+  const key = (init: Partial<Parameters<typeof agentImageKey>[0]>) => ({ key: 'v', code: 'KeyV', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...init })
+  const linux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15'
+  const windows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebView2'
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'
+
+  // The bytes it types when the clipboard holds no picture; null: not the key, it goes on as before.
+  it.each([
+    ['Ctrl+V on Linux', linux, key({ ctrlKey: true }), '\x16'],
+    ['Ctrl+V on Windows', windows, key({ ctrlKey: true }), '\x16'],
+    ['Ctrl+V on macOS', mac, key({ ctrlKey: true }), '\x16'],
+    ['Alt+V on Windows, Claude Code’s own key there', windows, key({ altKey: true }), '\x1bv'],
+    ['Alt+V on Linux', linux, key({ altKey: true }), '\x1bv'],
+    ['Option+V on macOS types a letter', mac, key({ altKey: true, key: '√' }), null],
+    ['Ctrl+Shift+V is the paste chord, not this key', linux, key({ ctrlKey: true, shiftKey: true }), null],
+    ['Cmd+V is the Mac’s paste', mac, key({ metaKey: true }), null],
+    ['Ctrl+Alt+V is something else', windows, key({ ctrlKey: true, altKey: true }), null],
+    ['plain V is typing', linux, key({}), null],
+    ['Ctrl+C is not it', linux, key({ ctrlKey: true, key: 'c', code: 'KeyC' }), null],
+  ])('%s', (_name, agent, event, expected) => {
+    expect(agentImageKey(event, agent)).toBe(expected)
   })
 })

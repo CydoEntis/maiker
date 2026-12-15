@@ -13,6 +13,9 @@ export type ConfirmCopy = {
   danger: boolean
 }
 
+/** Keeping one agent of a fan-out: its branch, and the others' branches, whose worktrees go. */
+export type KeepingFanOut = { kept: string; others: readonly string[] }
+
 /** One session about to be closed, as its row names it. */
 export type ClosingSession = {
   name: string
@@ -127,6 +130,13 @@ const CONFIRMS = {
     confirmLabel: 'Restart and end sessions',
     danger: true,
   }),
+  'keep-fan-out': ({ kept, others }: KeepingFanOut): ConfirmCopy => ({
+    title: `Keep ${kept} and remove the ${others.length === 1 ? 'other' : `other ${String(others.length)}`}?`,
+    body: `The ${others.length === 1 ? 'agent' : 'agents'} on ${listed(others)} ${others.length === 1 ? 'stops' : 'stop'}, and ${others.length === 1 ? 'its worktree is' : 'their worktrees are'} removed with any changes not committed.`,
+    note: 'A branch with commits of its own stays, so committed work is not lost.',
+    confirmLabel: 'Keep and remove the rest',
+    danger: true,
+  }),
   'delete-new-file': (path: string): ConfirmCopy => ({ title: `Delete “${nameOf(path)}”?`, body: `${path} is a new file that was never committed, so discarding it deletes it for good.`, note: 'It cannot be brought back.', confirmLabel: 'Delete file', danger: true }),
 }
 
@@ -139,7 +149,7 @@ const COPY: { readonly [K in ConfirmKind]: (subject: Subject[K]) => ConfirmCopy 
 export const CONFIRM_KINDS = Object.keys(CONFIRMS) as readonly ConfirmKind[]
 
 /** The kinds that ask every time: what they do cannot be brought back by any means, so no earlier answer stands in for this one. */
-const ALWAYS_ASKED: ReadonlySet<ConfirmKind> = new Set<ConfirmKind>(['delete-new-file', 'restart-machine-service'])
+const ALWAYS_ASKED: ReadonlySet<ConfirmKind> = new Set<ConfirmKind>(['delete-new-file', 'restart-machine-service', 'keep-fan-out'])
 
 /** Whether `kind` offers "Don't ask again". */
 export function canSkip(kind: ConfirmKind): boolean {

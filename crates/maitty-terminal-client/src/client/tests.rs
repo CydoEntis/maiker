@@ -162,6 +162,8 @@ mod design_tests {
             exit: None,
             ask: None,
             timeline: Vec::new(),
+            ignored_reports: Vec::new(),
+            ports: Vec::new(),
             began_as_agent: false,
         }
     }

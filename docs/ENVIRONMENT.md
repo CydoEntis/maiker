@@ -283,8 +283,21 @@ a word of `maitty_shared::sounds::CHOICES` (the built-in sounds, then `off`); de
 name this build does not know plays the kind's default. Choosing a sound through the shared settings
 (`sound_needs`, `sound_done`, `sound_volume`, read since `SOUND_SETTINGS_SINCE`) turns `notify.sound` and
 that sound's switch on, and `off` turns that switch off; either app may change them. The sounds are
-made in `maitty-shared` (`sounds.rs`): the daemon plays them through the system's player when no window
-is open, and the desktop app asks its host for the same audio (`list_sounds`, `sound_wav`) to play them while it is.
+made in `maitty-shared` (`sounds.rs`) and played by the system's own player (`maitty-host-programs`'
+`sound.rs`: PowerShell's media player, `afplay`, or `paplay` / `pw-play` / `canberra-gtk-play`): by the daemon
+when no window is open, and by the desktop app's host while it is (`list_sounds`, `play_sound`). The web view's
+audio is not used: it waits for a click in the window, and a Linux AppImage's web view may have none.
+
+## Project-specific: worktree ports
+
+A project's `.maiker.toml` may list the ports its worktrees need (`ports = ["web", "api"]`; names of
+lowercase letters, digits, `_` and `-`, at most 8). The daemon gives each linked worktree of it a port
+per name from 41000–41999 (`daemon/ports.rs`), skipping any held by another worktree or that a program
+on the machine listens on (tried on every IPv4 address, loopback and, where there is one, IPv6). The
+book is `worktree-ports.json` in the data folder, one per machine: every service on it reads it again
+before handing out a port. A worktree keeps its ports while it lives; they go back when it is removed,
+tidied or found gone. They are set in a pane's environment when it starts and in its worktree hooks,
+and sent as `TermInfo.ports`. The main checkout gets none.
 
 ## Project-specific: inactive worktrees
 
@@ -331,6 +344,7 @@ when nothing supported uses it.
 | `AGENT_SSH`, `AGENT_REMOTE_CMD` | replace `ssh` / the remote `maiker` command (`AGENT_REMOTE_CMD` is one program path); removed from every pane's environment, like `AGENT_REMOTE` | user |
 | `AGENT_UPDATE_PROGRESS` | `1` makes `maiker machine update` print a `progress: N` line on stderr as each stage ends (the desktop app sets it; a person at a terminal never sees it) | desktop app |
 | `AGENT_TERM_ID`, `AGENT_PANE_TOKEN` | the pane's id and secret, set inside every pane | daemon |
+| `PORT`, `AGENT_PORT_<NAME>` | the ports the worktree a pane or worktree hook runs in was given, one per name its project's `.maiker.toml` lists in `ports` (`PORT` is the first); see *worktree ports* | daemon |
 | `AGENT_SHOW` | tests print rendered frames | developer |
 | `AGENT_NO_INTEGRATE` | `1`: the installers and `maiker update` leave agents' config alone instead of running `maiker integrate`, and `maiker uninstall` leaves it alone too | user |
 | `AGENT_NO_GPU_FORCE` | `1`: the desktop app on Linux leaves the web view's drawing variables alone (it otherwise sets `WEBKIT_FORCE_DMABUF_RENDERER=1` and `__NV_DISABLE_EXPLICIT_SYNC=1` for NVIDIA under Wayland; see [PERFORMANCE](PERFORMANCE.md#the-page-was-drawn-on-the-cpu-2026-11-10)) | user |

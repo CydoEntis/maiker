@@ -1,4 +1,5 @@
 mod add_machine;
+mod agent_move;
 mod app_log;
 mod file_send;
 mod image_paste;
@@ -478,6 +479,25 @@ async fn start_github_sign_in(
         .map_err(|error| format!("{error:#}"))
 }
 
+/// Rewinds the checkout `term` is in to one of its daemon's snapshots (this computer's, or `machine`'s
+/// through its own daemon). That daemon keeps what is there now first, so the rewind can be undone,
+/// refuses while an agent works in the checkout, and with `tell_agent` tells the pane's agent its files
+/// were rewound. Answers `{"Restored": n}`.
+#[tauri::command]
+async fn restore_snapshot(
+    app: tauri::AppHandle,
+    wire: tauri::State<'_, terminal_stream::Wire>,
+    machine: Option<u16>,
+    term: u32,
+    commit: String,
+    tell_agent: bool,
+) -> Result<serde_json::Value, String> {
+    let daemon = wire.restore_daemon(machine, &commit, || daemon_executable(&app))?;
+    maitty_desktop_client::restore_snapshot(term, commit, tell_agent, daemon)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
 #[tauri::command]
 async fn send_when_agent_ready(
     app: tauri::AppHandle,
@@ -835,7 +855,7 @@ pub fn run() {
             terminal_stream::set_shared_setting,
             terminal_stream::set_newer_shared_setting,
             sounds::list_sounds,
-            sounds::sound_wav,
+            sounds::play_sound,
             output_socket::open_terminal_socket,
             terminal_replay,
             send_terminal_input,
@@ -857,6 +877,8 @@ pub fn run() {
             start_shell_session,
             rename_terminal_session,
             send_when_agent_ready,
+            restore_snapshot,
+            agent_move::move_agent,
             mark_terminal_seen,
             answer_helpers,
             answer_chat_helpers,
