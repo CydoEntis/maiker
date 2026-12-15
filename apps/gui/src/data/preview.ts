@@ -39,7 +39,7 @@ export type TerminalDetails = {
   /** Snoozed until this time, in unix seconds (`TermInfo.snoozed_until`); null or absent when it is awake. */
   snoozedUntil?: number | null
   /** The latest turn events, oldest first; `at` is unix seconds. */
-  timeline: Array<{ at: number; kind: TurnKind; detail: string }>
+  timeline: Array<{ at: number; kind: TurnKind; detail: string; files?: number | null }>
   /** Status reports the daemon refused, oldest first (`TermInfo.ignored_reports`); `at` is unix seconds. Absent or empty when none were. */
   ignored?: Array<{ at: number; why: string }>
   /** The last command ended in failure, as the shell reported it (a non-zero exit code); null when nothing failed. Only the daemon sets it. */

@@ -291,6 +291,9 @@ pub struct Term {
     /// This turn's folder is still to be kept as it ends. Cleared once kept, and for a
     /// finish guessed from a title blink; a new turn sets it, as `turn_end_handled` clears.
     pub after_snapshot_due: bool,
+    /// The snapshot this turn's files began from (the one taken, or found unchanged, as it began),
+    /// so its end can count the files it changed. None until that snapshot is kept.
+    pub turn_base: Option<String>,
     /// Activity present at turn end must not reopen that turn unless its live footer changes.
     pub ended_activity: Option<String>,
     pub screen_blocked_from: Option<Status>,
@@ -1232,6 +1235,7 @@ impl Term {
             turn_seen_at: None,
             turn_end_handled: false,
             after_snapshot_due: true,
+            turn_base: None,
             ended_activity: None,
             screen_blocked_from: None,
             quiet_since: None,
@@ -1464,6 +1468,7 @@ impl Term {
             at: unix_now(),
             kind,
             detail: detail.to_string(),
+            files: None,
         });
     }
 

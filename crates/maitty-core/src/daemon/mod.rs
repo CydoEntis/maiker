@@ -301,6 +301,10 @@ pub enum Ev {
         tag: u64,
         result: Result<crate::repo::RepoReply, String>,
     },
+    /// The snapshot a turn of `term` began from was kept.
+    TurnBase { term: TermId, commit: String },
+    /// A turn's end snapshot was counted: how many files that turn of `term` changed.
+    TurnFiles { term: TermId, files: u32 },
     /// A `RestoreSnapshot` finished; `tell` is the pane whose agent is to be told, when it asked to be.
     Rewound {
         client: ClientId,
@@ -520,6 +524,9 @@ struct Daemon {
     /// Tests note why each pane snapshot was asked for instead of taking it.
     #[cfg(test)]
     pane_snapshots: Vec<String>,
+    /// And which end of a turn each was, when it was one.
+    #[cfg(test)]
+    turn_snapshots: Vec<status::TurnSnapshot>,
     session_path: PathBuf,
     session_saved_ticket: u64,
     /// Session writes dispatched and not yet reported back (see `dispatch_session_save`).
@@ -1251,6 +1258,8 @@ impl Daemon {
             terminal_sends: terminal_sends::TerminalSends::default(),
             #[cfg(test)]
             pane_snapshots: Vec::new(),
+            #[cfg(test)]
+            turn_snapshots: Vec::new(),
             session_path: if cfg!(test) {
                 PathBuf::new()
             } else {
@@ -2363,6 +2372,8 @@ impl Daemon {
                 Ok(reply) => self.send(client, ServerMsg::Reply(Reply::Repo { tag, reply })),
                 Err(e) => self.send(client, ServerMsg::Error(e)),
             },
+            Ev::TurnBase { term, commit } => self.turn_base_kept(term, commit),
+            Ev::TurnFiles { term, files } => self.turn_files_counted(term, files),
             Ev::Rewound { client, tag, tell, result } => match result {
                 Ok(reply) => {
                     if let Some(term) = tell {

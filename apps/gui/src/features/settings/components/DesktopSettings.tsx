@@ -36,7 +36,7 @@ import type { AddMachineOptions, Added, Grant, HostChoice, MachineActivity, Upda
 import type { MachineHead, UpdateAction } from '@/features/workspace/model/machines'
 import { UsagePage } from '@/features/usage/UsagePage'
 import type { OpenSession } from '@/features/usage/UsageTable'
-import { BYPASS_AGENTS, bypasses, INTERFACE_SIZES, LINE_HEIGHT_CHOICES, SCROLL_SPEED_CHOICES, SCROLLBACK_CHOICES, SIDEBAR_WIDTH_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, type CursorStyle, type ScrollbackLines, type ScrollSpeed, type TerminalLineHeight, type SettingsPreferences } from '../preferences'
+import { AWAY_CHOICES, AWAY_HOUR, AWAY_NEVER, BYPASS_AGENTS, bypasses, type AwayAfterMinutes, INTERFACE_SIZES, LINE_HEIGHT_CHOICES, SCROLL_SPEED_CHOICES, SCROLLBACK_CHOICES, SIDEBAR_WIDTH_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN, type CursorStyle, type ScrollbackLines, type ScrollSpeed, type TerminalLineHeight, type SettingsPreferences } from '../preferences'
 
 export type DesktopSettingsSection = 'general' | 'appearance' | 'terminal' | 'keys' | 'notifications' | 'agents' | 'machines' | 'updates' | 'usage'
 
@@ -519,6 +519,7 @@ const NORMAL_WEIGHTS = weightOptions([WEIGHT_LIGHT, WEIGHT_REGULAR, WEIGHT_MEDIU
 const BOLD_WEIGHTS = weightOptions([WEIGHT_SEMIBOLD, WEIGHT_BOLD, WEIGHT_EXTRA_BOLD])
 const CURSORS: ReadonlyArray<readonly [CursorStyle, string]> = [['block', 'Block'], ['bar', 'Bar'], ['underline', 'Underline']]
 const THOUSAND = 1000
+const AWAY_OPTIONS: ReadonlyArray<readonly [AwayAfterMinutes, string]> = AWAY_CHOICES.map((minutes) => [minutes, minutes === AWAY_NEVER ? 'Never' : minutes === AWAY_HOUR ? '1 hour' : `${String(minutes)} min`] as const)
 const SCROLLBACKS: ReadonlyArray<readonly [ScrollbackLines, string]> = SCROLLBACK_CHOICES.map((lines) => [lines, `${String(lines / THOUSAND)}k`] as const)
 const LINE_HEIGHTS: ReadonlyArray<readonly [TerminalLineHeight, string]> = LINE_HEIGHT_CHOICES.map((height) => [height, String(height)] as const)
 const SCROLL_SPEEDS: ReadonlyArray<readonly [ScrollSpeed, string]> = SCROLL_SPEED_CHOICES.map((speed) => [speed, speed === 1 ? 'Normal' : `${String(speed)}×`] as const)
@@ -908,6 +909,11 @@ function NotificationsSection({ preferences, update, onTestNotice }: { preferenc
       </Row>
     </Card>
     <SoundsSection />
+    <Card title="While you were away" foot="Turns finished, files those turns changed, what they cost and who needs you, for every agent on every machine. Those that need you come first; click one, or press its number, to go to it.">
+      <Row label="Show it after" detail="Away is the window in the background or hidden for this long.">
+        <SegmentedChoice label="Show what happened after being away" value={preferences.awayAfterMinutes} options={AWAY_OPTIONS} onChange={(value) => { update('awayAfterMinutes', value) }} />
+      </Row>
+    </Card>
     <Card title="In-window toasts" foot="Notes and successes go after 5 seconds, or when you move off them. Anything that needs you stays until you act.">
       {onTestNotice && (
         <Row label="Try it" detail="Shows a toast like the ones above. Done is green, needs you amber and an error red.">

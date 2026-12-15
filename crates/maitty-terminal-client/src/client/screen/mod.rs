@@ -1878,6 +1878,7 @@ mod kept;
 mod broadcast;
 mod even_widths;
 mod status_log;
+mod away_view;
 mod helper_view;
 mod clone_repo;
 mod specialists;
@@ -1888,5 +1889,5 @@ pub(in crate::client) use self::{
     branch_sheet::*, card::*, check_actions::*, check_approve::*, check_sheet::*, dialogs::*,
     draw::*, heads::*, helpers_ask::*, keyoverlay::*, leader::*, mode_bar::*, popover::*,
     popups::*, pulls_sheet::*, references_sheet::*, skills_sheet::*, secret_ask::*, session_find::*, sheet::*, side::*, splash::*, tidy::*, kept::*, usage::*,
-    helper_view::*, status_log::*, workspace::*,
+    helper_view::*, status_log::*, away_view::*, workspace::*,
 };

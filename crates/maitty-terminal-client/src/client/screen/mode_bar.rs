@@ -457,6 +457,7 @@ fn keys_holder(app: &App) -> Option<Holder> {
         Mode::Report(_) => holder("REPORT PROBLEM", &[("c", "copy"), ("o", "open")], ("Esc", "close")),
         Mode::Usage => holder("USAGE", &[("Tab", "period"), ("Enter", "open")], ("Esc", "close")),
         Mode::StatusLog { .. } => holder("STATUS LOG", &[], ("Esc", "close")),
+        Mode::Away { .. } => holder("WHILE YOU WERE AWAY", &[("1-9", "jump"), ("↑↓ Enter", "pick")], ("Esc", "close")),
         Mode::Helper(_) => holder("SUBAGENT", &[("Enter", "its pane")], ("Esc", "close")),
         Mode::Clone(_) => holder("CLONE", &[("Tab", "next line"), ("Enter", "clone")], ("Esc", "close")),
         Mode::Specialists(_) => holder("SPECIALISTS", &[("Enter", "read it")], ("Esc", "close")),

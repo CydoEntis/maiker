@@ -2,6 +2,7 @@
 //! turns keys into either pane input or commands.
 
 mod actions;
+mod away;
 mod background;
 mod branch;
 mod changes_more;
@@ -191,6 +192,12 @@ enum Mode {
     Report(Box<screen::report::ReportView>),
     /// A subagent's own steps, from its record (ADR 0010).
     Helper(Box<screen::HelperView>),
+    /// What each agent did while you were away (`away::summarize`), `gone` seconds; `sel` is the row picked.
+    Away {
+        rows: Vec<away::AwayRow>,
+        gone: u64,
+        sel: usize,
+    },
     /// Why a session's status changed, newest first, scrolled `top` lines down.
     StatusLog {
         term: ClientTerm,
@@ -740,6 +747,10 @@ pub struct App {
     window_focused: bool,
     /// When a key was last pressed or text pasted here: an idle update waits for quiet.
     last_input: Instant,
+    /// When the window lost focus, and what each agent had cost by then; None while you are here.
+    away: Option<away::Left>,
+    /// What each agent had cost at your last key, for coming back after a while without leaving the window.
+    last_costs: std::collections::HashMap<ClientTerm, f64>,
     /// The older service version an idle restart was tried for, so a failed one is not tried again.
     service_restart_tried: Option<String>,
     /// The background we told the terminal to use (OSC 11), so its padding matches.
@@ -1009,6 +1020,8 @@ impl App {
             screen: screen::Screen::load(),
             window_focused: true,
             last_input: Instant::now(),
+            away: None,
+            last_costs: std::collections::HashMap::new(),
             service_restart_tried: None,
             osc_bg: None,
             // Tests draw at every size and expect the sidebar they set up, so they begin with

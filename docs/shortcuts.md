@@ -174,6 +174,14 @@ the reason:
 A key saved earlier that is reserved now, or that another action has, is dropped when the app starts, and its action
 goes back to the key in the table.
 
+## While you were away
+
+| Keys | Action |
+| --- | --- |
+| 1–9 | Go to that agent's session |
+| ↑ ↓, Enter | Pick a row, go to it |
+| Esc, q | Close |
+
 ## Status log
 
 The status log lists every status change with what set it and the reports Maiker ignored, newest first. It scrolls

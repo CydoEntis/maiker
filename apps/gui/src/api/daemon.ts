@@ -165,6 +165,8 @@ const TerminalSessionSchema = z.object({
     at: z.number().int().nonnegative(),
     kind: z.enum(['Working', 'NeedsYou', 'Done', 'Idle', 'Prompt', 'CommandStarted', 'CommandFinished', 'Unknown']),
     detail: z.string().default(''),
+    // On a turn's end: the files it changed, counted from its snapshots; absent until known and from an older daemon.
+    files: z.number().int().nonnegative().nullable().default(null),
   })).default([]),
   // Status reports the daemon refused (ADR 0003), shown as ignored in the status history; absent from an older daemon.
   ignored_reports: z.array(z.object({ at: z.number().int().nonnegative(), why: z.string() })).default([]),

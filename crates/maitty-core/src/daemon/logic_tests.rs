@@ -11024,3 +11024,43 @@ fn a_rewind_that_asks_to_tell_the_agent_holds_a_note_for_it_and_never_replaces_y
     close(&mut d, &[t]);
 }
 
+#[test]
+fn a_turns_file_count_goes_on_the_event_that_ended_it_once() {
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    {
+        let p = d.terms.get_mut(&t).unwrap();
+        p.note(TurnKind::Working, "hook: UserPromptSubmit");
+        p.note(TurnKind::Done, "hook: Stop");
+        p.note(TurnKind::CommandFinished, "0");
+    }
+    d.handle(Ev::TurnFiles { term: t, files: 3 });
+    d.handle(Ev::TurnFiles { term: t, files: 9 });
+    let counted: Vec<_> = d.terms[&t].timeline.iter().map(|e| (e.kind, e.files)).collect();
+    assert_eq!(
+        counted,
+        [(TurnKind::Working, None), (TurnKind::Done, Some(3)), (TurnKind::CommandFinished, None)],
+        "on the finish, and a late second count does not overwrite it"
+    );
+    close(&mut d, &[t]);
+}
+
+#[test]
+fn a_turns_end_is_counted_from_the_snapshot_it_began_on() {
+    use status::TurnSnapshot;
+    let (mut d, _rx) = daemon();
+    let t = pane(&mut d);
+    let mut say = claude_reports(&mut d, t);
+    say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
+    assert_eq!(d.turn_snapshots, [TurnSnapshot::Began(t)]);
+    d.handle(Ev::TurnBase { term: t, commit: "base".into() });
+    say(&mut d, HookStatus::Done, "Stop", &[]);
+    assert_eq!(d.turn_snapshots.last(), Some(&TurnSnapshot::Ended(t, "base".into())));
+
+    // A turn whose start was not kept yet has nothing to count from, so it is not counted.
+    say(&mut d, HookStatus::Working, "UserPromptSubmit", &[]);
+    say(&mut d, HookStatus::Done, "Stop", &[]);
+    assert_eq!(d.turn_snapshots.last(), Some(&TurnSnapshot::Began(t)));
+    close(&mut d, &[t]);
+}
+

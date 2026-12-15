@@ -122,6 +122,7 @@ fn timeline() -> Vec<TurnEvent> {
                 at: NOW - 3_600 + n * 30,
                 kind,
                 detail: detail.into(),
+                files: (kind == TurnKind::Done).then_some(3),
             }
         })
         .collect()

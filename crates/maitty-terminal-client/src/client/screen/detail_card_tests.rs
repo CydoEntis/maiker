@@ -233,8 +233,8 @@ fn h_on_the_card_opens_the_status_history_with_the_ignored_reports_in_it() {
     let info = app.snap.terms.get_mut(&term.term).expect("its pane");
     info.status_why = "hook: Stop".into();
     info.timeline = vec![
-        crate::protocol::TurnEvent { at: 1_000, kind: crate::protocol::TurnKind::Working, detail: "hook: UserPromptSubmit".into() },
-        crate::protocol::TurnEvent { at: 1_200, kind: crate::protocol::TurnKind::Done, detail: "hook: Stop".into() },
+        crate::protocol::TurnEvent { at: 1_000, kind: crate::protocol::TurnKind::Working, detail: "hook: UserPromptSubmit".into(), files: None },
+        crate::protocol::TurnEvent { at: 1_200, kind: crate::protocol::TurnKind::Done, detail: "hook: Stop".into(), files: None },
     ];
     info.ignored_reports = vec![crate::protocol::IgnoredReport { at: 1_100, why: "hook: Stop from an agent this one started".into() }];
     let press = |app: &mut App, code| app.on_key(KeyEvent::new(code, KeyModifiers::NONE));

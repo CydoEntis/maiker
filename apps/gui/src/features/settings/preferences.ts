@@ -139,7 +139,20 @@ export type SettingsPreferences = {
   openUpdateWindow: boolean
   /** Monthly spend in US dollars the Usage page's ring measures against; null is no budget (the default). Kept here because the daemon serves none. */
   monthlyBudget: number | null
+  /** Minutes away (the window unfocused or hidden) after which coming back shows what each agent did meanwhile; 0 never shows it. The terminal app keeps its own (`away_after_minutes`). */
+  awayAfterMinutes: AwayAfterMinutes
 }
+
+/** How long away counts as away: never, or this many minutes. */
+export const AWAY_NEVER = 0
+const AWAY_SHORT = 5
+const AWAY_USUAL = 15
+const AWAY_LONG = 30
+export const AWAY_HOUR = 60
+export const AWAY_CHOICES = [AWAY_NEVER, AWAY_SHORT, AWAY_USUAL, AWAY_LONG, AWAY_HOUR] as const
+export type AwayAfterMinutes = (typeof AWAY_CHOICES)[number]
+/** Long enough that a coffee is not away, short enough that a meeting is; the terminal app's default too. */
+export const AWAY_AFTER_DEFAULT: AwayAfterMinutes = AWAY_USUAL
 
 /** Large enough for any real budget; a typo of extra digits is refused rather than stored. */
 export const MONTHLY_BUDGET_MAX = 1_000_000
@@ -213,6 +226,7 @@ function defaults(): SettingsPreferences {
     restartServiceWhenIdle: true,
     openUpdateWindow: true,
     monthlyBudget: null,
+    awayAfterMinutes: AWAY_AFTER_DEFAULT,
   }
 }
 
@@ -318,6 +332,7 @@ export function readSettingsPreferences(): SettingsPreferences {
       openUpdateWindow: bool(preferences.openUpdateWindow, fallback.openUpdateWindow),
       restartServiceWhenIdle: (value as Record<string, unknown>)[SERVICE_IDLE_ERA_KEY] === SERVICE_IDLE_ERA ? bool(preferences.restartServiceWhenIdle, fallback.restartServiceWhenIdle) : fallback.restartServiceWhenIdle,
       monthlyBudget: validBudget(preferences.monthlyBudget),
+      awayAfterMinutes: AWAY_CHOICES.find((choice) => choice === preferences.awayAfterMinutes) ?? fallback.awayAfterMinutes,
       // The keys were pressed on this computer, so they are checked against this platform's table.
       keyOverrides: readKeyOverrides(preferences.keyOverrides, detectPlatform(navigator.userAgent)),
     }

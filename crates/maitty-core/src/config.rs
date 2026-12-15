@@ -76,6 +76,10 @@ pub struct Config {
     /// Spend in US dollars that Usage and cost measures the last 30 days' reported cost against;
     /// 0 is no budget. The desktop app keeps its own (`monthlyBudget`), so the two may differ.
     pub monthly_budget: f64,
+    /// Minutes without the terminal app (its window unfocused, or no key pressed) after which coming
+    /// back shows what each agent did meanwhile; 0 never shows it. The desktop app keeps its own
+    /// (`awayAfterMinutes`).
+    pub away_after_minutes: u32,
     pub worktree: Worktree,
     /// How a new session starts and whether sessions may start helpers (`[sessions]`).
     pub sessions: Sessions,
@@ -429,6 +433,7 @@ impl Default for Config {
             auto_workspace: false,
             auto_continue: true,
             monthly_budget: 0.0,
+            away_after_minutes: DEFAULT_AWAY_AFTER_MINUTES,
             worktree: Worktree::default(),
             sessions: Sessions::default(),
             quick: Quick::default(),
@@ -974,6 +979,10 @@ pub const APPEARANCES: &[&str] = &["dark", "light"];
 /// The largest monthly budget taken, the desktop's own limit: a typo of extra digits is refused
 /// rather than kept.
 pub const MONTHLY_BUDGET_MAX: f64 = 1_000_000.0;
+
+/// How long away counts as away by default: long enough that a coffee is not, short enough that a
+/// meeting is.
+pub const DEFAULT_AWAY_AFTER_MINUTES: u32 = 15;
 
 fn validate_monthly_budget(budget: f64) -> Result<()> {
     if budget.is_finite() && (0.0..=MONTHLY_BUDGET_MAX).contains(&budget) {

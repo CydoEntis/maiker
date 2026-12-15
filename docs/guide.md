@@ -183,6 +183,14 @@ finished ones. Alerts say which agent and where; `phone_text` adds what it's doi
 public server the topic name is all that keeps them private (`phone_server` for your own).
 `maiker test-alert` sends a test.
 
+**While you were away.** Come back to maiker after a while (15 minutes unless you change it) and
+it lists what each agent did meanwhile, on every machine: turns finished, the files those turns
+changed (counted from their snapshots), what they cost, and whether it needs you now and why.
+Those that need you come first; click one, or press its number, to go to it. Away is the window in
+the background or hidden; in the terminal app also no key pressed for that long, and in the
+desktop app also the app closed. Set how long in Settings › Notifications › While you were away
+(desktop) or `away_after_minutes` in `config.toml` (terminal app; `0` never shows it).
+
 Click a notification to go to its session: maiker comes to the front on it (its split too).
 That works for the note inside maiker and the desktop notification on Windows and Linux (on
 Omarchy / Hyprland the window is brought forward too); on macOS, install

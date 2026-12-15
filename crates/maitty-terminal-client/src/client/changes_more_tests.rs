@@ -429,8 +429,8 @@ fn one_turn_ended(app: &mut App) {
     let term = view(app).term.expect("the view's pane");
     let info = app.remotes.get_mut(&THERE).and_then(|r| r.snap.terms.get_mut(&term.term)).expect("build's pane");
     info.timeline = vec![
-        TurnEvent { at: 100, kind: TurnKind::Working, detail: String::new() },
-        TurnEvent { at: 130, kind: TurnKind::Done, detail: String::new() },
+        TurnEvent { at: 100, kind: TurnKind::Working, detail: String::new(), files: None },
+        TurnEvent { at: 130, kind: TurnKind::Done, detail: String::new(), files: None },
     ];
 }
 

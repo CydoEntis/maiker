@@ -184,7 +184,7 @@ mod tests {
     use super::*;
 
     fn at(at: u64, kind: TurnKind, detail: &str) -> TurnEvent {
-        TurnEvent { at, kind, detail: detail.into() }
+        TurnEvent { at, kind, detail: detail.into(), files: None }
     }
 
     #[test]

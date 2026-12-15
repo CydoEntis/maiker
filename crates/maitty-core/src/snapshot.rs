@@ -240,6 +240,13 @@ pub fn restore_count(dir: &Path, commit: &str) -> Result<usize, String> {
     files_between(&top, commit, &now)
 }
 
+/// How many files differ between two snapshots of the checkout `dir` is in: what a turn changed,
+/// from the one kept as it began to the one kept as it ended (the same one when it changed nothing).
+pub fn files_between_commits(dir: &Path, from: &str, to: &str) -> Result<u32, String> {
+    let top = top_of(dir).ok_or("not in a git repo")?;
+    Ok(u32::try_from(files_between(&top, from, to)?).unwrap_or(u32::MAX))
+}
+
 /// Which files `restore` of `commit` would change now (relative to the checkout's top, with
 /// `/`), in git's order, with nothing kept and no file touched.
 pub fn restore_files(dir: &Path, commit: &str) -> Result<Vec<String>, String> {
@@ -524,5 +531,26 @@ mod tests {
             git(dir.path(), &["rev-parse", &format!("{tree}:kept.txt")]),
             git(dir.path(), &["hash-object", "kept.txt"])
         );
+    }
+
+    #[test]
+    fn a_turn_counts_the_files_it_changed_since_its_own_start() {
+        let scratch = Scratch::new("turn-files");
+        let dir = scratch.path();
+        for args in [&["init", "-q"][..], &["config", "user.name", "t"], &["config", "user.email", "t@t"]] {
+            git(dir, args).unwrap();
+        }
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        let began = take(dir, "before claude's turn").unwrap().expect("a snapshot");
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "new\n").unwrap();
+        let ended = take(dir, "after claude's turn").unwrap().expect("a snapshot");
+        assert_eq!(files_between_commits(dir, &began.commit, &ended.commit), Ok(2));
+
+        // A turn that changed nothing begins and ends on one snapshot, under whichever label it was kept.
+        let quiet_began = take(dir, "before claude's turn").unwrap().expect("a snapshot");
+        let quiet_ended = take(dir, "after claude's turn").unwrap().expect("a snapshot");
+        assert_eq!(quiet_began.commit, ended.commit);
+        assert_eq!(files_between_commits(dir, &quiet_began.commit, &quiet_ended.commit), Ok(0));
     }
 }

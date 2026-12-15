@@ -2805,6 +2805,11 @@ pub struct TurnEvent {
     /// What reported it ("hook: Stop", "exit 1"); may be empty.
     #[serde(default)]
     pub detail: String,
+    /// On the event that ended an agent's turn: how many files the turn changed, between the
+    /// snapshots taken as it began and as it ended. None until that is known, outside git, with
+    /// snapshots off, and from a daemon that does not send it.
+    #[serde(default)]
+    pub files: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -5183,6 +5188,22 @@ mod tests {
     /// sends none of them reads as unset (no checks, no helpers asked for, no changes, a terminal,
     /// awake, neither pinned nor archived, no question, no exit, no repeats), and one that sends
     /// them reads them and round-trips.
+    /// `files` was added to `TurnEvent` as a defaulted field: an event from before it reads as "not known".
+    #[test]
+    fn a_turn_event_from_before_its_file_count_reads_as_not_known() {
+        #[derive(Serialize, Deserialize)]
+        struct OldTurnEvent {
+            at: u64,
+            kind: TurnKind,
+            detail: String,
+        }
+        let old = encode(&OldTurnEvent { at: 5, kind: TurnKind::Done, detail: "hook: Stop".into() }).unwrap();
+        assert_eq!(decode::<TurnEvent>(&old).unwrap(), TurnEvent { at: 5, kind: TurnKind::Done, detail: "hook: Stop".into(), files: None });
+        let new = encode(&TurnEvent { at: 5, kind: TurnKind::Done, detail: String::new(), files: Some(4) }).unwrap();
+        assert_eq!(decode::<OldTurnEvent>(&new).unwrap().at, 5);
+        assert_eq!(decode::<TurnEvent>(&new).unwrap().files, Some(4));
+    }
+
     #[test]
     fn a_pane_from_an_older_peer_reads_every_newer_field_as_unset() {
         let old = pane_from(serde_json::json!({}));
