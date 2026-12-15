@@ -210,6 +210,9 @@
 
 /* Settings */
 .mx-settings-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 24px; animation: v7scrim .2s ease-out; }
+/* A question is asked about what is on screen, often from inside a dialog: it sits over every dialog, palette and menu, or
+   it opens under the dialog that asked it, which Radix has then made inert, and the window looks frozen. */
+.mx-question-scrim { z-index: 93; }
 .mx-settings { width: 100%; max-width: 880px; height: 100%; max-height: 620px; display: flex; border-radius: var(--r-dialog); background: var(--m-pane); border: 1px solid var(--line2); box-shadow: var(--sh-pop); overflow: hidden; animation: v8pane .18s var(--ease-out); }
 .mx-settings-nav { width: 212px; flex: none; display: flex; flex-direction: column; padding: 18px 10px 0; overflow-y: auto; background: transparent; }
 .mx-app.is-narrow .mx-settings-nav { width: 176px; }
