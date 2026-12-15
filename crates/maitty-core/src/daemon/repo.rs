@@ -597,6 +597,9 @@ mod tests {
             repo.path(),
             &["config", "user.email", "test@example.invalid"],
         );
+        // Windows runners turn autocrlf on globally, so a restored file would come back with CRLF;
+        // these tests are about what git keeps, not about that setting.
+        run(repo.path(), &["config", "core.autocrlf", "false"]);
         std::fs::write(repo.path().join("a.txt"), "one\n").expect("file");
         run(repo.path(), &["add", "a.txt"]);
         run(repo.path(), &["commit", "--quiet", "-m", "first"]);
