@@ -74,6 +74,8 @@ export type SessionView = {
   /** When a snooze ends, in milliseconds; null when it is awake or the time has passed (`TermInfo.snoozed_until`). */
   snoozedUntil: number | null
   timeline: TerminalDetails['timeline']
+  /** Status reports the daemon refused, oldest first: the status history shows them as ignored. */
+  ignoredReports: NonNullable<TerminalDetails['ignored']>
   usage: TerminalDetails['usage']
   /** The plan limits of its agent, as last reported; empty when it reported none. */
   limits: NonNullable<TerminalDetails['limits']>
@@ -374,6 +376,7 @@ export function toSessionView(conversation: Conversation, home: string, now: num
     resumeAt,
     snoozedUntil: snoozedUntilOf(conversation, now),
     timeline: conversation.details?.timeline ?? [],
+    ignoredReports: conversation.details?.ignored ?? [],
     usage: conversation.details?.usage ?? { context: null, cost: null, tokens: null },
     limits: conversation.details?.limits ?? [],
     pr: conversation.details?.pr ?? null,

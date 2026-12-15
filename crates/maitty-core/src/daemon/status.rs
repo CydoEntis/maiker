@@ -112,7 +112,30 @@ const SCREEN_DONE_QUIET: Duration = Duration::from_secs(5);
 /// prompt "recovers" the end two seconds later, which rang for nothing.
 const SCREEN_FINISH_MIN_TURN_SECS: u64 = 5;
 
+/// The longest hook event name a refused report is shown with.
+const IGNORED_EVENT_MAX: usize = 64;
+/// A refused report from a sender without the pane's secret: nothing it sent is repeated.
+pub(super) const IGNORED_NO_SECRET: &str = "a status report without the pane's secret";
+
+/// A hook's event as a refused report names it: its own name when it is a plain one (`Stop`,
+/// `Notification:permission_prompt`), else `a report`, so a sender cannot put words in the history.
+pub(super) fn event_word(event: &str) -> &str {
+    let plain = !event.is_empty()
+        && event.len() <= IGNORED_EVENT_MAX
+        && event.chars().all(|c| c.is_ascii_alphanumeric() || ":_-".contains(c));
+    if plain { event } else { "a report" }
+}
+
 impl Daemon {
+    /// Keep a refused report on `term` for its status history; the pane is sent again only when it is new.
+    pub(super) fn ignore_report(&mut self, term: TermId, why: &str) {
+        if let Some(t) = self.terms.get_mut(&term)
+            && t.ignore_report(why)
+        {
+            self.dirty = true;
+        }
+    }
+
     /// A status report whose sender checked out (`verdict`: did its process chain lead to
     /// the pane; None when it couldn't be traced and the secret decides).
     pub(super) fn apply_hook(&mut self, msg: ClientMsg, verdict: Option<bool>, chain: Vec<u32>) {
@@ -146,6 +169,7 @@ impl Daemon {
                 tracing::info!(
                     "ignoring a status report for pane {term} from pid {pid} outside it"
                 );
+                self.ignore_report(term, &format!("hook: {} from a process outside the pane", event_word(&event)));
                 return;
             }
             Some(true) => {
@@ -172,6 +196,7 @@ impl Daemon {
             && t.session.as_deref().is_some_and(|own| own != id)
         {
             tracing::debug!("pane {term}: ignoring {event} from session {id} inside its own agent's turn");
+            self.ignore_report(term, &format!("hook: {} from another session during this one's turn", event_word(&event)));
             return;
         }
         if let Some(t) = self.terms.get_mut(&term) {
@@ -770,15 +795,6 @@ impl Daemon {
         t.write_status(new, why);
         if new == Status::Working {
             t.exit = None;
-        }
-        if let Some(kind) = match new {
-            Status::Working => Some(TurnKind::Working),
-            Status::Blocked => Some(TurnKind::NeedsYou),
-            Status::Done => Some(TurnKind::Done),
-            Status::Idle => Some(TurnKind::Idle),
-            Status::None | Status::Unknown => None,
-        } {
-            t.note(kind, why);
         }
         if new == Status::Working {
             t.turn_end_handled = false;

@@ -235,8 +235,15 @@ agent, its changes and, under **Set by**, the reason and how long ago it happene
 out where it would be about some other status: when the status is not known, for a stopped or a limited session, and
 for one waiting for you to allow helpers.
 
-**In the terminal app** there is no such card. The reason goes to `daemon.log` in the data folder, one line per change
-(`pane 4 (claude): Working -> Done: hook: Stop`), and `maiker ls --json` carries it as `status_why`.
+**The whole history** of a session's status is one step further: right-click its row and pick **Status history…** in the
+desktop app, or press `d` on its row and then `h` in the terminal app (the **Status log** command opens it too). It lists
+every change, newest first, with its time and what set it, and the status reports Maiker refused, each marked
+**Ignored**: one without the pane's secret, one from a process outside the pane, one from an agent this one started, or
+one from another session in the middle of this one's turn. An ignored report never changes the status; it is listed so
+you can see it was not trusted.
+
+Each change also goes to `daemon.log` in the data folder, one line per change (`pane 4 (claude): Working -> Done: hook:
+Stop`), and `maiker ls --json` carries the current reason as `status_why`.
 
 ### Limited
 

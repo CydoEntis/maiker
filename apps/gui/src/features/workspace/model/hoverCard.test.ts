@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Conversation } from '@/data/preview'
-import { HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
+import { HISTORY_HINT, HOVER_CARD_WIDTH_PX, hoverCardText, lastActiveWords, placeHoverCard, whyWords } from './hoverCard'
 import { LOCAL_HEAD, type MachineHead } from './machines'
 import { toSessionView } from './session'
 import { isWaitingOnBackground } from './sidebar'
@@ -139,5 +139,15 @@ describe('why a status says what it does', () => {
     expect(whyWords('screen: idle prompt', 'Codex')).toBe('Why: read from its screen, idle prompt')
     expect(whyWords('process: an agent started', 'Codex')).toBe('Why: an agent started')
     expect(whyWords('you answered it', 'Codex')).toBe('Why: you answered it')
+  })
+})
+
+describe('where the status history is', () => {
+  it('is pointed to once there is any, and not before', () => {
+    expect(hoverCardText(view(), FACTS).history).toBeNull()
+    const changed = view({ details: { ...DETAILS, timeline: [{ at: 1, kind: 'Working', detail: 'hook: UserPromptSubmit' }] } })
+    expect(hoverCardText(changed, FACTS).history).toBe(HISTORY_HINT)
+    const refused = view({ details: { ...DETAILS, ignored: [{ at: 1, why: 'a status report without the pane’s secret' }] } })
+    expect(hoverCardText(refused, FACTS).history).toBe(HISTORY_HINT)
   })
 })

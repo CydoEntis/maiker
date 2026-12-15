@@ -176,7 +176,8 @@ goes back to the key in the table.
 
 ## Status log
 
-The status log scrolls with `↑` `↓` and `PgUp` `PgDn`; `Esc` closes it.
+The status log lists every status change with what set it and the reports Maiker ignored, newest first. It scrolls
+with `↑` `↓` and `PgUp` `PgDn`; `Esc` closes it.
 
 ## How key mode works
 
@@ -280,6 +281,7 @@ menu runs its items by letter while it is open.
 | Right | Enter the selected session |
 | `1`–`9` | Open that session |
 | `d` | Show the selected session's details beside it (name, state, what it is doing, who started it, folder, branch, machine, agent and model, last active, why, helpers, context); it follows the cursor, `d` or Esc hides it |
+| `h` | While the details are shown: open that session's status log |
 | Space | Fold the helpers under the selected session, or bring them back; on a helper, fold the ones it sits among |
 | `p` | The selected session's project menu: New terminal, New worktree, Open worktree…, Copy path, Rename project…, Colour…, Close project… |
 | `g` | Group by project, by status, by machine, and round again |

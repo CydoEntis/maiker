@@ -40,6 +40,8 @@ export type TerminalDetails = {
   snoozedUntil?: number | null
   /** The latest turn events, oldest first; `at` is unix seconds. */
   timeline: Array<{ at: number; kind: TurnKind; detail: string }>
+  /** Status reports the daemon refused, oldest first (`TermInfo.ignored_reports`); `at` is unix seconds. Absent or empty when none were. */
+  ignored?: Array<{ at: number; why: string }>
   /** The last command ended in failure, as the shell reported it (a non-zero exit code); null when nothing failed. Only the daemon sets it. */
   exit?: { code: number | null; at: number } | null
   /** Why a chat's agent stopped, in the daemon's words (`ConversationSummary.error`); null when nothing is wrong, absent for a terminal and from an older daemon. */

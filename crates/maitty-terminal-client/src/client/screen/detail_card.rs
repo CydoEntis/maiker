@@ -1,8 +1,9 @@
 //! A session's detail card: what the desktop app shows on hovering a sidebar row (its name, state and what it is doing,
 //! who started it, where it works, its branch, machine, agent and model, when it last changed, why its status says
 //! what it does, its helpers, and how full its context is). The terminal has no hover, so `d` in the sidebar shows the
-//! card beside the row the cursor is on, and it follows the cursor until `d` or Esc puts it away. It only tells: it
-//! takes no keys and no clicks. Every line is something the daemon reported; nothing here decides a status.
+//! card beside the row the cursor is on, and it follows the cursor until `d` or Esc puts it away. It only tells; its one
+//! key, `h`, opens the session's status log (every status change with what set it, and the reports ignored). Every
+//! line is something the daemon reported; nothing here decides a status.
 
 use super::side::{Helpers as HelperCounts, SideModel, capitalised, helpers_word};
 use super::status_mark::State;
@@ -362,7 +363,8 @@ pub(in crate::client) fn draw_detail_card(app: &mut App, buf: &mut Buffer, scree
         return;
     }
     let activity = card.activity.as_deref().map(|a| super::popover::wrap_capped(a, inner, ACTIVITY_LINES)).unwrap_or_default();
-    let h = 2 + 2 + activity.len() as u16 + 1 + card.rows.len() as u16 + card.context.map_or(0, |_| 2);
+    // The last two lines say how to open the whole status history (`h`).
+    let h = 2 + 2 + activity.len() as u16 + 1 + card.rows.len() as u16 + card.context.map_or(0, |_| 2) + 2;
     if h > screen.height {
         return;
     }
@@ -420,6 +422,8 @@ pub(in crate::client) fn draw_detail_card(app: &mut App, buf: &mut Buffer, scree
             end,
         );
     }
+    y += 2;
+    put(buf, x, y, &[seg("h", c.fg(t.text)), seg(" status history", c.fg(t.muted))], end);
 }
 
 #[cfg(test)]

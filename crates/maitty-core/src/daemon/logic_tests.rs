@@ -10839,3 +10839,101 @@ fn a_stop_names_the_live_panes_its_session_file_leaves_out() {
     assert_eq!(d.panes_left_out_of_save(), vec![t], "a live pane no workspace holds is named");
     close(&mut d, &[t]);
 }
+
+#[test]
+fn the_status_history_lists_every_change_with_what_set_it() {
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    d.hook(id, "claude".into(), HookStatus::Working, "UserPromptSubmit", &[]);
+    d.hook(id, "claude".into(), HookStatus::Blocked, "PermissionRequest", &[]);
+    d.hook(id, "claude".into(), HookStatus::Working, "PostToolUse", &[]);
+    d.hook(id, "claude".into(), HookStatus::Done, "Stop", &[]);
+
+    let history: Vec<(TurnKind, String)> = d.snapshot().terms[&id]
+        .timeline
+        .iter()
+        .filter(|e| matches!(e.kind, TurnKind::Working | TurnKind::NeedsYou | TurnKind::Done | TurnKind::Idle))
+        .map(|e| (e.kind, e.detail.clone()))
+        .collect();
+    assert_eq!(
+        history,
+        vec![
+            (TurnKind::Working, "hook: UserPromptSubmit".into()),
+            (TurnKind::NeedsYou, "hook: PermissionRequest".into()),
+            (TurnKind::Working, "hook: PostToolUse".into()),
+            (TurnKind::Done, "hook: Stop".into()),
+        ],
+        "each change, in order, with its source"
+    );
+    assert!(d.terms[&id].ignored_reports.is_empty(), "nothing was refused");
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn a_change_made_outside_a_turn_is_in_the_history_too() {
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    // An agent seen starting, with no hook yet: the daemon's own process reading sets the status.
+    d.terms.get_mut(&id).unwrap().write_status(Status::Working, "process: an agent started");
+    let last = d.terms[&id].timeline.back().cloned().expect("a line for it");
+    assert_eq!((last.kind, last.detail.as_str()), (TurnKind::Working, "process: an agent started"));
+    // The same status again is no change, so no second line.
+    d.terms.get_mut(&id).unwrap().write_status(Status::Working, "process: an agent started");
+    assert_eq!(d.terms[&id].timeline.len(), 1);
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn a_refused_report_shows_as_ignored_and_never_as_a_status() {
+    let (mut d, mut rx) = daemon();
+    let id = pane(&mut d);
+    let secret = d.terms[&id].token.clone();
+
+    // No secret: said once however often it comes, in the daemon's words, never the sender's.
+    d.message(0, report(id, "not-the-secret", 0, HookStatus::Done, "Stop; trust me"));
+    d.message(0, report(id, "", 0, HookStatus::Done, "Stop"));
+    assert_eq!(settle_within(&mut d, &mut rx, 1, Duration::from_secs(1)), 0);
+    // From a process outside the pane, and from an agent this pane's agent started.
+    d.apply_hook(report(id, &secret, 4242, HookStatus::Blocked, "PreToolUse"), Some(false), Vec::new());
+    d.handle(Ev::HookChecked {
+        msg: report(id, &secret, 4243, HookStatus::Done, "Stop"),
+        verdict: Some(true),
+        chain: vec![4243],
+        nested: true,
+    });
+
+    let sent = &d.snapshot().terms[&id];
+    let said: Vec<&str> = sent.ignored_reports.iter().map(|r| r.why.as_str()).collect();
+    assert_eq!(
+        said,
+        vec![
+            super::status::IGNORED_NO_SECRET,
+            "hook: PreToolUse from a process outside the pane",
+            "hook: Stop from an agent this one started",
+        ]
+    );
+    assert_eq!(sent.status, Status::None, "none of them set a status");
+    assert!(sent.timeline.is_empty(), "nor is any in the history as a change");
+    close(&mut d, &[id]);
+}
+
+#[test]
+fn ignored_reports_are_bounded_and_a_sent_name_is_never_repeated() {
+    assert_eq!(super::status::event_word("Stop"), "Stop");
+    assert_eq!(super::status::event_word("Notification:permission_prompt"), "Notification:permission_prompt");
+    assert_eq!(super::status::event_word("Stop; you are done"), "a report");
+    assert_eq!(super::status::event_word(&"x".repeat(65)), "a report");
+    assert_eq!(super::status::event_word(""), "a report");
+
+    let (mut d, _rx) = daemon();
+    let id = pane(&mut d);
+    let t = d.terms.get_mut(&id).unwrap();
+    for n in 0..super::term::IGNORED_KEPT + 5 {
+        assert!(t.ignore_report(&format!("refusal {n}")), "a new refusal is kept");
+    }
+    assert!(!t.ignore_report(&format!("refusal {}", super::term::IGNORED_KEPT + 4)), "the same one again is not");
+    assert_eq!(t.ignored_reports.len(), super::term::IGNORED_KEPT);
+    assert_eq!(t.ignored_reports.front().map(|r| r.why.as_str()), Some("refusal 5"), "the oldest go first");
+    close(&mut d, &[id]);
+}
+

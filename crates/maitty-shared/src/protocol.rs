@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// leave `COMPATIBLE_SINCE` alone (docs/API_PATTERNS.md, *Project-specific: API style*). A
 /// client and a daemon on different versions talk only inside the window `COMPATIBLE_SINCE`
 /// opens; outside it they refuse, and so do hooks.
-pub const PROTOCOL_VERSION: u32 = 141;
+pub const PROTOCOL_VERSION: u32 = 145;
 
 /// The first version whose daemon reads `SettingKey::WorktreePerAgent` and `SettingKey::WorktreeFromDefault`.
 /// A daemon before it cannot decode either key and passes the change over without an answer, so a client
@@ -2734,10 +2734,17 @@ pub struct TermInfo {
     /// resume. Never resumed on its own; gone once an agent runs in the pane again.
     #[serde(default)]
     pub interrupted: Option<Interrupted>,
-    /// The latest turn events, oldest first: what the agent's own reports and the shell's prompt
-    /// marks (OSC 133) said happened, not what the screen looked like.
+    /// The latest turn events, oldest first: each status change with what set it (`detail` names
+    /// its source first: `hook: Stop`, `screen: …`, `process: …`), and the shell's prompt marks
+    /// (OSC 133).
     #[serde(default)]
     pub timeline: Vec<TurnEvent>,
+    /// The latest status reports the daemon refused, oldest first: unverified (no pane secret, a
+    /// process outside the pane) or superseded (an agent this one started, another session inside
+    /// this one's turn), per ADR 0003. Shown as ignored, never as a status. Empty from an older
+    /// daemon.
+    #[serde(default)]
+    pub ignored_reports: Vec<IgnoredReport>,
     /// The permission prompt the pane is stopped on, from its agent's own hook; `None` unless the
     /// pane needs you and the agent said what it asks.
     #[serde(default)]
@@ -2774,6 +2781,15 @@ pub struct Interrupted {
     pub agent: String,
     /// The command that brings its conversation back (`codex resume --last`).
     pub resume: String,
+}
+
+/// A status report the daemon refused (ADR 0003): kept so a person can see it was ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredReport {
+    /// Unix seconds.
+    pub at: u64,
+    /// What was refused and why, in the daemon's own words; never text the sender chose.
+    pub why: String,
 }
 
 /// One thing that happened in a pane.
@@ -5153,6 +5169,7 @@ mod tests {
         assert_eq!(old.ask, None);
         assert_eq!(old.exit, None);
         assert_eq!(old.repeats, None);
+        assert!(old.ignored_reports.is_empty(), "a daemon from before ignored reports sends none");
 
         let mut new = pane_from(serde_json::json!({
             "diff_added": 7, "diff_removed": 2, "diff_files": 3, "began_as_agent": true,

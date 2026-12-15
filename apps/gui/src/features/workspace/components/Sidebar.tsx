@@ -93,6 +93,8 @@ export type SidebarProps = {
   onUpdateMachine: (name: string, action: UpdateAction) => void
   onShowSession: (id: string) => void
   onRenameSession: (id: string | null) => void
+  /** Opens the session's status history: every status change with what set it, and the reports ignored. */
+  onStatusHistory?: (id: string) => void
   onCopyPath: (id: string) => void
   /** The pointer or keyboard is on this session's row (`null`: it left), so its chat can be read ahead of a click. */
   onHoverSession?: ((id: string | null) => void) | undefined

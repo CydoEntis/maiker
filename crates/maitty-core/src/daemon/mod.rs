@@ -2232,6 +2232,8 @@ impl Daemon {
                 if nested {
                     if let ClientMsg::Hook { term, event, .. } = &msg {
                         tracing::debug!("pane {term}: ignoring {event} from an agent its agent started");
+                        let why = format!("hook: {} from an agent this one started", status::event_word(event));
+                        self.ignore_report(*term, &why);
                     }
                     return;
                 }
@@ -2572,6 +2574,7 @@ impl Daemon {
                 };
                 if !term::same_secret(&pane.token, token) {
                     tracing::info!("ignoring a status report for pane {term} without its secret");
+                    self.ignore_report(term, status::IGNORED_NO_SECRET);
                     return;
                 }
                 let job = HookJob {
@@ -3419,6 +3422,7 @@ impl Daemon {
                         exit: t.exit,
                         began_as_agent: t.began_as_agent,
                         timeline: t.timeline.iter().cloned().collect(),
+                        ignored_reports: t.ignored_reports.iter().cloned().collect(),
                         subagents: t.subagents.iter().map(|(_, k)| k.clone()).collect(),
                         started_by: t.started_by,
                         started_by_chat: t.started_by_chat,

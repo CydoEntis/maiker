@@ -325,7 +325,8 @@ only application-wide footer. `ui.rounded` and `ui.padding` shape every box; ret
   setting's list are refused when the config loads. `/` searches every page but Check with the desktop's rule: a page
   or heading whose name matches shows whole, otherwise the rows whose label, description or config key match. Esc
   empties the search before it leaves the rows.
-- **Status log** explains the status from the daemon's reason and timeline; it never sets one (ADR 0003).
+- **Status log** (desktop: **Status history…** in a session's menu) explains the status from the daemon's reason, its
+  timeline and the reports it ignored (`ignored_reports`, drawn as ignored); it never sets one (ADR 0003).
 - A daemon older than a request is not asked (`ClientMsg::introduced_in`); a toast says to restart it. A resume id that
   is not letters, digits, `-` and `_` is refused.
 - **Secret requests** open once per request id and ignore keys for 1.5 s, so a line being typed is not given away.

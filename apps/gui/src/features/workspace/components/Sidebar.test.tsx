@@ -425,17 +425,17 @@ describe('a detailed session row', () => {
 })
 
 describe('a session row\'s menu', () => {
-  it('holds Rename, New worktree, Open worktree, Copy path and Close session, and nothing else', () => {
+  it('holds Rename, New worktree, Open worktree, Copy path, Status history and Close session, and nothing else', () => {
     show([session(1, 'Shipped', { status: 'done' }), onDevbox(2, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX], onNewWorktree: vi.fn(), onOpenWorktree: vi.fn() })
     for (const row of [/^Shipped,/, /^There,/]) {
       fireEvent.contextMenu(screen.getByRole('button', { name: row }))
-      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Close session…'])
+      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Status history…', 'Close session…'])
     }
   })
 
   it('does each item\'s own action once, for the row it was opened on', async () => {
     const user = userEvent.setup()
-    const calls = { onNewWorktree: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onEndSession: vi.fn() }
+    const calls = { onNewWorktree: vi.fn(), onOpenWorktree: vi.fn(), onCopyPath: vi.fn(), onStatusHistory: vi.fn(), onEndSession: vi.fn() }
     show([session(1, 'One', { status: 'working', repo: 'shop' }), session(2, 'Two', { status: 'working', repo: 'shop' })], calls)
     const pick = async (item: RegExp) => {
       fireEvent.contextMenu(screen.getByRole('button', { name: /^Two,/ }))
@@ -444,6 +444,7 @@ describe('a session row\'s menu', () => {
     await pick(/^New worktree/)
     await pick(/^Open worktree/)
     await pick(/^Copy path/)
+    await pick(/^Status history/)
     await pick(/^Close session/)
     for (const action of Object.values(calls)) {
       expect(action).toHaveBeenCalledTimes(1)

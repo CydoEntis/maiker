@@ -76,6 +76,7 @@ function RowHoverCardView({ session, namesMachine, machine, starter, helpers, pl
           <span className="mx-hover-percent">{text.context.percent}%</span>
         </div>
       )}
+      {text.history !== null && <div className="mx-hover-history">{text.history}</div>}
     </div>
     </WindowPortal>
   )

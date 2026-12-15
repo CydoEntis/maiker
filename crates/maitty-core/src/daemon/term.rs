@@ -4,7 +4,7 @@
 use super::Ev;
 use crate::config::Config;
 use crate::protocol::{
-    ExitInfo, Interrupted, PermissionAsk, Status, SubagentActivity, SubagentState, Surface, TermId, TurnEvent,
+    ExitInfo, IgnoredReport, Interrupted, PermissionAsk, Status, SubagentActivity, SubagentState, Surface, TermId, TurnEvent,
     TurnKind,
 };
 use anyhow::{Context, Result};
@@ -29,9 +29,22 @@ pub(super) const TITLE_SPINNER_STILL: Duration = Duration::from_secs(10);
 fn is_spinner(glyph: char) -> bool {
     matches!(glyph, '\u{2800}'..='\u{28FF}' | '\u{25D0}'..='\u{25D3}')
 }
+/// The timeline's word for a status: none for a pane with no agent, or a value this build does not know.
+fn turn_kind(status: Status) -> Option<TurnKind> {
+    match status {
+        Status::Working => Some(TurnKind::Working),
+        Status::Blocked => Some(TurnKind::NeedsYou),
+        Status::Done => Some(TurnKind::Done),
+        Status::Idle => Some(TurnKind::Idle),
+        Status::None | Status::Unknown => None,
+    }
+}
+
 /// How much of the ring a desktop pane is replayed: it keeps about ten thousand lines of scrollback.
 const DESKTOP_REPLAY_BYTES: usize = 1 << 20;
 pub(super) const TIMELINE_KEPT: usize = 60;
+/// How many refused status reports a pane keeps to show (`Term::ignore_report`).
+pub(super) const IGNORED_KEPT: usize = 20;
 
 #[derive(Default)]
 pub struct Callbacks {
@@ -159,6 +172,8 @@ pub struct Term {
     pub status_why: String,
     /// What happened in the pane lately, oldest first (`Term::note`).
     pub timeline: VecDeque<TurnEvent>,
+    /// Status reports for this pane the daemon refused lately, oldest first (`Term::ignore_report`).
+    pub ignored_reports: VecDeque<IgnoredReport>,
     /// An agent that was mid-turn when the daemon restarted; see `TermInfo::interrupted`.
     pub interrupted: Option<Interrupted>,
     /// The conversation id of the agent `interrupted` offers back. The pane runs a shell, so it is
@@ -1160,6 +1175,7 @@ impl Term {
             status_since: unix_now(),
             status_why: String::new(),
             timeline: VecDeque::new(),
+            ignored_reports: VecDeque::new(),
             interrupted: None,
             interrupted_session: None,
             exit: None,
@@ -1420,6 +1436,11 @@ impl Term {
                 self.agent.as_deref().unwrap_or("no agent"),
                 self.status
             );
+            // The status history a person reads (MAITTY-696): every change with what set it. A pane with no
+            // agent (`None`) has no status to show, so its reset is not a line of its own.
+            if let Some(kind) = turn_kind(new) {
+                self.note(kind, why);
+            }
         }
         self.status = new;
         self.status_why = why.to_string();
@@ -1444,6 +1465,21 @@ impl Term {
             kind,
             detail: detail.to_string(),
         });
+    }
+
+    /// Keep a status report the daemon refused, so the status history shows it as ignored (ADR 0003). The same
+    /// refusal twice in a row (a report repeating itself) is one line, and only the latest `IGNORED_KEPT` are kept.
+    /// `why` is the daemon's own words: a sender without the pane's secret must not write into what a person reads.
+    /// Returns whether anything new was kept, so a flood of one refusal does not resend the pane each time.
+    pub fn ignore_report(&mut self, why: &str) -> bool {
+        if self.ignored_reports.back().is_some_and(|last| last.why == why) {
+            return false;
+        }
+        if self.ignored_reports.len() == IGNORED_KEPT {
+            self.ignored_reports.pop_front();
+        }
+        self.ignored_reports.push_back(IgnoredReport { at: unix_now(), why: why.to_string() });
+        true
     }
 
     /// Keep a failed command's exit code (the shell's `D;<code>` mark). A zero exit, or a mark

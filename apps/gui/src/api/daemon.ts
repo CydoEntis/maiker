@@ -166,6 +166,8 @@ const TerminalSessionSchema = z.object({
     kind: z.enum(['Working', 'NeedsYou', 'Done', 'Idle', 'Prompt', 'CommandStarted', 'CommandFinished', 'Unknown']),
     detail: z.string().default(''),
   })).default([]),
+  // Status reports the daemon refused (ADR 0003), shown as ignored in the status history; absent from an older daemon.
+  ignored_reports: z.array(z.object({ at: z.number().int().nonnegative(), why: z.string() })).default([]),
   usage: z.object({
     context: z.number().nullable().default(null),
     cost: z.number().nullable().default(null),
@@ -865,6 +867,7 @@ function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSumm
       resumeAt: term.resume_at,
       snoozedUntil: term.snoozed_until,
       timeline: term.timeline,
+      ignored: term.ignored_reports,
       usage: term.usage,
       queued: term.queued,
       ownTurnOver: term.own_turn_over,
