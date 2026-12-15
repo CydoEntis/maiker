@@ -167,6 +167,35 @@ pub struct RunningElsewhere {
     pub host: Option<String>,
 }
 
+/// An agent on its way to another machine (ADR 0026): what that machine's daemon needs to carry
+/// it on. Its work is on `branch` at `commit` in the repository `origin` names; its conversation
+/// is the agent's own, `session`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedAgent {
+    /// The agent's kind, as its daemon names it: `claude` or `codex`.
+    pub agent: String,
+    /// The agent's own id for its conversation, what its resume command takes.
+    pub session: String,
+    pub branch: String,
+    /// The full commit id the branch was pushed at.
+    pub commit: String,
+    /// The repository `origin` names, as host and path only (`github.com/me/app`): never a user
+    /// name or password that an address can hold.
+    pub origin: String,
+    /// Whether the agent was started skipping its permission prompts; it resumes the same way.
+    pub bypass: bool,
+}
+
+/// What `Command::PrepareMove` got ready: the agent to take over, and the file on this computer
+/// that holds its conversation, for the window to send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparedMove {
+    pub moved: MovedAgent,
+    pub transcript: PathBuf,
+    /// Whether work that was not committed was committed for the move.
+    pub committed: bool,
+}
+
 /// What `Query::SavedConversations` found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SavedConversations {
@@ -1414,6 +1443,24 @@ pub enum Command {
         agent: String,
         session: String,
     },
+    /// Get the agent in `term` ready to move to another machine (ADR 0026; human clients only):
+    /// between its turns, the work not committed in its checkout is committed and its branch is
+    /// pushed to `origin`. Answered with `Reply::MovePrepared`, or an `Error` saying why not: it is
+    /// mid-turn, it is an agent that cannot move yet, or its checkout has no branch or no `origin`.
+    /// See `MOVE_SINCE`.
+    PrepareMove {
+        term: TermId,
+    },
+    /// Carry on an agent another machine got ready (ADR 0026; human clients only): `moved.branch`
+    /// is fetched from this machine's `origin`, which must be the repository `moved.origin` names,
+    /// a new worktree of it is made, the conversation file the window sent into this machine's
+    /// paste folder (`transcript`) is put where the agent looks for it, and the agent's own resume
+    /// starts there. Answered with `Reply::Text`, the new worktree's folder, once the session is
+    /// started. See `MOVE_SINCE`.
+    TakeMove {
+        moved: MovedAgent,
+        transcript: String,
+    },
     /// Stop the agent process `pid`, started at `started`, that runs a conversation outside this
     /// daemon's panes (`ImportableChat.running`), so the conversation can be resumed here (human
     /// clients only). The daemon stops it only while it is still that process, a Claude or Codex
@@ -2014,6 +2061,8 @@ pub enum Reply {
     ClosedFolderReady {
         folder: PathBuf,
     },
+    /// What a `Command::PrepareMove` got ready.
+    MovePrepared(PreparedMove),
     HelperRead(HelperRecord),
     Specialists(crate::specialists::SpecialistList),
     SideAnswer {
@@ -3089,6 +3138,7 @@ impl ServerMsg {
             ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
             ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
             ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => READY_CLOSED_FOLDER_SINCE,
+            ServerMsg::Reply(Reply::MovePrepared(_)) => MOVE_SINCE,
             _ => COMPATIBLE_SINCE,
         }
     }
@@ -3117,6 +3167,7 @@ impl ClientMsg {
             ClientMsg::Query(Query::Workspace { .. })
             | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
             ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
+            ClientMsg::Command(Command::PrepareMove { .. } | Command::TakeMove { .. }) => MOVE_SINCE,
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::AcpSession { .. },
                 ..
@@ -3173,6 +3224,15 @@ pub const WORKTREES_TIDIED_SINCE: u32 = 128;
 /// daemon passes the command over, so a client asks it to reopen the session itself instead
 /// (`Command::ReopenClosedSession`), and an older client is never sent the reply.
 pub const READY_CLOSED_FOLDER_SINCE: u32 = 129;
+
+/// The first version with `Command::PrepareMove`, `Command::TakeMove` and `Reply::MovePrepared`
+/// (ADR 0026). An older daemon passes either command over and never answers, so a window says the
+/// other machine needs updating instead of waiting on it.
+pub const MOVE_SINCE: u32 = 145;
+
+/// What a window names a moved agent's conversation file by when it uploads it to the other
+/// machine, before the file's own name: the upload folder's clean-up knows `paste-` files.
+pub const MOVE_UPLOAD_PREFIX: &str = "paste-move-";
 
 /// The first version whose daemon reads a `ConversationStart` with `StartTarget::AcpSession`. An
 /// older daemon cannot decode the start and never answers it, so a client refuses in words instead
@@ -3624,6 +3684,8 @@ mod tests {
                 session: "abc".into(),
             }),
             ClientMsg::Command(Command::StopElsewhere { pid: 42, started: 7 }),
+            ClientMsg::Command(Command::PrepareMove { term: 4 }),
+            ClientMsg::Command(Command::TakeMove { moved: sample_moved(), transcript: "/home/me/.cache/app/pastes/paste-move-abc.jsonl".into() }),
             ClientMsg::Command(Command::CancelClone { tag: 3 }),
             ClientMsg::Command(Command::ConversationStart {
                 target: crate::conversation::StartTarget::Conversation { id, generation: 2 },
@@ -3821,6 +3883,7 @@ mod tests {
             }),
             ServerMsg::Reply(Reply::Workspace(vec![sample_closed()])),
             ServerMsg::Reply(Reply::ClosedFolderReady { folder: PathBuf::from("/code/.wt/rate") }),
+            ServerMsg::Reply(Reply::MovePrepared(PreparedMove { moved: sample_moved(), transcript: "/home/me/.claude/projects/x/abc.jsonl".into(), committed: true })),
             ServerMsg::Reply(Reply::WorktreesTidied {
                 removed: vec![PathBuf::from("/code/.wt/rate")],
                 kept: vec![(PathBuf::from("/code/.wt/auth"), "something is running in it".into())],
@@ -3979,6 +4042,7 @@ mod tests {
                 ClientMsg::Query(Query::Workspace { .. })
                 | ClientMsg::Command(Command::SaveWorkspace { .. }) => WORKSPACE_SINCE,
                 ClientMsg::Command(Command::ReadyClosedFolder { .. }) => READY_CLOSED_FOLDER_SINCE,
+                ClientMsg::Command(Command::PrepareMove { .. } | Command::TakeMove { .. }) => MOVE_SINCE,
                 ClientMsg::Command(Command::ConversationStart {
                     target: crate::conversation::StartTarget::AcpSession { .. },
                     ..
@@ -3995,6 +4059,7 @@ mod tests {
                 ServerMsg::Reply(Reply::Workspace(_)) => WORKSPACE_SINCE,
                 ServerMsg::Reply(Reply::WorktreesTidied { .. }) => WORKTREES_TIDIED_SINCE,
                 ServerMsg::Reply(Reply::ClosedFolderReady { .. }) => READY_CLOSED_FOLDER_SINCE,
+                ServerMsg::Reply(Reply::MovePrepared(_)) => MOVE_SINCE,
                 _ => COMPATIBLE_SINCE,
             };
             assert_eq!(m.introduced_in(), since, "{m:?}");
@@ -4277,6 +4342,43 @@ mod tests {
     /// 129 added making a closed session's folder ready without starting it, as a command and an
     /// answer of their own. A peer at 128 still talks to this build, cannot read either, and is
     /// never sent one; the reopen it does send reads as before.
+    fn sample_moved() -> MovedAgent {
+        MovedAgent {
+            agent: "claude".into(),
+            session: "abc".into(),
+            branch: "feat/login".into(),
+            commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            origin: "github.com/me/app".into(),
+            bypass: false,
+        }
+    }
+
+    /// 145 added moving an agent to another machine. A peer at 144 still talks to this build,
+    /// cannot read either command or the reply, and is never sent them.
+    #[test]
+    fn a_peer_from_before_moving_agents_still_talks_and_is_never_sent_a_move() {
+        #[derive(Serialize, Deserialize)]
+        enum Command144 {
+            ReadyClosedFolder { agent: String, session: String },
+        }
+        #[derive(Serialize, Deserialize)]
+        enum Reply144 {
+            ClosedFolderReady { folder: PathBuf },
+        }
+        const { assert!(MOVE_SINCE > COMPATIBLE_SINCE && MOVE_SINCE <= PROTOCOL_VERSION) };
+        assert!(speaks_with(MOVE_SINCE - 1, 0));
+        let prepare = Command::PrepareMove { term: 4 };
+        let take = Command::TakeMove { moved: sample_moved(), transcript: "/tmp/paste-move-abc.jsonl".into() };
+        for command in [prepare, take] {
+            unreadable_before::<Command144, _>(&command);
+            round_trips(&command);
+            assert_eq!(ClientMsg::Command(command).introduced_in(), MOVE_SINCE);
+        }
+        let reply = Reply::MovePrepared(PreparedMove { moved: sample_moved(), transcript: "/x.jsonl".into(), committed: false });
+        unreadable_before::<Reply144, _>(&reply);
+        assert_eq!(ServerMsg::Reply(reply).introduced_in(), MOVE_SINCE);
+    }
+
     #[test]
     fn a_peer_from_before_ready_folders_still_talks_and_is_never_sent_one() {
         #[derive(Serialize, Deserialize)]

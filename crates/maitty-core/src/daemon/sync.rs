@@ -140,7 +140,7 @@ impl<'a> Git<'a> {
         self.run(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).ok()
     }
 
-    fn has_upstream(&self) -> bool {
+    pub(super) fn has_upstream(&self) -> bool {
         self.run(&["rev-parse", "--abbrev-ref", "@{upstream}"]).is_ok()
     }
 }

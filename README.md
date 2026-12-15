@@ -40,6 +40,8 @@ and you can use either one, or both at once:
 - **Review what finished.** In the desktop app, one list of every finished turn on every
   machine to read, approve, merge or answer. Fan one prompt out to several agents, each in its
   own worktree, compare their work side by side and keep the best.
+- **Move an agent to another machine.** From the desktop app, carry a Claude Code or Codex
+  session from your computer to another machine between turns, with its work and conversation.
 - **Agents that work together.** Agents can list, read, message and start other sessions through
   MCP tools, within limits you set.
 - **Your look.** 14 themes, dark and light, with every colour configurable, floating or

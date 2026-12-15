@@ -270,6 +270,20 @@ impl Wire {
         self.daemon_vetting(machine, local, maitty_machines::remote_chat::vet_service_log)
     }
 
+    /// The name of another machine the window names by number, for a step that reaches it by name
+    /// (a file sent over its ssh line): refused for this computer and for one not connected.
+    pub fn remote_name(&self, machine: Option<u16>) -> Result<String, String> {
+        if !routing::is_remote(machine) {
+            return Err("that is this computer".into());
+        }
+        let id = machine_of(machine);
+        let handle = self.handle()?;
+        if !handle.takes_requests(id) {
+            return Err(refusal(handle, id));
+        }
+        handle.name_of(id).ok_or_else(|| refusal(handle, id))
+    }
+
     /// Where a request for a branch's worktree goes: `daemon`, taking only the new folder, one
     /// plain absolute path, from another machine.
     pub fn worktree_daemon(

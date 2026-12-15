@@ -1,4 +1,5 @@
 mod add_machine;
+mod agent_move;
 mod app_log;
 mod file_send;
 mod image_paste;
@@ -877,6 +878,7 @@ pub fn run() {
             rename_terminal_session,
             send_when_agent_ready,
             restore_snapshot,
+            agent_move::move_agent,
             mark_terminal_seen,
             answer_helpers,
             answer_chat_helpers,

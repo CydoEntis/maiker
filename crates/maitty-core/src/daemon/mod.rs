@@ -37,6 +37,7 @@ mod last_lines;
 mod leftover_tickets;
 mod machine_facts;
 mod machine_updates;
+mod move_agent;
 mod pane_terminal;
 mod permission_ask;
 mod persist;
@@ -203,6 +204,19 @@ pub enum Ev {
         client: ClientId,
         set_up: bool,
         result: Result<(PathBuf, String), String>,
+    },
+    /// An agent got ready to move to another machine (`Command::PrepareMove`), or why not.
+    MovePrepared {
+        client: ClientId,
+        result: Result<PreparedMove, String>,
+    },
+    /// The worktree of an agent moved here (`Command::TakeMove`), or why there is none; `set_up`
+    /// once the repo's setup hook has run in it.
+    MoveCarried {
+        client: ClientId,
+        moved: MovedAgent,
+        set_up: bool,
+        result: Result<PathBuf, String>,
     },
     /// What became of a worktree after you closed its last pane.
     WorktreeAutoRemoved {
@@ -521,6 +535,10 @@ struct Daemon {
     made_worktrees: Vec<PathBuf>,
     /// The ports each worktree holds (MAITTY-692).
     ports: ports::PortBook,
+    /// Where Codex keeps its conversations, for one moved here (ADR 0026).
+    codex_sessions: Option<PathBuf>,
+    /// Where a window's uploads land on this machine, the only place a moved conversation is taken from.
+    pastes: Vec<PathBuf>,
     refusals: failure::Refusals,
     /// Follow-ups and held messages sent with an operation, so a retry is not typed twice.
     terminal_sends: terminal_sends::TerminalSends,
@@ -1028,6 +1046,11 @@ impl Daemon {
                 anyhow::bail!("stopping a session outside Maiker is yours to do, not a pane's")
             }
             Command::StopElsewhere { .. } => self.may(client, Grant::Start, None),
+            Command::PrepareMove { .. } | Command::TakeMove { .. } if self.client_is_agent(client) => {
+                anyhow::bail!("moving an agent to another machine is yours to do, not a pane's")
+            }
+            Command::PrepareMove { term } => self.may(client, Grant::Write, Some(*term)),
+            Command::TakeMove { .. } => self.may(client, Grant::Start, None),
             Command::CancelClone { .. } if self.client_is_agent(client) => {
                 anyhow::bail!("Only a human client can cancel a clone")
             }
@@ -1259,6 +1282,9 @@ impl Daemon {
             made_worktrees: Vec::new(),
             // Tests never write the machine's book.
             ports: if cfg!(test) { ports::PortBook::kept_in(None) } else { ports::PortBook::on_this_machine() },
+            // Tests never touch this machine's Codex folder or uploads.
+            codex_sessions: if cfg!(test) { None } else { usage::codex_sessions() },
+            pastes: if cfg!(test) { Vec::new() } else { move_agent::paste_folders() },
             refusals: failure::Refusals::default(),
             terminal_sends: terminal_sends::TerminalSends::default(),
             #[cfg(test)]
@@ -2218,6 +2244,11 @@ impl Daemon {
                 set_up,
                 result,
             } => self.branch_worktree_made(client, set_up, result),
+            Ev::MovePrepared { client, result } => match result {
+                Ok(prepared) => self.send(client, ServerMsg::Reply(Reply::MovePrepared(prepared))),
+                Err(why) => self.send(client, ServerMsg::Error(why)),
+            },
+            Ev::MoveCarried { client, moved, set_up, result } => self.move_carried(client, moved, set_up, result),
             Ev::ClosedSessionReady { client, cmd, result } => {
                 self.closed_session_ready(client, cmd, result)
             }
@@ -3982,6 +4013,8 @@ mod branch_agent_tests;
 mod helper_queue_tests;
 #[cfg(test)]
 mod logic_tests;
+#[cfg(test)]
+mod move_agent_tests;
 #[cfg(test)]
 mod status_writers;
 #[cfg(test)]

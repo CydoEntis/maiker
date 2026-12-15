@@ -50,3 +50,4 @@ holds the history; an ADR states only what is true now.
 | [0023](0023-the-desktop-app-shows-terminals-only.md) | The desktop app shows terminals only; there is no chat view |
 | [0024](0024-the-desktop-host-reads-markdown-outside-a-project.md) | The desktop host reads a Markdown file outside a project when the person asks (proposed) |
 | [0025](0025-the-terminal-ui-is-a-program-of-its-own.md) | The terminal UI is a program of its own, `maiker-tui`, beside the service |
+| [0026](0026-an-agent-moves-to-another-machine-through-its-branch-on-origin.md) | An agent moves to another machine through its branch on origin |

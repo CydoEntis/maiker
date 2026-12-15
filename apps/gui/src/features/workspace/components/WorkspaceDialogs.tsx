@@ -1,3 +1,4 @@
+import { MoveToMachineDialog } from './MoveToMachineDialog'
 import { LOCAL_MACHINE } from '@/api/machines'
 import { addWorktree } from '@/api/daemon'
 import { listenMachineUpdateProgress, listSshHosts, machineActivity } from '@/api/machines'
@@ -49,7 +50,7 @@ import { projectOf as projectNameOf, rowTitle } from '../model/sidebar'
 
 /** What opens over or beside the panes: Inspect, the palette, Settings and each dialog. */
 export function WorkspaceDialogs() {
-  const { worktreeIn, setWorktreeIn, newTerminal, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, historyId, setHistoryId, away, reviewFan, showSessionById, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, keptWorktreesOpen, setKeptWorktreesOpen, importOpen, setImportOpen, importSessions, startNewChat, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, resumeAfterRestart, closeAllCutOff } = useWorkspace()
+  const { worktreeIn, setWorktreeIn, newTerminal, updateOffer, serviceNotice, updateWindowOpen, setUpdateWindowOpen, stopOpeningUpdateWindow, setSkippedVersion, signInGitHub, gitHubSignInsEnded, signInAgent, sessionsQuery, mismatch, focusMode, projectOf, shortcutsOpen, platform, root, setShortcutsOpen, welcomeOpen, preferences, setPreferences, setWelcomeOpen, paletteOpen, paletteItems, paletteOutputItem, setPaletteOpen, focusedId, sessionMap, needsElsewhere, setFocusMode, focusModeChord, worktreeFrom, createWorktree, moveToWorktree, setWorktreeFrom, projectWorktreeFrom, setProjectWorktreeFrom, heads, sessions, updateAsk, setUpdateAsk, updateNamed, pendingConfirm, renamingMachine, machineNicknames, setMachineNicknames, setRenamingMachine, renameId, saveName, setRenameId, historyId, setHistoryId, away, reviewFan, moveToMachine, showSessionById, settingsSection, setSettingsSection, systemReducedMotion, systemDark, previewThemeSoon, showTestNotice, updater, restartNow, setPreviewTheme, online, runningVersion, machinesKnown, retryNamed, removeNamed, grantNamed, copyCommand, addNamed, openLoginNamed, cancelAdding, reducedMotion, usageInfo, chooseStartFolder, updatedTo, setUpdatedTo, restarting, home, recentOpen, setRecentOpen, reopenSession, keptWorktreesOpen, setKeptWorktreesOpen, importOpen, setImportOpen, importSessions, startNewChat, specialistsId, setSpecialistsId, starting, afterAppUpdate, openProject, setOpenProject, openedProjects, sidebarMachineHeads, openAsk, setOpenAsk, paneSessions, cutOff, cutOffOpen, resumeAfterRestart, closeAllCutOff } = useWorkspace()
   // The session whose request is open, while it still asks: an answer from anywhere closes the dialog with it.
   const asker = openAsk === null ? undefined : paneSessions.get(openAsk.sessionId)
   const askedSecret = openAsk?.kind === 'secret' ? asker?.secretAsk.find((ask) => ask.id === openAsk.askId) : undefined
@@ -197,6 +198,14 @@ export function WorkspaceDialogs() {
             )}
             {away.shown !== null && (
               <AwayDialog rows={away.shown.rows} gone={away.shown.gone} sessions={sessionMap} onJump={showSessionById} onClose={away.close} />
+            )}
+            {moveToMachine.movingId !== null && sessionMap.has(moveToMachine.movingId) && (
+              <MoveToMachineDialog
+                session={sessionMap.get(moveToMachine.movingId) as SessionView}
+                targets={moveToMachine.targets}
+                onMove={(target) => moveToMachine.move(sessionMap.get(moveToMachine.movingId ?? '') as SessionView, target)}
+                onClose={() => { moveToMachine.setMovingId(null) }}
+              />
             )}
             {historyId !== null && sessionMap.has(historyId) && (
               <StatusHistoryDialog session={sessionMap.get(historyId) as SessionView} onClose={() => { setHistoryId(null) }} />

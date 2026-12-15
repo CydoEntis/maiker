@@ -95,6 +95,11 @@ impl Index {
         Ask::Search
     }
 
+    /// The repositories the last search found, by folder.
+    pub(super) fn known_paths(&self) -> Vec<PathBuf> {
+        self.repos.iter().map(|repo| PathBuf::from(&repo.path)).collect()
+    }
+
     /// Keeps what a search found, at `now`, and returns who was waiting for it.
     pub(super) fn finished(&mut self, found: Found, now: u64) -> Vec<(ClientId, u64)> {
         self.repos = found.repos;

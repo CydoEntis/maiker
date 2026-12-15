@@ -13,7 +13,7 @@ type MenuExtras = {
 
 /**
  * A session's right-click menu, the same in the full list and in the rail: its name, then Rename, New worktree, Open
- * worktree…, Copy path, Status history… and, after a divider, Close session. That is the whole list; anything else a
+ * worktree…, Copy path, Status history…, Move to another machine… and, after a divider, Close session. That is the whole list; anything else a
  * session can do is in its pane's menu or the command palette.
  */
 export function sessionMenuEntries(props: SidebarProps, session: SessionView, closeHint: string, extras: MenuExtras = {}): MenuEntry[] {
@@ -26,6 +26,8 @@ export function sessionMenuEntries(props: SidebarProps, session: SessionView, cl
     { label: 'Open worktree…', disabled: noWorktree || props.onOpenWorktree === undefined, run: () => { props.onOpenWorktree?.(session.id) } },
     { label: 'Copy path', run: () => { props.onCopyPath(session.id) } },
     { label: 'Status history…', disabled: props.onStatusHistory === undefined, run: () => { props.onStatusHistory?.(session.id) } },
+    // Its dialog says why one cannot move, so the entry is there for every session.
+    { label: 'Move to another machine…', disabled: !props.online || props.onMoveToMachine === undefined, run: () => { props.onMoveToMachine?.(session.id) } },
     'separator',
     // Closing stops what runs in it, so it asks first.
     { label: isShell(session) ? 'Close shell…' : 'Close session…', hint: closeHint, danger: true, disabled: !props.online, run: () => { props.onEndSession(session.id) } },

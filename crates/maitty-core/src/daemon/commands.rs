@@ -106,6 +106,14 @@ impl Daemon {
                 });
                 return Ok(false);
             }
+            Command::PrepareMove { term } => {
+                self.prepare_move(client, term)?;
+                return Ok(false);
+            }
+            Command::TakeMove { moved, transcript } => {
+                self.take_move(client, moved, transcript)?;
+                return Ok(false);
+            }
             Command::CancelClone { tag } => {
                 if let Some(cancelled) = self.clones.get(&(client, tag)) {
                     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);

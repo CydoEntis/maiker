@@ -680,6 +680,22 @@ Text needs no special command.
   machine's private cache folder (`~/.cache/maiker/pastes`, readable only by you, cleared after a week)
   and its path is typed into the session. To bring a file back, use `scp`.
 
+### Moving an agent to another machine
+
+In the desktop app, right-click a session › **Move to another machine…** (or *Move to another machine…* in the
+command palette), pick the machine and press **Move**. Use it to carry an agent from your laptop to a server
+before you close the lid.
+
+- It works for Claude Code and Codex on this computer, between turns: an agent that is working or waiting on you
+  says so, and moves once its turn ends.
+- Work not yet committed is committed on its branch (`Maiker: work in progress, moved to another machine`), and the
+  branch is pushed to `origin`. Files git ignores (`.env`, build output) stay behind.
+- The other machine needs a checkout of the same repository open in Maiker (a session in it is enough). It fetches
+  the branch into a new worktree, puts the conversation where the agent looks for it, and resumes it there. The
+  agent is told where it now is.
+- This session closes once the new one runs (Undo brings it back for a few seconds). If any step fails, it keeps
+  running here and the window says which step failed and why.
+
 ### Machines in the desktop app
 
 The desktop app uses the same machine list as the terminal app (`config.local.toml`), so a machine added in

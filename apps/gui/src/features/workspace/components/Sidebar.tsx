@@ -95,6 +95,8 @@ export type SidebarProps = {
   onRenameSession: (id: string | null) => void
   /** Opens the session's status history: every status change with what set it, and the reports ignored. */
   onStatusHistory?: (id: string) => void
+  /** Opens the move of this session's agent to another machine. */
+  onMoveToMachine?: (id: string) => void
   onCopyPath: (id: string) => void
   /** The pointer or keyboard is on this session's row (`null`: it left), so its chat can be read ahead of a click. */
   onHoverSession?: ((id: string | null) => void) | undefined

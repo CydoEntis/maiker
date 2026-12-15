@@ -192,6 +192,15 @@ a workspace in the folder the `Text` reply names; only the one reply it waits fo
 `NewWorktree`'s `agent` and `prompt` are checked by the daemon (`daemon/branch_agent.rs`), and
 the prompt is quoted for the pane's shell (`Config::agent_command`), never interpolated.
 
+**Moving an agent to another machine** ([ADR 0026](adr/0026-an-agent-moves-to-another-machine-through-its-branch-on-origin.md),
+`daemon/move_agent.rs`). Both commands are a person's only, and both are answered off the loop.
+`Command::PrepareMove` (write grant on the pane) is refused mid-turn (`Working`, `Blocked`), for an agent other than
+Claude or Codex, and with no conversation id; then it commits, pushes and answers `Reply::MovePrepared`.
+`Command::TakeMove` (start grant) checks every field before anything runs, looks for the checkout only among the
+repositories the daemon shows (`repository_address` compares `origin`s), and answers `Reply::Text`, the new
+worktree's folder, once the session is started. The desktop host runs the steps in order (`agent_move::run`); the
+window closes the original only once the other machine lists the new session.
+
 A project heading's New worktree (`new_worktree_session`) asks the daemon that owns the pane
 (`Query::List`, then `Command::NewWorktree` with no command). For another machine both go over a
 request line and only `List` and `Ok` are taken (`remote_chat::vet_new_worktree_reply`); a machine

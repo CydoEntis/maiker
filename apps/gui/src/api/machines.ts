@@ -397,3 +397,17 @@ export function listenMachineClipboard(onCopy: (machine: number, text: string) =
     if (copy.success) onCopy(copy.data.machine, copy.data.text)
   })
 }
+
+const MovedAgentSchema = z.object({ folder: z.string(), branch: z.string(), committed: z.boolean() })
+/** An agent moved to another machine: its new worktree there, its branch, and whether work had to be committed. */
+export type MovedAgent = z.infer<typeof MovedAgentSchema>
+
+/**
+ * Moves the agent in this computer's pane `term` to the connected machine numbered `machine` (ADR 0026): its work is
+ * committed and pushed, its conversation sent, and that machine starts its resume in a new worktree. The original is
+ * left running; the error says which step failed and why.
+ */
+export async function moveAgentToMachine(term: number, machine: number): Promise<MovedAgent> {
+  if (!isTauri()) throw new Error('Moving an agent is only available in the desktop app')
+  return MovedAgentSchema.parse(await invoke<unknown>('move_agent', { term, machine }))
+}

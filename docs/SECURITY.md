@@ -305,7 +305,7 @@ A remote daemon is someone else's computer, so everything it sends is untrusted
 | `Reply::ClosedSessions`, `Reply::PullRequests`, `Reply::PullRequest` | answer, cleaned | bounded; a PR address must be exactly a GitHub pull request address |
 | `Reply::SideAnswer` | ignore on the attached line | taken only on a request line through `remote_chat::vet_side_answer` |
 | `Reply::WorktreesTidied` | ignore on the attached line | taken only on a request line of the Worktrees view, through `remote_worktrees::vet_worktrees_tidied` |
-| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007) |
+| `AskRemoveWorktree`, `AutoWorkspace`, `Reply::SavedConversations`, `ImportableChats`, `ClosedFolderReady`, `MovePrepared` | ignore | local-only features; a remote folder would name this computer's disk (ADR 0007); a prepared move names a file for this computer to send (ADR 0026) |
 
 The opt-ins are read from the machine's `[[machines]]` entry by name; a machine no entry names has
 all of them off.
@@ -326,6 +326,15 @@ that take a machine's name or a pane number, never a program or path; `target`, 
 - Fetch, pull, push, commit, Create PR and discard take a word, a pane number and the commit's message,
   file names or one path. That daemon checks them and runs its own git and `gh`. Answers pass
   `vet_git_reply` or `vet_discard_reply`; a PR answer must be exactly a GitHub pull request address.
+- **Moving an agent to another machine** ([ADR 0026](adr/0026-an-agent-moves-to-another-machine-through-its-branch-on-origin.md),
+  `agent_move.rs`, `daemon/move_agent.rs`) is one command, `move_agent`, that takes a pane number of this
+  computer and a machine number. The conversation file it sends is the one this computer's daemon names,
+  never a path from the window, and goes as any sent file. `origin` travels as host and path only, never
+  with a user name or password. The other daemon takes `TakeMove` only from a person's window: it checks
+  every field, takes the conversation only from its own upload folder (a plain file, size-capped), checks
+  it is that agent's conversation by its name before any worktree is made, never writes over a file
+  already there, finds the checkout only among the repositories it shows, and fetches only the named
+  branch, which must hold the commit that was pushed. Its answer is one plain folder (`vet_worktree_reply`).
 - Nothing installs, updates or restarts anything on a machine except a person's click or chosen step
   (`install_helper`, the same `maiker machine update --install`).
 - A different daemon at a known name is refused.

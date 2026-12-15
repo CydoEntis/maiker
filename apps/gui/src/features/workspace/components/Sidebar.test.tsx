@@ -425,11 +425,11 @@ describe('a detailed session row', () => {
 })
 
 describe('a session row\'s menu', () => {
-  it('holds Rename, New worktree, Open worktree, Copy path, Status history and Close session, and nothing else', () => {
+  it('holds Rename, New worktree, Open worktree, Copy path, Status history, Move to another machine and Close session, and nothing else', () => {
     show([session(1, 'Shipped', { status: 'done' }), onDevbox(2, 'There', { status: 'working' })], { machines: [LOCAL_HEAD, DEVBOX], onNewWorktree: vi.fn(), onOpenWorktree: vi.fn() })
     for (const row of [/^Shipped,/, /^There,/]) {
       fireEvent.contextMenu(screen.getByRole('button', { name: row }))
-      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Status history…', 'Close session…'])
+      expect(menuItems()).toEqual(['Rename', 'New worktree', 'Open worktree…', 'Copy path', 'Status history…', 'Move to another machine…', 'Close session…'])
     }
   })
 
