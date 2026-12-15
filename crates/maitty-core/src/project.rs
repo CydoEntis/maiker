@@ -1,7 +1,9 @@
-//! Per-project settings that live in the repo, `.<app>.toml`: commands to run when a
-//! worktree is made or removed.
+//! Per-project settings that live in the repo, `.<app>.toml`: the ports each worktree gets
+//! of its own, and commands to run when a worktree is made or removed.
 //!
 //! ```toml
+//! ports = ["web", "api"]
+//!
 //! [hooks]
 //! on_create = "npm install"
 //! on_remove = ""
@@ -13,7 +15,37 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Project {
+    /// The ports a worktree of this project needs, by name: each worktree gets a free port for
+    /// each, its own while it lives, so parallel worktrees never fight over one. A name that is
+    /// not [`port_name_ok`] is left out.
+    pub ports: Vec<String>,
     pub hooks: Hooks,
+}
+
+/// Most ports one worktree is given: more is a typo, not a project.
+pub const PORTS_MAX: usize = 8;
+const PORT_NAME_MAX_CHARS: usize = 20;
+
+/// A port's name becomes part of an environment variable: lowercase letters, digits, `_` and `-`.
+pub fn port_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= PORT_NAME_MAX_CHARS
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+impl Project {
+    /// The port names it asks for that can be given, first come first, at most [`PORTS_MAX`], each once.
+    pub fn port_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for name in self.ports.iter().map(|n| n.trim().to_ascii_lowercase()) {
+            if !port_name_ok(&name) {
+                tracing::warn!("{FILE}: port name {name:?} left out: use lowercase letters, digits, _ or -");
+            } else if !names.contains(&name) && names.len() < PORTS_MAX {
+                names.push(name);
+            }
+        }
+        names
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -201,6 +233,15 @@ mod tests {
             checks.display()
         );
         assert_eq!(newer, "pnpm i", "the new file wins once it's there");
+    }
+
+    #[test]
+    fn a_project_names_its_ports_and_a_name_that_cannot_be_a_variable_is_left_out() {
+        let project: Project = toml::from_str("ports = [\"web\", \"API\", \"web\", \"no spaces\", \"\"]\n").unwrap();
+        assert_eq!(project.port_names(), ["web", "api"]);
+        let many: Project = toml::from_str(&format!("ports = [{}]", (0..20).map(|i| format!("\"p{i}\"")).collect::<Vec<_>>().join(","))).unwrap();
+        assert_eq!(many.port_names().len(), PORTS_MAX);
+        assert!(Project::default().port_names().is_empty(), "a project that names none gets none");
     }
 
     #[test]

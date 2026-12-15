@@ -76,6 +76,8 @@ export type SessionView = {
   timeline: TerminalDetails['timeline']
   /** Status reports the daemon refused, oldest first: the status history shows them as ignored. */
   ignoredReports: NonNullable<TerminalDetails['ignored']>
+  /** The ports the worktree it runs in was given, in its project's order; empty outside such a worktree. */
+  ports: NonNullable<TerminalDetails['ports']>
   usage: TerminalDetails['usage']
   /** The plan limits of its agent, as last reported; empty when it reported none. */
   limits: NonNullable<TerminalDetails['limits']>
@@ -377,6 +379,7 @@ export function toSessionView(conversation: Conversation, home: string, now: num
     snoozedUntil: snoozedUntilOf(conversation, now),
     timeline: conversation.details?.timeline ?? [],
     ignoredReports: conversation.details?.ignored ?? [],
+    ports: conversation.details?.ports ?? [],
     usage: conversation.details?.usage ?? { context: null, cost: null, tokens: null },
     limits: conversation.details?.limits ?? [],
     pr: conversation.details?.pr ?? null,

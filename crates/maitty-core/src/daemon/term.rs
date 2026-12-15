@@ -4,7 +4,7 @@
 use super::Ev;
 use crate::config::Config;
 use crate::protocol::{
-    ExitInfo, IgnoredReport, Interrupted, PermissionAsk, Status, SubagentActivity, SubagentState, Surface, TermId, TurnEvent,
+    ExitInfo, IgnoredReport, Interrupted, PermissionAsk, Status, SubagentActivity, SubagentState, Surface, TermId, TurnEvent, WorktreePort,
     TurnKind,
 };
 use anyhow::{Context, Result};
@@ -174,6 +174,8 @@ pub struct Term {
     pub timeline: VecDeque<TurnEvent>,
     /// Status reports for this pane the daemon refused lately, oldest first (`Term::ignore_report`).
     pub ignored_reports: VecDeque<IgnoredReport>,
+    /// The ports of the worktree it was started in, set in its environment (MAITTY-692).
+    pub ports: Vec<WorktreePort>,
     /// An agent that was mid-turn when the daemon restarted; see `TermInfo::interrupted`.
     pub interrupted: Option<Interrupted>,
     /// The conversation id of the agent `interrupted` offers back. The pane runs a shell, so it is
@@ -432,6 +434,8 @@ pub struct SpawnSpec<'a> {
     pub rows: u16,
     /// Run the command and end with it (a popup), rather than keep a shell after.
     pub once: bool,
+    /// More environment for it: the ports of the worktree it starts in.
+    pub env: &'a [(String, String)],
 }
 
 pub struct DirectCommand {
@@ -1010,6 +1014,9 @@ impl Term {
         for (k, v) in &cfg.env {
             cmd.env(k, v);
         }
+        for (k, v) in spec.env {
+            cmd.env(k, v);
+        }
         if let Some(command) = &spec.direct {
             for key in crate::ipc::structured_env() {
                 cmd.env_remove(key);
@@ -1179,6 +1186,7 @@ impl Term {
             status_why: String::new(),
             timeline: VecDeque::new(),
             ignored_reports: VecDeque::new(),
+            ports: Vec::new(),
             interrupted: None,
             interrupted_session: None,
             exit: None,

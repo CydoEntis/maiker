@@ -9,6 +9,8 @@ import { conversationKey, machineArgOfKey, splitConversationKey } from './conver
 import { previewConversations, type Conversation, type SessionStatus } from '@/data/preview'
 
 /** One question of an agent's prompt; `multi` when it takes any number of its choices. */
+/** The highest TCP port there is. */
+const PORT_MAX = 65_535
 const AskQuestionSchema = z.object({ question: z.string(), choices: z.array(z.string()), multi: z.boolean().default(false) })
 
 const StatusSchema = z.enum(['None', 'Idle', 'Working', 'Blocked', 'Done', 'Unknown'])
@@ -170,6 +172,8 @@ const TerminalSessionSchema = z.object({
   })).default([]),
   // Status reports the daemon refused (ADR 0003), shown as ignored in the status history; absent from an older daemon.
   ignored_reports: z.array(z.object({ at: z.number().int().nonnegative(), why: z.string() })).default([]),
+  // The ports the daemon gave the worktree the pane started in (`.maiker.toml` `ports`); absent from an older daemon.
+  ports: z.array(z.object({ name: z.string(), port: z.number().int().min(1).max(PORT_MAX) })).default([]),
   usage: z.object({
     context: z.number().nullable().default(null),
     cost: z.number().nullable().default(null),
@@ -870,6 +874,7 @@ function toTerminalConversation(term: TerminalSession, workspaces: WorkspaceSumm
       snoozedUntil: term.snoozed_until,
       timeline: term.timeline,
       ignored: term.ignored_reports,
+      ports: term.ports,
       usage: term.usage,
       queued: term.queued,
       ownTurnOver: term.own_turn_over,

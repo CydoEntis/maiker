@@ -40,6 +40,7 @@ mod machine_updates;
 mod pane_terminal;
 mod permission_ask;
 mod persist;
+mod ports;
 mod pr;
 mod pr_list;
 mod pr_read;
@@ -518,6 +519,8 @@ struct Daemon {
     helper_projects_file: PathBuf,
     /// Worktrees the app created; closing the last thing in one removes it.
     made_worktrees: Vec<PathBuf>,
+    /// The ports each worktree holds (MAITTY-692).
+    ports: ports::PortBook,
     refusals: failure::Refusals,
     /// Follow-ups and held messages sent with an operation, so a retry is not typed twice.
     terminal_sends: terminal_sends::TerminalSends,
@@ -1254,6 +1257,8 @@ impl Daemon {
             helper_projects: helpers::Projects::default(),
             helper_projects_file: helpers::path(),
             made_worktrees: Vec::new(),
+            // Tests never write the machine's book.
+            ports: if cfg!(test) { ports::PortBook::kept_in(None) } else { ports::PortBook::on_this_machine() },
             refusals: failure::Refusals::default(),
             terminal_sends: terminal_sends::TerminalSends::default(),
             #[cfg(test)]
@@ -2447,6 +2452,9 @@ impl Daemon {
             Ev::WorktreesVanished { gone } => {
                 self.made_worktrees
                     .retain(|m| !gone.iter().any(|g| same_path(g, m)));
+                for top in &gone {
+                    self.ports.free(top);
+                }
             }
             Ev::WorktreesTidied {
                 client,
@@ -2455,6 +2463,9 @@ impl Daemon {
                 answer_each,
             } => {
                 self.pending_ops -= 1;
+                for gone in &removed {
+                    self.ports.free(&gone.top);
+                }
                 if answer_each {
                     self.send(client, ServerMsg::Reply(tidied_answer(removed, kept)));
                 } else {
@@ -2474,6 +2485,7 @@ impl Daemon {
                 self.pending_ops -= 1;
                 match result {
                     Ok(()) => {
+                        self.ports.free(&path);
                         self.send(
                             client,
                             ServerMsg::Notice(format!("removed worktree {}", path.display())),
@@ -3450,6 +3462,12 @@ impl Daemon {
                         began_as_agent: t.began_as_agent,
                         timeline: t.timeline.iter().cloned().collect(),
                         ignored_reports: t.ignored_reports.iter().cloned().collect(),
+                        // A pane found again after a restart was not started here: its worktree's ports are looked up.
+                        ports: if t.ports.is_empty() {
+                            t.head.as_ref().filter(|h| h.linked).map(|h| self.ports.of(&h.top).to_vec()).unwrap_or_default()
+                        } else {
+                            t.ports.clone()
+                        },
                         subagents: t.subagents.iter().map(|(_, k)| k.clone()).collect(),
                         started_by: t.started_by,
                         started_by_chat: t.started_by_chat,
@@ -3696,6 +3714,8 @@ impl Daemon {
             self.adopt = Some((dir, term));
         }
         let once = std::mem::take(&mut self.next_once);
+        let worktree_ports = self.worktree_ports(cwd);
+        let env = ports::env_of(&worktree_ports);
         let mut t = Term::spawn(
             &self.cfg,
             SpawnSpec {
@@ -3707,10 +3727,12 @@ impl Daemon {
                 cols,
                 rows,
                 once,
+                env: &env,
             },
             self.tx.clone(),
         )?;
         t.account = account;
+        t.ports = worktree_ports;
         let agent_here = self.agent_in_cmd(inner);
         t.began_as_agent = agent_here.is_some();
         self.terms.insert(id, t);

@@ -676,8 +676,9 @@ impl Daemon {
                 self.pending_ops += 1;
                 let shell = self.cfg.shell_command();
                 let top = head.top;
+                let ports = self.ports.of(&top).to_vec();
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook_job(&top, false, shell) {
+                    if let Some(h) = hook_job(&top, false, shell, ports) {
                         let _ = h();
                     }
                     // Give the closed programs a moment to let go of the folder (Windows locks it).
@@ -699,14 +700,15 @@ impl Daemon {
                 let shell = self.cfg.shell_command();
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
+                let go: Vec<(TidyGo, Vec<WorktreePort>)> = go.into_iter().map(|item| { let ports = self.ports.of(&item.top).to_vec(); (item, ports) }).collect();
                 tokio::task::spawn_blocking(move || {
                     let mut removed = Vec::new();
-                    for TidyGo { asked, top, force } in go {
+                    for (TidyGo { asked, top, force }, ports) in go {
                         let name = top
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        if let Some(h) = hook_job(&top, false, shell.clone()) {
+                        if let Some(h) = hook_job(&top, false, shell.clone(), ports) {
                             let _ = h();
                         }
                         let repo = crate::gitfs::head(&top).map(|h| h.main_root);
@@ -715,6 +717,7 @@ impl Daemon {
                             // A branch already merged has nothing left in it: it goes too.
                             Ok(()) => removed.push(TidyGone {
                                 asked,
+                                top: top.clone(),
                                 branch_went: repo
                                     .zip(branch)
                                     .is_some_and(|(repo, b)| git::delete_if_merged(&repo, &b)),
@@ -756,8 +759,9 @@ impl Daemon {
                 let tx = self.tx.clone();
                 self.pending_ops += 1;
                 let shell = self.cfg.shell_command();
+                let ports = self.ports.of(&path).to_vec();
                 tokio::task::spawn_blocking(move || {
-                    if let Some(h) = hook_job(&path, false, shell) {
+                    if let Some(h) = hook_job(&path, false, shell, ports) {
                         let _ = h();
                     }
                     let result = git::remove_worktree(&path, force, delete_branch)

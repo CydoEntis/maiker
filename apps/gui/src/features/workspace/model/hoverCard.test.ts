@@ -46,6 +46,13 @@ describe('what the hover card says', () => {
     expect(text).toMatchObject({ state: 'idle', word: 'Idle' })
   })
 
+  it('shows the ports its worktree was given after its branch, and no row without any', () => {
+    const text = hoverCardText(view({ details: { ...DETAILS, ports: [{ name: 'web', port: 41_000 }, { name: 'api', port: 41_001 }] } }), FACTS)
+    expect(kinds(text).slice(1, 3)).toEqual(['branch', 'ports'])
+    expect(rowOf(text, 'ports')).toMatchObject({ text: 'web 41000 · api 41001', mono: true })
+    expect(kinds(hoverCardText(view(), FACTS))).not.toContain('ports')
+  })
+
   it('says when an agent held by its plan limit carries on', () => {
     const now = new Date(2026, 0, 5, 9, 30).getTime()
     const resumeAt = new Date(2026, 0, 5, 14, 5).getTime() / 1000

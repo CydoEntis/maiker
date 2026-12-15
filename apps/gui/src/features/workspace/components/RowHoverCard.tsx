@@ -15,7 +15,7 @@ const ICON_PX = 13
 const MARK_PX = 14
 
 /** What a screen reader hears before a row whose text does not say what it is. */
-const SPOKEN: Partial<Record<HoverRowKind, string>> = { place: 'Folder', branch: 'Branch', machine: 'Machine', agent: 'Agent' }
+const SPOKEN: Partial<Record<HoverRowKind, string>> = { place: 'Folder', branch: 'Branch', ports: 'Ports', machine: 'Machine', agent: 'Agent' }
 
 /** A row's small mark: the agent's own, else a plain line drawing. */
 function rowIcon(row: HoverRow, session: SessionView): ReactNode {
@@ -23,6 +23,7 @@ function rowIcon(row: HoverRow, session: SessionView): ReactNode {
     case 'starter': case 'helpers': return <Icon name="helpers" size={ICON_PX} />
     case 'place': return <Icon name="folderPlain" size={ICON_PX} />
     case 'branch': return <Icon name="branch" size={ICON_PX} strokeWidth={1.9} stroke="currentColor" />
+    case 'ports': return <Icon name="broadcast" size={ICON_PX} />
     case 'machine': return <Icon name={session.machineName === null ? 'monitor' : 'server'} size={ICON_PX} />
     case 'agent': return <AppIcon process={session.process} size={MARK_PX} />
     case 'active': return <Icon name="clock" size={ICON_PX} />

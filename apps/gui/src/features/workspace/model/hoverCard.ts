@@ -32,7 +32,7 @@ function clipped(text: string): string {
 const lastPart = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
 /** What a row of the card is about; the card picks the row's icon by it. */
-export type HoverRowKind = 'starter' | 'place' | 'branch' | 'machine' | 'agent' | 'active' | 'why' | 'helpers'
+export type HoverRowKind = 'starter' | 'place' | 'branch' | 'ports' | 'machine' | 'agent' | 'active' | 'why' | 'helpers'
 
 export type HoverRow =
   | {
@@ -135,6 +135,7 @@ export function hoverCardText(session: SessionView, facts: HoverCardFacts): Hove
       ? { kind: 'place', text: session.cwdLabel, mono: true }
       : { kind: 'place', text: session.worktree && session.checkout !== null ? `${projectOf(session)} / ${lastPart(session.checkout)}` : projectOf(session) },
     shell || session.branch === null ? null : { kind: 'branch', text: session.branch, mono: true },
+    session.ports.length === 0 ? null : { kind: 'ports', text: session.ports.map((p) => `${p.name} ${String(p.port)}`).join(' · '), mono: true },
     facts.namesMachine ? machineRow(session, machine) : null,
     { kind: 'agent', text: session.agentModel === '' ? agent : `${agent} · ${session.agentModel}` },
     session.statusSince === null ? null : { kind: 'active', at: session.statusSince },

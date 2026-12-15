@@ -11064,3 +11064,36 @@ fn a_turns_end_is_counted_from_the_snapshot_it_began_on() {
     close(&mut d, &[t]);
 }
 
+#[test]
+fn each_worktree_gets_its_own_ports_its_panes_are_told_and_the_main_checkout_keeps_its_own() {
+    let (rt, (mut d, _rx)) = (runtime(), daemon());
+    let _in_rt = rt.enter();
+    let root = clean_path(std::env::temp_dir().canonicalize().unwrap()).join(format!(concat!(env!("APP_COMMAND"), "-ports-{}"), std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let repo = root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |dir: &std::path::Path, args: &[&str]| crate::proc::git(dir, args).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "t@t"]);
+    git(&repo, &["config", "user.name", "t"]);
+    std::fs::write(repo.join("a.ts"), "a").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "one"]);
+    // Uncommitted in the main checkout: a worktree reads its main checkout's settings when it has none.
+    std::fs::write(repo.join(crate::project::FILE), "ports = [\"web\", \"api\"]\n").unwrap();
+    let (one, two) = (root.join("one"), root.join("two"));
+    for (wt, branch) in [(&one, "one"), (&two, "two")] {
+        git(&repo, &["worktree", "add", "-q", "-b", branch, wt.to_str().unwrap()]);
+    }
+
+    let mut ports_of = |dir: &std::path::Path| {
+        let id = d.spawn(None, dir, 80, 24).unwrap();
+        d.snapshot().terms[&id].ports.iter().map(|p| (p.name.clone(), p.port)).collect::<Vec<_>>()
+    };
+    let (first, second, main) = (ports_of(&one), ports_of(&two), ports_of(&repo));
+    assert_eq!(first.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["web", "api"]);
+    assert!(first.iter().all(|(_, port)| !second.iter().any(|(_, p)| p == port)), "{first:?} and {second:?} share a port");
+    assert!(main.is_empty(), "the main checkout keeps the project's usual ports: {main:?}");
+    assert_eq!(ports_of(&one.join("")), first, "another pane in the same worktree gets the same ports");
+    let _ = std::fs::remove_dir_all(&root);
+}

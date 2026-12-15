@@ -264,6 +264,7 @@ fn pane(i: u32) -> TermInfo {
         timeline: timeline(),
         // A refused report is rare (an agent this one started, mostly): a few panes have one.
         ignored_reports: if i.is_multiple_of(10) { vec![IgnoredReport { at: NOW - 60, why: "hook: Stop from an agent this one started".into() }] } else { Vec::new() },
+        ports: if i.is_multiple_of(5) { vec![WorktreePort { name: "web".into(), port: 41_000 }, WorktreePort { name: "api".into(), port: 41_001 }] } else { Vec::new() },
         ask: (status == Status::Blocked).then(ask),
         exit: (status == Status::Idle).then_some(ExitInfo {
             code: Some(1),

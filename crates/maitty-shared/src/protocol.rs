@@ -2749,6 +2749,11 @@ pub struct TermInfo {
     /// daemon.
     #[serde(default)]
     pub ignored_reports: Vec<IgnoredReport>,
+    /// The ports the daemon gave the worktree this pane was started in, as its project's
+    /// `.<app>.toml` names them (`PORT` and `<APP>_PORT_<NAME>` in its environment). Empty outside
+    /// such a worktree, and from an older daemon.
+    #[serde(default)]
+    pub ports: Vec<WorktreePort>,
     /// The permission prompt the pane is stopped on, from its agent's own hook; `None` unless the
     /// pane needs you and the agent said what it asks.
     #[serde(default)]
@@ -2785,6 +2790,14 @@ pub struct Interrupted {
     pub agent: String,
     /// The command that brings its conversation back (`codex resume --last`).
     pub resume: String,
+}
+
+/// A port the daemon gave a worktree, kept for it while it lives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreePort {
+    /// The name the project's `.<app>.toml` gave it (`web`, `api`).
+    pub name: String,
+    pub port: u16,
 }
 
 /// A status report the daemon refused (ADR 0003): kept so a person can see it was ignored.
@@ -5219,6 +5232,7 @@ mod tests {
         assert_eq!(old.exit, None);
         assert_eq!(old.repeats, None);
         assert!(old.ignored_reports.is_empty(), "a daemon from before ignored reports sends none");
+        assert!(old.ports.is_empty(), "a daemon from before worktree ports gives none");
 
         let mut new = pane_from(serde_json::json!({
             "diff_added": 7, "diff_removed": 2, "diff_files": 3, "began_as_agent": true,

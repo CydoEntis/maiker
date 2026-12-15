@@ -135,6 +135,15 @@ fn names_the_worktree_a_session_has_to_itself_after_its_project() {
 }
 
 #[test]
+fn shows_the_ports_its_worktree_was_given_after_its_branch() {
+    let mut own = info(Status::Working);
+    own.ports = vec![crate::protocol::WorktreePort { name: "web".into(), port: 41_000 }, crate::protocol::WorktreePort { name: "api\x1b[2J".into(), port: 41_001 }];
+    let card = detail_card(&own, &facts());
+    assert_eq!(row(&card, RowKind::Ports).text, "web 41000 · api[2J 41001");
+    assert_eq!(kinds(&card)[1..3], [RowKind::Branch, RowKind::Ports]);
+}
+
+#[test]
 fn says_this_computer_and_that_another_machine_is_offline_or_needs_an_update() {
     assert_eq!(row(&detail_card(&info(Status::Working), &facts()), RowKind::Machine).text, "This computer");
     let away = MachineFact::Other { label: "devbox".into(), down: Some("offline".into()) };

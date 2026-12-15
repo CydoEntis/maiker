@@ -8,7 +8,7 @@
 use super::side::{Helpers as HelperCounts, SideModel, capitalised, helpers_word};
 use super::status_mark::State;
 use super::*;
-use crate::protocol::{PermissionAsk, Status};
+use crate::protocol::{PermissionAsk, Status, WorktreePort};
 
 /// The card's width, frame included.
 const CARD_W: u16 = 44;
@@ -31,6 +31,8 @@ pub(super) enum RowKind {
     Starter,
     Place,
     Branch,
+    /// The ports its worktree was given.
+    Ports,
     Machine,
     Agent,
     Active,
@@ -44,6 +46,7 @@ impl RowKind {
         match self {
             RowKind::Place => Some("folder"),
             RowKind::Branch => Some("branch"),
+            RowKind::Ports => Some("ports"),
             RowKind::Machine => Some("machine"),
             RowKind::Agent => Some("agent"),
             _ => None,
@@ -247,6 +250,15 @@ fn short_path(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// `web 41000 · api 41001`. A name is the daemon's, which may be another machine's: nothing in it can move the cursor.
+fn ports_words(ports: &[WorktreePort]) -> String {
+    ports
+        .iter()
+        .map(|p| format!("{} {}", p.name.chars().filter(|c| !c.is_control()).collect::<String>(), p.port))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn machine_row(machine: &MachineFact) -> CardRow {
     match machine {
         MachineFact::ThisComputer => CardRow::new(RowKind::Machine, "This computer"),
@@ -281,6 +293,7 @@ pub(super) fn detail_card(info: &TermInfo, facts: &CardFacts) -> DetailCard {
         facts.starter.as_ref().map(|name| CardRow::new(RowKind::Starter, format!("Started by “{name}”"))),
         Some(CardRow::new(RowKind::Place, place)),
         info.branch.as_ref().filter(|_| !shell).map(|branch| CardRow::new(RowKind::Branch, branch.clone())),
+        (!info.ports.is_empty()).then(|| CardRow::new(RowKind::Ports, ports_words(&info.ports))),
         facts.machine.as_ref().map(machine_row),
         Some(CardRow::new(RowKind::Agent, if model.is_empty() { agent.clone() } else { format!("{agent} · {model}") })),
         (info.since > 0).then(|| CardRow::new(RowKind::Active, last_active_words(facts.now.saturating_sub(info.since)))),

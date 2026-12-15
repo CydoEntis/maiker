@@ -888,6 +888,21 @@ cases it cannot cover: an alias that runs another command or an absolute path (`
 claude=~/bin/claude`), and a shell that rebuilds `PATH` without the launcher folder and never
 puts it back.
 
+**Ports of its own.** Worktrees keep files apart, not ports: two agents each starting the app on
+port 3000 fight over it. A project can name the ports it needs in a `.maiker.toml` at its root:
+
+```toml
+ports = ["web", "api"]
+```
+
+Each linked worktree of it then gets a free port for each, from 41000 to 41999, kept for it while
+it lives and given back when it is removed (or its folder is gone). Every terminal and agent started
+in the worktree, and its `on_create` / `on_remove` hooks, find them as `PORT` (the first one) and
+`AGENT_PORT_WEB`, `AGENT_PORT_API`, so a dev server started with `--port $PORT` keeps out of the
+others' way. A port another program already listens on is skipped. The main checkout keeps the
+project's usual ports. The ports show on the session's detail card (`d`) and its hover card in the
+desktop app. A name is lowercase letters, digits, `_` and `-`; at most 8 ports.
+
 **Cleaning up.** Closing the last session in a worktree maiker made removes its folder (never
 with uncommitted changes; the branch is kept unless it's merged). One left behind by a session
 that crashed is removed the same way a few minutes later, once nothing in it exists only there.
