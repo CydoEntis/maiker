@@ -77,21 +77,34 @@ describe('Settings › Notifications › Sounds', () => {
     expect(daemon.setSoundSetting).toHaveBeenCalledWith('sound_volume', 'loud')
   })
 
-  it('previews the sound shown at the volume shown, and has nothing to preview for off', async () => {
+  it('plays the sound shown at the volume shown, and has nothing to play for off', async () => {
     const user = userEvent.setup()
     await open()
     act(() => { daemon.said?.({ ...SAID, sound_volume: 'loud', sound_done: 'off' }) })
-    await user.click(screen.getByRole('button', { name: 'Preview needs you sound' }))
+    await user.click(screen.getByRole('button', { name: 'Play needs you sound' }))
     expect(daemon.playSound).toHaveBeenCalledExactlyOnceWith('rising', 'loud')
-    expect(screen.getByRole('button', { name: 'Preview finished sound' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Play finished sound' })).toBeDisabled()
+  })
+
+  it('waits for a sound to finish before it can be played again', async () => {
+    const user = userEvent.setup()
+    let finish = () => {}
+    daemon.playSound.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
+    await open()
+    act(() => { daemon.said?.(SAID) })
+    await user.click(screen.getByRole('button', { name: 'Play needs you sound' }))
+    expect(screen.getByRole('button', { name: 'Play needs you sound' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Play finished sound' })).toBeEnabled()
+    await act(() => { finish(); return Promise.resolve() })
+    expect(screen.getByRole('button', { name: 'Play needs you sound' })).toBeEnabled()
   })
 
   it('says why a sound cannot be saved or played', async () => {
     const user = userEvent.setup()
-    daemon.playSound.mockRejectedValue(new Error('Click or type in the window first'))
+    daemon.playSound.mockRejectedValue(new Error('Could not play the sound: no sound player worked'))
     await open()
     act(() => { daemon.said?.(SAID) })
-    await user.click(screen.getByRole('button', { name: 'Preview needs you sound' }))
-    expect(await within(document.body).findByRole('alert')).toHaveTextContent('Click or type')
+    await user.click(screen.getByRole('button', { name: 'Play needs you sound' }))
+    expect(await within(document.body).findByRole('alert')).toHaveTextContent('no sound player worked')
   })
 })

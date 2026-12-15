@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { isDesktop } from '@/api/daemon'
 import { LOCAL_MACHINE, listenAttention, type Attention } from '@/api/machines'
-import { enableNotificationSound, playAttentionSound } from '@/data/notificationSound'
+import { playAttentionSound } from '@/data/notificationSound'
 import { sendNativeNotice } from '@/features/notifications/native'
 import { sessionNoticeFor } from '@/features/notifications/noticeForSession'
 import { dismissSessionNotice, showSessionNotice } from '@/features/notifications/notify'
@@ -120,16 +120,5 @@ export function useSessionAlerts({ sessions, sessionMap, machines, projectOf, on
       .then((off) => { if (gone) off(); else stop = off })
       .catch((error: unknown) => { console.warn('Could not listen for alerts from the daemon', error) })
     return () => { gone = true; stop?.() }
-  }, [])
-
-  // A browser only lets a tone play once the person has clicked or typed in the page.
-  useEffect(() => {
-    const enable = () => { enableNotificationSound() }
-    window.addEventListener('pointerdown', enable, { once: true })
-    window.addEventListener('keydown', enable, { once: true })
-    return () => {
-      window.removeEventListener('pointerdown', enable)
-      window.removeEventListener('keydown', enable)
-    }
   }, [])
 }

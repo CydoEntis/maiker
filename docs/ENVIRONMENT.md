@@ -283,8 +283,10 @@ a word of `maitty_shared::sounds::CHOICES` (the built-in sounds, then `off`); de
 name this build does not know plays the kind's default. Choosing a sound through the shared settings
 (`sound_needs`, `sound_done`, `sound_volume`, read since `SOUND_SETTINGS_SINCE`) turns `notify.sound` and
 that sound's switch on, and `off` turns that switch off; either app may change them. The sounds are
-made in `maitty-shared` (`sounds.rs`): the daemon plays them through the system's player when no window
-is open, and the desktop app asks its host for the same audio (`list_sounds`, `sound_wav`) to play them while it is.
+made in `maitty-shared` (`sounds.rs`) and played by the system's own player (`maitty-host-programs`'
+`sound.rs`: PowerShell's media player, `afplay`, or `paplay` / `pw-play` / `canberra-gtk-play`): by the daemon
+when no window is open, and by the desktop app's host while it is (`list_sounds`, `play_sound`). The web view's
+audio is not used: it waits for a click in the window, and a Linux AppImage's web view may have none.
 
 ## Project-specific: inactive worktrees
 

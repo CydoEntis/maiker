@@ -835,7 +835,7 @@ pub fn run() {
             terminal_stream::set_shared_setting,
             terminal_stream::set_newer_shared_setting,
             sounds::list_sounds,
-            sounds::sound_wav,
+            sounds::play_sound,
             output_socket::open_terminal_socket,
             terminal_replay,
             send_terminal_input,

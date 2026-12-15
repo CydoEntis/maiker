@@ -636,7 +636,7 @@ system's, so it takes no theme. Closing the window still closes the app.
 
 The window title says "Maiker · N need you" and the app icon carries the count where the system has one
 (`useAttentionBadge`). The TUI sets its host terminal's tab title to the focused session's mark and name, then the same
-words (`window_title`), and writes it only when it changes. With **Notification sound** on, a session that needs you or finishes rings. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
+words (`window_title`), and writes it only when it changes. A session that needs you or finishes plays the sound picked for it in Settings › Notifications › Sounds (each row's play button plays it there); the host plays it, not the web view. The window opens on its theme's ground (`public/boot-ground.js`), never flashing white.
 
 ## Project-specific: closing, service and update states
 
