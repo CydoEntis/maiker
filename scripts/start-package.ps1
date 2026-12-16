@@ -16,6 +16,8 @@ $ErrorActionPreference = 'Stop'
 
 # How long the app must still be running, and how long its service may take to start.
 $settleSeconds = 15
+# After a failure, how much longer to watch, only to say whether the service came up late or never.
+$lateSeconds = 45
 $unpackSeconds = 120
 $stopSeconds = 10
 
@@ -46,6 +48,30 @@ function Get-Program {
     $programs = @(Get-ChildItem (Join-Path $work 'package') -Recurse -Filter *.exe | Where-Object { $_.BaseName -notin 'maikerd', 'uninstall' })
     if ($programs.Count -ne 1) { throw "Expected one program in the package beside its service, found: $($programs.Name -join ', ')" }
     $programs[0]
+}
+
+# What a failed start leaves to read: whether the service came up late, what of ours runs and with
+# which window (a message box names itself), the files the app wrote, every log, and the web view
+# runtime the app needs. A release machine is gone once its job ends, so this is all there is.
+function Write-Diagnosis {
+    $data = Join-Path $work 'data'
+    $deadline = (Get-Date).AddSeconds($lateSeconds)
+    while (-not (Get-ChildItem $data -Recurse -Filter *.pid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    $late = Get-ChildItem $data -Recurse -Filter *.pid -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($late) { Write-Host "A pid file appeared $([int]((Get-Date) - $started).TotalSeconds) seconds after the app started: $($late.FullName)" }
+    else { Write-Host "No pid file $($settleSeconds + $lateSeconds) seconds after the app started." }
+    Write-Host '--- our processes:'
+    Get-Ours | ForEach-Object { Write-Host "$($_.Id) $($_.Path) window '$($_.MainWindowTitle)' cpu $($_.CPU)s" }
+    if ($app.HasExited) { Write-Host "The app ended (exit code $($app.ExitCode))." }
+    Write-Host '--- files:'
+    Get-ChildItem $work -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notlike "$work\package\*" -and $_.FullName -notlike "$work\webview\*" } |
+        ForEach-Object { Write-Host "$($_.FullName.Substring($work.Length + 1)) $($_.Length)" }
+    Get-ChildItem $work -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*.log*' -and $_.FullName -notlike "$work\webview\*" } | ForEach-Object {
+        Write-Host "--- $($_.FullName.Substring($work.Length + 1)):"
+        Get-Content $_.FullName -Tail 80 | Write-Host
+    }
+    $webView = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue
+    Write-Host "Web view runtime: $(if ($webView) { $webView.pv } else { 'not found' })"
 }
 
 try {
@@ -90,6 +116,7 @@ try {
     $start.EnvironmentVariables['AGENT_NO_PATH'] = '1'
     $start.EnvironmentVariables['WEBVIEW2_USER_DATA_FOLDER'] = "$work\webview"
     $app = [Diagnostics.Process]::Start($start)
+    $started = Get-Date
 
     Start-Sleep -Seconds $settleSeconds
 
@@ -102,11 +129,10 @@ try {
 
     Write-Host "The app ran for $settleSeconds seconds (process $($app.Id)) with its own service (process $servicePid)."
 } catch {
-    Get-ChildItem (Join-Path $work 'data') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*.log*' } | ForEach-Object {
-        Write-Host "--- $($_.Name):"
-        Get-Content $_.FullName -Tail 40 | Write-Host
-    }
-    throw
+    $failure = $_
+    # Said before the error is thrown on, and never in its place: a fault in saying it is only noted.
+    try { if ($app) { Write-Diagnosis } } catch { Write-Host "Saying why failed too: $_" }
+    throw $failure
 } finally {
     # The app first, with its web view; its service outlives it by design and is ended by its file.
     if ($app -and -not $app.HasExited) { & taskkill.exe /PID $app.Id /T /F 2>&1 | Out-Null }
